@@ -47,6 +47,7 @@ describe('MetaCreateControlsComponent', () => {
     costCap: boolean;
     morePlacements: boolean;
     storyImageUrl: boolean;
+    storyImageAssetId: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -85,6 +86,7 @@ describe('MetaCreateControlsComponent', () => {
       costCap: true,
       morePlacements: true,
       storyImageUrl: true,
+      storyImageAssetId: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -116,6 +118,10 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-cost-cap', 'valueChange', '25');
     emit('meta-create-controls-more-placements-select', 'valuesChange', ['threadsFeed']);
     emit('meta-create-controls-story-image', 'valueChange', 'https://example.com/story.png');
+    expect(query('meta-create-controls-story-image-asset')).toBeNull();
+    fixture.componentRef.setInput('storedImages', { status: 'ready', assets: [] });
+    fixture.detectChanges();
+    emit('meta-create-controls-story-image-asset', 'valueChange', '33333333-3333-4333-8333-333333333333');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -138,6 +144,7 @@ describe('MetaCreateControlsComponent', () => {
       costCap: '25',
       morePlacements: ['threadsFeed'],
       storyImageUrl: 'https://example.com/story.png',
+      storyImageAssetId: '33333333-3333-4333-8333-333333333333',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -164,6 +171,7 @@ describe('MetaCreateControlsComponent', () => {
       costCap: false,
       morePlacements: false,
       storyImageUrl: false,
+      storyImageAssetId: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();

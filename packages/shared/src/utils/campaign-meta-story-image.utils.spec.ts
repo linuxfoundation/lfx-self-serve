@@ -4,20 +4,34 @@
 import { describe, expect, it } from 'vitest';
 
 import { META_MORE_PLACEMENTS, META_PLACEMENTS_WITHOUT_OWN_IMAGE } from '../constants/campaign.constants';
-import { metaStoryImageRefusal, metaStoryImageVariantRefusal, metaVariantsWithStoryImage } from './campaign-meta-story-image.utils';
+import type { CreativeAssetLibraryState, StoredCreativeAsset } from '../interfaces/campaign.interface';
+import {
+  metaStoryImageOptions,
+  metaStoryImageRefusal,
+  metaStoryImagesNote,
+  metaStoryImageStoredProblem,
+  metaStoryImageVariantRefusal,
+  metaVariantsWithStoryImage,
+} from './campaign-meta-story-image.utils';
 
 const URL = 'https://example.com/story.png';
 const OWN = { imageUrl: 'https://example.com/own.png' };
 const STORED = { imageAssetId: '11111111-1111-4111-8111-111111111111' };
 const VIDEO = { videoAssetId: '22222222-2222-4222-8222-222222222222' };
+const STORY_ID = '33333333-3333-4333-8333-333333333333';
 const OK = { placements: { stories: true }, variants: [OWN] };
 
 describe('sending a Stories image (#7991)', () => {
   it('sets it on every image ad and leaves a video ad as it is', () => {
-    expect(metaVariantsWithStoryImage([OWN, VIDEO, STORED], URL)).toEqual([{ ...OWN, storyImageUrl: URL }, VIDEO, { ...STORED, storyImageUrl: URL }]);
+    expect(metaVariantsWithStoryImage([OWN, VIDEO, STORED], { storyImageUrl: URL })).toEqual([
+      { ...OWN, storyImageUrl: URL },
+      VIDEO,
+      { ...STORED, storyImageUrl: URL },
+    ]);
     const variants = [OWN];
-    expect(metaVariantsWithStoryImage(variants, undefined)).toBe(variants);
-    expect(metaVariantsWithStoryImage(undefined, URL)).toBeUndefined();
+    expect(metaVariantsWithStoryImage([OWN], { storyImageAssetId: STORY_ID })).toEqual([{ ...OWN, storyImageAssetId: STORY_ID }]);
+    expect(metaVariantsWithStoryImage(variants, {})).toBe(variants);
+    expect(metaVariantsWithStoryImage(undefined, { storyImageUrl: URL })).toBeUndefined();
   });
 
   it.each([
@@ -48,7 +62,7 @@ describe('metaStoryImageRefusal (#7991)', () => {
     ['an escaped path, a % in the query and an @ after the host', 'https://example.com/50%25/a@2x/b.png?w=50%&u=a@b', OK],
     ['stored images beside a video ad', URL, { ...OK, variants: [STORED, VIDEO] }],
   ])('takes %s', (_name, value, meta) => {
-    expect(metaStoryImageRefusal(value, meta)).toBeNull();
+    expect(metaStoryImageRefusal({ ...meta, storyImageUrl: value })).toBeNull();
   });
 
   it.each<[string, unknown, Record<string, unknown>, string]>([
@@ -86,9 +100,62 @@ describe('metaStoryImageRefusal (#7991)', () => {
     ['an ad without an image', URL, { ...OK, variants: [OWN, { headline: 'Go' }] }, 'an image of their own'],
     ["the ads' own image", URL, { ...OK, variants: [{ imageUrl: ` ${URL} ` }] }, "the ads' own image"],
   ])('refuses %s', (_name, value, meta, message) => {
-    const refusal = metaStoryImageRefusal(value, meta);
+    const refusal = metaStoryImageRefusal({ ...meta, storyImageUrl: value });
     expect(refusal?.field).toBe('metaConfig.storyImageUrl');
     expect(refusal?.message).toContain(message);
     expect(refusal?.message).not.toContain('example.com');
+  });
+});
+
+describe('a stored Stories image (#7992)', () => {
+  const library = (over: Partial<CreativeAssetLibraryState> = {}): CreativeAssetLibraryState => ({
+    status: 'ready',
+    assets: [
+      { id: STORY_ID, checksum: 'abcdef0123456789' },
+      { id: STORED.imageAssetId, checksum: '0123456789abcdef', role: 'logo' },
+    ] as StoredCreativeAsset[],
+    ...over,
+  });
+
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ['a stored image beside an address of the ads', { ...OK, storyImageAssetId: STORY_ID }, undefined],
+    ['a stored image beside another stored one', { ...OK, variants: [STORED], storyImageAssetId: STORY_ID }, undefined],
+    [
+      "the ads' own stored image, in another spelling",
+      { ...OK, variants: [STORED], storyImageAssetId: STORED.imageAssetId.toUpperCase().replaceAll('-', '') },
+      "the ads' own image",
+    ],
+    ['both a stored image and an address', { ...OK, storyImageAssetId: STORY_ID, storyImageUrl: URL }, 'not both'],
+    ['an id that is not one', { ...OK, storyImageAssetId: 'story' }, 'stored for this brief'],
+    ['a number', { ...OK, storyImageAssetId: 7 }, 'must be text'],
+    ['a setting it cannot run with', { ...OK, storyImageAssetId: STORY_ID, advantageCreative: true }, 'Advantage+ creative'],
+  ])('%s', (_name, meta, message) => {
+    const refusal = metaStoryImageRefusal(meta);
+    expect(refusal?.field).toBe(message === undefined ? undefined : 'metaConfig.storyImageAssetId');
+    if (message !== undefined) expect(refusal?.message).toContain(message);
+  });
+
+  it('offers none, then the stored images, keeping a picked one the library does not list', () => {
+    const options = metaStoryImageOptions(library(), STORY_ID);
+    expect(options.map(({ value }) => value)).toEqual(['', STORY_ID, STORED.imageAssetId]);
+    expect(options[2].label).toContain('logo');
+    expect(metaStoryImageOptions(library({ status: 'loading', assets: [] }), STORY_ID)[1]).toEqual({ value: STORY_ID, label: 'Stored image 33333333' });
+  });
+
+  it.each<[CreativeAssetLibraryState['status'], string]>([
+    ['idle', 'Save the brief'],
+    ['loading', 'Loading'],
+    ['error', "Couldn't load"],
+    ['ready', 'No images are stored'],
+  ])('says why there is nothing to pick: %s', (status, note) => {
+    expect(metaStoryImagesNote({ status, assets: [] })).toContain(note);
+    expect(metaStoryImagesNote(library())).toBeNull();
+  });
+
+  it('holds a picked image only once a library that was read lacks it', () => {
+    expect(metaStoryImageStoredProblem(library({ assets: [] }), STORY_ID)).toContain('no longer');
+    expect(metaStoryImageStoredProblem(library(), STORY_ID)).toBeNull();
+    expect(metaStoryImageStoredProblem(library({ status: 'loading', assets: [] }), STORY_ID)).toBeNull();
+    expect(metaStoryImageStoredProblem(library({ assets: [] }), '')).toBeNull();
   });
 });

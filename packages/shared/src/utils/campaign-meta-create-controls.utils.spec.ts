@@ -59,6 +59,7 @@ const ON = {
   costCap: true,
   morePlacements: true,
   storyImageUrl: true,
+  storyImageAssetId: true,
 };
 const OFF = {
   spendCap: false,
@@ -80,6 +81,7 @@ const OFF = {
   costCap: false,
   morePlacements: false,
   storyImageUrl: false,
+  storyImageAssetId: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -101,6 +103,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   costCap: true,
   morePlacements: true,
   storyImageUrl: true,
+  storyImageAssetId: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -122,6 +125,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   costCap: null,
   morePlacements: null,
   storyImageUrl: null,
+  storyImageAssetId: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -582,6 +586,19 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageUrl).toBe(true);
   });
 
+  it('sends a stored Stories image on the same yes, and never beside an address (#7992)', () => {
+    const storyImageAssetId = '33333333-3333-4333-8333-333333333333';
+    const held = draft({ storyImageAssetId });
+    expect(metaCreateControlsRefusal({ storyImageAssetId }, { ...ON, storyImageAssetId: false })?.field).toBe('metaConfig.storyImageAssetId');
+    expect(metaConfigKeyVariant({ StoryImageAssetID: storyImageAssetId })).toBe('metaConfig.storyImageAssetId');
+    expect(metaCreateControlsDraftRefusal(draft({ storyImageAssetId, storyImageUrl: 'https://example.com/story.png' }), ALL_YES)).toContain('not both');
+    expect(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES))).toEqual({ storyImageAssetId });
+    expect(metaCreateControlsToSend({ storyImageAssetId })).toEqual({});
+    expect(metaCreateControlsForCreate(held, { ...ALL_YES, storyImageAssetId: null })).toEqual({});
+    expect(metaCreateControlsShown(held, ALL_UNANSWERED).storyImageAssetId).toBe(true);
+    expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageAssetId).toBe(true);
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -653,6 +670,7 @@ describe('the Implement tab draft', () => {
         costCap: null,
         morePlacements: null,
         storyImageUrl: null,
+        storyImageAssetId: null,
       },
       { spendCap: 500 },
     ],
@@ -735,6 +753,7 @@ describe('the Implement tab draft', () => {
         costCap: false,
         morePlacements: false,
         storyImageUrl: false,
+        storyImageAssetId: false,
       },
     ],
     [
@@ -761,6 +780,7 @@ describe('the Implement tab draft', () => {
         costCap: true,
         morePlacements: true,
         storyImageUrl: true,
+        storyImageAssetId: true,
       },
     ],
     [
@@ -787,6 +807,7 @@ describe('the Implement tab draft', () => {
         costCap: false,
         morePlacements: false,
         storyImageUrl: false,
+        storyImageAssetId: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -815,6 +836,7 @@ describe('the Implement tab draft', () => {
       costCap: null,
       morePlacements: null,
       storyImageUrl: null,
+      storyImageAssetId: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -837,6 +859,7 @@ describe('the Implement tab draft', () => {
       costCap: null,
       morePlacements: null,
       storyImageUrl: null,
+      storyImageAssetId: null,
     });
   });
 });

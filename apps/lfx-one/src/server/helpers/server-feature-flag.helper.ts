@@ -1354,7 +1354,8 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaMorePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS',
 
   /**
-   * Offer a separate Stories image on the Implement tab (#7991), `metaConfig.storyImageUrl`, sent on the variants. A capability flag like
+   * Offer a separate Stories image on the Implement tab (#7991), `metaConfig.storyImageUrl` or
+   * `storyImageAssetId` (#7992), sent on the variants. A capability flag like
    * the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1167) with its
    * `META_STORY_IMAGE_ENABLED` on. Off (the default), the field is hidden and the create route refuses it.
    */

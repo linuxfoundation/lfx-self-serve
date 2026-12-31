@@ -942,6 +942,7 @@ import {
   metaVariantsWithMedia,
   metaVariantVideosWith,
   metaVariantVideosWithout,
+  metaStoryImageStoredProblem,
   metaVariantVideoViews,
   metaVideoCreateRefusal,
   metaVideoDraftFields,
@@ -2804,23 +2805,30 @@ export class ImplementationTabComponent implements OnInit {
   );
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
-  protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
-      objective: this.metaObjective(),
-      ...this.metaDeliveryRequested(),
-      ...this.metaTargetingField(),
-      conversionEvent: this.metaAdOptionsField().conversionEvent,
-      callToAction: this.metaAdOptionsField().callToAction,
-      ...this.biddingField('meta-ads'),
-      ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
-      ...this.metaCreativesField(),
-      placements: this.metaPlacementOverrides(),
-      instagramUserId: this.metaInstagramDsaFields().instagramUserId,
-      budgetUsd: this.metaBudgetUsd(),
-      // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
-      geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
-    })
+  protected readonly metaCreateControlsError = computed<string | null>(
+    () =>
+      metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
+        objective: this.metaObjective(),
+        ...this.metaDeliveryRequested(),
+        ...this.metaTargetingField(),
+        conversionEvent: this.metaAdOptionsField().conversionEvent,
+        callToAction: this.metaAdOptionsField().callToAction,
+        ...this.biddingField('meta-ads'),
+        ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
+        ...this.metaCreativesField(),
+        placements: this.metaPlacementOverrides(),
+        instagramUserId: this.metaInstagramDsaFields().instagramUserId,
+        budgetUsd: this.metaBudgetUsd(),
+        // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
+        geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
+      }) ?? metaStoryImageStoredProblem(this.googleCreativeLibrary(), this.metaCreateControls().storyImageAssetId)
   );
+  /** Whether the brief's stored images are offered for the Stories image (#7992): where Meta takes stored images, or while one is picked, so it can be cleared. */
+  private readonly metaStoryImagesWanted = computed<boolean>(
+    () => this.metaCreateControlsShown().storyImageAssetId && (this.metaAssetUploadAvailable() || this.metaCreateControls().storyImageAssetId !== '')
+  );
+  /** Those images, or `null` while they are not offered. */
+  protected readonly metaStoredImages = computed<CreativeAssetLibraryState | null>(() => (this.metaStoryImagesWanted() ? this.googleCreativeLibrary() : null));
   /**
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
    * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
@@ -15356,6 +15364,8 @@ export class ImplementationTabComponent implements OnInit {
           this.linkedInDocumentSelected() ||
           // And a Meta carousel's cards (#6331), while stored images are offered.
           (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
+          // And the Meta Stories image (#7992).
+          (this.showMetaSection() && this.metaStoryImagesWanted()) ||
           // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
           (this.showRedditSection() && this.redditVideoAvailable()) ||
           // And a Reddit carousel's cards (#7481), once one is started.

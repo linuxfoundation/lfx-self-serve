@@ -2062,6 +2062,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   costCap: 'A Meta cost per result goal is not available on this deployment. Clear it to create the campaign.',
   morePlacements: 'More Meta placements are not available on this deployment. Clear them to create the campaign.',
   storyImageUrl: 'A separate Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
+  storyImageAssetId: 'A separate Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2084,6 +2085,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   costCap: 'Checking whether a Meta cost per result goal can be sent.',
   morePlacements: 'Checking whether more Meta placements can be sent.',
   storyImageUrl: 'Checking whether a separate Meta Stories image can be sent.',
+  storyImageAssetId: 'Checking whether a separate Meta Stories image can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2106,6 +2108,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   costCap: "A Meta cost per result goal can't be checked until this brief is saved. Save the brief, or clear it.",
   morePlacements: "More Meta placements can't be checked until this brief is saved. Save the brief, or clear them.",
   storyImageUrl: "A separate Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
+  storyImageAssetId: "A separate Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2128,6 +2131,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   costCap: 'Could not confirm that a Meta cost per result goal can be sent. Retry the check, or clear it.',
   morePlacements: 'Could not confirm that more Meta placements can be sent. Retry the check, or clear them.',
   storyImageUrl: 'Could not confirm that a separate Meta Stories image can be sent. Retry the check, or clear it.',
+  storyImageAssetId: 'Could not confirm that a separate Meta Stories image can be sent. Retry the check, or clear it.',
 };
 
 /**

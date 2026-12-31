@@ -12,6 +12,7 @@ import {
   META_SPECIAL_AD_CATEGORIES,
 } from '@lfx-one/shared/constants';
 import type {
+  CreativeAssetLibraryState,
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
   MetaCreateControlKey,
@@ -19,7 +20,14 @@ import type {
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
 } from '@lfx-one/shared/interfaces';
-import { metaMessageAppChoices, metaMessageAppToSend, metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
+import {
+  metaMessageAppChoices,
+  metaMessageAppToSend,
+  metaPublisherBlockListPickerReason,
+  metaPublisherBlockListPickerView,
+  metaStoryImageOptions,
+  metaStoryImagesNote,
+} from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
@@ -34,7 +42,7 @@ import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-p
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
  * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976),
- * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) or Instagram post (#7988), ads that open a chat (#7982), ads that call a phone number (#7984), a partner named on the ads (#7985), a cost per result goal (#7989), more placements (#7990) and a separate Stories image (#7991) on the Implement tab. Each shows only where the parent
+ * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) or Instagram post (#7988), ads that open a chat (#7982), ads that call a phone number (#7984), a partner named on the ads (#7985), a cost per result goal (#7989), more placements (#7990) and a separate Stories image (#7991, #7992) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -52,6 +60,8 @@ export class MetaCreateControlsComponent {
   public readonly instagramAccountShown = input(false);
   /** Why the draft cannot be sent, or `null`: the parent's rule, shown under the controls. */
   public readonly error = input<string | null>(null);
+  /** The brief's stored images, for the Stories image, or `null` where stored images are not offered. */
+  public readonly storedImages = input<CreativeAssetLibraryState | null>(null);
 
   public readonly controls = model.required<MetaCreateControlsDraft>();
 
@@ -73,6 +83,11 @@ export class MetaCreateControlsComponent {
       "The ads' button opens a chat instead of the registration page, so sign-ups from it aren't tracked. It needs the Engagement objective." +
       (this.instagramAccountShown() ? ' Instagram also needs the Instagram account ID, a placement on Instagram, and an image or a video in every ad.' : '')
   );
+
+  protected readonly storyImage = computed(() => {
+    const library = this.storedImages();
+    return library === null ? null : { options: metaStoryImageOptions(library, this.controls().storyImageAssetId), note: metaStoryImagesNote(library) };
+  });
 
   protected onSpendCap(value: string): void {
     this.update({ spendCap: value });
@@ -139,6 +154,10 @@ export class MetaCreateControlsComponent {
 
   protected onStoryImageUrl(value: string): void {
     this.update({ storyImageUrl: value });
+  }
+
+  protected onStoryImageAsset(value: string | null): void {
+    this.update({ storyImageAssetId: value ?? '' });
   }
 
   protected onDynamicCreative(on: boolean): void {

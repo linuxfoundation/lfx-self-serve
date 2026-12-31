@@ -3134,6 +3134,11 @@ describe('CampaignController.createCampaign cutover', () => {
       const sent = await sendWith(meta);
       expect(sent).toMatchObject({ variants: [{ ...own, storyImageUrl }] });
       expect(sent).not.toHaveProperty('storyImageUrl');
+      const storyImageAssetId = '33333333-3333-4333-8333-333333333333';
+      createCampaigns.mockClear();
+      const stored = await sendWith({ ...meta, storyImageUrl: undefined, storyImageAssetId });
+      expect(stored).toMatchObject({ variants: [{ ...own, storyImageAssetId }] });
+      expect(stored).not.toHaveProperty('storyImageAssetId');
 
       isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaStoryImage);
       createCampaigns.mockClear();

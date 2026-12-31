@@ -55,7 +55,7 @@ import { metaStoryImageRefusal, metaStoryImageVariantRefusal } from './campaign-
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989); more placements (#7990); a separate Stories image (#7991). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989); more placements (#7990); a separate Stories image (#7991, #7992). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -162,6 +162,7 @@ export function metaCreateCapabilities(
     costCap: result?.metaCostCapEnabled ?? null,
     morePlacements: result?.metaMorePlacementsEnabled ?? null,
     storyImageUrl: result?.metaStoryImageEnabled ?? null,
+    storyImageAssetId: result?.metaStoryImageEnabled ?? null,
   };
 }
 
@@ -189,6 +190,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     costCap: '',
     morePlacements: [],
     storyImageUrl: '',
+    storyImageAssetId: '',
   };
 }
 
@@ -348,10 +350,8 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaMorePlacementsRefusal(meta['morePlacements'], meta);
     if (refusal !== null) return refusal;
   }
-  if (meta['storyImageUrl'] !== undefined && meta['storyImageUrl'] !== null) {
-    const refusal = metaStoryImageRefusal(meta['storyImageUrl'], meta);
-    if (refusal !== null) return refusal;
-  }
+  const storyRefusal = metaStoryImageRefusal(meta);
+  if (storyRefusal !== null) return storyRefusal;
   if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
     const message = spendCapRefusal(meta['spendCap']);
     if (message !== null) return { field: 'metaConfig.spendCap', message };
@@ -450,8 +450,10 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (categories.length > 0) out.specialAdCategories = [...new Set(categories)];
   const morePlacements = metaMorePlacementsToSend(meta['morePlacements']);
   if (morePlacements.length > 0) out.morePlacements = morePlacements;
-  const storyImageUrl = typeof meta['storyImageUrl'] === 'string' ? meta['storyImageUrl'].trim() : '';
-  if (storyImageUrl !== '') out.storyImageUrl = storyImageUrl;
+  for (const key of ['storyImageUrl', 'storyImageAssetId'] as const) {
+    const image = typeof meta[key] === 'string' ? (meta[key] as string).trim() : '';
+    if (image !== '') out[key] = image;
+  }
   const valueBidding = plainRecord(meta['valueBidding']);
   if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
   const customConversionId = typeof meta['customConversionId'] === 'string' ? meta['customConversionId'].trim() : '';
@@ -479,7 +481,14 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
  * promoted post, which also takes the `boost` format.
  */
 export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
-  const { valueBidding, dynamicCreative: _fromVariants, morePlacements: _inPlacements, storyImageUrl: _onVariants, ...rest } = controls;
+  const {
+    valueBidding,
+    dynamicCreative: _fromVariants,
+    morePlacements: _inPlacements,
+    storyImageUrl: _onVariants,
+    storyImageAssetId: _alsoOnVariants,
+    ...rest
+  } = controls;
   return {
     ...rest,
     ...(valueBidding === undefined ? {} : { optimizationGoal: 'VALUE', ...valueBidding }),
@@ -530,6 +539,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   // A pick the list no longer knows is kept, so the rule refuses it rather than dropping it.
   if (draft.morePlacements.length > 0) out.morePlacements = [...draft.morePlacements] as MetaMorePlacement[];
   if (draft.storyImageUrl.trim() !== '') out.storyImageUrl = draft.storyImageUrl.trim();
+  if (draft.storyImageAssetId !== '') out.storyImageAssetId = draft.storyImageAssetId;
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -554,6 +564,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.costCap !== undefined && enabled.costCap === true) out.costCap = requested.costCap;
   if (requested.morePlacements !== undefined && enabled.morePlacements === true) out.morePlacements = requested.morePlacements;
   if (requested.storyImageUrl !== undefined && enabled.storyImageUrl === true) out.storyImageUrl = requested.storyImageUrl;
+  if (requested.storyImageAssetId !== undefined && enabled.storyImageAssetId === true) out.storyImageAssetId = requested.storyImageAssetId;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -602,6 +613,7 @@ export function metaCreateControlsDraftRefusal(
     costCap: enabled.costCap === true,
     morePlacements: enabled.morePlacements === true,
     storyImageUrl: enabled.storyImageUrl === true,
+    storyImageAssetId: enabled.storyImageAssetId === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -636,6 +648,7 @@ export function metaCreateControlsShown(
     costCap: enabled.costCap === true || requested.costCap !== undefined,
     morePlacements: enabled.morePlacements === true || requested.morePlacements !== undefined,
     storyImageUrl: enabled.storyImageUrl === true || requested.storyImageUrl !== undefined,
+    storyImageAssetId: enabled.storyImageAssetId === true || requested.storyImageAssetId !== undefined,
   };
 }
 
