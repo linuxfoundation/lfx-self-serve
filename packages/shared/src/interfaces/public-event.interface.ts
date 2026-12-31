@@ -69,10 +69,14 @@ export interface PublicEventTicket {
   /** Which wallets the pass read offers; neither when it does not answer. */
   appleWallet: boolean;
   googleWallet: boolean;
+  /** The pass is keyed by event ID, not slug: the page was opened on the event's ID. */
+  passByEventId?: boolean;
 }
 
 /** What the page adds for a signed-in visitor. Each part is there only when the read behind it answered. */
 export interface PublicEventViewer {
   ticket: PublicEventTicket | null;
   offer: PublicEventOffer | null;
+  /** The reads are still out, so Register does not yet know whether to carry a company code. */
+  pending?: boolean;
 }

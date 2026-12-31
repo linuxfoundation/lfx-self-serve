@@ -87,6 +87,9 @@ export class PublicEventPageComponent {
   protected readonly offer = computed(() => (this.linkCode() ? null : this.viewer().offer));
   protected readonly eventPagePath = computed(() => `/events/${encodeURIComponent(this.state().slug ?? '')}`);
 
+  /** Register waits for the company code, so an early click does not open registration without it. */
+  protected readonly registerPending = computed(() => !!this.viewer().pending && !this.linkCode());
+
   public constructor() {
     combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap])
       .pipe(takeUntilDestroyed())
@@ -99,7 +102,7 @@ export class PublicEventPageComponent {
       .subscribe((state) => {
         this.applyMetadata(state);
         // The support launcher steps aside for the phone's Register bar.
-        if (this.isBrowser) this.overlayState.stickyBarVisible.set(!!state.event);
+        if (this.isBrowser) this.overlayState.stickyBarVisible.set(!!state.event && !this.impersonating());
       });
     this.destroyRef.onDestroy(() => {
       this.overlayState.stickyBarVisible.set(false);
@@ -130,7 +133,9 @@ export class PublicEventPageComponent {
     this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, {
       width: 480,
       describedBy: true,
-      data: { slug: event.slug, eventId: '', eventName: event.name },
+      data: this.viewer().ticket?.passByEventId
+        ? { slug: null, eventId: event.slug, eventName: event.name }
+        : { slug: event.slug, eventId: '', eventName: event.name },
     });
   }
 
@@ -156,9 +161,12 @@ export class PublicEventPageComponent {
   private initViewer(): Signal<PublicEventViewer> {
     const empty: PublicEventViewer = { ticket: null, offer: null };
     const readable = computed(() => (this.isBrowser && this.authenticated() && !this.impersonating() ? this.event() : null));
-    return toSignal(toObservable(readable).pipe(switchMap((event) => (event ? this.viewerService.load(event).pipe(startWith(empty)) : of(empty)))), {
-      initialValue: empty,
-    });
+    return toSignal(
+      toObservable(readable).pipe(switchMap((event) => (event ? this.viewerService.load(event).pipe(startWith({ ...empty, pending: true })) : of(empty)))),
+      {
+        initialValue: empty,
+      }
+    );
   }
 
   private codeQuery(): string {

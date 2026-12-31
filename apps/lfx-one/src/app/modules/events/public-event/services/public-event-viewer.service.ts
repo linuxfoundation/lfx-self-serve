@@ -3,10 +3,11 @@
 
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { EventRegisterPageState, PublicEvent, PublicEventTicket, PublicEventViewer } from '@lfx-one/shared/interfaces';
+import { PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { EventRegisterPageState, MyPassResponse, PublicEvent, PublicEventTicket, PublicEventViewer } from '@lfx-one/shared/interfaces';
 import { buildPublicEventOffer } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
-import { catchError, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of, switchMap, throwError, timeout } from 'rxjs';
 
 /**
  * The signed-in visitor's own reads for the public event page (#7939). Each read is gated by its own flag in the BFF, and a read that does not
@@ -22,10 +23,12 @@ export class PublicEventViewerService {
     if (event.registration_url) return of({ ticket: null, offer: null });
 
     return forkJoin({
-      registration: this.http
-        .get<EventRegisterPageState>(`/api/events/${encodeURIComponent(event.slug)}/register/setup`)
-        .pipe(catchError((error) => this.hide('registration', error, null))),
+      registration: this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(event.slug)}/register/setup`).pipe(
+        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
+        catchError((error) => this.hide('registration', error, null))
+      ),
       codes: this.eventsService.getMyCompanyCodes().pipe(
+        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
         map((list) => list.codes),
         catchError((error) => this.hide('company codes', error, []))
       ),
@@ -48,15 +51,20 @@ export class PublicEventViewerService {
   }
 
   private ticket(slug: string, registration: Extract<EventRegisterPageState, { kind: 'registered' }>): Observable<PublicEventTicket> {
+    // The slug route does not know an event ID, which this page can also be opened on; the by-event route does.
     return this.eventsService.getMyPass(slug).pipe(
-      map((pass) => pass.passUrls),
-      catchError((error) => this.hide('wallet pass', error, { apple: null, google: null })),
-      map((urls) => ({
+      map((pass) => ({ pass, byEventId: false })),
+      catchError((error: HttpErrorResponse) =>
+        error.status === 404 ? this.eventsService.getMyPass(null, slug).pipe(map((pass) => ({ pass, byEventId: true }))) : throwError(() => error)
+      ),
+      catchError((error) => this.hide<{ pass: MyPassResponse | null; byEventId: boolean }>('wallet pass', error, { pass: null, byEventId: false })),
+      map(({ pass, byEventId }) => ({
         ticketName: registration.ticketName,
         canCancel: !!registration.canCancel,
         registerOthers: !!registration.registerOthers,
-        appleWallet: !!urls.apple,
-        googleWallet: !!urls.google,
+        appleWallet: !!pass?.passUrls.apple,
+        googleWallet: !!pass?.passUrls.google,
+        ...(byEventId ? { passByEventId: true } : {}),
       }))
     );
   }

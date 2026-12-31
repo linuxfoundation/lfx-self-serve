@@ -4,6 +4,7 @@
 import { HttpRequest, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { PublicEvent, PublicEventViewer } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +45,7 @@ describe('PublicEventViewerService', () => {
   const setup = () => request('/api/events/test-summit/register/setup');
   const mine = () => request('/api/events/company-codes/mine');
   const myPass = () => request('/api/events/test-summit/my-pass');
+  const byEventPass = () => request('/api/events/by-event/test-summit/my-pass');
 
   it('shows the ticket, and no code row, to a registered visitor', () => {
     load();
@@ -91,6 +93,7 @@ describe('PublicEventViewerService', () => {
     setup().flush(registered);
     mine().flush({ codes: [] });
     myPass().flush({}, off);
+    byEventPass().flush({}, off);
 
     expect(viewer?.ticket).toMatchObject({ appleWallet: false, googleWallet: false, ticketName: 'In person' });
   });
@@ -114,6 +117,28 @@ describe('PublicEventViewerService', () => {
 
     expect(viewer).toEqual({ ticket: null, offer: null });
     expect(error).toHaveBeenCalledWith('Public event registration could not be read', 503);
+  });
+
+  it('finds the pass by event ID when the page was opened on the ID', () => {
+    load();
+    setup().flush(registered);
+    mine().flush({ codes: [] });
+    myPass().flush({}, off);
+    byEventPass().flush(pass);
+
+    expect(viewer?.ticket).toMatchObject({ appleWallet: true, passByEventId: true });
+  });
+
+  it('gives up on a read that never answers, so Register is not held', () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    load();
+    setup();
+    mine().flush(codes);
+    vi.advanceTimersByTime(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS);
+
+    expect(viewer).toEqual({ ticket: null, offer: null });
+    vi.useRealTimers();
   });
 
   it('asks nothing for an event registered on Cvent', () => {

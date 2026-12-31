@@ -133,7 +133,9 @@
                   @if (offer()) {
                     <lfx-ui-button size="large" fullWidth (click)="registerWithCompanyCode()">Register</lfx-ui-button>
                   } @else {
-                    <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
+                    <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" [loading]="registerPending()" target="_self" size="large" fullWidth
+                      >Register</lfx-ui-button
+                    >
                   }
                 </div>
               }
@@ -198,7 +200,9 @@
               @if (offer()) {
                 <lfx-ui-button size="large" fullWidth (click)="registerWithCompanyCode()">Register</lfx-ui-button>
               } @else {
-                <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
+                <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" [loading]="registerPending()" target="_self" size="large" fullWidth
+                  >Register</lfx-ui-button
+                >
               }
             </div>
           }

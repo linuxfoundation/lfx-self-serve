@@ -334,6 +334,27 @@ describe('PublicEventPageComponent', () => {
       expect(find('public-event-register-bar')?.textContent).not.toContain('Free');
     });
 
+    it('holds Register while the signed-in reads are out', async () => {
+      await setup({ signedIn: true, viewer: { ticket: null, offer: null, pending: true } });
+
+      for (const testId of ['public-event-register', 'public-event-register-bar']) {
+        expect(find(testId)?.querySelector('a')?.getAttribute('href'), testId).toBeNull();
+      }
+    });
+
+    it('leaves the support launcher alone when there is no Register bar', async () => {
+      await setup({ signedIn: true, impersonating: true });
+
+      expect(TestBed.inject(OverlayStateService).stickyBarVisible()).toBe(false);
+    });
+
+    it('opens the pass drawer by event ID when that is what found the pass', async () => {
+      await setup({ signedIn: true, viewer: { ticket: { ...ticket, passByEventId: true }, offer: null } });
+      find('public-event-ticket-wallet')!.querySelector('button')!.click();
+
+      expect(openDrawer.mock.calls[0][1].data).toEqual({ slug: null, eventId: 'test-summit', eventName: 'Test Summit' });
+    });
+
     it('makes none of the reads on the server render', async () => {
       await setup({ signedIn: true, server: {}, viewer: { ticket, offer } });
 
