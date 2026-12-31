@@ -37,7 +37,7 @@ import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
-import { debounceTime, filter, map, merge, Observable, Subject } from 'rxjs';
+import { debounceTime, filter, map, merge, Observable, Subject, tap } from 'rxjs';
 
 @Component({
   selector: 'lfx-org-audit-log-toolbar',
@@ -48,6 +48,7 @@ import { debounceTime, filter, map, merge, Observable, Subject } from 'rxjs';
 export class OrgAuditLogToolbarComponent {
   private readonly changes$ = new Subject<OrgAuditLogFilterPatch>();
   private readonly searchInput = viewChild.required(UiSearchInputComponent);
+  private lastSentSearch: string | null = null;
 
   public readonly query = input.required<OrgAuditLogQuery>();
   public readonly today = input.required<Date>();
@@ -57,7 +58,7 @@ export class OrgAuditLogToolbarComponent {
   private readonly dateWindowKey: Signal<string> = computed(() => `${this.query().from}|${this.query().to}`);
   protected readonly searchText = linkedSignal<string, string>({
     source: this.appliedSearch,
-    computation: (applied, previous) => (previous !== undefined && previous.value.trim() === applied ? previous.value : applied),
+    computation: (applied, previous) => this.followAppliedSearch(applied, previous?.value),
   });
   private readonly customWindow = linkedSignal<string, string | null>({
     source: this.dateWindowKey,
@@ -108,11 +109,11 @@ export class OrgAuditLogToolbarComponent {
   }
 
   protected onFromDate(date: Date | null): void {
-    if (date) this.pickWindow(orgAuditLogDateToDay(date), this.query().to);
+    if (date) this.pickWindow(orgAuditLogDateToDay(date), this.shownWindow()[1]);
   }
 
   protected onToDate(date: Date | null): void {
-    if (date) this.pickWindow(this.query().from, orgAuditLogDateToDay(date));
+    if (date) this.pickWindow(this.shownWindow()[0], orgAuditLogDateToDay(date));
   }
 
   protected onPerformedBy(value: string | null): void {
@@ -133,6 +134,7 @@ export class OrgAuditLogToolbarComponent {
 
   /** Drops what only the toolbar holds, typed text not yet in the URL and a Custom choice, for a reset the page writes itself. */
   public resetLocalState(): void {
+    this.lastSentSearch = null;
     this.customWindow.set(null);
     this.searchText.set('');
   }
@@ -148,11 +150,22 @@ export class OrgAuditLogToolbarComponent {
     this.changes$.next(orgAuditLogDateWindowParams({ from, to }, this.today()));
   }
 
+  private shownWindow(): string[] {
+    return (this.customWindow() ?? this.dateWindowKey()).split('|');
+  }
+
+  private followAppliedSearch(applied: string, draft: string | undefined): string {
+    const ownEcho = applied === this.lastSentSearch;
+    this.lastSentSearch = null;
+    return draft !== undefined && (ownEcho || draft.trim() === applied) ? draft : applied;
+  }
+
   private initSearchChanges(): Observable<OrgAuditLogFilterPatch> {
     return toObservable(this.searchText).pipe(
       debounceTime(ORG_AUDIT_LOG_SEARCH_DEBOUNCE_MS),
       map((text) => text.trim()),
       filter((text) => text !== this.query().search),
+      tap((text) => (this.lastSentSearch = text)),
       map((text): OrgAuditLogFilterPatch => ({ [ORG_AUDIT_LOG_QUERY_PARAMS.search]: text || null }))
     );
   }

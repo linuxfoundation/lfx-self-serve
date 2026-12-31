@@ -143,8 +143,9 @@ describe('OrgAuditLogToolbarComponent', () => {
     (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 3));
     expect(host.changes.at(-1)).toEqual({ from: '2026-12-03', to: '2026-12-15' });
 
+    await setQuery({ from: '2026-12-03', to: '2026-12-15' });
     (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 29));
-    expect(host.changes.at(-1)).toEqual({ from: '2026-12-01', to: '2026-12-29' });
+    expect(host.changes.at(-1)).toEqual({ from: '2026-12-03', to: '2026-12-29' });
   });
 
   it('writes Performed by, and drops it for Anyone', async () => {
@@ -254,6 +255,19 @@ describe('OrgAuditLogToolbarComponent', () => {
         lastChange: { search: 'board' },
       },
       {
+        name: 'keeps text typed while its own search is on its way to the URL',
+        run: async () => {
+          await type('board');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board' }));
+          await type('board vote');
+          await setQuery({ search: 'board' });
+          expect(searchField().value).toBe('board vote');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board vote' }));
+        },
+        field: 'board vote',
+        lastChange: { search: 'board vote' },
+      },
+      {
         name: 'ends on the latest text when an earlier search lands after a later one went out',
         run: async () => {
           await type('alpha');
@@ -352,6 +366,18 @@ describe('OrgAuditLogToolbarComponent', () => {
         },
         range: 'Past 30 days',
         pickers: false,
+      },
+      {
+        name: 'picking the second end before the first reaches the URL keeps both',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 3));
+          (host.toolbar() as unknown as { onToDate(date: Date): void }).onToDate(new Date(2026, 11, 20));
+          expect(host.changes.at(-1)).toEqual({ from: '2026-12-03', to: '2026-12-20' });
+          await settle();
+        },
+        range: 'Custom',
+        pickers: true,
       },
       {
         name: 'Custom stays chosen when a picked window matches a preset',
