@@ -138,6 +138,7 @@ import {
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaPixelsResult,
+  MetaSpendingLimitResult,
   MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
@@ -990,6 +991,14 @@ export class CampaignService {
    */
   public getMetaPixels(projectSlug: string): Observable<MetaPixelsResult> {
     return this.http.get<MetaPixelsResult>('/api/campaigns/meta/pixels', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The spending limit of the Meta ad account a create for this project uses, for Monitor's Meta panel (#7967). A coded
+   * 403 without `global_marketing_ops` on the project, and a 503 when Meta's answer is not usable.
+   */
+  public getMetaSpendingLimit(projectSlug: string): Observable<MetaSpendingLimitResult> {
+    return this.http.get<MetaSpendingLimitResult>('/api/campaigns/meta/spending-limit', { params: { project: projectSlug } });
   }
 
   /**

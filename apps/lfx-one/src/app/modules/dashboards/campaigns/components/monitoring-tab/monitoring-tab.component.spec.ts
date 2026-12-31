@@ -1038,6 +1038,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
+      getMetaSpendingLimit: vi.fn().mockReturnValue(of({ accountId: 'act_1', currency: 'USD', amountSpent: 12, limit: null })),
       getMicrosoftMonitorData: vi.fn().mockReturnValue(of(reportBacked())),
       getTwitterMonitorData: vi.fn().mockReturnValue(of(reportBacked())),
       getHubSpotMonitorData: vi.fn().mockReturnValue(of(hubspot())),
@@ -1676,6 +1677,15 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-campaign-row-0')).toContain('250.00');
       expect(text('meta-campaign-row-0')).not.toContain('$');
       expect(text('meta-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
+    });
+
+    it("reads the project's Meta spending limit when the panel opens (#7967)", async () => {
+      await setup(allConnected);
+      expect(service['getMetaSpendingLimit']).not.toHaveBeenCalled();
+      select('meta');
+
+      expect(service['getMetaSpendingLimit']).toHaveBeenCalledExactlyOnceWith('cncf');
+      expect(text('meta-spending-limit')).toContain('has no spending limit');
     });
 
     it("prints a connection's amounts in the currency campaign-service names, and drops the note", async () => {
@@ -3100,6 +3110,7 @@ describe('MonitoringTabComponent — shared-account restriction', () => {
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
+      getMetaSpendingLimit: vi.fn().mockReturnValue(of({ accountId: 'act_1', currency: 'USD', amountSpent: 12, limit: null })),
       getMicrosoftMonitorData: vi.fn().mockReturnValue(of(null)),
       getTwitterMonitorData: vi.fn().mockReturnValue(of(null)),
       getHubSpotMonitorData: vi.fn().mockReturnValue(of(null)),

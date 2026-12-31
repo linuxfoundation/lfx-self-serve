@@ -120,11 +120,12 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { AudienceDemographicsComponent } from '../audience-demographics/audience-demographics.component';
 import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-dialog.component';
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
+import { MetaSpendingLimitComponent } from '../meta-spending-limit/meta-spending-limit.component';
 import { PaidAudienceInsightsComponent } from '../paid-audience-insights/paid-audience-insights.component';
 
 @Component({
   selector: 'lfx-monitoring-tab',
-  imports: [AudienceDemographicsComponent, ButtonComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
+  imports: [AudienceDemographicsComponent, ButtonComponent, MetaSpendingLimitComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
   templateUrl: './monitoring-tab.component.html',
   styleUrl: './monitoring-tab.component.scss',
 })

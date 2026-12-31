@@ -292,6 +292,9 @@ router.get('/reddit/accounts', (req, res) => campaignController.getRedditAccount
 router.get('/reddit/monitor', (req, res, next) => campaignController.getRedditMonitor(req, res, next));
 router.get('/meta/accounts', (req, res) => campaignController.getMetaAccounts(req, res));
 router.get('/meta/monitor', (req, res, next) => campaignController.getMetaMonitor(req, res, next));
+// The Meta ad account's spending limit (#7967). Its figures cover every foundation on the shared account, so the controller
+// also requires `global_marketing_ops` on the project. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+router.get('/meta/spending-limit', (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 // campaign-service account discovery for the project's Google Ads connection, behind
 // LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off. Root-only: a project with no connection
 // of its own is answered from the LF system credential, so the list can name every account the LF reaches.

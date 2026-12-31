@@ -620,6 +620,10 @@
         </div>
       </div>
 
+      @if (monitorViaCampaignService()) {
+        <lfx-meta-spending-limit [projectSlug]="activeFoundationSlug()" />
+      }
+
       @if (panelNotices().meta; as notice) {
         <ng-container [ngTemplateOutlet]="monitorNotice" [ngTemplateOutletContext]="{ $implicit: notice, panel: 'meta' }" />
       } @else if (metaLoading() && !metaData()) {
