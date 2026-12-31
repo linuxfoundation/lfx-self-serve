@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
-import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, signal, Signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { UiOption, UiOptionLabelParts } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
@@ -17,12 +18,13 @@ import { UiOptionHost } from './option-host';
  * name comes from it.
  *
  * A `disabled` option cannot be picked. In an `lfx-ui-multi-select`, `disabledReason` keeps the disabled row's checkbox in the arrow-key order,
- * announced as unavailable, and shows the reason in a tooltip on hover anywhere on the row and on keyboard focus, such as "Coming soon". The single-value lists move a
+ * announced as unavailable, and shows the reason in a tooltip on the row on hover and keyboard focus, read as the checkbox's description, such as "Coming soon". The single-value lists move a
  * highlight past disabled rows rather than focus, so they do not show it.
  */
 @Component({
   selector: 'lfx-ui-option',
-  imports: [UiButtonComponent, UiCheckboxComponent, UiTooltipDirective],
+  imports: [UiButtonComponent, UiCheckboxComponent],
+  hostDirectives: [{ directive: UiTooltipDirective, inputs: ['lfxUiTooltip: disabledReason'] }],
   templateUrl: './option.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -46,8 +48,6 @@ export class UiOptionComponent {
   public readonly label = input.required<string>();
   /** The option stays visible but cannot be picked, and the keyboard skips it. */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
-  /** Why a disabled option cannot be picked, for a multi-value list. Applies only while `disabled` is set. */
-  public readonly disabledReason = input<string>('');
   /** Font Awesome class string for a leading icon, e.g. `fa-light fa-globe`. A picked option's icon also replaces the select's `prefixIcon`. */
   public readonly icon = input<string>('');
 
@@ -59,11 +59,20 @@ export class UiOptionComponent {
   protected readonly isActive: Signal<boolean> = computed(() => this.host.isActive(this.item));
   protected readonly isVisible: Signal<boolean> = computed(() => this.host.isVisible?.(this.item) ?? true);
   protected readonly isLocked: Signal<boolean> = computed(() => this.host.isLocked?.(this.item) ?? false);
-  protected readonly boxFocused = signal(false);
+  private readonly tooltip = inject(UiTooltipDirective, { self: true });
+  /** Why a disabled option cannot be picked, for a multi-value list (the `disabledReason` input). Applies only while `disabled` is set. */
+  protected readonly disabledReason: Signal<string> = this.tooltip.text;
   protected readonly isExplained: Signal<boolean> = computed(() => !!this.host.multiple && this.disabled() && this.disabledReason().trim() !== '');
   /** The plain label split around the part the list emphasises (the typed text of a combobox). */
   protected readonly labelParts: Signal<UiOptionLabelParts> = this.initLabelParts();
   protected readonly hostClasses: Signal<string> = this.initHostClasses();
+
+  public constructor() {
+    this.tooltip.hostDisabled.set(true);
+    toObservable(this.isExplained)
+      .pipe(takeUntilDestroyed())
+      .subscribe((explained) => this.tooltip.hostDisabled.set(!explained));
+  }
 
   protected pick(): void {
     this.host.pick(this.item);
@@ -124,8 +133,7 @@ export class UiOptionComponent {
         : '';
       // A row the list filters out is removed from the layout and from the accessibility tree.
       const visibility = this.isVisible() ? '' : ' hidden';
-      const explained = this.isExplained() ? ' relative' : '';
-      return `group flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 text-ui-neutral-900 aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 data-[highlighted]:bg-ui-neutral-alpha-50 forced-colors:data-[highlighted]:outline forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:outline-[color:Highlight]${multi}${visibility}${explained}`;
+      return `group flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 text-ui-neutral-900 aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 data-[highlighted]:bg-ui-neutral-alpha-50 forced-colors:data-[highlighted]:outline forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:outline-[color:Highlight]${multi}${visibility}`;
     });
   }
 }

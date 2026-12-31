@@ -172,6 +172,16 @@ describe('UiCheckboxComponent', () => {
       expect(focused.getAttribute('aria-disabled')).toBeNull();
     });
 
+    it('keeps the reason as its description without a tooltip of its own when reasonTooltip is false', async () => {
+      fixture.componentRef.setInput('reasonTooltip', false);
+      await fixture.whenStable();
+
+      const ids = (inputOf().getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+      expect(ids).toHaveLength(1);
+      expect(document.getElementById(ids[0])?.textContent?.trim()).toBe('Coming soon');
+      expect(document.getElementById(ids[0])?.hidden).toBe(true);
+    });
+
     it('ignores the reason while the checkbox is enabled', async () => {
       fixture.componentRef.setInput('disabled', false);
       await fixture.whenStable();

@@ -228,37 +228,57 @@ describe('UiMultiSelectComponent', () => {
       expect(document.activeElement).toBe(box(1));
     });
 
-    it('shows the reason while the pointer is anywhere on the row, without the native title', async () => {
-      const pointer = (target: Element, type: string): void => {
-        target.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse' }));
+    describe('one reason tooltip, on the row', () => {
+      const tooltips = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-tooltip"]'));
+      const hover = (target: Element): void => {
+        target.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'mouse' }));
       };
-      const tooltipText = (): string | null | undefined => document.querySelector('[data-testid="ui-tooltip"]')?.textContent?.trim();
-      await open();
-      const area = rows()[3].querySelector('[data-testid="ui-option-reason-area"]') as HTMLElement;
+      const settleTooltip = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 400));
 
-      expect(rows()[1].querySelector('[data-testid="ui-option-reason-area"]')).toBeNull();
-      expect(rows()[3].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBeNull();
-      expect(rows()[1].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBe('Production');
+      beforeEach(async () => {
+        await open();
+      });
 
-      pointer(area, 'pointerenter');
-      await vi.waitFor(() => expect(tooltipText()).toBe('Coming soon'));
+      it('keyboard focus on the checkbox shows exactly one, and hovering the row then adds none', async () => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        box(3).focus();
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
 
-      pointer(area, 'pointerleave');
-      await vi.waitFor(() => expect(tooltipText()).toBeUndefined());
-    });
+        hover(rows()[3]);
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(1);
+      });
 
-    it('leaves the reason to the focused checkbox while the pointer is on the row', async () => {
-      await open();
-      const area = rows()[3].querySelector('[data-testid="ui-option-reason-area"]') as HTMLElement;
-      box(3).focus();
-      box(3).dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      await fixture.whenStable();
+      it('hovering anywhere on the row shows exactly one', async () => {
+        hover(rows()[3]);
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
+        hover(box(3));
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(1);
+      });
 
-      area.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'mouse' }));
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      it('still shows after the checkbox was clicked, when the row is hovered', async () => {
+        box(3).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        box(3).focus();
+        box(3).click();
+        hover(rows()[3]);
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
+      });
 
-      expect(document.querySelector('[data-testid="ui-tooltip"]')).toBeNull();
-      expect(descriptionOf(box(3))).toBe('Coming soon');
+      it('reads the reason as the focused checkbox description, and drops the row native title', () => {
+        box(3).focus();
+        expect(descriptionOf(box(3))).toBe('Coming soon');
+        expect(rows()[3].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBeNull();
+        expect(rows()[1].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBe('Production');
+      });
+
+      it('gives ordinary rows no tooltip and no description', async () => {
+        hover(rows()[1]);
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(0);
+        expect(rows()[1].getAttribute('aria-describedby')).toBeNull();
+        expect(box(1).getAttribute('aria-describedby')).toBeNull();
+      });
     });
 
     it('describes the row only while it is disabled', async () => {

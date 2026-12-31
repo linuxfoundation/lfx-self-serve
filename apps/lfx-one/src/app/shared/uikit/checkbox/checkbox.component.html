@@ -10,7 +10,8 @@
       [indeterminate]="indeterminate()"
       [disabled]="isDisabled() && !isExplained()"
       [attr.aria-disabled]="isExplained() ? 'true' : null"
-      [lfxUiTooltip]="isExplained() ? disabledReason() : ''"
+      [lfxUiTooltip]="isExplained() && reasonTooltip() ? disabledReason() : ''"
+      [attr.aria-describedby]="isExplained() && !reasonTooltip() ? reasonId : null"
       [attr.name]="name() || null"
       [attr.aria-label]="label() ? null : ariaLabel() || null"
       (click)="onClick($event)"
@@ -32,3 +33,6 @@
     <span data-testid="ui-checkbox-text">{{ label() }}</span>
   }
 </label>
+@if (isExplained() && !reasonTooltip()) {
+  <span [id]="reasonId" hidden data-testid="ui-checkbox-reason">{{ disabledReason() }}</span>
+}
