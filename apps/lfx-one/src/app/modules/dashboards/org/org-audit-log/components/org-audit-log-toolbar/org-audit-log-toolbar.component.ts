@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, linkedSignal, Signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, Signal, signal, viewChild } from '@angular/core';
 import { outputFromObservable, toObservable } from '@angular/core/rxjs-interop';
 import {
   ORG_AUDIT_LOG_ALL_TYPES_LABEL,
@@ -37,7 +37,7 @@ import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
-import { debounceTime, distinctUntilChanged, filter, map, merge, Observable, Subject } from 'rxjs';
+import { debounceTime, filter, map, merge, Observable, Subject, tap } from 'rxjs';
 
 @Component({
   selector: 'lfx-org-audit-log-toolbar',
@@ -47,13 +47,19 @@ import { debounceTime, distinctUntilChanged, filter, map, merge, Observable, Sub
 })
 export class OrgAuditLogToolbarComponent {
   private readonly changes$ = new Subject<OrgAuditLogFilterPatch>();
+  private readonly searchInput = viewChild.required(UiSearchInputComponent);
+  private emittedSearch: string | null = null;
 
   public readonly query = input.required<OrgAuditLogQuery>();
   public readonly today = input.required<Date>();
   public readonly filtersActive = input<boolean>(false);
 
-  protected readonly searchText = linkedSignal(() => this.query().search);
-  protected readonly customPicked = linkedSignal({ source: () => `${this.query().from}|${this.query().to}`, computation: () => false });
+  private readonly appliedSearch: Signal<string> = computed(() => this.query().search);
+  protected readonly searchText = linkedSignal<string, string>({
+    source: this.appliedSearch,
+    computation: (applied, previous) => (previous !== undefined && applied === this.emittedSearch ? previous.value : applied),
+  });
+  protected readonly customPicked = signal(false);
 
   protected readonly searchMaxLength = ORG_AUDIT_LOG_SEARCH_MAX_LENGTH;
   protected readonly comingSoonReason = ORG_AUDIT_LOG_COMING_SOON_REASON;
@@ -100,11 +106,13 @@ export class OrgAuditLogToolbarComponent {
 
   protected onFromDate(date: Date | null): void {
     if (!date) return;
+    this.customPicked.set(true);
     this.changes$.next(orgAuditLogDateWindowParams({ from: orgAuditLogDateToDay(date), to: this.query().to }, this.today()));
   }
 
   protected onToDate(date: Date | null): void {
     if (!date) return;
+    this.customPicked.set(true);
     this.changes$.next(orgAuditLogDateWindowParams({ from: this.query().from, to: orgAuditLogDateToDay(date) }, this.today()));
   }
 
@@ -121,19 +129,23 @@ export class OrgAuditLogToolbarComponent {
 
   protected removeHighImpact(): void {
     this.changes$.next({ [ORG_AUDIT_LOG_QUERY_PARAMS.highImpact]: null });
+    this.searchInput().focus();
   }
 
   protected clearFilters(): void {
     this.customPicked.set(false);
+    this.emittedSearch = null;
+    this.searchText.set('');
     this.changes$.next(orgAuditLogClearedFilterParams());
+    this.searchInput().focus();
   }
 
   private initSearchChanges(): Observable<OrgAuditLogFilterPatch> {
     return toObservable(this.searchText).pipe(
       debounceTime(ORG_AUDIT_LOG_SEARCH_DEBOUNCE_MS),
       map((text) => text.trim()),
-      distinctUntilChanged(),
       filter((text) => text !== this.query().search),
+      tap((text) => (this.emittedSearch = text)),
       map((text): OrgAuditLogFilterPatch => ({ [ORG_AUDIT_LOG_QUERY_PARAMS.search]: text || null }))
     );
   }

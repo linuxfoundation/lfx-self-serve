@@ -35,6 +35,12 @@ describe('OrgAuditLogToolbarComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   };
+  const searchField = (): HTMLInputElement => byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement;
+  const type = async (text: string): Promise<void> => {
+    searchField().value = text;
+    searchField().dispatchEvent(new Event('input'));
+    await settle();
+  };
   const setQuery = async (patch: Partial<OrgAuditLogQuery>): Promise<void> => {
     host.query.update((query) => ({ ...query, ...patch }));
     await settle();
@@ -207,9 +213,11 @@ describe('OrgAuditLogToolbarComponent', () => {
     const remove = chip?.querySelector<HTMLButtonElement>('[data-testid="ui-chip-dismiss"]');
     expect(remove?.getAttribute('aria-label')).toBe('Remove High impact');
 
+    remove?.focus();
     remove?.click();
     await settle();
     expect(host.changes.at(-1)).toEqual({ highImpact: null });
+    expect(document.activeElement).toBe(searchField());
   });
 
   it('shows Clear filters only while a filter is on, and drops every filter', async () => {
@@ -219,5 +227,56 @@ describe('OrgAuditLogToolbarComponent', () => {
     byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
     await settle();
     expect(host.changes.at(-1)).toEqual({ from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+    expect(document.activeElement).toBe(searchField());
+  });
+
+  it('keeps what is typed when its own search lands in the URL, and when another filter changes', async () => {
+    await type('Ada ');
+    await vi.waitFor(() => expect(host.changes).toEqual([{ search: 'Ada' }]));
+
+    await type('Ada Lov');
+    await setQuery({ search: 'Ada' });
+    expect(searchField().value).toBe('Ada Lov');
+
+    await setQuery({ performedBy: 'lf_staff' });
+    expect(searchField().value).toBe('Ada Lov');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'Ada Lov' }));
+  });
+
+  it('drops a pending search on Clear filters', async () => {
+    host.filtersActive.set(true);
+    await settle();
+    await type('board');
+
+    byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
+    await settle();
+    expect(searchField().value).toBe('');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(host.changes).toEqual([{ from: null, to: null, performedBy: null, types: null, highImpact: null, search: null }]);
+  });
+
+  it('applies the same search again after Clear filters', async () => {
+    await type('board');
+    await vi.waitFor(() => expect(host.changes).toEqual([{ search: 'board' }]));
+    await setQuery({ search: 'board' });
+    host.filtersActive.set(true);
+    await settle();
+
+    byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
+    await setQuery({ search: '' });
+    await type('board');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board' }));
+  });
+
+  it('keeps the Custom pickers when another filter changes or a picked date matches a preset', async () => {
+    await pick('org-audit-log-toolbar-date-range', 'Custom');
+    await setQuery({ performedBy: 'lf_staff' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
+    expect(byTestId('org-audit-log-toolbar-custom-range')).not.toBeNull();
+
+    (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 22));
+    await setQuery({ from: '2026-12-22', to: '2026-12-29' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
+    expect(byTestId('org-audit-log-toolbar-custom-range')).not.toBeNull();
   });
 });
