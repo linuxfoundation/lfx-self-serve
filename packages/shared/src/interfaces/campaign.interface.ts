@@ -14100,7 +14100,7 @@ export interface CampaignServiceCampaignMetrics {
    */
   /** Unique users who saw the ad over the window (REACH). */
   reach?: number;
-  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it; on Meta, Meta's own estimate. */
   frequency?: number;
   /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
   engaged_clicks?: number;

@@ -37,7 +37,7 @@ describe('metaLiveCounterExtras', () => {
   });
 
   it('shows a measured 0 leads with no cost per lead, and no value that is not a measurement', () => {
-    const metrics = { ...base, leads: 0, reach: -1, frequency: Number.NaN, landing_page_views: null as unknown as number };
+    const metrics = { ...base, leads: 0, reach: -1, frequency: Number.NaN, landing_page_views: Number.POSITIVE_INFINITY };
     expect(metaLiveCounterExtras(metrics, 'meta-ads')).toEqual([{ key: 'leads', label: 'Leads', value: '0' }]);
   });
 

@@ -38,7 +38,7 @@ export function liveCounterTwoDecimals(value: number): string {
  * measurement. It is in the same unnamed ad account currency as the cost counter. Frequency is Reddit's
  * own figure, to two decimals, never derived here from impressions and reach. Counts are whole numbers.
  *
- * Every other platform gets an empty list, so its counters look exactly as before.
+ * Every other platform gets an empty list; Meta's counters come from `metaLiveCounterExtras`.
  */
 export function redditLiveCounterExtras(metrics: CampaignServiceCampaignMetrics, platform: string): CampaignLiveCounterExtra[] {
   if (platform !== 'reddit-ads') {
