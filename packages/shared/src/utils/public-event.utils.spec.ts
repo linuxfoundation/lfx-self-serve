@@ -87,6 +87,12 @@ describe('public event company code', () => {
     expect(findPublicEventCode([code({ registerPath: 'https://example.com/events/test-summit/register?code=HELD' })], event)).toBeNull();
   });
 
+  it('finds a code shared under the canonical slug when another one was visited', () => {
+    const shared = code({ registerPath: '/events/test-summit-europe/register?code=HELD' });
+    expect(findPublicEventCode([shared], { ...event, preferred_slug: 'test-summit-europe' })?.companyName).toBe('Example Co');
+    expect(findPublicEventCode([shared], event)).toBeNull();
+  });
+
   it('finds none without a price, for a free event, or for an event registered on Cvent', () => {
     expect(findPublicEventCode([code()], { slug: 'test-summit', name: 'Test Summit' })).toBeNull();
     expect(findPublicEventCode([code()], { ...event, price_from: 0 })).toBeNull();

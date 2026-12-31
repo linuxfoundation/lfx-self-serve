@@ -47,8 +47,9 @@ export function formatPublicEventPrice(event: Pick<PublicEvent, 'price_from' | '
  */
 export function findPublicEventCode(codes: MyCompanyCode[], event: PublicEvent): MyCompanyCode | null {
   if (event.registration_url || !event.price_from || event.price_from < 0) return null;
-  const path = `/events/${encodeURIComponent(event.slug)}/register?`;
-  return codes.find(({ registerPath }) => registerPath.startsWith(path)) ?? null;
+  // A code is filed under the slug it was shared with, which may be the page's canonical one rather than the one visited.
+  const paths = [event.slug, event.preferred_slug].filter(Boolean).map((slug) => `/events/${encodeURIComponent(slug as string)}/register?`);
+  return codes.find(({ registerPath }) => paths.some((path) => registerPath.startsWith(path))) ?? null;
 }
 
 /** The ticket behind the page's "From" price: the cheapest paid one. */
