@@ -27,7 +27,7 @@
   lfx-marketing-os-artifact-list section > div,
   lfx-marketing-os-artifacts article,
   lfx-marketing-os-files li:has(> lfx-marketing-os-file-row),
-  lfx-marketing-os-approvals :is(lfx-marketing-os-approval-card, article),
+  lfx-marketing-os-approvals .inbox-panels,
   lfx-marketing-os-spaces :is(article, .day > section, .day > aside, lfx-marketing-os-spaces-header > div > section),
   lfx-marketing-os-campaign-setup fieldset,
   lfx-marketing-os-campaign-workspace [role='tabpanel'] > :first-child,
@@ -51,8 +51,7 @@
   }
 
   :is(lfx-marketing-os-artifacts, lfx-marketing-os-files, lfx-marketing-os-brand-studio, lfx-marketing-os-plans) p[role='status']:not(:empty),
-  lfx-marketing-os-chat-reply button:has(.fa-check),
-  lfx-marketing-os-campaign-workspace [role='tabpanel'] > p {
+  lfx-marketing-os-chat-reply button:has(.fa-check) {
     animation: mos-confirm calc(2 * var(--ui-duration-slow)) var(--ui-ease-standard);
   }
 
