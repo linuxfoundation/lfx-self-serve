@@ -29,6 +29,7 @@ vi.mock('../services/microservice-proxy.service', () => ({
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => impersonating.value }));
 
 import type { BaseApiError } from '../errors';
+import { marketingOsReadRateLimiter, marketingOsWriteRateLimiter } from '../middleware/rate-limit.middleware';
 import router from '../routes/marketing-os.route';
 
 const uid = '11111111-2222-4333-8444-555555555555';
@@ -57,7 +58,10 @@ describe('/api/marketing-os', () => {
 
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Each test uses the same loopback client. Keep the real limits independent between tests.
+    await marketingOsWriteRateLimiter.resetKey('127.0.0.1');
+    await marketingOsReadRateLimiter.resetKey('127.0.0.1');
     isFlagEnabled.mockReset().mockResolvedValue(true);
     proxyRawRequest.mockReset().mockImplementation(async () => answer());
     impersonating.value = false;
@@ -293,6 +297,38 @@ describe('/api/marketing-os', () => {
     expect(proxyRawRequest).not.toHaveBeenCalled();
   });
 
+  describe('campaign playbooks', () => {
+    it('scopes each call to the active account and accepts no project or owner from the form', async () => {
+      const input = { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'Summit' }, sourceExtract: null };
+      const url = 'https://example.org/forum';
+      proxyRawRequest.mockResolvedValueOnce(answer({ id: approvalId }, { status: 201 }));
+      const created = await post('/playbooks/runs', { ...input, owner: 'other', projectUid: 'other' });
+      expect(created.status).toBe(201);
+      expect(sentBody()).toEqual(input);
+      expect(created.headers.get('MOS-Account')).toBe('grant');
+      await get('/playbooks/runs/' + approvalId);
+      await get('/playbooks/overview');
+      await post('/playbooks/ingest-url', { url, owner: 'other' });
+      expect(proxyRawRequest.mock.calls.map(([, , path, options]) => [path, options.method, options.headers['MOS-Account']])).toEqual(
+        [
+          ['runs', 'POST'],
+          ['runs/' + approvalId, 'GET'],
+          ['overview', 'GET'],
+          ['ingest-url', 'POST'],
+        ].map(([suffix, method]) => [`/projects/${uid}/marketing-os/api/journeys/playbooks/${suffix}`, method, 'grant'])
+      );
+      expect(JSON.parse(proxyRawRequest.mock.calls[3][3].body)).toEqual({ url });
+    });
+
+    it('rejects missing access, invalid addresses, oversized inputs and malformed run ids before proxying', async () => {
+      expect((await raw('GET', '/playbooks/overview', { 'X-MOS-Request': '1', 'Sec-Fetch-Site': 'same-origin' })).status).toBe(403);
+      expect((await get('/playbooks/runs/not-a-uuid')).status).toBe(400);
+      expect((await post('/playbooks/ingest-url', { url: 'bad' })).status).toBe(400);
+      expect((await post('/playbooks/runs', { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'x'.repeat(4001) } })).status).toBe(400);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+    });
+  });
+
   describe('administrator model settings', () => {
     const path = '/model-settings';
     const choice = { provider: 'openrouter', model: 'google/example', keyReference: 'OPENROUTER_API_KEY' };
@@ -409,6 +445,7 @@ describe('/api/marketing-os', () => {
       ],
       forwardedProps: { outsideShown: 'yes', filesOutside: { message: true } },
     });
+    expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(await response.text()).toBe('data: {"type":"RUN_FINISHED"}\n\n');
     expect(sentBody()).toEqual({

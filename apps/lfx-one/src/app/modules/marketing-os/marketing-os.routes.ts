@@ -32,12 +32,27 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       // The Brand Book's address before it moved under Spaces. Saved links keep working.
       { path: 'brand-book', pathMatch: 'full', redirectTo: 'spaces/brand-manager' },
+      { path: 'spaces/agntcon-event', pathMatch: 'full', redirectTo: 'spaces/playbooks' },
       {
-        path: 'spaces/agntcon-event',
+        path: 'spaces/playbooks/start/:slug',
         loadComponent: () =>
-          import('./components/marketing-os-space-preview/marketing-os-space-preview.component').then((m) => m.MarketingOsSpacePreviewComponent),
+          import('./components/marketing-os-campaign-setup/marketing-os-campaign-setup.component').then((m) => m.MarketingOsCampaignSetupComponent),
       },
-      { path: 'spaces', pathMatch: 'full', redirectTo: 'spaces/brand-manager' },
+      {
+        path: 'spaces/campaigns/:runId',
+        loadComponent: () =>
+          import('./components/marketing-os-campaign-workspace/marketing-os-campaign-workspace.component').then((m) => m.MarketingOsCampaignWorkspaceComponent),
+      },
+      {
+        path: 'spaces/playbooks',
+        data: { playbooks: true },
+        loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
+      },
+      {
+        path: 'spaces',
+        pathMatch: 'full',
+        loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
+      },
       {
         path: 'admin/model-settings',
         loadComponent: () =>

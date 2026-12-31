@@ -7,7 +7,7 @@ import type { UiBadgeTone } from './uikit.interface';
 export type MarketingOsRole = 'admin' | 'marketing_admin' | 'website_manager' | 'viewer';
 
 /** Pages of the native Marketing OS; also each page's address below the section's own. */
-export type MarketingOsPage = 'chat' | 'approvals' | 'spaces/brand-manager' | 'spaces/agntcon-event' | 'files' | 'admin/model-settings';
+export type MarketingOsPage = 'chat' | 'approvals' | 'spaces' | 'spaces/playbooks' | 'spaces/brand-manager' | 'files' | 'admin/model-settings';
 
 /** One page in the Marketing OS section of the sidebar. */
 export interface MarketingOsNavPage {
@@ -25,15 +25,9 @@ export interface MarketingOsNavGroup {
   pages: readonly MarketingOsNavPage[];
 }
 
-/** One step of the sample playbook on the Spaces preview. */
-export interface MarketingOsPlaybookStep {
-  timing: string;
-  title: string;
-  description: string;
-}
-
 /** Parts of Marketing OS turned on for a project. The service may send more names than are listed here. */
 export interface MarketingOsSessionFeatures {
+  playbooks?: boolean;
   modelSettings?: boolean;
   approvals?: boolean;
   brand?: boolean;

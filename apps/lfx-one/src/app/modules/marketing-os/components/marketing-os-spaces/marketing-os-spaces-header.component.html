@@ -1,0 +1,46 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  class="mx-auto w-full max-w-[1120px] px-[12px] pb-[48px] font-inter text-[15px] leading-normal text-ui-neutral-900 [overflow-wrap:anywhere] @[320px]:px-[24px]">
+  <header class="mb-[24px] flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 py-[16px]">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[4px]">
+      <strong class="text-[17px]">Spaces</strong>
+      @if (session()?.foundation?.name; as name) {
+        <span class="copy-13 text-ui-neutral-600">{{ name }}</span>
+      }
+    </div>
+    <nav aria-label="Spaces" class="flex min-w-0 flex-wrap items-center gap-[12px]">
+      <a
+        [routerLink]="spaces"
+        queryParamsHandling="merge"
+        [attr.aria-current]="playbooks() ? null : 'page'"
+        class="inline-flex h-ui-small items-center rounded-ui-full px-[10px] font-medium hover:bg-ui-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-600 aria-[current=page]:bg-ui-neutral-100"
+        data-testid="marketing-os-spaces-day"
+        >My Day</a
+      >
+      <a
+        [routerLink]="spaces + '/playbooks'"
+        queryParamsHandling="merge"
+        [attr.aria-current]="playbooks() ? 'page' : null"
+        class="inline-flex h-ui-small items-center rounded-ui-full px-[10px] font-medium hover:bg-ui-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-600 aria-[current=page]:bg-ui-neutral-100"
+        data-testid="marketing-os-spaces-playbooks"
+        >Playbooks</a
+      >
+      <lfx-ui-button
+        variant="secondary"
+        [link]="spaces + '/playbooks/start/event-launch-campaign'"
+        linkQueryParamsHandling="merge"
+        data-testid="marketing-os-spaces-start"
+        >Run playbook</lfx-ui-button
+      >
+      <lfx-ui-button variant="secondary" [link]="root + 'chat'" linkQueryParamsHandling="merge" data-testid="marketing-os-spaces-chat"
+        >Ask CMO Agent</lfx-ui-button
+      >
+    </nav>
+  </header>
+  <ng-content />
+  <footer class="copy-13 mt-[24px] border-t border-ui-neutral-200 pt-[16px] text-ui-neutral-600">
+    Marketing Initiatives · Planned dates and registration tracking only. No invitations are automatically scheduled or sent.
+  </footer>
+</div>

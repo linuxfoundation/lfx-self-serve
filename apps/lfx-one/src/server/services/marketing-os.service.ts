@@ -16,6 +16,9 @@ import {
   MARKETING_OS_WRITE_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import type {
+  MarketingOsCampaignRun,
+  MarketingOsPlaybookOverview,
+  MarketingOsPlaybookSource,
   MarketingOsApproval,
   MarketingOsApprovalDecisionRequest,
   MarketingOsApprovalDecisionResponse,
@@ -129,6 +132,22 @@ export class MarketingOsService {
   }
 
   // ── Chat ────────────────────────────────────────────────────────────────────
+
+  public getPlaybookOverview(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsPlaybookOverview>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/overview', method: 'GET' });
+  }
+
+  public getPlaybookRun(req: Request, projectUid: string, runId: string): Promise<MarketingOsJsonResult<MarketingOsCampaignRun>> {
+    return this.json(req, { projectUid, path: `/api/journeys/playbooks/runs/${runId}`, method: 'GET' });
+  }
+
+  public ingestPlaybookUrl(req: Request, projectUid: string, url: string): Promise<MarketingOsJsonResult<MarketingOsPlaybookSource>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/ingest-url', method: 'POST', body: { url } });
+  }
+
+  public createPlaybookRun(req: Request, projectUid: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult<{ id: string }>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/runs', method: 'POST', body });
+  }
 
   public getChatInfo(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsChatInfo>> {
     return this.json(req, { projectUid, path: '/api/chat/info', method: 'GET' });
@@ -290,7 +309,10 @@ export class MarketingOsService {
 
   private async send(req: Request, request: MarketingOsUpstreamRequest): Promise<Response> {
     const account = req.get(MARKETING_OS_ACCOUNT_HEADER);
-    if (request.path.startsWith('/api/model-settings') && (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))) {
+    if (
+      (request.path.startsWith('/api/model-settings') || request.path.startsWith('/api/journeys/playbooks/')) &&
+      (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))
+    ) {
       throw new MicroserviceError('Marketing OS grant required', 403, 'ACCOUNT_CHANGED', { operation: 'marketing_os_request', service: SERVICE });
     }
     const path = `/projects/${request.projectUid}${MARKETING_OS_GATEWAY_PREFIX}${request.path}`;

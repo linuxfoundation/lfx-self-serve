@@ -7,11 +7,12 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
-import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSettings, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
-import { EMPTY, filter, fromEvent, interval, map, merge, startWith, switchMap } from 'rxjs';
+import { catchError, EMPTY, filter, fromEvent, interval, map, merge, startWith, switchMap } from 'rxjs';
 
 import { UiButtonComponent } from '../../../shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '../../../shared/uikit/empty-state/empty-state.component';
@@ -42,6 +43,7 @@ export class MarketingOsShellComponent {
   /** The sidebar lists every page, so one this project has not turned on says so here. */
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
+    if (this.page() === 'spaces' || this.page() === 'spaces/playbooks') return marketingOsHasPlaybooks(session);
     if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
     if (this.page() === 'approvals') return marketingOsHasApprovals(session);
     return this.page() !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
@@ -50,6 +52,13 @@ export class MarketingOsShellComponent {
   public constructor() {
     this.openActiveProject();
     this.refreshApprovals();
+    const playbooks = inject(MarketingOsPlaybooksService);
+    toObservable(this.marketingOs.session)
+      .pipe(
+        switchMap((session) => (marketingOsHasPlaybooks(session) ? playbooks.overview().pipe(catchError(() => EMPTY)) : EMPTY)),
+        takeUntilDestroyed()
+      )
+      .subscribe();
     this.checkAccessOnReturn();
     inject(DestroyRef).onDestroy(() => this.marketingOs.close());
   }
@@ -102,6 +111,7 @@ export class MarketingOsShellComponent {
         startWith(null),
         map(() => {
           const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
+          if (path?.startsWith('spaces/playbooks/') || path?.startsWith('spaces/campaigns/')) return 'spaces/playbooks';
           return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
         })
       ),

@@ -1,0 +1,72 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-marketing-os-spaces-header [playbooks]="true">
+  <section aria-labelledby="campaign-workspace-heading" data-testid="campaign-workspace">
+    <h1 #heading id="campaign-workspace-heading" tabindex="-1" class="mb-[18px] font-display text-[clamp(26px,3cqw,34px)] font-medium leading-[1.2]">
+      Campaign workspace
+    </h1>
+    @if (loading()) {
+      <p role="status">Opening campaign workspace…</p>
+    } @else if (run(); as campaign) {
+      <div class="flex min-w-0 flex-col gap-[16px]">
+        <div class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[16px]">
+          <div class="flex min-w-0 flex-col gap-[4px]">
+            <h2 class="text-[17px] font-semibold">{{ campaign.title }}</h2>
+            <p class="copy-13 text-ui-neutral-600">
+              {{ campaign.template.title }}
+              @if (campaign.inputs[campaign.template.anchorDateField]; as anchor) {
+                · Anchor date {{ anchor }}
+              }
+            </p>
+          </div>
+          <lfx-ui-button variant="tertiary" size="small" link="../../playbooks" linkQueryParamsHandling="merge" data-testid="campaign-all-playbooks"
+            >All playbooks</lfx-ui-button
+          >
+        </div>
+        <lfx-ui-tabs ariaLabel="Campaign deliverables" idPrefix="campaign" [tabs]="tabs()" [(value)]="selected" data-testid="campaign-deliverables" />
+        <div
+          role="tabpanel"
+          tabindex="0"
+          [id]="'campaign-panel-' + selected()"
+          [attr.aria-labelledby]="'campaign-tab-' + selected()"
+          class="flex min-w-0 flex-col gap-[12px] focus-visible:outline-ui-accent-600"
+          data-testid="campaign-panel">
+          @if (deliverable(); as item) {
+            <div class="flex flex-wrap items-center gap-[8px]">
+              <h3 class="text-[17px] font-semibold">Stage {{ item.stage }} · {{ item.title }}</h3>
+              <span class="copy-13 capitalize text-ui-neutral-600">{{ item.status }}</span>
+            </div>
+            <p class="copy-13 text-ui-neutral-600">{{ item.summary }}</p>
+            @if (item.content) {
+              <lfx-markdown-renderer [restricted]="true" [breaks]="true" [headingLevelOffset]="3" [content]="item.content" />
+            } @else {
+              <p class="copy-14 text-ui-neutral-600">No draft yet.</p>
+            }
+          } @else if (selected() === 'routines') {
+            <h3 class="text-[17px] font-semibold">Scheduled Routines</h3>
+            @for (routine of campaign.template.routines; track routine.id) {
+              <p>
+                <strong>{{ routine.title }}</strong> ({{ routine.cron }}) · Off
+              </p>
+            } @empty {
+              <p>This playbook defines no routines.</p>
+            }
+          } @else {
+            <h3 class="text-[17px] font-semibold">Connectors & External Actions</h3>
+            @for (action of campaign.template.actions; track action.id) {
+              <p>
+                <strong>{{ action.title }}</strong> ({{ action.connector }}) · Requires preview and approval
+              </p>
+            } @empty {
+              <p>This playbook defines no connector actions.</p>
+            }
+          }
+        </div>
+      </div>
+    } @else {
+      <p role="alert" class="text-ui-danger-700">Couldn’t open this campaign. Check the project and your access, then reopen it from Playbooks.</p>
+      <lfx-ui-button variant="secondary" link="../../playbooks" linkQueryParamsHandling="merge">Back to Playbooks</lfx-ui-button>
+    }
+  </section>
+</lfx-marketing-os-spaces-header>

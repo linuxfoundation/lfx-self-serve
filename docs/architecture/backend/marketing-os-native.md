@@ -1,6 +1,6 @@
 # Native Marketing OS
 
-`/project/marketing-os` and `/foundation/marketing-os` show the CMO Agent (`/chat`), the Inbox (`/approvals`, also `/inbox`) and Brand Book (`/spaces/brand-manager`, also `/brand-book`), as LFX One pages. `/spaces/agntcon-event` and `/files` are previews of what comes later: they make no request and save nothing. The sidebar has a Marketing OS section that links to each, with the Spaces in a group that opens and closes; the shell has no tabs or heading of its own. The chat's Library is an empty drawer for now, and its Bot Computer button is off. The LFX One server relays each call to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`) and Brand Book (`/spaces/brand-manager`, also `/brand-book`) as LFX One pages. The sidebar groups these links under Marketing OS. Files is a preview and the Agent Computer button is off. The Library shows saved replies. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
 ## Turning it on
 
@@ -93,6 +93,14 @@ Click the left or right page, use Prev or Next, press the left or right arrow ke
 
 Before a first approval, **Print draft** uses a document-only frame so the open event stream in the main window does not block Safari printing.
 
+## Spaces and campaign playbooks
+
+My Day and Playbooks require the session to report `features.playbooks === true` and the `admin` or `marketing_admin` role. Brand Book access is independent. The former `/spaces/agntcon-event` placeholder redirects to `/spaces/playbooks`. Choose a template to open `/spaces/playbooks/start/:slug`. A saved campaign reopens at `/spaces/campaigns/:runId`.
+
+The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/playbooks` routes. The gateway checks the manager grant and requires migration 0077. Concurrent overview requests share one read. The sidebar retains only campaign IDs and titles until the session ends. Switching projects or losing access clears those labels.
+
+URL extraction is optional. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
+
 ## Not in this slice
 
-Websites, campaigns, plans, Playbooks, files, attachments, the cross-conversation Library, the Agent Computer and agent settings stay in the Marketing OS app.
+Website management, standalone campaign plans, file uploads, attachments, the Agent Computer and agent settings stay in the Marketing OS app.

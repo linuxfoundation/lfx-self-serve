@@ -7,6 +7,8 @@ import {
   MARKETING_OS_FILE_POLICY,
   MARKETING_OS_ID_PATTERN,
   MARKETING_OS_MAX_BRAND_BYTES,
+  MARKETING_OS_MAX_CAMPAIGN_BYTES,
+  MARKETING_OS_MAX_INGEST_BYTES,
   MARKETING_OS_MAX_CHAT_BYTES,
   MARKETING_OS_MAX_DECISION_BYTES,
   MARKETING_OS_MAX_MODEL_SETTINGS_BYTES,
@@ -41,6 +43,28 @@ import { addShutdownHook, isShuttingDown } from '../utils/shutdown';
 /** `/api/marketing-os/projects/:projectUid/*`: checks the shape of each request and passes it to the project's Marketing OS. */
 export class MarketingOsController {
   public readonly getSession = this.jsonHandler('get_marketing_os_session', (req, projectUid) => this.service.getSession(req, projectUid));
+
+  public readonly getPlaybookOverview = this.jsonHandler('marketing_os_playbook_overview', (req, projectUid) =>
+    this.service.getPlaybookOverview(req, projectUid)
+  );
+  public readonly getPlaybookRun = this.jsonHandler('marketing_os_playbook_run', (req, projectUid) =>
+    this.service.getPlaybookRun(req, projectUid, uuid(req.params['runId'], 'runId'))
+  );
+  public readonly ingestPlaybookUrl = this.jsonHandler('marketing_os_playbook_ingest', (req, projectUid) => {
+    const url = jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES)['url'];
+    if (typeof url !== 'string' || url.length > MARKETING_OS_MAX_URL_LENGTH || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol))
+      throw invalid('url', 'Enter a website address.');
+    return this.service.ingestPlaybookUrl(req, projectUid, url);
+  });
+  public readonly createPlaybookRun = this.jsonHandler('marketing_os_playbook_create', (req, projectUid) => {
+    const body = jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES);
+    const templateIdOrSlug = id(body['templateIdOrSlug'], 'templateIdOrSlug');
+    const inputs = jsonObject(body['inputs'], MARKETING_OS_MAX_CAMPAIGN_BYTES);
+    if (Object.values(inputs).some((value) => typeof value !== 'string' || value.length > 4000))
+      throw invalid('inputs', 'Each answer can contain up to 4,000 characters.');
+    const sourceExtract = body['sourceExtract'] == null ? null : jsonObject(body['sourceExtract'], MARKETING_OS_MAX_CAMPAIGN_BYTES);
+    return this.service.createPlaybookRun(req, projectUid, { templateIdOrSlug, inputs, sourceExtract });
+  });
 
   public readonly getModelSettings = this.jsonHandler('get_marketing_os_model_settings', (req, projectUid) => this.service.getModelSettings(req, projectUid));
 

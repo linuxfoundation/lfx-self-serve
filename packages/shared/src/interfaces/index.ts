@@ -516,3 +516,4 @@ export * from './formation-sources.interface';
 export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
 export * from './marketing-os.interface';
+export * from './marketing-os-spaces.interface';

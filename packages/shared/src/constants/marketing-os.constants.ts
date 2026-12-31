@@ -11,12 +11,10 @@ import type {
   MarketingOsBrandVersionOption,
   MarketingOsNavGroup,
   MarketingOsNavPage,
-  MarketingOsPlaybookStep,
   MarketingOsPromptStarter,
   MarketingOsStatusTone,
   MarketingOsTranscriptState,
 } from '../interfaces/marketing-os.interface';
-import type { UiTabItem } from '../interfaces/uikit.interface';
 
 /** Path of a project's Marketing OS on the gateway, after `/projects/{uid}`. */
 export const MARKETING_OS_GATEWAY_PREFIX = '/marketing-os';
@@ -59,6 +57,8 @@ export const MARKETING_OS_MAX_CHAT_BYTES = 8 * 1024 * 1024;
 export const MARKETING_OS_DOCUMENT_BYTES = 8 * 1024 * 1024;
 export const MARKETING_OS_NOTES_LENGTH = 6000;
 export const MARKETING_OS_MAX_BRAND_BYTES = 128 * 1024;
+export const MARKETING_OS_MAX_CAMPAIGN_BYTES = 256 * 1024;
+export const MARKETING_OS_MAX_INGEST_BYTES = 16 * 1024;
 export const MARKETING_OS_MAX_DECISION_BYTES = 16 * 1024;
 export const MARKETING_OS_MAX_MODEL_SETTINGS_BYTES = 4096;
 
@@ -130,8 +130,9 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
     label: 'Spaces',
     icon: 'fa-light fa-layer-group',
     pages: [
+      { page: 'spaces', label: 'My Day', icon: 'fa-light fa-calendar-day' },
+      { page: 'spaces/playbooks', label: 'Playbooks', icon: 'fa-light fa-book-open' },
       { page: 'spaces/brand-manager', label: 'Brand Book', icon: 'fa-light fa-file' },
-      { page: 'spaces/agntcon-event', label: 'Agntcon Event', icon: 'fa-light fa-calendar-days' },
     ],
   },
   { page: 'files', label: 'Files', icon: 'fa-light fa-folder-open' },
@@ -145,37 +146,6 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
 
 /** Every page of the section, in the order of the sidebar. */
 export const MARKETING_OS_PAGES: readonly MarketingOsNavPage[] = MARKETING_OS_NAV.flatMap((entry) => ('pages' in entry ? entry.pages : [entry]));
-
-export const MARKETING_OS_SPACE_TABS: readonly UiTabItem[] = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'playbook', label: 'Playbook' },
-  { value: 'work', label: 'Work' },
-];
-
-/** The sample playbook of the Spaces preview. It describes a method only: no event, count or person. */
-export const MARKETING_OS_SAMPLE_PLAYBOOK_NAME = 'Event Registration Recovery · v1';
-export const MARKETING_OS_SAMPLE_PLAYBOOK_STEPS: readonly MarketingOsPlaybookStep[] = [
-  {
-    timing: '21 days before cutoff',
-    title: 'Set the checkpoint',
-    description: 'Choose a registration target and who will record the count.',
-  },
-  {
-    timing: '14 days before',
-    title: 'Check the gap',
-    description: 'If registrations fall short, draft an invitation. Otherwise skip it.',
-  },
-  {
-    timing: 'Before sending',
-    title: 'Request sign-off',
-    description: 'Ask a reviewer to approve the exact invitation before anyone sends it.',
-  },
-  {
-    timing: '7 days before',
-    title: 'Compare the counts',
-    description: 'Record how the gap changed. Only credit the invitation with evidence.',
-  },
-];
 
 /** The CMO Agent keeps the ID its conversations were started with. */
 export const MARKETING_OS_CMO_BOT_ID = 'general-assistant';

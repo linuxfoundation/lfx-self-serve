@@ -35,12 +35,12 @@ describe('MarketingOsService', () => {
   it('checks model administration for the menu without using or replacing another account', () => {
     open();
     const answer = vi.fn();
-    service.canConfigureModels('project-b').subscribe(answer);
+    service.menuAccess('project-b').subscribe(answer);
     const probe = http.expectOne('/api/marketing-os/projects/project-b/session');
     expect(probe.request.headers.get('MOS-Account')).toBeNull();
     expect(probe.request.headers.get('X-MOS-Request')).toBe('1');
     probe.flush({ ...session, project: { uid: 'project-b' }, features: { modelSettings: true } }, { headers: { 'MOS-Account': 'grant-b' } });
-    expect(answer).toHaveBeenCalledWith(true);
+    expect(answer).toHaveBeenCalledWith({ models: true, playbooks: false });
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
   });
 

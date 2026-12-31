@@ -19,6 +19,11 @@ const project = '/projects/:projectUid';
 
 router.get(`${project}/session`, read, controller.getSession);
 
+router.get(`${project}/playbooks/overview`, read, controller.getPlaybookOverview);
+router.get(`${project}/playbooks/runs/:runId`, read, controller.getPlaybookRun);
+router.post(`${project}/playbooks/ingest-url`, write, controller.ingestPlaybookUrl);
+router.post(`${project}/playbooks/runs`, write, controller.createPlaybookRun);
+
 router.get(`${project}/model-settings`, read, controller.getModelSettings);
 router.post(`${project}/model-settings/test`, write, controller.testModelSettings);
 router.post(`${project}/model-settings`, write, controller.saveModelSettings);

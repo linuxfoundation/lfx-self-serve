@@ -1,0 +1,208 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-marketing-os-spaces-header [playbooks]="true">
+  <section aria-labelledby="campaign-setup-heading" data-testid="campaign-setup">
+    <h1 #heading id="campaign-setup-heading" tabindex="-1" class="mb-[18px] font-display text-[clamp(26px,3cqw,34px)] font-medium leading-[1.2]">
+      Run playbook
+    </h1>
+    @if (loading()) {
+      <p role="status">Loading playbooks…</p>
+    } @else if (unavailable()) {
+      <p role="alert">Couldn’t load playbooks. Check your project access and try again.</p>
+      <lfx-ui-button variant="secondary" (click)="load()" data-testid="campaign-retry">Try again</lfx-ui-button>
+      <lfx-ui-button variant="tertiary" link="../.." linkQueryParamsHandling="merge">Back to Playbooks</lfx-ui-button>
+    } @else if (setup(); as draft) {
+      @let template = draft.template;
+      @let locked = submitting() || !!createdId() || checkRuns();
+      <form #brief class="split" novalidate (submit)="$event.preventDefault(); submit(brief)">
+        <div class="flex min-w-0 flex-col gap-[16px]">
+          <fieldset class="flex min-w-0 flex-col gap-[16px]" [disabled]="locked">
+            <label for="campaign-template"
+              >Playbook
+              <select #picker id="campaign-template" data-testid="campaign-template" (change)="selectTemplate(picker.value)">
+                @for (choice of templates(); track choice.slug) {
+                  <option [value]="choice.slug" [selected]="choice.slug === template.slug">{{ choice.title }} ({{ choice.category }})</option>
+                }
+              </select>
+            </label>
+            <p class="copy-13 text-ui-neutral-600">{{ template.summary }}</p>
+            @for (field of template.inputs; track field.id) {
+              @let value = draft.values[field.id] ?? '';
+              @let invalid = invalidField() === field.id;
+              @let help = field.helpText ? 'help-' + field.id : null;
+              <div class="flex min-w-0 flex-col gap-[8px]" [attr.data-testid]="'campaign-field-' + field.id">
+                <label [for]="'campaign-' + field.id">{{ field.label }}</label>
+                @switch (field.type) {
+                  @case ('textarea') {
+                    <textarea
+                      #copy
+                      rows="3"
+                      maxlength="4000"
+                      [id]="'campaign-' + field.id"
+                      [name]="field.id"
+                      [required]="!!field.required"
+                      [attr.aria-invalid]="invalid"
+                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
+                      [placeholder]="field.placeholder ?? ''"
+                      [value]="value"
+                      (input)="edit(field.id, copy.value)"></textarea>
+                  }
+                  @case ('select') {
+                    <select
+                      #select
+                      [id]="'campaign-' + field.id"
+                      [name]="field.id"
+                      [required]="!!field.required"
+                      [attr.aria-invalid]="invalid"
+                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
+                      (change)="edit(field.id, select.value)">
+                      @for (option of field.options; track option.value) {
+                        <option [value]="option.value" [selected]="option.value === value">{{ option.label }}</option>
+                      }
+                    </select>
+                  }
+                  @default {
+                    <input
+                      #answer
+                      [id]="'campaign-' + field.id"
+                      [name]="field.id"
+                      [type]="field.type"
+                      [required]="!!field.required"
+                      [attr.aria-invalid]="invalid"
+                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
+                      [attr.step]="field.type === 'number' ? 'any' : null"
+                      maxlength="4000"
+                      [placeholder]="field.placeholder ?? ''"
+                      [value]="value"
+                      (input)="edit(field.id, answer.value)" />
+                  }
+                }
+                @if (invalid) {
+                  <p role="alert" id="campaign-error">{{ error() }}</p>
+                } @else if (help) {
+                  <p [id]="help" class="copy-13 text-ui-neutral-600">{{ field.helpText }}</p>
+                }
+                @if (field.type === 'url' && field.id === 'source_url') {
+                  <div class="flex flex-wrap gap-[8px]">
+                    <lfx-ui-button
+                      size="small"
+                      variant="secondary"
+                      [disabled]="locked || fetching() || !value.trim()"
+                      (click)="fetchPage()"
+                      data-testid="campaign-fetch"
+                      >{{ fetching() ? 'Fetching page…' : 'Fetch & extract page' }}</lfx-ui-button
+                    >
+                    <lfx-ui-button
+                      size="small"
+                      variant="tertiary"
+                      [ariaExpanded]="showPaste()"
+                      [disabled]="locked"
+                      (click)="showPaste.set(!showPaste())"
+                      data-testid="campaign-paste-toggle"
+                      >{{ showPaste() ? 'Hide pasted copy' : 'Paste page text instead' }}</lfx-ui-button
+                    >
+                  </div>
+                  @if (fetchError()) {
+                    <p role="alert">{{ fetchError() }}</p>
+                  }
+                }
+              </div>
+            }
+            @if (draft.sourceExtract; as source) {
+              <section class="flex min-w-0 flex-col gap-[16px] rounded-ui-sm border border-ui-neutral-alpha-200 p-[16px]" data-testid="campaign-extract">
+                <div class="flex flex-wrap items-center justify-between gap-[8px]">
+                  <h2 class="text-[17px] font-semibold">Extracted page review</h2>
+                  <lfx-ui-button size="small" variant="tertiary" (click)="clearExtract()" data-testid="campaign-clear">Clear</lfx-ui-button>
+                </div>
+                <p class="copy-13 text-ui-neutral-600" role="status">
+                  Fetched from {{ source.finalUrl }}. Review or edit the text before starting your campaign.
+                </p>
+                <label for="extract-title"
+                  >Extracted title
+                  <input #title id="extract-title" data-testid="campaign-extract-title" [value]="source.title" (input)="editExtract('title', title.value)" />
+                </label>
+                <label for="extract-excerpt"
+                  >Extracted summary / excerpt
+                  <textarea
+                    #excerpt
+                    id="extract-excerpt"
+                    data-testid="campaign-extract-excerpt"
+                    rows="4"
+                    [value]="source.excerpt"
+                    (input)="editExtract('excerpt', excerpt.value)"></textarea>
+                </label>
+              </section>
+            }
+            @if (showPaste()) {
+              <label for="campaign-paste"
+                >Pasted landing page copy (fallback)
+                <textarea
+                  #paste
+                  id="campaign-paste"
+                  name="pasted_source_text"
+                  rows="4"
+                  maxlength="4000"
+                  data-testid="campaign-paste"
+                  placeholder="Paste key copy, agenda, or details from a private or past page…"
+                  [value]="draft.values['pasted_source_text'] ?? ''"
+                  (input)="edit('pasted_source_text', paste.value)"></textarea>
+              </label>
+            }
+          </fieldset>
+          @if (error() && (!invalidField() || invalidField() === 'pasted_source_text')) {
+            <p role="alert" id="campaign-error">{{ error() }}</p>
+          }
+          <div class="flex flex-wrap items-center gap-[12px]">
+            @if (createdId() && !submitting()) {
+              <lfx-ui-button [link]="['../../../campaigns', createdId()]" linkQueryParamsHandling="merge">Open campaign</lfx-ui-button>
+            } @else if (checkRuns()) {
+              <lfx-ui-button link="../.." linkQueryParamsHandling="merge">Check active runs</lfx-ui-button>
+            } @else {
+              <lfx-ui-button
+                class="max-w-full [&>button]:!h-auto [&>button]:min-h-[36px] [&>button]:max-w-full [&>button]:!whitespace-normal [&>button]:py-[6px]"
+                type="submit"
+                [disabled]="locked || fetching()"
+                data-testid="campaign-start">
+                <span aria-live="polite">{{ submitting() ? 'Creating campaign…' : 'Start ' + template.title }}</span>
+              </lfx-ui-button>
+              <lfx-ui-button variant="tertiary" link="../.." linkQueryParamsHandling="merge" [disabled]="submitting()" data-testid="campaign-cancel"
+                >Cancel</lfx-ui-button
+              >
+            }
+          </div>
+        </div>
+        <aside class="copy-13 flex min-w-0 flex-col gap-[16px] rounded-[16px] bg-ui-neutral-alpha-50 text-ui-neutral-600" data-testid="campaign-summary">
+          <h2 class="text-[17px] font-semibold leading-[1.35] text-ui-neutral-900">What this playbook builds</h2>
+          <p>Review Stage 1 before planning Stage 2. Starting the campaign creates a workspace and leaves routines and connector actions off.</p>
+          <h3>Deliverables ({{ template.deliverables.length }})</h3>
+          @for (item of template.deliverables; track item.id) {
+            <div>
+              <strong class="block text-[17px] leading-[1.4] text-ui-neutral-900">Stage {{ item.stage }} · {{ item.title }}</strong>
+              <p>{{ item.summary }}</p>
+            </div>
+          }
+          @if (template.routines.length) {
+            <h3>Optional routines ({{ template.routines.length }})</h3>
+            @for (routine of template.routines; track routine.id) {
+              <p>
+                <strong>{{ routine.title }}</strong> ({{ routine.cron }}) — stays off until you activate it.
+              </p>
+            }
+          }
+          @if (template.actions.length) {
+            <h3>Connector actions ({{ template.actions.length }})</h3>
+            @for (action of template.actions; track action.id) {
+              <p>
+                <strong>{{ action.title }}</strong> ({{ action.connector }}) — requires preview and approval.
+              </p>
+            }
+          }
+        </aside>
+      </form>
+    } @else {
+      <p>No playbook templates are available yet.</p>
+      <lfx-ui-button variant="secondary" link="../.." linkQueryParamsHandling="merge">Back</lfx-ui-button>
+    }
+  </section>
+</lfx-marketing-os-spaces-header>

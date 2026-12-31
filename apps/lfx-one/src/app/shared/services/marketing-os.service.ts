@@ -41,7 +41,7 @@ import {
   MarketingOsSession,
   MarketingOsSessionStatus,
 } from '@lfx-one/shared/interfaces';
-import { marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { marketingOsHasModelSettings, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, from, map, Observable, of, Subject, Subscription, switchMap, takeUntil, tap, throwError } from 'rxjs';
 
 /**
@@ -99,11 +99,14 @@ export class MarketingOsService {
   }
 
   /** Before the workspace opens, the sidebar needs only the permission, never a retained account or another project's headers. */
-  public canConfigureModels(projectUid: string): Observable<boolean> {
+  public menuAccess(projectUid: string): Observable<{ models: boolean; playbooks: boolean }> {
     const url = `/api/marketing-os/projects/${encodeURIComponent(projectUid)}/session`;
     return this.http.get<MarketingOsSession>(url, { headers: { [MARKETING_OS_REQUEST_HEADER]: MARKETING_OS_REQUEST_VALUE }, observe: 'response' }).pipe(
-      map(({ body, headers }) => !!headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid && marketingOsHasModelSettings(body)),
-      catchError(() => of(false))
+      map(({ body, headers }) => {
+        const session = headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid ? body : null;
+        return { models: marketingOsHasModelSettings(session), playbooks: marketingOsHasPlaybooks(session) };
+      }),
+      catchError(() => of({ models: false, playbooks: false }))
     );
   }
 
@@ -274,6 +277,7 @@ export class MarketingOsService {
       next: (response) => {
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
+          marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(this.session()) ||
           marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
         ) {
           this.reopen();
