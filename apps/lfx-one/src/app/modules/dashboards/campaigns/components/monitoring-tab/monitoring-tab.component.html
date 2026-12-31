@@ -1007,6 +1007,11 @@
                   CPM<span class="sr-only"> (cost per 1,000 impressions)</span>
                 </th>
                 <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Conv.</th>
+                @if (view.showCostPerConversion) {
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">
+                    Cost / conv.<span class="sr-only"> (cost per conversion)</span>
+                  </th>
+                }
                 @if (panel === 'linkedin') {
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Creatives</th>
                   <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500">Leads</th>
@@ -1077,6 +1082,11 @@
                   <td [class]="'px-4 py-3 text-right text-xs ' + row.conversions.className" [attr.data-testid]="panel + '-campaign-conversions'">
                     {{ row.conversions.text }}
                   </td>
+                  @if (row.costPerConversion; as costPerConversion) {
+                    <td [class]="'px-4 py-3 text-right text-xs ' + costPerConversion.className" [attr.data-testid]="panel + '-campaign-cost-per-conversion'">
+                      {{ costPerConversion.text }}
+                    </td>
+                  }
                   @if (row.creatives; as creatives) {
                     <td [class]="'px-4 py-3 text-right text-xs ' + creatives.className" [attr.data-testid]="panel + '-campaign-creatives'">
                       {{ creatives.text }}
