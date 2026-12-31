@@ -45,7 +45,7 @@ import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } fro
 import { fetchEntityProject, toEntityProjectFields } from '../helpers/entity-project-enrichment.helper';
 import { pollEndpoint, pollUntilIndexed } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { getEffectiveEmail, getUsernameFromAuth, stripAuthPrefix } from '../utils/auth-helper';
+import { getEffectiveEmail, getUsernameFromAuth, isImpersonating, stripAuthPrefix } from '../utils/auth-helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
@@ -939,6 +939,12 @@ export class MailingListService {
     targetEmail: string | undefined,
     targetUsername?: string | undefined
   ): Promise<'self' | 'writer'> {
+    // No self-service path while impersonating: the row would be the viewed person's own, and staff may only do admin work.
+    if (isImpersonating(req)) {
+      await this.assertWriterAccess(req, mailingListId);
+      return 'writer';
+    }
+
     const callerEmail = getEffectiveEmail(req);
     if (callerEmail && targetEmail && callerEmail === targetEmail.toLowerCase()) {
       return 'self';

@@ -24,8 +24,9 @@ import { isImpersonating } from '../utils/auth-helper';
 //    Share to Slack, an incoming-webhook POST with no reply-to equivalent — weekly-brief.route.ts).
 // Block every such write while impersonating; impersonated viewing/reads stay unaffected.
 //
-// The exception is LF staff formation admin work (formation, project, mailing list and weekly brief
-// generate/email writes), which is allowed and logged with both people by `auditImpersonatedWrite`.
+// The exception is LF staff formation admin work: the routes that use `auditImpersonatedWrite` are
+// allowed and logged with both people. Some writes on those routers carry neither guard (creating,
+// editing or deleting a mailing list or service, and saving a brief edit).
 //
 // The Flow C and social-link root-level auth callbacks (/passwordless/callback,
 // /social/callback in server.ts) are the same class-1 risk but can't use this middleware: they're

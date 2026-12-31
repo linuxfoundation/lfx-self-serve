@@ -8,6 +8,7 @@ import { Request } from 'express';
 import { AuthorizationError } from '../errors';
 import { assertCommitteeRead } from '../helpers/committee-read-access.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
@@ -111,17 +112,26 @@ export class FormationStatusBriefService {
 
   /**
    * What the group page checks before offering Email: a writer of the committee's project, and a mailing list. Only a hint for
-   * the button; the share endpoint checks both again.
+   * the button; the share endpoint checks both again. While impersonating, the writer check uses the real caller's token, as
+   * `shareBrief` does.
    */
   private async readShareAccess(req: Request, committee: Committee): Promise<{ can_share: boolean; has_mailing_list: boolean | null }> {
     const [canShare, hasMailingList] = await Promise.all([
-      this.accessCheckService.checkSingleAccess(req, { resource: 'project', id: committee.project_uid, access: 'writer_guard' }),
+      this.canShareToProject(req, committee.project_uid),
       this.committeeService.hasMailingListStrict(req, committee.uid).catch((error: unknown) => {
         logger.warning(req, 'get_formation_status_brief', 'Could not check for a mailing list', { committee_id: committee.uid, err: error });
         return null;
       }),
     ]);
     return { can_share: canShare, has_mailing_list: hasMailingList };
+  }
+
+  private async canShareToProject(req: Request, projectUid: string): Promise<boolean> {
+    const access = { resource: 'project', id: projectUid, access: 'writer_guard' } as const;
+    if (!isImpersonating(req)) return this.accessCheckService.checkSingleAccess(req, access);
+
+    const realToken = await resolveRealAccessToken(req);
+    return realToken ? this.accessCheckService.checkSingleAccess(req, access, { bearerToken: realToken }) : false;
   }
 
   /**

@@ -2,14 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GROUPSIO_SYSTEM_SUBSCRIBER_EMAILS, MAILING_LIST_STALE_WRITE_MESSAGE } from '@lfx-one/shared/constants';
 import { MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import type { GroupsIOMailingList, MailingListMember } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
-import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -27,7 +25,6 @@ describe('MailingListMembersComponent load recovery', () => {
         { provide: MailingListService, useValue: { getMembers } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(false) } },
         ConfirmationService,
         provideNoopAnimations(),
       ],
@@ -161,7 +158,6 @@ describe('MailingListMembersComponent deleteMember (#5644)', () => {
         { provide: MailingListService, useValue: { getMembers, deleteMember } },
         { provide: MessageService, useValue: messageService },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(false) } },
         // Real class, not a useValue fake — ConfirmDialog touches ConfirmationService's internal
         // Subjects in its constructor (same pattern as committee-settings-tab.component.spec.ts).
         ConfirmationService,
@@ -292,7 +288,6 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
         { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([ROW])), getMemberForEdit, updateMember } },
         { provide: MessageService, useValue: { add: messageAdd } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(false) } },
         ConfirmationService,
         provideNoopAnimations(),
       ],
@@ -382,7 +377,7 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
   });
 });
 
-describe('MailingListMembersComponent while viewing as someone else', () => {
+describe('MailingListMembersComponent write controls', () => {
   const MEMBER = {
     uid: 'member-1',
     first_name: 'Ada',
@@ -397,13 +392,12 @@ describe('MailingListMembersComponent while viewing as someone else', () => {
   const deleteMember = vi.fn();
   const open = vi.fn();
 
-  const mount = async (impersonating: boolean) => {
+  const mount = async () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([MEMBER])), getMemberForEdit, deleteMember } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open } },
-        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
         ConfirmationService,
         provideNoopAnimations(),
       ],
@@ -427,24 +421,18 @@ describe('MailingListMembersComponent while viewing as someone else', () => {
     vi.clearAllMocks();
   });
 
-  it('keeps every write control enabled while viewing as someone else', async () => {
-    const fixture = await mount(true);
+  it('keeps every write control enabled', async () => {
+    const fixture = await mount();
 
     expect(disabledStates(fixture.nativeElement)).toEqual([false, false, false, false, false]);
   });
 
-  it('opens the delete confirmation while viewing as someone else', async () => {
-    const fixture = await mount(true);
+  it('opens the delete confirmation', async () => {
+    const fixture = await mount();
     const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
 
     fixture.componentInstance.deleteMember(MEMBER);
 
     expect(confirm).toHaveBeenCalledOnce();
-  });
-
-  it('leaves the controls enabled otherwise', async () => {
-    const fixture = await mount(false);
-
-    expect(disabledStates(fixture.nativeElement)).toEqual([false, false, false, false, false]);
   });
 });

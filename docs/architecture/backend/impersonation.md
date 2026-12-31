@@ -254,7 +254,7 @@ Creating, updating, deleting, sending, scheduling and test-sending a newsletter,
 
 ### Allowed while impersonating (LF staff)
 
-Impersonation is limited to LF staff, and these formation admin writes are allowed so they can do that work while viewing as someone else. Each route uses `auditImpersonatedWrite` in place of `blockDuringImpersonation`.
+Impersonation is limited to LF staff (in production, members of the Auth0 group named under eligibility in this document), and these formation admin writes are allowed so they can do that work while viewing as someone else. Each route uses `auditImpersonatedWrite` in place of `blockDuringImpersonation`.
 
 | Area                     | Routes                                                                                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -271,7 +271,11 @@ Impersonation is limited to LF staff, and these formation admin writes are allow
 - **Email** (`share`) is authorized, sent and replied to as the real caller (`resolveRealAccessToken`/`getRealEmail`), so the caller needs their own project writer access. The queued log line carries `shared_by`.
 - **Generate** logs `generate_weekly_brief_impersonated` with `generated_by`. committee-service stores no generator. The group's weekly limits apply as usual.
 
-A mailing list member write can act on the target's own subscription (leaving a list, for example), which is now possible while impersonating.
+Mailing list member writes always need list writer access while impersonating: the self-service path (join, leave or change your own subscription) is closed, because the row would be the viewed person's own.
+
+The Formation status card's Email button follows the real caller's project writer access while impersonating, as the send does.
+
+Some writes on these routers have no impersonation guard and write no `impersonation_write` line: creating, editing or deleting a mailing list or service (`POST /api/mailing-lists`, `PUT` and `DELETE /api/mailing-lists/:id`, and the `/services` routes), and saving a brief edit (`PUT .../weekly-briefs/current`).
 
 **Still refused, and why.** `blockDuringImpersonation` covers three cases:
 
