@@ -75,6 +75,9 @@ describe('AudienceCustomBuilderComponent', () => {
     interpret: vi.fn(),
     preview: vi.fn(),
     create: vi.fn(),
+    masterLists: vi.fn(),
+    planBrandMaster: vi.fn(),
+    createBrandMaster: vi.fn(),
     inFlightCreate: vi.fn(() => inFlight()),
     createOutcome: vi.fn(() => outcome()),
     takeCreateOutcome: vi.fn(() => {
@@ -90,6 +93,9 @@ describe('AudienceCustomBuilderComponent', () => {
     outcome.set(null);
     service.preview.mockReset().mockReturnValue(of(preview));
     service.create.mockReset().mockReturnValue(of(created));
+    service.masterLists.mockReset().mockReturnValue(of([]));
+    service.planBrandMaster.mockReset();
+    service.createBrandMaster.mockReset();
     await TestBed.configureTestingModule({
       imports: [AudienceCustomBuilderComponent],
       providers: [{ provide: AudienceCustomService, useValue: service }],
@@ -137,6 +143,103 @@ describe('AudienceCustomBuilderComponent', () => {
     expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('26716');
     expect(el('audience-custom-builder-gate-found').textContent).toContain('Synthetic Foundation');
     expect(el('audience-custom-builder-notes').textContent).toContain('A note');
+  });
+
+  describe('a missing brand master list', () => {
+    const lfMaster = { listId: '26716', name: '26Q2 - The Linux Foundation - Master-list', hubspotUrl: 'https://app.hubspot.com/x/26716' };
+    const noGate: AudienceCustomInterpretResult = { ...settled, brandShort: 'PyTorch', gate: undefined, criteria: criteria({ gateListId: '' }) };
+    const optIn = {
+      listId: '26794',
+      name: '26Q1 - Opt-In Contacts For LF newsletter or LF Events or PyTorch Foundation',
+      hubspotUrl: 'https://app.hubspot.com/x/26794',
+    };
+    const plan = {
+      brand: 'PyTorch',
+      name: '26Q4 - PyTorch - Master-list',
+      ready: true,
+      components: [
+        { role: 'opt-in' as const, required: true, probe: 'Opt-In Contacts For LF newsletter or LF Events or PyTorch', list: optIn },
+        { role: 'education' as const, required: false, probe: 'All Education Enrolled' },
+      ],
+    };
+
+    it("offers the portal's master lists, and picking one fills the gate", () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.masterLists.mockReturnValue(of([lfMaster]));
+      interpretSeoul();
+
+      expect(service.masterLists).toHaveBeenCalledWith('tlf');
+      expect(el('audience-custom-builder-gate-missing')).toBeTruthy();
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('');
+      expect(el<HTMLInputElement>('audience-custom-builder-master-brand').value, "the draft's brand is prefilled").toBe('PyTorch');
+
+      const pick = el<HTMLSelectElement>('audience-custom-builder-gate-pick');
+      pick.value = '26716';
+      pick.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('26716');
+      expect(el('audience-custom-builder-gate-found').textContent).toContain('The Linux Foundation');
+      expect(host().querySelector('[data-testid="audience-custom-builder-gate-missing"]')).toBeNull();
+    });
+
+    it("plans the brand's own master list from its member lists, creates it on an explicit click and gates on it", () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.planBrandMaster.mockReturnValue(of(plan));
+      service.createBrandMaster.mockReturnValue(
+        of({ list: { listId: '7777', name: plan.name, hubspotUrl: 'https://app.hubspot.com/x/7777' }, created: true, plan })
+      );
+      interpretSeoul();
+
+      click('audience-custom-builder-master-plan');
+      expect(service.planBrandMaster).toHaveBeenCalledWith('tlf', 'PyTorch');
+      expect(el('audience-custom-builder-master-component-opt-in').textContent).toContain(optIn.name);
+      expect(el('audience-custom-builder-master-component-education').textContent).toContain('left out');
+      expect(service.createBrandMaster, 'the plan never writes').not.toHaveBeenCalled();
+
+      click('audience-custom-builder-master-create');
+      expect(service.createBrandMaster).toHaveBeenCalledWith('tlf', 'PyTorch');
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('7777');
+      expect(el('audience-custom-builder-master-created').textContent).toContain('Created ' + plan.name);
+      expect(host().querySelector('[data-testid="audience-custom-builder-master-plan-result"]')).toBeNull();
+    });
+
+    it('names the opt-in list to create first when the brand has none, and offers no create', () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.planBrandMaster.mockReturnValue(of({ ...plan, ready: false, components: [{ ...plan.components[0], list: undefined }, plan.components[1]] }));
+      interpretSeoul();
+
+      click('audience-custom-builder-master-plan');
+
+      expect(el('audience-custom-builder-master-component-opt-in').textContent).toContain(
+        'create "Opt-In Contacts For LF newsletter or LF Events or PyTorch" in HubSpot first'
+      );
+      expect(el('audience-custom-builder-master-not-ready')).toBeTruthy();
+      expect(host().querySelector('[data-testid="audience-custom-builder-master-create"]')).toBeNull();
+    });
+
+    it('uses a master the brand already has instead of creating one, and reports an unconfirmed create by name without a retry', () => {
+      service.interpret.mockReturnValue(of(noGate));
+      service.planBrandMaster.mockReturnValue(of({ ...plan, ready: false, existing: lfMaster }));
+      interpretSeoul();
+      click('audience-custom-builder-master-plan');
+      click('audience-custom-builder-master-use-existing');
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('26716');
+      expect(service.createBrandMaster).not.toHaveBeenCalled();
+
+      click('audience-custom-builder-reset');
+      service.planBrandMaster.mockReturnValue(of(plan));
+      service.createBrandMaster.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 502, error: { masterName: plan.name, error: 'unconfirmed' } }))
+      );
+      interpretSeoul();
+      click('audience-custom-builder-master-plan');
+      click('audience-custom-builder-master-create');
+
+      expect(el('audience-custom-builder-master-unconfirmed').textContent).toContain(plan.name);
+      expect(host().querySelector('[data-testid="audience-custom-builder-master-create"]'), 'a retry could duplicate the list').toBeNull();
+      expect(el<HTMLInputElement>('audience-custom-builder-gate').value).toBe('');
+    });
   });
 
   it('re-interprets with the chosen answer, keeping the original request', () => {

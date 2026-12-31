@@ -633,6 +633,66 @@ describe('AudienceBuilderProxyService custom audiences', () => {
     }
   );
 
+  it('reads the master lists, and plans a brand master by its brand', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      lists: [{ list_id: '26716', name: '26Q2 - The Linux Foundation - Master-list', hubspot_url: 'https://app.hubspot.com/x/26716' }],
+    });
+    const lists = await service.listMasterLists(req, 'tlf');
+    expect(lists).toEqual([
+      { listId: '26716', name: '26Q2 - The Linux Foundation - Master-list', size: undefined, hubspotUrl: 'https://app.hubspot.com/x/26716' },
+    ]);
+    expect(proxyRequest.mock.calls[0]?.[2]).toContain('audience-builder/master-lists');
+
+    proxyRequest.mockResolvedValueOnce({
+      brand: 'PyTorch',
+      name: '26Q4 - PyTorch - Master-list',
+      ready: true,
+      components: [
+        {
+          role: 'opt-in',
+          required: true,
+          probe: 'Opt-In Contacts For LF newsletter or LF Events or PyTorch',
+          list: { list_id: '26794', name: 'Opt-in', hubspot_url: 'https://app.hubspot.com/x/26794' },
+        },
+        { role: 'education', required: false, probe: 'All Education Enrolled' },
+        { role: 'something-new', required: false, probe: 'x' },
+      ],
+    });
+    const plan = await service.planBrandMaster(req, 'tlf', 'PyTorch');
+    expect(proxyRequest.mock.calls[1]?.[2]).toContain('audience-builder/master-lists/plan');
+    expect(proxyRequest.mock.calls[1]?.[4]).toEqual({ brand: 'PyTorch' });
+    expect(plan.name).toBe('26Q4 - PyTorch - Master-list');
+    expect(plan.ready).toBe(true);
+    expect(plan.existing).toBeUndefined();
+    expect(
+      plan.components.map((c) => c.role),
+      'an unknown role is dropped, never shown under a wrong label'
+    ).toEqual(['opt-in', 'education']);
+    expect(plan.components[0].list?.listId).toBe('26794');
+    expect(plan.components[1].list).toBeUndefined();
+  });
+
+  it('creates a brand master, and turns an unconfirmed create into a do-not-retry partial by name', async () => {
+    const plan = { brand: 'PyTorch', name: '26Q4 - PyTorch - Master-list', ready: true, components: [] };
+    proxyRequest.mockResolvedValueOnce({ list: { list_id: '7777', name: plan.name, hubspot_url: 'https://app.hubspot.com/x/7777' }, created: true, plan });
+    const result = await service.createBrandMaster(req, 'tlf', 'PyTorch');
+    expect(proxyRequest.mock.calls[0]?.[3]).toBe('POST');
+    expect(proxyRequest.mock.calls[0]?.[5]).toEqual({ brand: 'PyTorch' });
+    expect(result.created).toBe(true);
+    expect(result.list.listId).toBe('7777');
+    expect(result.plan.name).toBe(plan.name);
+
+    proxyRequest.mockRejectedValueOnce(new MicroserviceError('unconfirmed', 500, 'UPSTREAM', { errorBody: { code: '500', message: 'do not retry', master_name: plan.name } }));
+    const error = await service.createBrandMaster(req, 'tlf', 'PyTorch').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AudienceComposePartialError);
+    expect((error as AudienceComposePartialError).masterName).toBe(plan.name);
+
+    proxyRequest.mockResolvedValueOnce({ list: { list_id: '  ', name: plan.name, hubspot_url: '' }, created: true, plan });
+    const blank = await service.createBrandMaster(req, 'tlf', 'PyTorch').catch((e: unknown) => e);
+    expect(blank, 'a 2xx with no usable id is a list that exists: never a retry').toBeInstanceOf(AudienceComposePartialError);
+    expect((blank as AudienceComposePartialError).masterName).toBe(plan.name);
+  });
+
   it('reports a created custom list with a non-http link as created, without the link', async () => {
     proxyRequest.mockResolvedValue({ list_id: '7', name: 'Seoul', hubspot_url: 'javascript:alert(1)' });
 

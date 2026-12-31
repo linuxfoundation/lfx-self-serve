@@ -502,5 +502,11 @@ router.post('/audience-builder/qa/run', (req, res, next) => audienceBuilderContr
 router.post('/audience-builder/custom/interpret', (req, res, next) => audienceBuilderController.interpretCustom(req, res, next));
 router.post('/audience-builder/custom/preview', (req, res, next) => audienceBuilderController.previewCustom(req, res, next));
 router.post('/audience-builder/custom/create', (req, res, next) => audienceBuilderController.createCustom(req, res, next));
+// The custom builder's mailability gate when the brand's master list was not found: the portal's
+// standing masters to pick from, what the brand's own would be built from, and its create (one
+// dynamic contact list in HubSpot; a master the brand already has is returned, never duplicated).
+router.get('/audience-builder/master-lists', (req, res, next) => audienceBuilderController.listMasterLists(req, res, next));
+router.get('/audience-builder/master-lists/plan', (req, res, next) => audienceBuilderController.planBrandMaster(req, res, next));
+router.post('/audience-builder/master-lists', (req, res, next) => audienceBuilderController.createBrandMaster(req, res, next));
 
 export default router;

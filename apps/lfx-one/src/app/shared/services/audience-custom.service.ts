@@ -7,12 +7,15 @@ import { AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES } from '@lfx-one/shared/consta
 import { defer, finalize, Observable, tap } from 'rxjs';
 
 import type {
+  AudienceBrandMasterPlan,
+  AudienceBrandMasterResult,
   AudienceComposedList,
   AudienceCustomCreateOutcome,
   AudienceCustomInterpretRequest,
   AudienceCustomInterpretResult,
   AudienceCustomPreview,
   AudienceCustomRequest,
+  AudienceListSearchResult,
 } from '@lfx-one/shared/interfaces';
 
 /**
@@ -61,6 +64,21 @@ export class AudienceCustomService {
   /** The name of a create still in flight for this project, or null. */
   public inFlightCreate(projectSlug: string): string | null {
     return this.inFlight().get(projectSlug) ?? null;
+  }
+
+  /** The portal's standing brand master lists: the gate choices when the brand's own was not found. */
+  public masterLists(projectSlug: string): Observable<AudienceListSearchResult[]> {
+    return this.http.get<AudienceListSearchResult[]>('/api/campaigns/audience-builder/master-lists', { params: { project: projectSlug } });
+  }
+
+  /** What a brand's master list would be built from. Creates nothing. */
+  public planBrandMaster(projectSlug: string, brand: string): Observable<AudienceBrandMasterPlan> {
+    return this.http.get<AudienceBrandMasterPlan>('/api/campaigns/audience-builder/master-lists/plan', { params: { project: projectSlug, brand } });
+  }
+
+  /** Creates the brand's master list in HubSpot, or returns the one it already has. A 502 is an unconfirmed create: search by name, never retry. */
+  public createBrandMaster(projectSlug: string, brand: string): Observable<AudienceBrandMasterResult> {
+    return this.http.post<AudienceBrandMasterResult>('/api/campaigns/audience-builder/master-lists', { brand }, { params: { project: projectSlug } });
   }
 
   /** Free text → draft criteria and blocking questions. Uses a model; creates nothing. */

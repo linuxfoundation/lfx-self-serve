@@ -15259,6 +15259,44 @@ export interface AudienceCustomRequest {
   name?: string;
 }
 
+/** What a member list contributes to a brand's standing master list. */
+export type AudienceBrandMasterRole = 'opt-in' | 'education' | 'registrations';
+
+/** One member list a brand master is built from, after the portal was searched for it. */
+export interface AudienceBrandMasterComponent {
+  role: AudienceBrandMasterRole;
+  /** The master cannot be built without it. */
+  required: boolean;
+  /** The name the portal was searched for: the name to create the list under when it is missing. */
+  probe: string;
+  /** The member list found; absent when the portal has none. */
+  list?: AudienceListSearchResult;
+}
+
+/**
+ * What a brand's standing master list would be built from: the custom builder's mailability gate
+ * when the brand's master was not found. Every master in the portal is the union of the brand's
+ * opt-in contacts, the education enrollees and the event registrations.
+ */
+export interface AudienceBrandMasterPlan {
+  brand: string;
+  /** The name the master would be created under. */
+  name: string;
+  /** The brand's master that already exists; nothing is created while it does. */
+  existing?: AudienceListSearchResult;
+  components: AudienceBrandMasterComponent[];
+  /** No master yet and every required member list found: the create may go ahead. */
+  ready: boolean;
+}
+
+/** A brand master list after a create was asked for. */
+export interface AudienceBrandMasterResult {
+  /** Created now, or the one that already existed. */
+  list: AudienceListSearchResult;
+  created: boolean;
+  plan: AudienceBrandMasterPlan;
+}
+
 /**
  * What an attach or compose expected to create, captured at dispatch so its result can say what
  * actually happened: whether the standing standard list existed, and the name of the

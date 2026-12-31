@@ -4,6 +4,7 @@
 import {
   AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS,
   AUDIENCE_ATTACH_MAX_LIST_IDS,
+  AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH,
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_OPERATORS,
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
@@ -1105,6 +1106,72 @@ export class AudienceBuilderController {
     } catch (error) {
       if (error instanceof AudienceComposePartialError) {
         logger.error(req, 'audience_custom_create', startTime, error, { masterName: error.masterName });
+        const partial: AudienceComposeMasterPartial = { masterName: error.masterName, error: error.message };
+        res.status(502).json(partial);
+        return;
+      }
+      next(error);
+    }
+  }
+
+  public async listMasterLists(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const projectSlug = this.projectSlug(req);
+    if (!projectSlug) {
+      next(invalid(req, 'audience_master_lists', 'project', 'project is required'));
+      return;
+    }
+    const startTime = logger.startOperation(req, 'audience_master_lists', {});
+    try {
+      const lists = await this.audienceBuilder.listMasterLists(req, projectSlug);
+      logger.success(req, 'audience_master_lists', startTime, { count: lists.length });
+      res.json(lists);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async planBrandMaster(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const projectSlug = this.projectSlug(req);
+    if (!projectSlug) {
+      next(invalid(req, 'audience_brand_master_plan', 'project', 'project is required'));
+      return;
+    }
+    const brand = queryString(req, 'brand');
+    if (!brand || brand.length > AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH) {
+      next(invalid(req, 'audience_brand_master_plan', 'brand', `brand is required and at most ${AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH} characters`));
+      return;
+    }
+    const startTime = logger.startOperation(req, 'audience_brand_master_plan', {});
+    try {
+      const plan = await this.audienceBuilder.planBrandMaster(req, projectSlug, brand);
+      logger.success(req, 'audience_brand_master_plan', startTime, { ready: plan.ready });
+      res.json(plan);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Creates the brand's master list; a master it already has comes back with `created: false`. */
+  public async createBrandMaster(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const projectSlug = this.projectSlug(req);
+    if (!projectSlug) {
+      next(invalid(req, 'audience_brand_master_create', 'project', 'project is required'));
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const brand = typeof body['brand'] === 'string' ? body['brand'].trim() : '';
+    if (!brand || brand.length > AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH) {
+      next(invalid(req, 'audience_brand_master_create', 'brand', `brand is required and at most ${AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH} characters`));
+      return;
+    }
+    const startTime = logger.startOperation(req, 'audience_brand_master_create', {});
+    try {
+      const result = await this.audienceBuilder.createBrandMaster(req, projectSlug, brand);
+      logger.success(req, 'audience_brand_master_create', startTime, { listId: result.list.listId, created: result.created });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof AudienceComposePartialError) {
+        logger.error(req, 'audience_brand_master_create', startTime, error, { masterName: error.masterName });
         const partial: AudienceComposeMasterPartial = { masterName: error.masterName, error: error.message };
         res.status(502).json(partial);
         return;

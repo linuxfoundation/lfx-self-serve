@@ -43,6 +43,9 @@ const proxyMethods = {
   interpretCustom: vi.fn(),
   previewCustom: vi.fn(),
   createCustom: vi.fn(),
+  listMasterLists: vi.fn(),
+  planBrandMaster: vi.fn(),
+  createBrandMaster: vi.fn(),
 };
 
 // One mock stands in for all nine upstream calls, because the controller no longer holds any
@@ -1193,6 +1196,60 @@ describe('custom audiences', () => {
     expect(res.status).toHaveBeenCalledWith(502);
     expect(res.json).toHaveBeenCalledWith({ masterName: 'Seoul test', error: 'unconfirmed' });
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('brand master lists', () => {
+  it('passes the master lists through, and refuses a blank or over-long brand before reaching the plan', async () => {
+    const lists = [{ listId: '26716', name: '26Q2 - The Linux Foundation - Master-list', hubspotUrl: 'https://app.hubspot.com/x/26716' }];
+    proxyMethods.listMasterLists.mockResolvedValue(lists);
+    const res = buildRes();
+    await controller.listMasterLists(buildReq(), res, next);
+    expect(res.json).toHaveBeenCalledWith(lists);
+
+    await controller.planBrandMaster(buildReq({}, { brand: '   ' }), buildRes(), next);
+    expect(proxyMethods.planBrandMaster).not.toHaveBeenCalled();
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'brand' }]);
+
+    const localNext = vi.fn();
+    await controller.planBrandMaster(buildReq({}, { brand: 'x'.repeat(65) }), buildRes(), localNext);
+    expect(proxyMethods.planBrandMaster).not.toHaveBeenCalled();
+    expect(vi.mocked(localNext).mock.calls[0]?.[0]).toBeInstanceOf(ServiceValidationError);
+  });
+
+  it('plans by the trimmed brand', async () => {
+    const plan = { brand: 'CNCF', name: '26Q4 - CNCF - Master-list', ready: true, components: [] };
+    proxyMethods.planBrandMaster.mockResolvedValue(plan);
+    const res = buildRes();
+
+    await controller.planBrandMaster(buildReq({}, { brand: ' CNCF ' }), res, next);
+
+    expect(proxyMethods.planBrandMaster).toHaveBeenCalledWith(expect.anything(), 'tlf', 'CNCF');
+    expect(res.json).toHaveBeenCalledWith(plan);
+  });
+
+  it('creates by the trimmed brand, and answers an unconfirmed create with 502 and the name to search for', async () => {
+    const result = {
+      list: { listId: '7777', name: '26Q4 - CNCF - Master-list', hubspotUrl: 'https://app.hubspot.com/x/7777' },
+      created: true,
+      plan: { brand: 'CNCF', name: '26Q4 - CNCF - Master-list', ready: true, components: [] },
+    };
+    proxyMethods.createBrandMaster.mockResolvedValue(result);
+    const res = buildRes();
+    await controller.createBrandMaster(buildReq({ brand: ' CNCF ' }), res, next);
+    expect(proxyMethods.createBrandMaster).toHaveBeenCalledWith(expect.anything(), 'tlf', 'CNCF');
+    expect(res.json).toHaveBeenCalledWith(result);
+
+    await controller.createBrandMaster(buildReq({ brand: 7 }), buildRes(), next);
+    expect(nextError(next).toResponse()['errors']).toMatchObject([{ field: 'brand' }]);
+
+    proxyMethods.createBrandMaster.mockRejectedValue(new AudienceComposePartialError('unconfirmed', undefined, undefined, '26Q4 - CNCF - Master-list'));
+    const partialRes = buildRes();
+    const localNext = vi.fn();
+    await controller.createBrandMaster(buildReq({ brand: 'CNCF' }), partialRes, localNext);
+    expect(partialRes.status).toHaveBeenCalledWith(502);
+    expect(partialRes.json).toHaveBeenCalledWith({ masterName: '26Q4 - CNCF - Master-list', error: 'unconfirmed' });
+    expect(localNext).not.toHaveBeenCalled();
   });
 });
 

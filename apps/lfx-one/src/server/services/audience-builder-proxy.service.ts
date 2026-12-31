@@ -4,6 +4,8 @@
 import type {
   AudienceAttachExistingRequest,
   AudienceAttachExistingResult,
+  AudienceBrandMasterPlan,
+  AudienceBrandMasterResult,
   AudienceBuilderCapabilities,
   AudienceComposeMasterRequest,
   AudienceComposeMasterResult,
@@ -47,6 +49,7 @@ import type {
   AudienceWireNewsletterBrandsResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  AUDIENCE_BRAND_MASTER_ROLE_LABELS,
   AUDIENCE_BUILDER_REQUEST_TIMEOUT_MS,
   AUDIENCE_CUSTOM_OPERATORS,
   AUDIENCE_CUSTOM_REUSE_RECOMMENDATIONS,
@@ -105,6 +108,27 @@ interface WireListSearchResult {
   name: string;
   size?: number;
   hubspot_url: string;
+}
+
+interface WireBrandMasterComponent {
+  role?: string;
+  required?: boolean;
+  probe?: string;
+  list?: WireListSearchResult;
+}
+
+interface WireBrandMasterPlan {
+  brand?: string;
+  name?: string;
+  existing?: WireListSearchResult;
+  components?: WireBrandMasterComponent[];
+  ready?: boolean;
+}
+
+interface WireBrandMasterResult {
+  list?: WireListSearchResult;
+  created?: boolean;
+  plan?: WireBrandMasterPlan;
 }
 
 interface WireSuppressionList {
@@ -535,6 +559,20 @@ function toSearchResult(wire: WireListSearchResult | undefined): AudienceListSea
   return { listId: wire.list_id, name: wire.name, size: wire.size, hubspotUrl: httpHref(wire.hubspot_url) };
 }
 
+/** A brand master plan; a component with an unknown role is dropped rather than shown under a wrong label. */
+function toBrandMasterPlan(wire: WireBrandMasterPlan): AudienceBrandMasterPlan {
+  return {
+    brand: required(wire.brand, 'plan.brand'),
+    name: required(wire.name, 'plan.name'),
+    existing: toSearchResult(wire.existing),
+    components: (wire.components ?? []).flatMap((c) => {
+      const role = oneOf(AUDIENCE_BRAND_MASTER_ROLE_LABELS, c?.role);
+      return role ? [{ role, required: c.required === true, probe: c.probe ?? '', list: toSearchResult(c.list) }] : [];
+    }),
+    ready: wire.ready === true,
+  };
+}
+
 /** The value when it is one of `labels`' keys, else undefined: an unknown enum is dropped, never passed through. */
 function oneOf<K extends string>(labels: Readonly<Record<K, string>>, value: unknown): K | undefined {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(labels, value) ? (value as K) : undefined;
@@ -790,6 +828,57 @@ export class AudienceBuilderProxyService {
       size: list.size,
       hubspotUrl: httpHref(list.hubspot_url),
     }));
+  }
+
+  /** The portal's standing brand master lists, newest quarter first: the gate choices when the brand's own was not found. */
+  public async listMasterLists(req: Request, projectSlug: string): Promise<AudienceListSearchResult[]> {
+    const wire = await this.get<{ lists?: WireListSearchResult[] }>(req, projectSlug, 'master-lists');
+    return (wire.lists ?? []).map((list) => ({
+      listId: list.list_id,
+      name: list.name,
+      size: list.size,
+      hubspotUrl: httpHref(list.hubspot_url),
+    }));
+  }
+
+  /** What a brand's master list would be built from. Creates nothing. */
+  public async planBrandMaster(req: Request, projectSlug: string, brand: string): Promise<AudienceBrandMasterPlan> {
+    const wire = await this.get<WireBrandMasterPlan>(req, projectSlug, 'master-lists/plan', { brand });
+    return toBrandMasterPlan(required(wire, 'plan'));
+  }
+
+  /**
+   * Creates a brand's master list from its member lists; a master the brand already has comes
+   * back as it is. An unconfirmed create is the same do-not-retry partial the custom create raises.
+   */
+  public async createBrandMaster(req: Request, projectSlug: string, brand: string): Promise<AudienceBrandMasterResult> {
+    let wire: WireBrandMasterResult;
+    try {
+      wire = await this.post<WireBrandMasterResult>(req, projectSlug, 'master-lists', { brand });
+    } catch (error) {
+      const partial = asComposePartial(error);
+      if (partial) {
+        throw new AudienceComposePartialError(
+          partial.message?.trim() || 'HubSpot did not confirm the master list was created. Search the portal for it before trying again.',
+          undefined,
+          undefined,
+          partial.master_name?.trim() || undefined
+        );
+      }
+      throw error;
+    }
+    const list = toSearchResult(required(wire?.list, 'list'));
+    if (!list || !list.listId.trim()) {
+      // Upstream answered 2xx, so the list EXISTS; only its reply is unusable, and a retry would
+      // create a second one. Reported like an unconfirmed create, by the planned name.
+      throw new AudienceComposePartialError(
+        'HubSpot created the master list but its reply was unusable. Search the portal for it before trying again.',
+        undefined,
+        undefined,
+        wire?.plan?.name?.trim() || undefined
+      );
+    }
+    return { list, created: wire.created === true, plan: toBrandMasterPlan(required(wire.plan, 'plan')) };
   }
 
   public async getSuppressionLists(

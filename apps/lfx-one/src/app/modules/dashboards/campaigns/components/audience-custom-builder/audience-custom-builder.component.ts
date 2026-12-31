@@ -9,6 +9,7 @@ import { AudienceCustomService } from '@services/audience-custom.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 
 import {
+  AUDIENCE_BRAND_MASTER_ROLE_LABELS,
   AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH,
   AUDIENCE_CUSTOM_CREATE_DEFINITE_FAILURES,
   AUDIENCE_CUSTOM_OPERATORS,
@@ -17,6 +18,9 @@ import {
 } from '@lfx-one/shared/constants';
 import { filter, skip } from 'rxjs';
 import type {
+  AudienceBrandMasterPlan,
+  AudienceBrandMasterResult,
+  AudienceBrandMasterRole,
   AudienceComposedList,
   AudienceCustomAnswer,
   AudienceCustomCriteria,
@@ -90,6 +94,7 @@ export class AudienceCustomBuilderComponent {
   // === Constants ===
   protected readonly operators = AUDIENCE_CUSTOM_OPERATORS;
   protected readonly speakerScopes = AUDIENCE_SPEAKER_SCOPES;
+  protected readonly brandMasterRoleLabels = AUDIENCE_BRAND_MASTER_ROLE_LABELS;
 
   // === Forms ===
   protected readonly requestControl = new FormControl('', { nonNullable: true });
@@ -146,6 +151,23 @@ export class AudienceCustomBuilderComponent {
   /** The event page an event-audience preset plans from; kept across answers. */
   protected readonly eventUrl = signal('');
   protected readonly gate = signal<AudienceListSearchResult | null>(null);
+  /** The brand the draft named, prefilled as the brand to build a master list for. */
+  protected readonly brandShort = signal('');
+  /** The portal's standing master lists, read when no gate was found; null until read. */
+  protected readonly masterLists = signal<AudienceListSearchResult[] | null>(null);
+  protected readonly masterListsLoading = signal(false);
+  protected readonly masterListsError = signal<string | null>(null);
+  /** The brand a master list would be built for; its own control, since it is not a criterion. */
+  protected readonly masterBrandControl = new FormControl('', { nonNullable: true });
+  protected readonly masterPlan = signal<AudienceBrandMasterPlan | null>(null);
+  protected readonly masterPlanning = signal(false);
+  protected readonly masterPlanError = signal<string | null>(null);
+  protected readonly masterCreating = signal(false);
+  protected readonly masterCreateError = signal<string | null>(null);
+  /** Set when HubSpot did not confirm the master was created: the name to search for before trying again. */
+  protected readonly masterUnconfirmedName = signal<string | null>(null);
+  /** The master list created (or found) for the brand and set as the gate. */
+  protected readonly masterCreated = signal<AudienceBrandMasterResult | null>(null);
   protected readonly preview = signal<AudienceCustomPreview | null>(null);
   protected readonly previewing = signal(false);
   protected readonly previewError = signal<string | null>(null);
@@ -256,6 +278,90 @@ export class AudienceCustomBuilderComponent {
     this.interpret(this.requestControl.value.trim());
   }
 
+  // === Protected Methods: mailability gate ===
+  /** A master list picked from the portal's: it becomes the gate. */
+  protected onPickMasterList(event: Event): void {
+    const id = (event.target as HTMLSelectElement).value;
+    const list = this.masterLists()?.find((l) => l.listId === id);
+    if (list) {
+      this.useMasterList(list);
+    }
+  }
+
+  protected onUseMasterList(list: AudienceListSearchResult): void {
+    this.useMasterList(list);
+  }
+
+  protected onRetryMasterLists(): void {
+    this.loadMasterLists(true);
+  }
+
+  /** What the brand's master list would be built from. Creates nothing. */
+  protected onPlanBrandMaster(): void {
+    const brand = this.masterBrandControl.value.trim();
+    if (!brand) return;
+    const seq = ++this.seq;
+    this.masterPlanning.set(true);
+    this.masterPlanError.set(null);
+    this.masterPlan.set(null);
+    this.masterCreateError.set(null);
+    this.customService
+      .planBrandMaster(this.projectSlug(), brand)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (plan) => {
+          if (seq !== this.seq) return;
+          this.masterPlanning.set(false);
+          this.masterPlan.set(plan);
+        },
+        error: (err: HttpErrorResponse) => {
+          if (seq !== this.seq) return;
+          this.masterPlanning.set(false);
+          this.masterPlanError.set(serverAuthoredMessage(err, "Could not check the portal for the brand's lists. Try again."));
+        },
+      });
+  }
+
+  /** Creates the planned master list in HubSpot and gates on it. A master the brand already has is used as it is. */
+  protected onCreateBrandMaster(): void {
+    const plan = this.masterPlan();
+    if (!plan?.ready || this.masterCreating()) return;
+    const seq = this.seq;
+    this.masterCreating.set(true);
+    this.masterCreateError.set(null);
+    this.masterUnconfirmedName.set(null);
+    this.customService
+      .createBrandMaster(this.projectSlug(), plan.brand)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (seq !== this.seq) return;
+          this.masterCreating.set(false);
+          this.masterPlan.set(null);
+          this.masterCreated.set(result);
+          this.masterLists.update((lists) => (lists && !lists.some((l) => l.listId === result.list.listId) ? [result.list, ...lists] : lists));
+          this.useMasterList(result.list);
+        },
+        error: (err: HttpErrorResponse) => {
+          if (seq !== this.seq) return;
+          this.masterCreating.set(false);
+          if (err.status === 502) {
+            // The list may exist: the name to search for, and no retry offered.
+            const body = err.error as { masterName?: string } | null;
+            this.masterPlan.set(null);
+            this.masterUnconfirmedName.set(body?.masterName || plan.name);
+            return;
+          }
+          this.masterCreateError.set(serverAuthoredMessage(err, 'Could not create the master list. Check HubSpot and try again.'));
+        },
+      });
+  }
+
+  /** The label of a member list's role. */
+  protected roleLabel(role: AudienceBrandMasterRole): string {
+    return this.brandMasterRoleLabels[role];
+  }
+
   /** Adds an existing list to Include instead of creating a new one. */
   protected onReuse(item: AudienceCustomSimilarList): void {
     if (this.disabled() || this.reusedIds().has(item.list.listId)) {
@@ -283,6 +389,9 @@ export class AudienceCustomBuilderComponent {
     this.interpretError.set(null);
     if (!this.form.controls.label.value && this.eventName()) {
       this.form.controls.label.setValue(this.eventName());
+    }
+    if (!this.gate()) {
+      this.loadMasterLists();
     }
   }
 
@@ -396,6 +505,15 @@ export class AudienceCustomBuilderComponent {
     this.answers.set([]);
     this.eventUrl.set('');
     this.gate.set(null);
+    this.brandShort.set('');
+    this.masterBrandControl.setValue('');
+    this.masterPlan.set(null);
+    this.masterPlanError.set(null);
+    this.masterCreateError.set(null);
+    this.masterUnconfirmedName.set(null);
+    this.masterCreated.set(null);
+    this.masterPlanning.set(false);
+    this.masterCreating.set(false);
     this.interpretError.set(null);
     this.unconfirmedName.set(null);
     this.strandedCreated.set(null);
@@ -426,6 +544,14 @@ export class AudienceCustomBuilderComponent {
             this.eventPlanned.emit(result.event);
           }
           this.gate.set(result.gate ?? null);
+          this.brandShort.set(result.brandShort ?? '');
+          if (!this.masterBrandControl.value.trim()) {
+            this.masterBrandControl.setValue(result.brandShort ?? '');
+          }
+          if (!result.gate) {
+            // No master for the brand: the portal's are offered instead, and the brand's own can be built.
+            this.loadMasterLists();
+          }
           this.resetCriteria(result.criteria);
           if (!this.form.controls.label.value && this.eventName()) {
             this.form.controls.label.setValue(this.eventName());
@@ -446,6 +572,32 @@ export class AudienceCustomBuilderComponent {
           this.interpretError.set(serverAuthoredMessage(err, 'Could not interpret that request. Rephrase it, or fill in the criteria by hand.'));
         },
       });
+  }
+
+  /** The portal's standing master lists, read once per project unless asked again. */
+  private loadMasterLists(again = false): void {
+    if (this.masterListsLoading() || (!again && this.masterLists() !== null)) return;
+    this.masterListsLoading.set(true);
+    this.masterListsError.set(null);
+    this.customService
+      .masterLists(this.projectSlug())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lists) => {
+          this.masterListsLoading.set(false);
+          this.masterLists.set(lists);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.masterListsLoading.set(false);
+          this.masterListsError.set(serverAuthoredMessage(err, "Could not read the portal's master lists."));
+        },
+      });
+  }
+
+  /** Sets the gate to a master list, by id in the criteria and by name for the operator. */
+  private useMasterList(list: AudienceListSearchResult): void {
+    this.form.controls.gateListId.setValue(list.listId);
+    this.gate.set(list);
   }
 
   /** Picks up the outcome of a create whose builder was destroyed before it settled. */

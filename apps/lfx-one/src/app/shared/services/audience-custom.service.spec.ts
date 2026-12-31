@@ -38,6 +38,29 @@ describe('AudienceCustomService', () => {
 
   afterEach(() => http.verify());
 
+  it('reads, plans and creates brand master lists on their own routes, scoped to the project', () => {
+    service.masterLists('tlf').subscribe();
+    const read = http.expectOne((r) => r.url === '/api/campaigns/audience-builder/master-lists' && r.method === 'GET');
+    expect(read.request.params.get('project')).toBe('tlf');
+    read.flush([]);
+
+    service.planBrandMaster('tlf', 'CNCF').subscribe();
+    const plan = http.expectOne((r) => r.url === '/api/campaigns/audience-builder/master-lists/plan');
+    expect(plan.request.method).toBe('GET');
+    expect(plan.request.params.get('brand')).toBe('CNCF');
+    plan.flush({ brand: 'CNCF', name: '26Q4 - CNCF - Master-list', ready: true, components: [] });
+
+    service.createBrandMaster('tlf', 'CNCF').subscribe();
+    const create = http.expectOne((r) => r.url === '/api/campaigns/audience-builder/master-lists' && r.method === 'POST');
+    expect(create.request.body).toEqual({ brand: 'CNCF' });
+    expect(create.request.params.get('project')).toBe('tlf');
+    create.flush({
+      list: { listId: '7777', name: '26Q4 - CNCF - Master-list', hubspotUrl: '' },
+      created: true,
+      plan: { brand: 'CNCF', name: '26Q4 - CNCF - Master-list', ready: true, components: [] },
+    });
+  });
+
   it('interprets on its own route, scoped to the project', () => {
     service.interpret('tlf', { request: 'Seoul contacts' }).subscribe();
 

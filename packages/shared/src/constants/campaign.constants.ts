@@ -3,6 +3,7 @@
 
 import type {
   NewsletterHeaderImageChoice,
+  AudienceBrandMasterRole,
   AudienceBuildMode,
   AudienceCustomOperator,
   AudienceCustomReuseRecommendation,
@@ -7486,6 +7487,16 @@ export const AUDIENCE_EDITION_YEAR_PATTERN = /(?<!\d)(?:19|20)\d{2}(?!\d)/;
  * longer one is a 400, never cut, so the builder and the BFF hold to it too.
  */
 export const AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH = 200;
+
+/** The longest brand a brand master list can be planned or created for: the upstream cap. */
+export const AUDIENCE_BRAND_MASTER_BRAND_MAX_LENGTH = 64;
+
+/** What each member list of a brand master list holds, as the custom builder says it. */
+export const AUDIENCE_BRAND_MASTER_ROLE_LABELS: Readonly<Record<AudienceBrandMasterRole, string>> = {
+  'opt-in': "The brand's opt-in contacts",
+  education: 'Education enrollees',
+  registrations: 'Event registrations',
+};
 
 /** The BFF's refusal for a `currentRegistrantsEvent` that is not a string or is too long. */
 export const AUDIENCE_REGISTRANTS_EVENT_MESSAGE = `currentRegistrantsEvent must be a string of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters when provided`;
