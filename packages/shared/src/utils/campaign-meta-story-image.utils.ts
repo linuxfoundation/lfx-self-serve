@@ -52,11 +52,16 @@ export function metaStoryImageVariantRefusal(variants: unknown): MetaConfigRefus
   return at === -1 ? null : { field: `metaConfig.variants[${at}]`, message: 'Send the Stories image as metaConfig.storyImageUrl.' };
 }
 
-/** Whether `url` is an address campaign-service hands to Meta: https with a host, and no user name or password in it. */
+/**
+ * Whether `url` is an address campaign-service hands to Meta: https with a host, and no user name or password in it, not even an empty
+ * one. Read from the text too, because Go's `url.Parse` refuses what a browser repairs: a backslash or control character, and outside
+ * the query a `%` that starts no escape.
+ */
 function isImageAddress(url: string): boolean {
-  if (!/^https:\/\/[^\s/]\S*$/i.test(url) || !isHttpsUrl(url)) return false;
-  const { username, password } = new URL(url);
-  return username === '' && password === '';
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point.
+  if (/[\\\u0000-\u001f\u007f]/.test(url) || !/^https:\/\/[^\s/?#@]+([/?#]\S*)?$/i.test(url) || !isHttpsUrl(url)) return false;
+  const [address, ...fragment] = url.split('#');
+  return !/%(?![0-9a-f]{2})/i.test([address.split('?')[0], ...fragment].join('#'));
 }
 
 /** The first setting that a campaign with a separate Stories image can't have, as what to change, or `null`. */
@@ -67,6 +72,7 @@ function settingProblem(meta: Record<string, unknown>): string | null {
     [text(meta['boostPost']) !== '' || text(meta['boostInstagramMedia']) !== '', "can't be used when the campaign promotes an existing post"],
     [format !== '' && format !== 'single', 'works on single image ads only, not on a carousel'],
     [text(meta['callPhoneNumber']) !== '', "can't be used on ads that call a phone number"],
+    [text(meta['messageApp']) !== '', "can't be used on ads that open a chat"],
     [text(meta['leadFormId']) !== '', "can't be used with a lead form"],
     [meta['dynamicCreative'] === true, "can't be used with dynamic creative"],
     [meta['advantageCreative'] === true, "can't be used with Advantage+ creative"],
@@ -110,7 +116,8 @@ export function metaStoryImageRefusal(value: unknown, meta: Record<string, unkno
   if (typeof value !== 'string') return refuse('The Stories image must be text.');
   const url = value.trim();
   if (url === '') return null;
-  if (!isImageAddress(url)) return refuse('The Stories image must be a full https address, without a user name or password in it.');
+  if (!isImageAddress(url))
+    return refuse('The Stories image must be a full https address, with no user name, password or backslash in it, and any % sign written as %25.');
   const setting = settingProblem(meta);
   if (setting !== null) return refuse(`A Stories image ${setting}. Change that, or clear the Stories image.`);
   const problem = placementProblem(meta) ?? variantProblem(url, meta);

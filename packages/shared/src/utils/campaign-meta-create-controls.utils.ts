@@ -429,7 +429,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap and the cost per result goal as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, and more placements each once, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion, the promoted post, the phone number and the partner's ids trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion, the promoted post, the phone number, the partner's ids and the Stories image trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);

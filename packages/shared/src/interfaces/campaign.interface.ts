@@ -6262,7 +6262,7 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number, a partner or a cost per result goal depends on. */
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number, a partner, a cost per result goal, more placements or a Stories image depends on. */
 export type MetaCreateControlsContext = Partial<
   Pick<
     MetaCampaignCreateRequest,
