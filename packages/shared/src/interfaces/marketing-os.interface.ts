@@ -442,6 +442,8 @@ export interface MarketingOsBrandBookSource {
 /** A version sent for review, approved, declined or restored. */
 export interface MarketingOsBrandBookRevision {
   id: string;
+  /** Same editor and live grant. The gateway does not share other authors’ identities. */
+  authoredByMe?: boolean;
   createdAt: string;
   approvedAt: string | null;
   declinedAt: string | null;

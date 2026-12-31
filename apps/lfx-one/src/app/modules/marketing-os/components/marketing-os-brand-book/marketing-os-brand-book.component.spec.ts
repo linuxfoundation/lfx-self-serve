@@ -429,9 +429,13 @@ describe('MarketingOsBrandBookComponent', () => {
 
   it('approves the exact pending comparison in one action, including removals', async () => {
     marketingOs.approveRevision.mockReturnValue(of({ current: {} }));
-    await show(book({ revisions: [revision('new', { draft: { ...draft, kit: undefined } })] }));
+    await show(book({ revisions: [revision('new', { authoredByMe: true, draft: { ...draft, kit: undefined } })] }));
     await press('marketing-os-review-pending');
     expect(find('marketing-os-brand-removed')?.textContent).toContain('Colors');
+    expect(find('marketing-os-review-requester')?.textContent).toContain('You');
+    expect(find('marketing-os-review-unchanged')?.textContent).toContain('A summary');
+    expect(find('marketing-os-review-unchanged')?.textContent).not.toContain('Ink');
+    expect(find('marketing-os-review-unchanged')?.hasAttribute('open')).toBe(false);
     const updated = book();
     updated.current = { ...updated.current!, id: 'new', guidance: { ...updated.current!.guidance, kit: undefined } };
     updated.revisions = [revision('new', { approvedAt: '2026-03-02T00:00:00Z', draft: { ...draft, kit: undefined } })];

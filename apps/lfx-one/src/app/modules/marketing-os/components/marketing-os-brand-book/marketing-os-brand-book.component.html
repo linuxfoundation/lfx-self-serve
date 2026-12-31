@@ -328,16 +328,30 @@
     <ng-container [ngTemplateOutlet]="errors" />
     @if (revision(); as row) {
       <div class="flex flex-col gap-4">
-        <div class="edge rounded-ui-sm flex flex-col gap-2 p-3">
-          <p class="flex justify-between gap-2">
-            <span>{{ revisionName(row) }}</span
-            ><strong>{{ revisionStatus(row) }}</strong>
-          </p>
-          @if (canDecide() && book()?.current) {
-            <p>Replaces {{ versionName(versions()[0]) }}</p>
-          }
-          <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ timeOf(row.createdAt) }}</p>
-        </div>
+        @if (canDecide()) {
+          <p class="heading-14">Approval needed</p>
+          <p>Each field this draft would change is shown below. Existing materials stay unchanged.</p>
+          <dl class="edge rounded-ui-sm grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 p-3">
+            <dt>Draft</dt>
+            <dd>{{ revisionName(row) }}</dd>
+            @if (book()?.current) {
+              <dt>Replaces</dt>
+              <dd>{{ versionName(versions()[0]) }}</dd>
+            }
+            @if (row.authoredByMe !== undefined) {
+              <dt>Asked for by</dt>
+              <dd data-testid="marketing-os-review-requester">{{ row.authoredByMe ? 'You' : 'Another editor' }}</dd>
+            }
+          </dl>
+        } @else {
+          <div class="edge rounded-ui-sm flex flex-col gap-2 p-3">
+            <p class="flex justify-between gap-2">
+              <span>{{ revisionName(row) }}</span
+              ><strong>{{ revisionStatus(row) }}</strong>
+            </p>
+            <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ timeOf(row.createdAt) }}</p>
+          </div>
+        }
         @if (row.declineNote) {
           <p class="break-words">{{ row.declineNote }}</p>
         }
@@ -347,15 +361,28 @@
         <ng-container
           [ngTemplateOutlet]="changeList"
           [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], caption: comparison()?.name + ' to ' + revisionName(row) }" />
-        <details>
-          <summary class="cursor-pointer heading-14">Read both versions in full</summary>
-          @if (comparison()?.base; as original) {
-            <h3 class="heading-16 my-3">{{ comparison()?.name }}</h3>
-            <lfx-marketing-os-brand-book-view [draft]="original" />
-          }
-          <h3 class="heading-16 my-3">{{ revisionName(row) }}</h3>
-          <lfx-marketing-os-brand-book-view [draft]="row.draft" />
-        </details>
+        @if (comparison()?.unchanged?.length) {
+          <details data-testid="marketing-os-review-unchanged">
+            <summary class="cursor-pointer heading-14">Unchanged fields</summary>
+            @for (field of comparison()?.unchanged; track field.label) {
+              <h3 class="heading-14 mt-3 break-words">{{ field.label }}</h3>
+              <p class="copy-14 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ field.value }}</p>
+            }
+          </details>
+        }
+        @if (canDecide()) {
+          <p class="copy-13 text-ui-neutral-600">You can approve or reject this draft.</p>
+        } @else {
+          <details>
+            <summary class="cursor-pointer heading-14">Read both versions in full</summary>
+            @if (comparison()?.base; as original) {
+              <h3 class="heading-16 my-3">{{ comparison()?.name }}</h3>
+              <lfx-marketing-os-brand-book-view [draft]="original" />
+            }
+            <h3 class="heading-16 my-3">{{ revisionName(row) }}</h3>
+            <lfx-marketing-os-brand-book-view [draft]="row.draft" />
+          </details>
+        }
       </div>
     }
     <ng-container drawerFooter>

@@ -27,6 +27,7 @@ import {
   isMarketingOsRevisionReviewable,
   marketingOsDraftFromBook,
   marketingOsFieldChanges,
+  marketingOsUnchangedFields,
   marketingOsReadableLogos,
   marketingOsVersions,
   marketingOsHasBrandBook,
@@ -200,8 +201,7 @@ export class MarketingOsBrandBookComponent {
   });
   protected readonly decisionHelp = computed(() => {
     if (this.restoring()) return 'This creates a private draft. The current book stays active until you request review and an editor approves it.';
-    if (this.canDecide())
-      return 'Approving updates the book used by readers and Bots. Existing materials stay unchanged. Rejecting leaves the current book as it is.';
+    if (this.canDecide()) return 'Approving makes this the Brand Book every Bot writes and designs with. Rejecting leaves the current book as it is.';
     return this.revision()?.declinedAt ? 'Rejected. The approved book stayed active.' : '';
   });
   // Keep the comparison that was opened, including its original baseline after a decision.
@@ -209,6 +209,7 @@ export class MarketingOsBrandBookComponent {
     base: MarketingOsBrandBookDraft | null;
     name: string;
     fields: MarketingOsBrandFieldChange[];
+    unchanged: { label: string; value: string }[];
     removed: string[];
   } | null>(null);
   private readonly sheets = new Set<DialogRef>();
@@ -271,6 +272,7 @@ export class MarketingOsBrandBookComponent {
       base: this.book()?.current ? this.currentDraft() : null,
       name: this.activeName(),
       fields: this.changesTo(revision.draft),
+      unchanged: this.book()?.current ? marketingOsUnchangedFields(this.currentDraft(), revision.draft) : [],
       removed: this.changes()?.removed ?? [],
     });
     this.restoring.set(restore && !!revision.approvedAt && revision.id !== this.book()?.current?.id);

@@ -158,6 +158,14 @@ export function marketingOsBookChanges(before: MarketingOsBrandBookDraft, after:
   };
 }
 
+/** Nonempty fields left unchanged in a comparison, using the same labels as the diff. */
+export function marketingOsUnchangedFields(before: MarketingOsBrandBookDraft, after: MarketingOsBrandBookDraft): { label: string; value: string }[] {
+  const original = bookTexts(before);
+  return Array.from(bookTexts(after))
+    .filter(([label, value]) => !!value && original.get(label) === value)
+    .map(([label, value]) => ({ label, value }));
+}
+
 /** Every field whose wording differs, with the words that were taken out and put in. */
 export function marketingOsFieldChanges(before: MarketingOsBrandBookDraft, after: MarketingOsBrandBookDraft): MarketingOsBrandFieldChange[] {
   const old = bookTexts(before);
