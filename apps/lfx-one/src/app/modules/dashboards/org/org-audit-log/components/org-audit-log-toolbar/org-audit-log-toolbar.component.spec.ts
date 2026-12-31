@@ -279,4 +279,39 @@ describe('OrgAuditLogToolbarComponent', () => {
     expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
     expect(byTestId('org-audit-log-toolbar-custom-range')).not.toBeNull();
   });
+
+  it('shows a search restored from history, even one it wrote earlier', async () => {
+    await type('alpha');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
+    await setQuery({ search: 'alpha' });
+    await type('beta');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'beta' }));
+    await setQuery({ search: 'beta' });
+
+    await setQuery({ search: 'alpha' });
+    expect(searchField().value).toBe('alpha');
+  });
+
+  it('keeps the latest text when two searches go out before the first reaches the URL', async () => {
+    await type('alpha');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
+    await type('alpha beta');
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha beta' }));
+
+    await setQuery({ search: 'alpha' });
+    expect(searchField().value).toBe('alpha beta');
+    await setQuery({ search: 'alpha beta' });
+    expect(searchField().value).toBe('alpha beta');
+  });
+
+  it('follows a date window restored from history after a Custom pick', async () => {
+    await pick('org-audit-log-toolbar-date-range', 'Custom');
+    (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 3));
+    await setQuery({ from: '2026-12-03', to: '2026-12-29' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
+
+    await setQuery({ from: '2026-12-22', to: '2026-12-29' });
+    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Past 7 days');
+    expect(byTestId('org-audit-log-toolbar-custom-range')).toBeNull();
+  });
 });

@@ -377,6 +377,22 @@ describe('OrgAuditLogComponent', () => {
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
   });
 
+  it('drops a search still being typed when Reset filters is used', async () => {
+    render({ performedBy: 'lf_staff' });
+    answer(page(0));
+    const search = byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement;
+    search.value = 'board';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    byTestId('org-audit-log-no-results')?.querySelector<HTMLElement>('[data-testid="empty-state-reset-filters"] button')?.click();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(search.value).toBe('');
+    expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+  });
+
   it('shows skeletons, not an empty state, while clearing filters reloads after an empty result', () => {
     render({ performedBy: 'lf_staff' });
     answer(page(0));
