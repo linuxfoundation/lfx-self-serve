@@ -1315,9 +1315,13 @@ export function canSetMetaCostCap(): boolean {
 export function canSetMetaMorePlacements(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMorePlacements);
 }
-/** The same for `metaConfig.storyImageUrl` (#7991) and `storyImageAssetId` (#7992). */
+/** The same for `metaConfig.storyImageUrl` (#7991). */
 export function canSetMetaStoryImage(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaStoryImage);
+}
+/** The same for `metaConfig.storyImageAssetId` (#7992): a stored image, so stored Meta images must be on too. */
+export function canSetMetaStoredStoryImage(): boolean {
+  return canUseMetaCreativeAssets() && canSetMetaStoryImage();
 }
 
 /**

@@ -106,39 +106,39 @@ function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
   return null;
 }
 
-/**
- * Whether this caller may send a phone number (#7984): the deployment sends one, and the Leads objective it needs is offered to them,
- * which takes the lead form's own yes (`metaObjectiveChoices`). Either no is a no; anything else is unanswered.
- */
-function callAdsCapability(callAds: boolean | null | undefined, leadForms: boolean | null | undefined): boolean | null {
-  if (callAds === false || leadForms === false) return false;
-  return callAds === true && leadForms === true ? true : null;
+/** The answer for a control that needs two capabilities: either no is a no, both yes a yes, anything else unanswered. */
+function bothCapabilities(first: boolean | null | undefined, second: boolean | null | undefined): boolean | null {
+  if (first === false || second === false) return false;
+  return first === true && second === true ? true : null;
 }
 
 /** The #7418 capabilities of a list read, each `null` (unanswered) when the read is absent or predates it. */
 export function metaCreateCapabilities(
-  result: Pick<
-    CampaignListResult,
-    | 'metaPixelListEnabled'
-    | 'metaSpendCapEnabled'
-    | 'metaBrandSafetyEnabled'
-    | 'metaAdvantageCreativeEnabled'
-    | 'metaAdvantagePlacementsEnabled'
-    | 'metaCampaignBudgetEnabled'
-    | 'metaAdvantagePlusEnabled'
-    | 'metaSpecialAdCategoriesEnabled'
-    | 'metaValueBiddingEnabled'
-    | 'metaCustomConversionEnabled'
-    | 'metaDynamicCreativeEnabled'
-    | 'metaBoostPostEnabled'
-    | 'metaBoostInstagramEnabled'
-    | 'metaMessageAppEnabled'
-    | 'metaCallAdsEnabled'
-    | 'metaPartnerAdsEnabled'
-    | 'metaCostCapEnabled'
-    | 'metaMorePlacementsEnabled'
-    | 'metaStoryImageEnabled'
-    | 'metaLeadFormsEnabled'
+  result: Partial<
+    Pick<
+      CampaignListResult,
+      | 'metaPixelListEnabled'
+      | 'metaSpendCapEnabled'
+      | 'metaBrandSafetyEnabled'
+      | 'metaAdvantageCreativeEnabled'
+      | 'metaAdvantagePlacementsEnabled'
+      | 'metaCampaignBudgetEnabled'
+      | 'metaAdvantagePlusEnabled'
+      | 'metaSpecialAdCategoriesEnabled'
+      | 'metaValueBiddingEnabled'
+      | 'metaCustomConversionEnabled'
+      | 'metaDynamicCreativeEnabled'
+      | 'metaBoostPostEnabled'
+      | 'metaBoostInstagramEnabled'
+      | 'metaMessageAppEnabled'
+      | 'metaCallAdsEnabled'
+      | 'metaPartnerAdsEnabled'
+      | 'metaCostCapEnabled'
+      | 'metaMorePlacementsEnabled'
+      | 'metaStoryImageEnabled'
+      | 'metaAssetUploadEnabled'
+      | 'metaLeadFormsEnabled'
+    >
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -156,13 +156,15 @@ export function metaCreateCapabilities(
     boostPost: result?.metaBoostPostEnabled ?? null,
     boostInstagramMedia: result?.metaBoostInstagramEnabled ?? null,
     messageApp: result?.metaMessageAppEnabled ?? null,
-    callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
+    // It needs the Leads objective, offered to this caller on the lead form's own yes (`metaObjectiveChoices`).
+    callPhoneNumber: bothCapabilities(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
     partnerPageId: result?.metaPartnerAdsEnabled ?? null,
     partnerInstagramUserId: result?.metaPartnerAdsEnabled ?? null,
     costCap: result?.metaCostCapEnabled ?? null,
     morePlacements: result?.metaMorePlacementsEnabled ?? null,
     storyImageUrl: result?.metaStoryImageEnabled ?? null,
-    storyImageAssetId: result?.metaStoryImageEnabled ?? null,
+    // A stored image also needs the deployment to take stored Meta images, as an ad's own does.
+    storyImageAssetId: bothCapabilities(result?.metaStoryImageEnabled, result?.metaAssetUploadEnabled),
   };
 }
 

@@ -4902,7 +4902,7 @@ export interface MetaCampaignCreateRequest {
    * route sets it on the variants, where campaign-service reads it. Same gate, on `metaStoryImageEnabled`.
    */
   storyImageUrl?: string;
-  /** The same second image as one stored for the brief (#7992), in place of `storyImageUrl`: one or the other. Same gate. */
+  /** The same second image as one stored for the brief (#7992), in place of `storyImageUrl`: one or the other. Same gate, and `metaAssetUploadEnabled`. */
   storyImageAssetId?: string;
 }
 
@@ -7459,7 +7459,7 @@ export interface GoogleCreativeCropUpload {
  */
 export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
-/** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
+/** The Implement tab's read of the brief's creative-asset library, for every picker of a stored image, PDF or video. */
 export interface CreativeAssetLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   assets: StoredCreativeAsset[];

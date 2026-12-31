@@ -596,7 +596,9 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateControlsToSend({ storyImageAssetId })).toEqual({});
     expect(metaCreateControlsForCreate(held, { ...ALL_YES, storyImageAssetId: null })).toEqual({});
     expect(metaCreateControlsShown(held, ALL_UNANSWERED).storyImageAssetId).toBe(true);
-    expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageAssetId).toBe(true);
+    expect(metaCreateCapabilities({ metaStoryImageEnabled: true, metaAssetUploadEnabled: true }).storyImageAssetId).toBe(true);
+    expect(metaCreateCapabilities({ metaStoryImageEnabled: true, metaAssetUploadEnabled: false }).storyImageAssetId).toBe(false);
+    expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageAssetId).toBeNull();
   });
 
   it('refuses a differently cased top-level key before any of these rules', () => {

@@ -2823,12 +2823,10 @@ export class ImplementationTabComponent implements OnInit {
         geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
       }) ?? metaStoryImageStoredProblem(this.googleCreativeLibrary(), this.metaCreateControls().storyImageAssetId)
   );
-  /** Whether the brief's stored images are offered for the Stories image (#7992): where Meta takes stored images, or while one is picked, so it can be cleared. */
-  private readonly metaStoryImagesWanted = computed<boolean>(
-    () => this.metaCreateControlsShown().storyImageAssetId && (this.metaAssetUploadAvailable() || this.metaCreateControls().storyImageAssetId !== '')
+  /** The brief's stored images for the Stories image (#7992), or `null` while it is not offered. */
+  protected readonly metaStoredImages = computed<CreativeAssetLibraryState | null>(() =>
+    this.metaCreateControlsShown().storyImageAssetId ? this.googleCreativeLibrary() : null
   );
-  /** Those images, or `null` while they are not offered. */
-  protected readonly metaStoredImages = computed<CreativeAssetLibraryState | null>(() => (this.metaStoryImagesWanted() ? this.googleCreativeLibrary() : null));
   /**
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
    * neither (failed, or cleared with no read in flight), which the tab answers with Retry.
@@ -6025,7 +6023,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaPreviewImageLabel = computed(() => metaPreviewImageLabel(this.metaImageField(), this.metaImageAssetName()));
 
   /**
-   * The brief's stored images, read while a Google image slot offers the library. Re-read on every
+   * The brief's stored images, read while a control that picks from them is on screen. Re-read on every
    * `creativeLibraryRevision` bump, so an upload here or in the Reddit and Meta sections is
    * offered as soon as it is stored.
    */
@@ -7882,7 +7880,7 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984) and the partner (#7985), which belong to the previous foundation.
+        // And the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984), the partner (#7985) and the stored Stories image (#7992), which belong to the previous foundation.
         this.metaCreateControls.update((controls) => ({
           ...controls,
           customConversionId: '',
@@ -7891,6 +7889,7 @@ export class ImplementationTabComponent implements OnInit {
           callPhoneNumber: '',
           partnerPageId: '',
           partnerInstagramUserId: '',
+          storyImageAssetId: '',
         }));
         this.emitDraft();
       });
@@ -15346,7 +15345,7 @@ export class ImplementationTabComponent implements OnInit {
    * One library read per request identity, `switchMap` dropping an answer the operator has moved
    * past — the slot grid's pattern (`CreativeSlotGridComponent.initState`).
    *
-   * Read only while a Google image slot is on screen with the library offered; otherwise `idle`,
+   * Read only while a control that picks from it is on screen (`wanted` lists them); otherwise `idle`,
    * which nothing reads as "empty". A failure is `error`, never an empty `ready` list: an empty
    * library would tell every held image it had been deleted.
    */
@@ -15365,7 +15364,7 @@ export class ImplementationTabComponent implements OnInit {
           // And a Meta carousel's cards (#6331), while stored images are offered.
           (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
           // And the Meta Stories image (#7992).
-          (this.showMetaSection() && this.metaStoryImagesWanted()) ||
+          (this.showMetaSection() && this.metaCreateControlsShown().storyImageAssetId) ||
           // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
           (this.showRedditSection() && this.redditVideoAvailable()) ||
           // And a Reddit carousel's cards (#7481), once one is started.

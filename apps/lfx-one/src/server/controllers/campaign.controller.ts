@@ -661,6 +661,7 @@ import {
   canSetMetaCostCap,
   canSetMetaMorePlacements,
   canSetMetaStoryImage,
+  canSetMetaStoredStoryImage,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -12788,7 +12789,7 @@ export class CampaignController {
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
-   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`, `canSetMetaStoredStoryImage`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists, a custom conversion, an Instagram post or a partner from a caller without `global_marketing_ops` on the
    *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
@@ -12823,7 +12824,7 @@ export class CampaignController {
       costCap: canSetMetaCostCap(),
       morePlacements: canSetMetaMorePlacements(),
       storyImageUrl: canSetMetaStoryImage(),
-      storyImageAssetId: canSetMetaStoryImage(),
+      storyImageAssetId: canSetMetaStoredStoryImage(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

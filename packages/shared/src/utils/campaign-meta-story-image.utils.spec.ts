@@ -108,12 +108,18 @@ describe('metaStoryImageRefusal (#7991)', () => {
 });
 
 describe('a stored Stories image (#7992)', () => {
+  const asset = (over: Partial<StoredCreativeAsset>): StoredCreativeAsset => ({
+    id: '',
+    projectId: 'p-1',
+    briefId: 'b-1',
+    mimeType: 'image/png',
+    byteSize: 1,
+    checksum: 'abcdef0123456789',
+    ...over,
+  });
   const library = (over: Partial<CreativeAssetLibraryState> = {}): CreativeAssetLibraryState => ({
     status: 'ready',
-    assets: [
-      { id: STORY_ID, checksum: 'abcdef0123456789' },
-      { id: STORED.imageAssetId, checksum: '0123456789abcdef', role: 'logo' },
-    ] as StoredCreativeAsset[],
+    assets: [asset({ id: STORY_ID }), asset({ id: STORED.imageAssetId, role: 'logo' })],
     ...over,
   });
 

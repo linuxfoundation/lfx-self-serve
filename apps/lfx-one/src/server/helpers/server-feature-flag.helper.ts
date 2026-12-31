@@ -802,8 +802,8 @@ export enum ServerFeatureFlag {
    * Only meaningful while the create cutover is on (`cutoverOwnsCreate`): the legacy creator reads
    * no Meta image at all, so the capability the client sees
    * (`CampaignListResult.metaAssetUploadEnabled`) needs both. With it off the Meta upload control is
-   * hidden and the create route refuses a request carrying a Meta `imageAssetId` rather than
-   * dropping it; the upload route still admits an upload on either sibling flag's authority. The
+   * hidden and the create route refuses a request carrying a Meta `imageAssetId` or
+   * `storyImageAssetId` (#7992) rather than dropping it; the upload route still admits an upload on either sibling flag's authority. The
    * pasted image URL is unaffected either way. ON in the chart; same accepted values as the flags
    * above.
    */
@@ -1355,7 +1355,7 @@ export enum ServerFeatureFlag {
 
   /**
    * Offer a separate Stories image on the Implement tab (#7991), `metaConfig.storyImageUrl` or
-   * `storyImageAssetId` (#7992), sent on the variants. A capability flag like
+   * `storyImageAssetId` (#7992, with `CampaignServiceMetaAssets` on too), sent on the variants. A capability flag like
    * the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1167) with its
    * `META_STORY_IMAGE_ENABLED` on. Off (the default), the field is hidden and the create route refuses it.
    */
