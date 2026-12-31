@@ -99,11 +99,14 @@ export class MarketingOsService {
   }
 
   /** Before the workspace opens, the sidebar needs only the permission, never a retained account or another project's headers. */
-  public canConfigureModels(projectUid: string): Observable<boolean> {
+  public menuAccess(projectUid: string): Observable<{ models: boolean; plans: boolean }> {
     const url = `/api/marketing-os/projects/${encodeURIComponent(projectUid)}/session`;
     return this.http.get<MarketingOsSession>(url, { headers: { [MARKETING_OS_REQUEST_HEADER]: MARKETING_OS_REQUEST_VALUE }, observe: 'response' }).pipe(
-      map(({ body, headers }) => !!headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid && marketingOsHasModelSettings(body)),
-      catchError(() => of(false))
+      map(({ body, headers }) => {
+        const session = headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid ? body : null;
+        return { models: marketingOsHasModelSettings(session), plans: session?.features?.plans === true };
+      }),
+      catchError(() => of({ models: false, plans: false }))
     );
   }
 
@@ -274,6 +277,7 @@ export class MarketingOsService {
       next: (response) => {
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
+          response.body?.features?.plans !== this.session()?.features?.plans ||
           marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
         ) {
           this.reopen();

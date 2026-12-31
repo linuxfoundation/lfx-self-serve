@@ -46,7 +46,7 @@ describe('SidebarNavService', () => {
   const marketingOsNativeEnabled = signal(false);
   const marketingOsPending = signal(0);
   const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean } } | null>(null);
-  const canConfigureModels = vi.fn<() => Observable<boolean>>(() => of(false));
+  const menuAccess = vi.fn<() => Observable<{ models: boolean; plans: boolean }>>(() => of({ models: false, plans: false }));
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
@@ -114,7 +114,7 @@ describe('SidebarNavService', () => {
     marketingOsNativeEnabled.set(false);
     marketingOsPending.set(0);
     workspace.set(null);
-    canConfigureModels.mockReset().mockReturnValue(of(false));
+    menuAccess.mockReset().mockReturnValue(of({ models: false, plans: false }));
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
     lfStaff.set(false);
@@ -204,7 +204,7 @@ describe('SidebarNavService', () => {
         },
         {
           provide: MarketingOsService,
-          useValue: { pendingCount: marketingOsPending, session: workspace, status: computed(() => (workspace() ? 'ready' : 'idle')), canConfigureModels },
+          useValue: { pendingCount: marketingOsPending, session: workspace, status: computed(() => (workspace() ? 'ready' : 'idle')), menuAccess },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
         {
@@ -395,16 +395,20 @@ describe('SidebarNavService', () => {
       authenticated.set(true);
       marketingOsNativeEnabled.set(true);
       grantParticipatingOrgs();
-      const answer = new Subject<boolean>();
-      canConfigureModels.mockReturnValueOnce(answer);
+      const answer = new Subject<{ models: boolean; plans: boolean }>();
+      menuAccess.mockReturnValueOnce(answer);
       const service = TestBed.inject(SidebarNavService);
       const group = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
       TestBed.tick();
       expect(group()).toBeUndefined();
-      answer.next(true);
+      const plans = () => findByLink(sections(service, 'project')[0].items ?? [], '/project/marketing-os/plans');
+      expect(plans()).toBeUndefined();
+      answer.next({ models: true, plans: true });
+      expect(plans()?.label).toBe('Plans');
       expect(group()?.items?.[0].routerLink).toBe('/project/marketing-os/admin/model-settings');
       const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true } };
       workspace.set({ ...session, role: 'marketing_admin' });
+      expect(plans()).toBeUndefined();
       expect(group()).toBeUndefined();
       workspace.set(session);
       expect(group()).toBeDefined();

@@ -6,6 +6,8 @@ import { authGuard } from '@shared/guards/auth.guard';
 
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
 
+import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
+
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
 export const MARKETING_OS_ROUTES: Routes = [
   {
@@ -21,6 +23,11 @@ export const MARKETING_OS_ROUTES: Routes = [
       {
         path: 'approvals',
         loadComponent: () => import('./components/marketing-os-approvals/marketing-os-approvals.component').then((m) => m.MarketingOsApprovalsComponent),
+      },
+      {
+        path: 'plans',
+        loadComponent: () => import('./components/marketing-os-plans/marketing-os-plans.component').then((m) => m.MarketingOsPlansComponent),
+        canDeactivate: [(component: MarketingOsPlansComponent | null) => component?.canLeave() ?? true],
       },
       // The sidebar calls this page Inbox, so its name works as an address too.
       { path: 'inbox', pathMatch: 'full', redirectTo: 'approvals' },

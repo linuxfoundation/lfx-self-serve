@@ -59,6 +59,7 @@ export const MARKETING_OS_MAX_CHAT_BYTES = 8 * 1024 * 1024;
 export const MARKETING_OS_DOCUMENT_BYTES = 8 * 1024 * 1024;
 export const MARKETING_OS_NOTES_LENGTH = 6000;
 export const MARKETING_OS_MAX_BRAND_BYTES = 128 * 1024;
+export const MARKETING_OS_MAX_PLAN_BYTES = 256 * 1024;
 export const MARKETING_OS_MAX_DECISION_BYTES = 16 * 1024;
 export const MARKETING_OS_MAX_MODEL_SETTINGS_BYTES = 4096;
 
@@ -125,6 +126,7 @@ export const MARKETING_OS_LABEL = {
 export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGroup)[] = [
   { page: 'chat', label: 'CMO Agent', icon: 'lfx-icon-cmo-agent' },
   { page: 'approvals', label: 'Inbox', icon: 'fa-light fa-inbox' },
+  { page: 'plans', label: 'Plans', icon: 'fa-light fa-clipboard-list' },
   {
     group: 'spaces',
     label: 'Spaces',

@@ -217,6 +217,13 @@ describe('MarketingOsShellComponent, moving to a page that is turned off', () =>
     return { go, unavailable, requests: (part: string) => http.match(({ url }) => url.includes(part)) };
   };
 
+  it.each([{ plans: false }, {}])('blocks a direct Plans link without a grant (%j)', async (features) => {
+    const { go, unavailable, requests } = await open(features);
+    await go('plans');
+    expect(unavailable()).not.toBeNull();
+    expect(requests('/plans')).toHaveLength(0);
+  });
+
   it.each([
     ['false', { approvals: false, brand: false }],
     ['missing', { approvals: false }],

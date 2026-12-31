@@ -131,36 +131,40 @@ export class SidebarNavService {
   private readonly menuLens = this.lensService.menuLens;
 
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly marketingAdminScope = computed(() => {
+  private readonly marketingScope = computed(() => {
     const lens = this.menuLens();
     if (!this.browser || !this.isMarketingOsNativeEnabled() || !this.userService.authenticated() || this.userService.impersonating()) return '';
     if (lens !== 'project' && lens !== 'foundation') return '';
     return this.projectContextService.menuContext()?.uid ?? '';
   });
-  private readonly pendingAdminScope = computed(() => {
-    const uid = this.marketingAdminScope();
+  private readonly pendingMenuScope = computed(() => {
+    const uid = this.marketingScope();
     return uid && this.marketingOs.status() === 'idle' ? uid : '';
   });
   /** Outside the workspace, ask for a menu hint. Never let a previous project's answer stand in for an open session. */
-  private readonly adminMenuUid = toSignal(
-    toObservable(this.pendingAdminScope).pipe(
+  private readonly menuHint = toSignal(
+    toObservable(this.pendingMenuScope).pipe(
       switchMap((uid) =>
         uid
-          ? this.marketingOs.canConfigureModels(uid).pipe(
-              map((allowed) => (allowed ? uid : '')),
-              startWith('')
+          ? this.marketingOs.menuAccess(uid).pipe(
+              map((access) => ({ ...access, uid })),
+              startWith(null)
             )
-          : of('')
+          : of(null)
       )
     ),
-    { initialValue: '' }
+    { initialValue: null }
   );
-  private readonly showModelSettings = computed(() => {
-    const uid = this.marketingAdminScope();
-    if (!uid) return false;
-    if (this.marketingOs.status() === 'idle') return this.adminMenuUid() === uid;
+  private readonly menuAccess = computed(() => {
+    const uid = this.marketingScope();
+    if (!uid) return null;
+    if (this.marketingOs.status() === 'idle') {
+      const hint = this.menuHint();
+      return hint?.uid === uid ? hint : null;
+    }
     const session = this.marketingOs.session();
-    return this.marketingOs.status() === 'ready' && session?.project.uid === uid && marketingOsHasModelSettings(session);
+    if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
+    return { models: marketingOsHasModelSettings(session), plans: session.features?.plans === true };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1406,7 +1410,10 @@ export class SidebarNavService {
         isSection: true,
         expanded: true,
         testId,
-        items: MARKETING_OS_NAV.filter((entry) => !('group' in entry) || entry.group !== 'admin' || this.showModelSettings()).map((entry) => {
+        items: MARKETING_OS_NAV.filter((entry) => {
+          if ('page' in entry) return entry.page !== 'plans' || this.menuAccess()?.plans;
+          return entry.group !== 'admin' || this.menuAccess()?.models;
+        }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
           return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items: pages.map(pageItem) };

@@ -63,6 +63,35 @@ export class MarketingOsService {
     return this.json(req, { projectUid, path: '/session', method: 'GET' });
   }
 
+  // The gateway checks the current project, ownership, visibility and revision on each operation.
+  public listPlans(req: Request, projectUid: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'GET' });
+  }
+
+  public getPlan(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}`, method: 'GET' });
+  }
+
+  public createPlan(req: Request, projectUid: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'POST', body });
+  }
+
+  public updatePlan(req: Request, projectUid: string, planId: string, action: 'save' | 'share', body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/${action}`, method: 'POST', body });
+  }
+
+  public getPlanConversation(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation`, method: 'GET' });
+  }
+
+  public getPlanSlides(req: Request, projectUid: string, planId: string, materialId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/materials/${materialId}/slides`, method: 'GET' });
+  }
+
+  public declinePlanTurn(req: Request, projectUid: string, planId: string, turnId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation/${turnId}/decline`, method: 'POST', body: {} });
+  }
+
   // The gateway checks the caller's current admin grant on every request. Only public fields may return to the browser.
   public async getModelSettings(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsModelSettings>> {
     const result = await this.json<MarketingOsModelSettings>(req, { projectUid, method: 'GET', path: '/api/model-settings' });
@@ -290,7 +319,10 @@ export class MarketingOsService {
 
   private async send(req: Request, request: MarketingOsUpstreamRequest): Promise<Response> {
     const account = req.get(MARKETING_OS_ACCOUNT_HEADER);
-    if (request.path.startsWith('/api/model-settings') && (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))) {
+    if (
+      (request.path.startsWith('/api/model-settings') || request.path.startsWith('/api/plans')) &&
+      (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))
+    ) {
       throw new MicroserviceError('Marketing OS grant required', 403, 'ACCOUNT_CHANGED', { operation: 'marketing_os_request', service: SERVICE });
     }
     const path = `/projects/${request.projectUid}${MARKETING_OS_GATEWAY_PREFIX}${request.path}`;
