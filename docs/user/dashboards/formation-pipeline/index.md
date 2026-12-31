@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Dashboards
 ---
 
@@ -93,7 +93,7 @@ If you can edit the group:
 - **Generate brief** writes this week's brief. Once there is one, the refresh icon next to the title regenerates it, replacing any edits. Weekly generation limits are the same as on the group's page. The card checks for the result for a short while; if it takes longer, select **Refresh**.
 - **Email to group** sends the brief to all members of the group after you confirm. You also need to be able to edit the group's project, and the group needs a mailing list; otherwise the button is disabled and the card says why.
 
-Both are disabled while you are viewing as someone else.
+Both work while you are viewing as someone else. The email is then sent as you, so you need to be able to edit the group's project yourself.
 
 **Edit in group** takes you to the group's page. If you cannot edit the group, the link reads **Open in group** and there are no Generate or Email buttons. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
 
@@ -121,7 +121,7 @@ When the formation team has marked the project's formation committee, the sectio
 
 Formation team members who can edit the project set the Formation Lead from the project dashboard. Next to the **Project in formation** heading, select the pencil icon (**Edit formation details**). Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
 
-The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. While you are impersonating another user, the drawer says editing is not available and **Save changes** is disabled, so nothing in it can be changed.
+The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while.
 
 ### Choose the committee and mailing list to read
 

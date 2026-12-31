@@ -4,7 +4,7 @@ description: How to add subscribers to a mailing list, set their delivery mode a
 audience: [maintainer, board-member, executive-director]
 product_area: Mailing Lists
 tags: [mailing-lists, subscribers, members, moderator, delivery mode, add, remove]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Mailing Lists
 ---
 
@@ -19,8 +19,6 @@ This article is for people who manage a mailing list. It explains how to see who
 The subscribers are in the table at the bottom of the page. The top of the page shows how many subscribers the list has, for example "42 subscribers".
 
 Everyone who can open a list's page sees the subscriber controls. You need permission to manage the list to change other people's subscriptions or roles. You can always remove your own subscription, and if you were added directly to the list as a regular subscriber, you can also change your own delivery mode. Changes you don't have permission to make fail with an error such as "Failed to update role" or "Failed to remove subscriber".
-
-While you are viewing as someone else (impersonating), subscribers can't be added, changed, or removed. The list's page says editing is not available, and those controls are disabled.
 
 Members of any group linked to the list are subscribed automatically. See [Manage Mailing Lists](../manage-mailing-lists/) for how to link a group.
 
