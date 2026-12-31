@@ -46,3 +46,6 @@ export const PUBLIC_EVENT_PREVIEW_TAG_SELECTORS = [
   'link[rel="canonical"]',
   'script[type="application/ld+json"]',
 ];
+
+/** How long Register waits for the signed-in reads before going ahead without them. */
+export const PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS = 10_000;

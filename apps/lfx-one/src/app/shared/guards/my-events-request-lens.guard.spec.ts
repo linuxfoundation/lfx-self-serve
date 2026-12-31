@@ -57,4 +57,10 @@ describe('myEventsRequestLensGuard', () => {
 
     expect(setLens).not.toHaveBeenCalled();
   });
+
+  it.each(['foundation', 'project', 'org'] as Lens[])('forces the me lens for a My events link (%s)', (activeLens) => {
+    const { setLens } = runGuard({ mine: 'true' }, activeLens);
+
+    expect(setLens).toHaveBeenCalledWith('me');
+  });
 });

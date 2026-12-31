@@ -1,7 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { PublicEvent, PublicEventDateRow } from '../interfaces/public-event.interface';
+import type { MyCompanyCode } from '../interfaces/event-company-codes.interface';
+import type { EventServiceDiscountCheckResult, EventServiceFormTicket } from '../interfaces/event-service-registration.interface';
+import type { PublicEvent, PublicEventDateRow, PublicEventOffer } from '../interfaces/public-event.interface';
+import { companyCodeDiscountLabel } from './event-company-codes.utils';
 
 /**
  * The event's day (or day range) and hours in its own time zone, UTC when it has none or an unknown one. Null without a readable start.
@@ -36,6 +39,48 @@ export function formatPublicEventPrice(event: Pick<PublicEvent, 'price_from' | '
   } catch {
     return '';
   }
+}
+
+/**
+ * The first company code shared for this event. None for an event registered on Cvent, which takes no code from this page, or without a price to
+ * discount.
+ */
+export function findPublicEventCode(codes: MyCompanyCode[], event: PublicEvent): MyCompanyCode | null {
+  if (event.registration_url || !event.price_from || event.price_from < 0) return null;
+  const path = `/events/${encodeURIComponent(event.slug)}/register?`;
+  return codes.find(({ registerPath }) => registerPath.startsWith(path)) ?? null;
+}
+
+/** The ticket behind the page's "From" price: the cheapest paid one. */
+export function findPublicEventPricedTicket(tickets: EventServiceFormTicket[]): EventServiceFormTicket | null {
+  const paid = tickets.filter((ticket) => ticket.registration === 'cvent' && ticket.fee.amount_minor > 0);
+  return paid.sort((a, b) => a.fee.amount_minor - b.fee.amount_minor)[0] ?? null;
+}
+
+/**
+ * The code row. The prices come from the event service's own check of this code against the ticket, never from arithmetic here: a code can be
+ * limited to other tickets. Without a valid check the row shows with no price.
+ */
+export function buildPublicEventOffer(code: MyCompanyCode, check: EventServiceDiscountCheckResult | null): PublicEventOffer {
+  const { method, value, currency } = code.discount;
+  const offer: PublicEventOffer = {
+    companyName: code.companyName,
+    discountLabel: method === 'percent' ? `${value}% off` : companyCodeDiscountLabel(method, value, currency),
+    registerPath: code.registerPath,
+  };
+  // As on the register page, these two answers carry no price to show even when the code is valid.
+  if (!check?.valid || check.reason === 'price_unknown' || check.reason === 'not_needed' || !check.price_before?.currency || !check.price_after?.currency) {
+    return offer;
+  }
+  return { ...offer, originalPrice: formatMinorUnitPrice(check.price_before), price: formatMinorUnitPrice(check.price_after) };
+}
+
+function formatMinorUnitPrice(fee: EventServiceFormTicket['fee']): string {
+  const { currency } = fee;
+  const amount = fee.amount_minor;
+  if (amount === 0) return 'Free';
+  const digits = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  return formatPublicEventPrice({ price_from: amount / 10 ** digits, currency });
 }
 
 /** The date and city line of a link preview, from what the event has. */
