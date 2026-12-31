@@ -38,6 +38,24 @@ export function formatPublicEventPrice(event: Pick<PublicEvent, 'price_from' | '
   }
 }
 
+/** The date and city line of a link preview, from what the event has. */
+export function buildPublicEventSummary(event: Pick<PublicEvent, 'start' | 'end' | 'timezone' | 'city' | 'country'>): string {
+  return [formatPublicEventDate(event)?.day, [event.city, event.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+}
+
+/**
+ * The schema.org `Event` block of the public page: name, dates, location and URL only. `<` is escaped so no value
+ * can close the script element it is written into.
+ */
+export function buildPublicEventJsonLd(event: PublicEvent, url: string): string {
+  const { name, start, end, city, country, venue_name: venueName, venue_address: venueAddress } = event;
+  const cityAddress = city || country ? { '@type': 'PostalAddress', addressLocality: city, addressCountry: country } : undefined;
+  const address = venueAddress || cityAddress;
+  const placeName = venueName || [city, country].filter(Boolean).join(', ');
+  const location = placeName || address ? { '@type': 'Place', name: placeName || undefined, address } : undefined;
+  return JSON.stringify({ '@context': 'https://schema.org', '@type': 'Event', name, startDate: start, endDate: end, location, url }).replace(/</g, '\\u003c');
+}
+
 function readDate(value: string | undefined): Date | null {
   const date = value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
