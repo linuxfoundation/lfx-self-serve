@@ -17,29 +17,29 @@
         }
         {{ buttonLabel() }}
       </button>
-      <!-- Native date inputs, like the Implement tab's flight dates: each yields the plain YYYY-MM-DD day the read takes. -->
+      <!-- A date input yields the plain YYYY-MM-DD day the read takes. -->
       <label class="flex items-center gap-1 text-xs text-gray-600">
         From
-        <input
+        <lfx-input-text
+          [form]="days()"
+          control="startDate"
           type="date"
-          [value]="startDate()"
-          (input)="onStartDate($event)"
-          [attr.aria-label]="'First day of the results by day for ' + campaignName()"
-          [attr.aria-describedby]="refusal() ? refusalId() : null"
-          [attr.aria-invalid]="refusal() ? 'true' : null"
-          class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900"
+          size="small"
+          [ariaLabel]="'First day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
           [attr.data-testid]="'optimization-meta-daily-start-' + campaignId()" />
       </label>
       <label class="flex items-center gap-1 text-xs text-gray-600">
         to
-        <input
+        <lfx-input-text
+          [form]="days()"
+          control="endDate"
           type="date"
-          [value]="endDate()"
-          (input)="onEndDate($event)"
-          [attr.aria-label]="'Last day of the results by day for ' + campaignName()"
-          [attr.aria-describedby]="refusal() ? refusalId() : null"
-          [attr.aria-invalid]="refusal() ? 'true' : null"
-          class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900"
+          size="small"
+          [ariaLabel]="'Last day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
           [attr.data-testid]="'optimization-meta-daily-end-' + campaignId()" />
       </label>
       <span class="text-xs text-gray-500">Blank reads the last 30 days.</span>

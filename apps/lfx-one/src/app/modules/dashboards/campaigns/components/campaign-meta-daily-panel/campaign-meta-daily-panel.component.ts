@@ -3,10 +3,12 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
 import { CAMPAIGN_META_DAILY_PANEL_IDLE } from '@lfx-one/shared/constants';
 import type { CampaignMetaDailyPanelState, DailyPerformanceRange } from '@lfx-one/shared/interfaces';
 import { buildDailyPerformanceTable, dailyPerformanceRange } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
+import { InputTextComponent } from '@components/input-text/input-text.component';
 import { campaignMetaDailyFailureMessage } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
@@ -19,6 +21,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-campaign-meta-daily-panel',
+  imports: [InputTextComponent],
   templateUrl: './campaign-meta-daily-panel.component.html',
 })
 export class CampaignMetaDailyPanelComponent {
@@ -34,10 +37,14 @@ export class CampaignMetaDailyPanelComponent {
 
   /** The row's campaign: everything the operator typed or asked for is dropped when it changes. */
   private readonly row = computed(() => JSON.stringify([this.projectSlug(), this.briefId(), this.campaignId()]));
-  protected readonly startDate = linkedSignal<string, string>({ source: this.row, computation: () => '' });
-  protected readonly endDate = linkedSignal<string, string>({ source: this.row, computation: () => '' });
+  protected readonly days = computed(() => {
+    this.row();
+    return new FormGroup({ startDate: new FormControl('', { nonNullable: true }), endDate: new FormControl('', { nonNullable: true }) });
+  });
+  /** The two days as typed, as text, so an edit can be told from a repeat. */
+  private readonly typed: Signal<string> = this.initTyped();
   /** Why the last ask read nothing; cleared as soon as either day changes. */
-  protected readonly refusal = linkedSignal<string, string>({ source: () => [this.row(), this.startDate(), this.endDate()].join('|'), computation: () => '' });
+  protected readonly refusal = linkedSignal<string, string>({ source: () => this.row() + this.typed(), computation: () => '' });
   protected readonly refusalId = computed(() => `optimization-meta-daily-refusal-${this.campaignId()}`);
 
   /** The days the operator last asked for, a new object per ask; `null` before the first. */
@@ -51,19 +58,26 @@ export class CampaignMetaDailyPanelComponent {
     if (!this.canRead() || this.state().status === 'loading') {
       return;
     }
-    const { range, refusal } = dailyPerformanceRange(this.startDate(), this.endDate(), new Date());
+    const { startDate, endDate } = this.days().getRawValue();
+    const { range, refusal } = dailyPerformanceRange(startDate, endDate, new Date());
     this.refusal.set(refusal);
     if (refusal === '') {
       this.asked.set({ range });
     }
   }
 
-  protected onStartDate(event: Event): void {
-    this.startDate.set((event.target as HTMLInputElement).value);
-  }
-
-  protected onEndDate(event: Event): void {
-    this.endDate.set((event.target as HTMLInputElement).value);
+  private initTyped(): Signal<string> {
+    return toSignal(
+      toObservable(this.days).pipe(
+        switchMap((days) =>
+          days.valueChanges.pipe(
+            startWith(null),
+            map(() => JSON.stringify(days.getRawValue()))
+          )
+        )
+      ),
+      { initialValue: '' }
+    );
   }
 
   private initState(): Signal<CampaignMetaDailyPanelState> {

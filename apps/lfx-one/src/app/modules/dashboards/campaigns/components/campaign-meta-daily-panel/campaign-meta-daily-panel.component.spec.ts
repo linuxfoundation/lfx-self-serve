@@ -67,7 +67,7 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     onTestFinished(() => void vi.useRealTimers());
     getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-01', window_end: '2026-11-07', daily: [] }));
     const type = (testId: string, value: string): void => {
-      const input = el(testId) as HTMLInputElement;
+      const input = el(testId)!.querySelector('input')!;
       input.value = value;
       input.dispatchEvent(new Event('input'));
       fixture.detectChanges();
