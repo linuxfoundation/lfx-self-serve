@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Dashboards
 ---
 
@@ -93,7 +93,7 @@ If you can edit the group:
 - **Generate brief** writes this week's brief. Once there is one, the refresh icon next to the title regenerates it, replacing any edits. Weekly generation limits are the same as on the group's page. The card checks for the result for a short while; if it takes longer, select **Refresh**.
 - **Email to group** sends the brief to all members of the group after you confirm. You also need to be able to edit the group's project, and the group needs a mailing list; otherwise the button is disabled and the card says why.
 
-Both are disabled while you are viewing as someone else.
+While you are viewing as someone else, both are done as you. The buttons follow the access of the person you are viewing as, and the action also needs that access on your own account.
 
 **Edit in group** takes you to the group's page. If you cannot edit the group, the link reads **Open in group** and there are no Generate or Email buttons. Members of the group do not see this card. If the brief cannot be loaded, or you do not have access to it, the card says **Formation status is not available right now**.
 

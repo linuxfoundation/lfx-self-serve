@@ -8,10 +8,12 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { isImpersonating, generateBrief, shareBrief } = vi.hoisted(() => ({
+const { isImpersonating, generateBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
   isImpersonating: vi.fn(() => false),
   generateBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
   shareBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
+  shareToSlack: vi.fn(),
+  rateBrief: vi.fn(),
 }));
 
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating() }));
@@ -20,6 +22,8 @@ vi.mock('../controllers/weekly-brief.controller', () => ({
   WeeklyBriefController: class {
     public generateBrief = generateBrief;
     public shareBrief = shareBrief;
+    public shareToSlack = shareToSlack;
+    public rateBrief = rateBrief;
   },
 }));
 
@@ -46,25 +50,30 @@ afterAll(async () => {
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('weekly brief router — generate and email while impersonating (#7927)', () => {
-  const WRITES = [
-    ['generate', generateBrief],
-    ['share', shareBrief],
-  ] as const;
+describe('weekly brief router — impersonation', () => {
   const post = (action: string) => fetch(`${baseUrl}/api/committees/c1/weekly-briefs/${action}`, { method: 'POST' });
 
-  it.each(WRITES)('POST %s refuses with 403 before the controller is called', async (action, handler) => {
-    isImpersonating.mockReturnValueOnce(true);
+  // Allowed for staff (owner decision, 31 Dec 2026); the controller and service run both as the real caller.
+  it.each([
+    ['generate', generateBrief],
+    ['share', shareBrief],
+  ] as const)('POST %s reaches the controller while impersonating', async (action, handler) => {
+    isImpersonating.mockReturnValue(true);
+
+    expect((await post(action)).status).toBe(200);
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['share-slack', shareToSlack],
+    ['b1/rating', rateBrief],
+  ] as const)('POST %s still refuses with 403 while impersonating', async (action, handler) => {
+    isImpersonating.mockReturnValue(true);
 
     const res = await post(action);
 
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');
     expect(handler).not.toHaveBeenCalled();
-  });
-
-  it.each(WRITES)('POST %s reaches the controller otherwise', async (action, handler) => {
-    expect((await post(action)).status).toBe(200);
-    expect(handler).toHaveBeenCalledOnce();
   });
 });
