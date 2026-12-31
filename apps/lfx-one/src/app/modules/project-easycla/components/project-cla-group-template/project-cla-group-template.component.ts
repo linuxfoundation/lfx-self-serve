@@ -19,6 +19,8 @@ export class ProjectClaGroupTemplateComponent {
   public readonly group = input.required<ProjectClaGroupDetail>();
   public readonly isLfStaff = input.required<boolean>();
   public readonly canEdit = input(false);
+  /** An edit of the CLA Group is on its way. */
+  public readonly saving = input(false);
   /** Edit Template was pressed. The page owns the dialog and the request (#6717). */
   public readonly edit = output<void>();
 

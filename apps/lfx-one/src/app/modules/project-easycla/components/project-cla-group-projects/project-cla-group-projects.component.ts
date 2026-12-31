@@ -1,10 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_DETAIL_COPY, PROJECT_CLA_EDIT_COPY } from '@lfx-one/shared/constants';
-import type { ProjectClaGroupDetail, ProjectClaGroupProjectRow } from '@lfx-one/shared/interfaces';
+import type { ProjectClaGroupDetail, ProjectClaGroupProjectRow, ProjectClaGroupProjectsState } from '@lfx-one/shared/interfaces';
 import { ButtonComponent } from '@components/button/button.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -13,11 +13,10 @@ import { catchError, combineLatest, map, Observable, of, startWith, switchMap, t
 
 import { projectClaEditErrorCopy } from '../../project-easycla.utils';
 
-type ProjectsState = { kind: 'loading' } | { kind: 'read-only' } | { kind: 'editable'; rows: ProjectClaGroupProjectRow[] };
-
 /**
- * The Projects tab of a CLA Group. Someone who may enroll projects gets every Active project of the page's project
- * with one action each (#6717); everyone else, and every page the projects cannot be changed from, gets the enrolled list.
+ * The Projects tab of a CLA Group. Someone who may enroll or unenroll projects gets every Active project of the page's
+ * project with the action they may use (#6717); everyone else, and every page the projects cannot be changed from, gets
+ * the enrolled list.
  */
 @Component({
   selector: 'lfx-project-cla-group-projects',
@@ -35,14 +34,14 @@ export class ProjectClaGroupProjectsComponent {
   public readonly group = input.required<ProjectClaGroupDetail>();
   public readonly canEnroll = input.required<boolean>();
   public readonly canUnenroll = input.required<boolean>();
-  /** A project was enrolled or unenrolled, so the page reads the CLA Group again. */
-  public readonly changed = output<void>();
 
   protected readonly copy = PROJECT_CLA_DETAIL_COPY;
   protected readonly editCopy = PROJECT_CLA_EDIT_COPY;
-  /** The project whose change is on its way; every action waits for it. */
+  /** An edit of the CLA Group is on its way, also one started before this tab was opened again; every action waits for it. */
+  protected readonly writing = this.projectEasycla.claGroupWriteInFlight;
+  /** The project whose change this tab started. */
   protected readonly busy = signal<string | null>(null);
-  protected readonly state: Signal<ProjectsState> = this.initState();
+  protected readonly state: Signal<ProjectClaGroupProjectsState> = this.initState();
   protected readonly rows = computed((): ProjectClaGroupProjectRow[] => {
     const state = this.state();
     return state.kind === 'editable' ? state.rows : [];
@@ -53,7 +52,8 @@ export class ProjectClaGroupProjectsComponent {
   }
 
   protected unenroll(row: ProjectClaGroupProjectRow): void {
-    if (this.group().projects.length <= 1) {
+    // Counted on the rows, which were read fresh, not on the page's copy of the CLA Group.
+    if (this.rows().filter((candidate) => candidate.state === 'enrolled' || candidate.state === 'locked').length <= 1) {
       this.messageService.add({ severity: 'warn', summary: this.editCopy.lastProjectTitle, detail: this.editCopy.lastProject });
       return;
     }
@@ -69,17 +69,16 @@ export class ProjectClaGroupProjectsComponent {
   }
 
   private run(row: ProjectClaGroupProjectRow, enroll: boolean): void {
-    if (this.busy() !== null) return;
+    if (this.writing()) return;
     this.busy.set(row.projectUid);
     this.projectEasycla
       .setClaGroupProjectEnrolled(this.projectUid(), this.group().claGroupId, row.projectUid, enroll)
-      // No takeUntilDestroyed: a confirmed change reports its result even if the user leaves the tab.
+      // No takeUntilDestroyed: a confirmed change reports its result even if the user leaves the tab. The page reads the CLA Group again when it ends.
       .pipe(take(1))
       .subscribe({
         next: () => {
           this.busy.set(null);
           this.messageService.add({ severity: 'success', summary: row.name, detail: this.editCopy.updated });
-          this.changed.emit();
         },
         error: (error: unknown) => {
           this.busy.set(null);
@@ -89,16 +88,16 @@ export class ProjectClaGroupProjectsComponent {
       });
   }
 
-  private initState(): Signal<ProjectsState> {
+  private initState(): Signal<ProjectClaGroupProjectsState> {
     return toSignal(
-      combineLatest([toObservable(this.projectUid), toObservable(this.group), toObservable(this.canEnroll)]).pipe(
-        switchMap(([projectUid, group, canEnroll]): Observable<ProjectsState> => {
-          if (!canEnroll) return of({ kind: 'read-only' });
+      combineLatest([toObservable(this.projectUid), toObservable(this.group), toObservable(this.canEnroll), toObservable(this.canUnenroll)]).pipe(
+        switchMap(([projectUid, group, canEnroll, canUnenroll]): Observable<ProjectClaGroupProjectsState> => {
+          if (!canEnroll && !canUnenroll) return of({ kind: 'read-only' });
           return this.projectEasycla.listClaGroupProjects(projectUid, group.claGroupId).pipe(
-            map((projects): ProjectsState => (projects.editable ? { kind: 'editable', rows: projects.rows } : { kind: 'read-only' })),
+            map((projects): ProjectClaGroupProjectsState => (projects.editable ? { kind: 'editable', rows: projects.rows } : { kind: 'read-only' })),
             // The enrolled list is already on the page, so a failed read of the other projects leaves the tab readable.
-            catchError(() => of<ProjectsState>({ kind: 'read-only' })),
-            startWith<ProjectsState>({ kind: 'loading' })
+            catchError(() => of<ProjectClaGroupProjectsState>({ kind: 'read-only' })),
+            startWith<ProjectClaGroupProjectsState>({ kind: 'loading' })
           );
         })
       ),

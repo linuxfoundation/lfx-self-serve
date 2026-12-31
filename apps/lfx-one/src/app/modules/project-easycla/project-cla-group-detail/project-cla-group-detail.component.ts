@@ -81,6 +81,8 @@ export class ProjectClaGroupDetailComponent {
   protected readonly typeCopy = PROJECT_CLA_GROUP_CARD_COPY;
   protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
+  /** An edit of the CLA Group is on its way; the edit actions wait for it. */
+  protected readonly saving = this.projectEasycla.claGroupWriteInFlight;
 
   private readonly claGroupId = toSignal(this.route.paramMap.pipe(map((params) => params.get('claGroupId') ?? '')), {
     initialValue: this.route.snapshot.paramMap.get('claGroupId') ?? '',
@@ -143,11 +145,6 @@ export class ProjectClaGroupDetailComponent {
     this.attempt.update((count) => count + 1);
   }
 
-  /** After an edit the CLA Group is read again; the server reads it fresh, so the change is there. */
-  protected reload(): void {
-    this.attempt.update((count) => count + 1);
-  }
-
   protected editGroup(view: ProjectClaGroupDetailReadyState): void {
     const projectUid = this.project()?.uid;
     if (!projectUid) return;
@@ -205,7 +202,6 @@ export class ProjectClaGroupDetailComponent {
     request.pipe(take(1)).subscribe({
       next: () => {
         this.messageService.add({ severity: 'success', summary, detail: done });
-        this.reload();
       },
       error: (error: unknown) => {
         this.messageService.add({ severity: 'error', summary, detail: projectClaEditErrorCopy(error, failed) });
@@ -239,9 +235,14 @@ export class ProjectClaGroupDetailComponent {
 
   private initState(): Signal<ProjectClaGroupDetailPageState> {
     return toSignal(
-      combineLatest([toObservable(this.project), toObservable(this.projectLookupFailed), toObservable(this.claGroupId), toObservable(this.attempt)]).pipe(
-        switchMap(([project, lookupFailed, claGroupId]) => this.load(project, lookupFailed, claGroupId))
-      ),
+      combineLatest([
+        toObservable(this.project),
+        toObservable(this.projectLookupFailed),
+        toObservable(this.claGroupId),
+        toObservable(this.attempt),
+        // Every edit of a CLA Group that ends, also one whose tab was left meanwhile, reads the CLA Group again; the server reads it fresh.
+        toObservable(this.projectEasycla.claGroupWriteRevision),
+      ]).pipe(switchMap(([project, lookupFailed, claGroupId]) => this.load(project, lookupFailed, claGroupId))),
       { initialValue: LOADING }
     );
   }

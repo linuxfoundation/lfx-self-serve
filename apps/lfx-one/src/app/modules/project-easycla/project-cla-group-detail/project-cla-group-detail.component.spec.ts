@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -73,6 +73,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
   let refreshActiveProject: ReturnType<typeof vi.fn>;
   let getAccess: ReturnType<typeof vi.fn>;
   let getClaGroup: ReturnType<typeof vi.fn>;
+  let claGroupWriteInFlight: WritableSignal<boolean>;
+  let claGroupWriteRevision: WritableSignal<number>;
   let refreshAccess: ReturnType<typeof vi.fn>;
   let listIclaSignatures: ReturnType<typeof vi.fn>;
   let listActivity: ReturnType<typeof vi.fn>;
@@ -97,6 +99,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
     refreshActiveProject = vi.fn();
     getAccess = vi.fn(() => of(access(true)));
     getClaGroup = vi.fn(() => of(detail()));
+    claGroupWriteInFlight = signal(false);
+    claGroupWriteRevision = signal(0);
     refreshAccess = vi.fn();
     listIclaSignatures = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, signatures: [], nextKey: null }));
     listActivity = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: GROUP_ID, scope: 'cla-group', entries: [], nextKey: null }));
@@ -119,6 +123,8 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
             activityCsvUrl: () => '/activity-csv',
             iclaCsvUrl: () => '/csv',
             githubWriteRevision: () => 0,
+            claGroupWriteInFlight,
+            claGroupWriteRevision,
             iclaInvalidationsInFlight: () => new Set<string>(),
             withIclaInvalidations: (_claGroupId: string, signatures: unknown[]) => signatures,
           },
@@ -426,7 +432,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
       expect(query('project-cla-template-edit')).toBeNull();
     });
 
-    it('opens Edit CLA Group with the current values, saves what the dialog closes with and reads the CLA Group again', async () => {
+    it('opens Edit CLA Group with the current values and saves what the dialog closes with', async () => {
       getAccess.mockReturnValue(of(editor({ claGroupUpdate: true })));
       await render();
 
@@ -441,7 +447,27 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
 
       expect(updateClaGroup).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, { name: 'Renamed CLA', description: 'New text' });
       expect(toasts()).toHaveBeenCalledWith({ severity: 'success', summary: PROJECT_CLA_EDIT_COPY.editTitle, detail: PROJECT_CLA_EDIT_COPY.updated });
+    });
+
+    it('reads the CLA Group again when an edit of it ends, also one whose tab was left meanwhile', async () => {
+      await render();
+      expect(getClaGroup).toHaveBeenCalledTimes(1);
+
+      claGroupWriteRevision.update((revision) => revision + 1);
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+
       expect(getClaGroup).toHaveBeenCalledTimes(2);
+    });
+
+    it('holds Edit CLA Group and Edit Template while an edit is on its way', async () => {
+      getAccess.mockReturnValue(of(editor({ claGroupUpdate: true, claGroupTemplateCreate: true })));
+      claGroupWriteInFlight.set(true);
+      await render();
+      click('project-cla-group-detail-tab-template');
+
+      expect(query('project-cla-group-detail-edit')?.querySelector('button')?.disabled).toBe(true);
+      expect(query('project-cla-template-edit')?.querySelector('button')?.disabled).toBe(true);
     });
 
     it('sends nothing when the dialog is closed without saving', async () => {
@@ -455,7 +481,7 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
       expect(getClaGroup).toHaveBeenCalledTimes(1);
     });
 
-    it("shows the server's message for a name another CLA Group has, and keeps the page as it is", async () => {
+    it("shows the server's message for a name another CLA Group has", async () => {
       getAccess.mockReturnValue(of(editor({ claGroupUpdate: true })));
       updateClaGroup.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { error: PROJECT_CLA_EDIT_COPY.nameTaken } })));
       await render();
@@ -464,7 +490,6 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
       closed.next({ name: 'Renamed CLA', description: '' });
 
       expect(toasts()).toHaveBeenCalledWith({ severity: 'error', summary: PROJECT_CLA_EDIT_COPY.editTitle, detail: PROJECT_CLA_EDIT_COPY.nameTaken });
-      expect(getClaGroup).toHaveBeenCalledTimes(1);
     });
 
     it('opens Edit Template with the template and the project, and sends the contact e-mail it closes with', async () => {

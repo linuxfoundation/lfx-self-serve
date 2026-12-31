@@ -59,6 +59,8 @@
                 severity="secondary"
                 [outlined]="true"
                 size="small"
+                [disabled]="saving()"
+                [loading]="saving()"
                 (onClick)="editGroup(view)"
                 data-testid="project-cla-group-detail-edit" />
             }
@@ -119,8 +121,7 @@
                 [projectUid]="activeProject.uid"
                 [group]="view.group"
                 [canEnroll]="view.permissions.enrollProjectsUpdate"
-                [canUnenroll]="view.permissions.unenrollProjectsUpdate"
-                (changed)="reload()" />
+                [canUnenroll]="view.permissions.unenrollProjectsUpdate" />
             }
           </div>
         } @else if (activeTab() === 'repositories') {
@@ -168,6 +169,7 @@
               [group]="view.group"
               [isLfStaff]="view.isLfStaff"
               [canEdit]="view.permissions.claGroupTemplateCreate"
+              [saving]="saving()"
               (edit)="editTemplate(view)" />
           </div>
         }

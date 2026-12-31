@@ -35,22 +35,27 @@
                           severity="secondary"
                           [outlined]="true"
                           size="small"
-                          [disabled]="busy() !== null"
+                          [disabled]="writing()"
                           [loading]="busy() === row.projectUid"
-                          [attr.aria-label]="editCopy.unenrollLabel + ' ' + row.name"
+                          [ariaLabel]="editCopy.unenrollLabel + ' ' + row.name"
                           (onClick)="unenroll(row)"
                           [attr.data-testid]="'project-cla-group-projects-unenroll-' + row.projectUid" />
                       }
                     }
+                    @case ('locked') {
+                      <span class="text-xs text-gray-500">{{ editCopy.locked }}</span>
+                    }
                     @case ('free') {
-                      <lfx-button
-                        [label]="editCopy.enrollLabel"
-                        size="small"
-                        [disabled]="busy() !== null"
-                        [loading]="busy() === row.projectUid"
-                        [attr.aria-label]="editCopy.enrollLabel + ' ' + row.name"
-                        (onClick)="enroll(row)"
-                        [attr.data-testid]="'project-cla-group-projects-enroll-' + row.projectUid" />
+                      @if (canEnroll()) {
+                        <lfx-button
+                          [label]="editCopy.enrollLabel"
+                          size="small"
+                          [disabled]="writing()"
+                          [loading]="busy() === row.projectUid"
+                          [ariaLabel]="editCopy.enrollLabel + ' ' + row.name"
+                          (onClick)="enroll(row)"
+                          [attr.data-testid]="'project-cla-group-projects-enroll-' + row.projectUid" />
+                      }
                     }
                     @case ('taken') {
                       <span class="text-xs text-gray-500">{{ row.claGroupName ? editCopy.takenBy + ' ' + row.claGroupName : editCopy.takenNoName }}</span>

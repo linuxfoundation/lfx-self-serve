@@ -44,6 +44,7 @@ import type {
   EasyClaGroupValidation,
   EasyClaTemplate,
   EasyClaTemplateMetaField,
+  EasyClaTemplatePdfs,
 } from '../types/cla.types';
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
@@ -348,10 +349,10 @@ export class ProjectClaGroupCreateService {
     }
   }
 
-  /** The Projects tab of a CLA Group, for someone who may enroll projects. */
+  /** The Projects tab of a CLA Group, for someone who may enroll or unenroll projects. */
   public async getClaGroupProjects(req: Request, projectUid: string, projectSfid: string, group: EasyClaGroupSummary): Promise<ProjectClaGroupProjects> {
     const operation = 'get_project_cla_group_projects';
-    await this.requireEdit(req, projectSfid, 'enrollProjectsUpdate', operation);
+    await this.requireEdit(req, projectSfid, 'enrollProjectsUpdate', operation, 'unenrollProjectsUpdate');
     const { editable, rows } = await this.loadClaGroupProjects(req, projectUid, projectSfid, group, operation);
     return { claGroupId: group.cla_group_id ?? '', editable, rows };
   }
@@ -440,18 +441,37 @@ export class ProjectClaGroupCreateService {
     }
     const fields = this.templateFields(operation, project, entity, templates, templateId, contactEmail);
 
+    let pdfs: EasyClaTemplatePdfs | null;
     try {
-      await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/clagroup/${encodeURIComponent(group.cla_group_id ?? '')}/template`, {
-        operation,
-        service: SERVICE,
-        method: 'POST',
-        body: { TemplateID: templateId, MetaFields: fields },
-        errorMessage: 'Failed to update the CLA Group template',
-        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
-        redactResponseBodyFromLogs: true,
-      });
+      pdfs = await gatewayFetch<EasyClaTemplatePdfs | null>(
+        req,
+        `${claServiceBaseUrl(SERVICE)}/v4/clagroup/${encodeURIComponent(group.cla_group_id ?? '')}/template`,
+        {
+          operation,
+          service: SERVICE,
+          method: 'POST',
+          body: { TemplateID: templateId, MetaFields: fields },
+          errorMessage: 'Failed to update the CLA Group template',
+          errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+          redactResponseBodyFromLogs: true,
+        }
+      );
     } catch (error: unknown) {
       throw toClaGroupEditError(error, operation, PROJECT_CLA_EDIT_COPY.templateFailed);
+    }
+
+    const missing = missingClaDocuments(
+      { ccla_pdf_url: pdfs?.corporatePDFURL, icla_pdf_url: pdfs?.individualPDFURL },
+      { cclaEnabled: group.ccla_enabled === true, iclaEnabled: group.icla_enabled === true }
+    );
+    if (missing.length > 0) {
+      throw refusal(
+        operation,
+        502,
+        PROJECT_CLA_ERROR_CODES.unavailable,
+        PROJECT_CLA_EDIT_COPY.templateDocumentMissing,
+        `${operation}: EasyCLA answered without a document (${missing.join(', ')})`
+      );
     }
   }
 
@@ -487,8 +507,17 @@ export class ProjectClaGroupCreateService {
     }
   }
 
-  private async requireEdit(req: Request, projectSfid: string, key: ProjectClaEditPermissionKey, operation: string): Promise<void> {
-    if (!(await this.projectClaAccessService.hasEditPermission(req, projectSfid, key))) {
+  /** `otherKey`: a second permission that also opens the read both actions share. */
+  private async requireEdit(
+    req: Request,
+    projectSfid: string,
+    key: ProjectClaEditPermissionKey,
+    operation: string,
+    otherKey?: ProjectClaEditPermissionKey
+  ): Promise<void> {
+    const access = this.projectClaAccessService;
+    const allowed = (await access.hasEditPermission(req, projectSfid, key)) || (!!otherKey && (await access.hasEditPermission(req, projectSfid, otherKey)));
+    if (!allowed) {
       throw refusal(
         operation,
         403,
@@ -518,21 +547,32 @@ export class ProjectClaGroupCreateService {
 
     const project = await this.readV2(operation, () => this.projectService.getProjectById(req, projectUid, false));
     const { rows, sfidByUid } = await this.loadRows(req, project, projectSfid, operation);
-    return {
-      editable: true,
-      sfidByUid,
-      rows: rows
-        .filter((row) => row.level === 1)
-        .map((row): ProjectClaGroupProjectRow => {
-          const sfid = sfidByUid.get(row.projectUid);
-          const repositoriesCount = sfid ? enrolled.get(sfid) : undefined;
-          if (repositoriesCount !== undefined) {
-            return { projectUid: row.projectUid, name: row.name, state: 'enrolled', claGroupName: null, repositoriesCount };
-          }
-          const state = row.state === 'free' || row.state === 'taken' ? row.state : 'unavailable';
-          return { projectUid: row.projectUid, name: row.name, state, claGroupName: row.claGroupName, repositoriesCount: null };
-        }),
-    };
+    const matched = new Set<string>();
+    const projectRows = rows
+      .filter((row) => row.level === 1)
+      .map((row): ProjectClaGroupProjectRow => {
+        const sfid = sfidByUid.get(row.projectUid);
+        const repositoriesCount = sfid ? enrolled.get(sfid) : undefined;
+        if (sfid && repositoriesCount !== undefined) {
+          matched.add(sfid);
+          return { projectUid: row.projectUid, name: row.name, state: 'enrolled', claGroupName: null, repositoriesCount };
+        }
+        const state = row.state === 'free' || row.state === 'taken' ? row.state : 'unavailable';
+        return { projectUid: row.projectUid, name: row.name, state, claGroupName: row.claGroupName, repositoriesCount: null };
+      });
+    // An enrolled project that is not an Active project right under this one stays on the list, with no action.
+    const lockedRows = (group.project_list ?? [])
+      .filter((enrolledProject) => !matched.has(enrolledProject.project_sfid ?? ''))
+      .map(
+        (enrolledProject): ProjectClaGroupProjectRow => ({
+          projectUid: enrolledProject.project_sfid ?? '',
+          name: enrolledProject.project_name ?? '',
+          state: 'locked',
+          claGroupName: null,
+          repositoriesCount: enrolledProject.repositories_count ?? 0,
+        })
+      );
+    return { editable: true, sfidByUid, rows: [...projectRows, ...lockedRows] };
   }
 
   /** What the documents are generated from: the legal entity and the templates the wizard can fill. */

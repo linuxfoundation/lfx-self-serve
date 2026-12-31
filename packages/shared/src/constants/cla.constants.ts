@@ -1262,6 +1262,7 @@ export const PROJECT_CLA_EDIT_COPY = {
   takenBy: 'In',
   takenNoName: 'In another CLA Group',
   unavailable: 'EasyCLA cannot match this project',
+  locked: 'Enrolled, cannot be changed here',
   enrollLabel: 'Enroll',
   unenrollLabel: 'Unenroll',
   enrollFailed: 'Error occurred while enrolling projects',
@@ -1279,6 +1280,7 @@ export const PROJECT_CLA_EDIT_COPY = {
   templateSave: 'Update Template',
   templateUpdated: 'CLA template modified successfully',
   templateFailed: 'Error modifying template. Please contact support for additional help.',
+  templateDocumentMissing: 'A CLA document could not be generated. Please contact support.',
 } as const;
 
 export const PROJECT_GITHUB_ORGS_LOADING_STATE: ProjectGithubOrganizationsState = { kind: 'loading' };

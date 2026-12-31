@@ -1561,18 +1561,23 @@ export interface ProjectClaGroupTemplateUpdate {
   contactEmail: string;
 }
 
-export type ProjectClaGroupProjectRowState = 'enrolled' | 'free' | 'taken' | 'unavailable';
+/** `locked`: enrolled, but not an Active project right under the page's project, so it cannot be changed from this page. */
+export type ProjectClaGroupProjectRowState = 'enrolled' | 'locked' | 'free' | 'taken' | 'unavailable';
 
 /** One project on the Projects tab of a CLA Group whose projects can be changed from this page. */
 export interface ProjectClaGroupProjectRow {
+  /** A `locked` row has no v2 uid, so it carries EasyCLA's project id. */
   projectUid: string;
   name: string;
   state: ProjectClaGroupProjectRowState;
   /** The other CLA Group's name for a taken project, when EasyCLA's list has it. */
   claGroupName: string | null;
-  /** Only for an enrolled project. */
+  /** Only for an enrolled or a locked project. */
   repositoriesCount: number | null;
 }
+
+/** The Projects tab of a CLA Group: every project with its action, or the enrolled list alone. */
+export type ProjectClaGroupProjectsState = { kind: 'loading' } | { kind: 'read-only' } | { kind: 'editable'; rows: ProjectClaGroupProjectRow[] };
 
 export interface ProjectClaGroupProjects {
   claGroupId: string;

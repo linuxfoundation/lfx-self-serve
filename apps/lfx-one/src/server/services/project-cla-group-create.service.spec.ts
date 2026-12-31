@@ -853,6 +853,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
 
   describe('the edit actions of a CLA Group (#6717)', () => {
     const CHILD_C_SFID = 'a0900000000ChdCAAA';
+    const OLD_CHILD_SFID = 'a0900000000OldAAAA';
     const GROUP_URL = `${BASE}/v4/cla-group/${CLA_GROUP_ID}`;
     const TEMPLATE_URL = `${BASE}/v4/clagroup/${CLA_GROUP_ID}/template`;
     const GROUP: EasyClaGroupSummary = {
@@ -862,7 +863,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       foundation_sfid: PROJECT_SFID,
       project_list: [
         { project_sfid: CHILD_A_SFID, project_name: 'Child A', repositories_count: 3 },
-        { project_sfid: 'a0900000000OldAAAA', project_name: 'Old Child', repositories_count: 0 },
+        { project_sfid: OLD_CHILD_SFID, project_name: 'Old Child', repositories_count: 0 },
       ],
     };
     const OTHER_GROUP: EasyClaGroupSummary = {
@@ -872,7 +873,10 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       project_list: [{ project_sfid: CHILD_B_SFID }],
     };
 
-    /** Child A is enrolled here, Child B is in another CLA Group and Child C is free. EasyCLA accepts every edit unless `refusal` says otherwise. */
+    /**
+     * Child A is enrolled here, Child B is in another CLA Group and Child C is free. Old Child is enrolled too, but is no longer one of the
+     * page's Active projects. EasyCLA accepts every edit unless `refusal` says otherwise.
+     */
     function editWorld(refusal?: Error): void {
       world({
         children: [CHILD_A, CHILD_B, CHILD_C],
@@ -950,6 +954,8 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
             { projectUid: CHILD_A_UID, name: 'Child A', state: 'enrolled', claGroupName: null, repositoriesCount: 3 },
             { projectUid: CHILD_B_UID, name: 'Child B', state: 'taken', claGroupName: 'Other CLA', repositoriesCount: null },
             { projectUid: CHILD_C_UID, name: 'Child C', state: 'free', claGroupName: null, repositoriesCount: null },
+            // Enrolled, but not one of the page's Active projects: it stays on the list, locked.
+            { projectUid: OLD_CHILD_SFID, name: 'Old Child', state: 'locked', claGroupName: null, repositoriesCount: 0 },
           ],
         });
       });
@@ -959,7 +965,13 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
 
         const { rows } = await service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, GROUP);
 
-        expect(rows).toEqual([{ projectUid: CHILD_C_UID, name: 'Child C', state: 'unavailable', claGroupName: null, repositoriesCount: null }]);
+        expect(rows).toContainEqual({ projectUid: CHILD_C_UID, name: 'Child C', state: 'unavailable', claGroupName: null, repositoriesCount: null });
+      });
+
+      it('opens the list to someone who may unenroll but not enroll', async () => {
+        hasEditPermission.mockImplementation(async (_req: unknown, _sfid: string, key: string) => key === 'unenrollProjectsUpdate');
+
+        await expect(service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, GROUP)).resolves.toMatchObject({ editable: true });
       });
 
       it.each([
@@ -1001,6 +1013,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
         ['enroll a project that is already enrolled', CHILD_A_UID, true, PROJECT_CLA_EDIT_COPY.enrollFailed],
         ['unenroll a project that is not enrolled', CHILD_C_UID, false, PROJECT_CLA_EDIT_COPY.unenrollFailed],
         ['enroll a project that is not on the page', PARENT_UID, true, PROJECT_CLA_EDIT_COPY.enrollFailed],
+        ["unenroll an enrolled project that is not one of the page's Active projects", OLD_CHILD_SFID, false, PROJECT_CLA_EDIT_COPY.unenrollFailed],
       ])('refuses to %s', async (_label, uid, enroll, clientMessage) => {
         await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, uid, enroll)).rejects.toMatchObject({
           statusCode: 409,
@@ -1063,6 +1076,37 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
           clientMessage,
         });
         expect(callTo(TEMPLATE_URL)).toBeUndefined();
+      });
+
+      it.each([
+        ['no Corporate CLA document', { individualPDFURL: 'https://files.example.org/icla.pdf', corporatePDFURL: '' }],
+        ['no document at all', null],
+      ])('reports a failure when EasyCLA answers OK with %s', async (_label, pdfs) => {
+        const group = { ...GROUP, ccla_enabled: true, icla_enabled: true };
+        world({
+          children: [CHILD_A, CHILD_B, CHILD_C],
+          groups: [group, OTHER_GROUP],
+          sfids: { [CHILD_C_UID]: CHILD_C_SFID },
+          upstream: (url) => (url === TEMPLATE_URL ? pdfs : undefined),
+        });
+
+        await expect(service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, group, 'cla@example.org')).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+          clientMessage: PROJECT_CLA_EDIT_COPY.templateDocumentMissing,
+        });
+      });
+
+      it('accepts an answer that holds a document for each CLA type the CLA Group has', async () => {
+        const group = { ...GROUP, ccla_enabled: true, icla_enabled: false };
+        world({
+          children: [CHILD_A, CHILD_B, CHILD_C],
+          groups: [group, OTHER_GROUP],
+          sfids: { [CHILD_C_UID]: CHILD_C_SFID },
+          upstream: (url) => (url === TEMPLATE_URL ? { corporatePDFURL: 'https://files.example.org/ccla.pdf' } : undefined),
+        });
+
+        await expect(service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, group, 'cla@example.org')).resolves.toBeUndefined();
       });
 
       it('answers its own message when EasyCLA cannot generate the documents', async () => {

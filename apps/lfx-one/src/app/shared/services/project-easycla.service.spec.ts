@@ -616,6 +616,21 @@ describe('ProjectEasyclaService', () => {
       expect(template.request.body).toEqual({ contactEmail: 'cla@project.example' });
     });
 
+    it('counts an edit of a CLA Group as in flight until it ends, then moves the write revision on, also when it fails (#6717)', () => {
+      const service = setUp();
+      const group = `/api/projects/${PROJECT_UID}/easycla/cla-groups/11111111-1111-4111-8111-111111111111`;
+
+      service
+        .updateClaGroupTemplate(PROJECT_UID, '11111111-1111-4111-8111-111111111111', { contactEmail: 'cla@project.example' })
+        .subscribe({ error: () => undefined });
+      expect(service.claGroupWriteInFlight()).toBe(true);
+      expect(service.claGroupWriteRevision()).toBe(0);
+
+      http.expectOne(`${group}/template`).flush(null, { status: 502, statusText: 'Bad Gateway' });
+      expect(service.claGroupWriteInFlight()).toBe(false);
+      expect(service.claGroupWriteRevision()).toBe(1);
+    });
+
     it('asks for a preview with a POST, so the contact email is not in the address, and reads a blob', () => {
       const service = setUp();
       const body = { templateId: 'synthetic-template', contactEmail: 'cla@project.example' };

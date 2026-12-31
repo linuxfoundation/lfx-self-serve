@@ -764,6 +764,12 @@ export interface EasyClaGroupSummary {
   ccla_pdf_url?: string;
 }
 
+/** `POST /v4/clagroup/{id}/template`: the address of each document EasyCLA generated. */
+export interface EasyClaTemplatePdfs {
+  individualPDFURL?: string;
+  corporatePDFURL?: string;
+}
+
 export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }

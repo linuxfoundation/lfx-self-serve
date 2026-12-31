@@ -51,6 +51,8 @@
           severity="secondary"
           [outlined]="true"
           size="small"
+          [disabled]="saving()"
+          [loading]="saving()"
           (onClick)="edit.emit()"
           data-testid="project-cla-template-edit" />
       }
