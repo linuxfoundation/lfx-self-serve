@@ -2440,7 +2440,7 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
-   * form or a custom conversion would run as traffic. See that constant for why.
+   * form, a custom conversion or a phone number would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
     // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
@@ -2813,7 +2813,8 @@ export class ImplementationTabComponent implements OnInit {
       ...this.metaCreativesField(),
       placements: this.metaPlacementOverrides(),
       instagramUserId: this.metaInstagramDsaFields().instagramUserId,
-      geoTargets: this.metaEffectiveGeoTargets(),
+      // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
+      geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
     })
   );
   /**

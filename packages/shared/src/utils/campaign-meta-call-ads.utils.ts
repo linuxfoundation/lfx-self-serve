@@ -30,7 +30,10 @@ function targetsOtherDevices(meta: Record<string, unknown>): boolean {
   return Array.isArray(devices) && devices.some((device) => String(device).trim().toLowerCase() !== 'mobile');
 }
 
-/** How many countries `meta` names. A region or a city is not counted: campaign-service asks Meta for its country. */
+/**
+ * How many countries `meta` names. The Implement tab adds those of its region and city picks. On the create route such a pick is only
+ * an id, so campaign-service, which asks Meta for its country, refuses a second one.
+ */
 function countryCount(meta: Record<string, unknown>): number {
   const countries = Array.isArray(meta['geoTargets']) ? (meta['geoTargets'] as unknown[]) : [];
   return new Set(countries.map((country) => String(country).trim().toUpperCase()).filter((country) => country !== '')).size;

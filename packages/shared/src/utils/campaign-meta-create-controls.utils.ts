@@ -101,6 +101,15 @@ function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
   return null;
 }
 
+/**
+ * Whether this caller may send a phone number (#7984): the deployment sends one, and the Leads objective it needs is offered to them,
+ * which takes the lead form's own yes (`metaObjectiveChoices`). Either no is a no; anything else is unanswered.
+ */
+function callAdsCapability(callAds: boolean | null | undefined, leadForms: boolean | null | undefined): boolean | null {
+  if (callAds === false || leadForms === false) return false;
+  return callAds === true && leadForms === true ? true : null;
+}
+
 /** The #7418 capabilities of a list read, each `null` (unanswered) when the read is absent or predates it. */
 export function metaCreateCapabilities(
   result: Pick<
@@ -119,6 +128,7 @@ export function metaCreateCapabilities(
     | 'metaBoostPostEnabled'
     | 'metaMessageAppEnabled'
     | 'metaCallAdsEnabled'
+    | 'metaLeadFormsEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -135,7 +145,7 @@ export function metaCreateCapabilities(
     dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
     boostPost: result?.metaBoostPostEnabled ?? null,
     messageApp: result?.metaMessageAppEnabled ?? null,
-    callPhoneNumber: result?.metaCallAdsEnabled ?? null,
+    callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
   };
 }
 

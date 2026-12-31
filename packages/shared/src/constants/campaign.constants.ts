@@ -1515,10 +1515,10 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form or a custom conversion only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
   // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
-  // website leads campaign.
+  // website leads campaign, and with `metaConfig.callPhoneNumber` (#7984) a phone call campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
 } as const;
@@ -1586,14 +1586,14 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form or a custom conversion it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
  * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
  * conversion (#7979) or a phone number (#7984) in its place.
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
- * persisted `leads` brief without either still dispatches — as traffic — and still renders a name.
+ * persisted `leads` brief without any of them still dispatches — as traffic — and still renders a name.
  */
 export const META_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'engagement', 'conversions'] as const satisfies readonly SelectableMetaObjective[];
 
@@ -1986,7 +1986,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
   boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
   messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
-  callPhoneNumber: 'Meta ads that call a phone number are not available on this deployment. Clear the number to create the campaign.',
+  callPhoneNumber: 'Meta ads that call a phone number are not available to you on this deployment. Clear the number to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {

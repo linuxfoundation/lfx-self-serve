@@ -1318,7 +1318,7 @@ export enum ServerFeatureFlag {
    * Offer Meta ads whose button calls a phone number on the Implement tab (#7984), `metaConfig.callPhoneNumber`. A capability
    * flag like the ones above: REQUIRES a campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1226) with its
    * `META_CALL_ADS_ENABLED` on, and `CampaignServiceMetaLeadForms` on here, since the Leads objective it needs is offered only
-   * to a caller who may send a lead form. Off (the default), the field is hidden and the create route refuses it.
+   * to a caller who may send a lead form; anyone else is not offered the field. Off (the default), the field is hidden and the create route refuses it.
    */
   CampaignServiceMetaCallAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS',
 

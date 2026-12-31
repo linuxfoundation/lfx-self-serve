@@ -445,6 +445,16 @@ describe('metaCreateControlsRefusal', () => {
       expect(metaConfigKeyVariant({ GeoTargets: ['US'] })).toBe('metaConfig.geoTargets');
     });
 
+    it.each([
+      [true, true, true],
+      [true, false, false],
+      [true, null, null],
+      [false, true, false],
+      [undefined, true, null],
+    ])('with the flag at %s, are offered to a caller whose lead forms are %s: %s', (metaCallAdsEnabled, metaLeadFormsEnabled, expected) => {
+      expect(metaCreateCapabilities({ metaCallAdsEnabled, metaLeadFormsEnabled }).callPhoneNumber).toBe(expected);
+    });
+
     it('go from the draft to campaign-service only on their explicit yes', () => {
       const held = draft({ callPhoneNumber: ' +14155550100 ' });
       expect(metaCreateControlsForCreate(held, ALL_YES)).toEqual({ callPhoneNumber: '+14155550100' });
