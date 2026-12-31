@@ -29,6 +29,6 @@ A share link may carry `?code=`. The page never shows or logs it: it only passes
 
 ## Link previews and Share
 
-A served event's server render writes `description`, the canonical link, Open Graph and Twitter tags and a schema.org `Event` JSON-LD block (#7940). The canonical URL is `environment.urls.home` plus `/events/{slug}`, with no query. Only public facts are written: name, date and city line, dates, location and URL, plus `cover_url` as the image when an event has one. Nothing about a code, a company or a viewer goes in. A page that is not served gets `noindex` and none of these tags.
+A served event's server render writes `description`, the canonical link, Open Graph and Twitter tags and a schema.org `Event` JSON-LD block (#7940). The canonical URL is `environment.urls.home` plus `/events/{slug}`, with no query. Only public facts are written: name, date and city line, dates, location and URL, plus `cover_url` as the image when an event has one (the event service does not send one yet, so previews have no image). Nothing about a code, a company or a viewer goes in. A page that is not served gets `noindex` and none of these tags.
 
 "Share this event" opens the share sheet on a touch device and copies the canonical URL elsewhere. It never carries `?code=`.

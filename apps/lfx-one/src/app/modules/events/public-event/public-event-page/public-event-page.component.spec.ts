@@ -1,10 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Location } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ɵDominoAdapter as DominoAdapter } from '@angular/platform-server';
 import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
 import { environment } from '@environments/environment';
 import { PublicEvent, PublicEventPageState } from '@lfx-one/shared/interfaces';
@@ -50,7 +51,14 @@ describe('PublicEventPageComponent', () => {
   let queryParamMap: BehaviorSubject<ParamMap>;
 
   async function setup(
-    options: { response?: Observable<PublicEvent>; code?: string; signedIn?: boolean; transferred?: PublicEventPageState; server?: object } = {}
+    options: {
+      response?: Observable<PublicEvent>;
+      code?: string;
+      signedIn?: boolean;
+      transferred?: PublicEventPageState;
+      server?: object;
+      serverDocument?: Document;
+    } = {}
   ) {
     getPublicEvent = vi.fn(() => options.response ?? of(full));
     copyLink = vi.fn(() => true);
@@ -75,7 +83,11 @@ describe('PublicEventPageComponent', () => {
         { provide: UserService, useValue: { authenticated: signal(options.signedIn ?? false) } },
       ],
     })
-      .overrideComponent(PublicEventPageComponent, { remove: { imports: [NotFoundComponent] }, add: { imports: [NotFoundStubComponent] } })
+      .overrideComponent(PublicEventPageComponent, {
+        remove: { imports: [NotFoundComponent] },
+        // The component's own DOM calls go to this document; Angular keeps rendering into the test's.
+        add: { imports: [NotFoundStubComponent], providers: options.serverDocument ? [{ provide: DOCUMENT, useValue: options.serverDocument }] : [] },
+      })
       .compileComponents();
     if (options.transferred) {
       TestBed.inject(TransferState).set(makeStateKey<PublicEventPageState>('publicEventState'), options.transferred);
@@ -270,6 +282,33 @@ describe('PublicEventPageComponent', () => {
       expect(meta('property="og:title"')).toBeNull();
       expect(canonical()).toBeNull();
       expect(jsonLd()).toBeNull();
+    });
+  });
+
+  // Crawlers read the server's HTML, and the server's DOM lacks members the browser's has, so the page's own DOM calls run against it.
+  describe('link previews in the server DOM', () => {
+    const serverDocument = () => new DominoAdapter().createHtmlDocument();
+    const written = 'link[rel="canonical"], script[type="application/ld+json"]';
+    // A server render leaves its meta tags behind, and these land in the test's own document.
+    afterEach(() => document.head.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]').forEach((tag) => tag.remove()));
+
+    it('writes the canonical link and event data, and keeps them when the render is torn down', async () => {
+      const server = serverDocument();
+      await setup({ server: {}, serverDocument: server });
+      fixture.destroy();
+
+      expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit`);
+      expect(JSON.parse(server.head.querySelector('script[type="application/ld+json"]')!.textContent!).name).toBe('Test Summit');
+      expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe('Test Summit');
+    });
+
+    it('writes none for an event that is not served', async () => {
+      const server = serverDocument();
+      await setup({ server: {}, serverDocument: server, response: throwError(() => new HttpErrorResponse({ status: 404 })) });
+
+      expect(server.head.querySelector(written)).toBeFalsy();
+      expect(document.head.querySelector('meta[property="og:title"]')).toBeNull();
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
     });
   });
 
