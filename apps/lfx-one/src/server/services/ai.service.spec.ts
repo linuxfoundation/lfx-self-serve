@@ -373,7 +373,7 @@ describe('AiService.generateMeetingAgenda', () => {
     });
   });
 
-  // The schema's `maxLength` and the prompt's cap are both hints the model can ignore. The composer
+  // The schema description's cap and the prompt's cap are both hints the model can ignore. The composer
   // writes the returned agenda into a control carrying `Validators.maxLength(MEETING_AGENDA_MAX_LENGTH)`
   // programmatically — past the textarea's native cap — so an over-cap agenda would leave the whole
   // form invalid and Save silently inert. Hence the clamp on the way out.

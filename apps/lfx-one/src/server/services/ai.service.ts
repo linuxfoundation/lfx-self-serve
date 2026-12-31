@@ -714,7 +714,7 @@ export class AiService {
   /**
    * @param maxCharacters Hard cap applied to the returned agenda.
    *
-   * The cap is enforced here rather than trusted from the response schema's `maxLength` hint, which
+   * The cap is enforced here rather than trusted from the length the schema description asks for, which
    * the model is free to overshoot (`MAX_TOKENS` leaves ample room to), and which the text-extraction
    * fallback below bypasses entirely by returning the whole completion. That matters beyond tidiness:
    * the composer writes this string straight into its `description` control, which carries
