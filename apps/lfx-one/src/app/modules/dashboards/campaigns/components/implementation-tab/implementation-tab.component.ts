@@ -2782,8 +2782,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
   /**
-   * The Meta spend cap, brand safety, Advantage+ switches and campaign budget as edited in `lfx-meta-create-controls` (#7418). Not kept in
-   * the draft: a reload starts them empty, which sends nothing.
+   * The Meta create controls (`MetaCreateControlKey`) as edited in `lfx-meta-create-controls` (#7418). Not kept in the draft: a reload starts them empty, which sends nothing.
    */
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */

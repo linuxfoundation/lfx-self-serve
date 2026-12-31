@@ -12570,7 +12570,8 @@ export class CampaignController {
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
    * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
-   * `metaCreateControlsToForward` checked and compacted (#7418).
+   * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
+   * `minRoas` (`metaCreateControlsToSend`, #7976).
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,

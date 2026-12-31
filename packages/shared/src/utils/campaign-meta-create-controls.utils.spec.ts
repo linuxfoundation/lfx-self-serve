@@ -290,6 +290,11 @@ describe('metaCreateControlsRefusal', () => {
       expect(metaCreateControlsRefusal({ objective: 'conversions', valueBidding: { minRoas: 2 }, ...changes }, ON)?.message ?? null).toBe(message);
     });
 
+    it('refuses a minimum sent under its campaign-service name, in any spelling', () => {
+      expect(metaCreateControlsRefusal({ minRoas: 2 }, ON)?.field).toBe('metaConfig.minRoas');
+      expect(metaConfigKeyVariant({ MinRoas: 2 })).toBe('metaConfig.minRoas');
+    });
+
     it('is refused while its flag is off', () => {
       const refusal = metaCreateControlsRefusal({ objective: 'conversions', valueBidding: {} }, { ...ON, valueBidding: false });
       expect(refusal?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.valueBidding);

@@ -278,6 +278,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     if (value === false && SWITCHES.some((control) => control.key === key)) continue;
     return { field: `metaConfig.${key}`, message: META_CREATE_CONTROL_OFF_MESSAGES[key] };
   }
+  // campaign-service's own name for it. The route forwards keys it does not know, so this one would skip the rules below.
+  if (meta['minRoas'] !== undefined && meta['minRoas'] !== null) {
+    return { field: 'metaConfig.minRoas', message: 'Send the minimum ROAS as valueBidding.minRoas.' };
+  }
   if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
     const message = spendCapRefusal(meta['spendCap']);
     if (message !== null) return { field: 'metaConfig.spendCap', message };
@@ -324,7 +328,8 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
 /**
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
- * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; each switch only when on, since off is campaign-service's default.
+ * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
+ * ROAS only when it is a number; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
