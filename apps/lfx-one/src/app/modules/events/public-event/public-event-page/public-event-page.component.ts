@@ -224,12 +224,14 @@ export class PublicEventPageComponent {
     const jsonLd = this.document.createElement('script');
     jsonLd.setAttribute('type', 'application/ld+json');
     jsonLd.textContent = buildPublicEventJsonLd(event, url);
-    this.document.head.append(canonical, jsonLd);
+    // `appendChild`, not `append`: the server's DOM does not have the latter.
+    this.document.head.appendChild(canonical);
+    this.document.head.appendChild(jsonLd);
   }
 
   private removePreviewTags(): void {
     for (const selector of PUBLIC_EVENT_PREVIEW_TAG_SELECTORS) {
-      this.document.head.querySelectorAll(selector).forEach((element) => element.remove());
+      Array.from(this.document.head.querySelectorAll(selector)).forEach((element) => element.remove());
     }
   }
 }
