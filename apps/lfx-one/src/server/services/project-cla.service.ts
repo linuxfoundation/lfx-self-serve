@@ -104,8 +104,11 @@ import { ProjectService } from './project.service';
 
 const SERVICE = 'project_cla_service';
 
-/** How many CLA Groups the list leaves out are read at a time, each through its own project. */
+/** How many CLA Groups the list leaves out are read at a time, each through its own projects. */
 const LEFT_OUT_CLA_GROUP_BATCH_SIZE = 5;
+
+/** How many of its projects are tried for one such CLA Group before it is given up. */
+const LEFT_OUT_CLA_GROUP_PROJECT_TRIES = 3;
 
 export function toProjectClaError(error: unknown, operation: string): unknown {
   if (!(error instanceof MicroserviceError)) return error;
@@ -597,31 +600,42 @@ export class ProjectClaService {
   }
 
   /**
-   * The project's CLA Groups for the list page and the membership check: EasyCLA's list, and the CLA Groups filed under the
-   * project that the list leaves out. EasyCLA builds its list from its own project summary, which does not show every project.
-   * A CLA Group left out is read through one of its projects. The extra reads are best effort: when one fails, that CLA Group
-   * is not added, so the page never shows less than EasyCLA's list.
+   * The project's CLA Groups for the list page: EasyCLA's list, and the CLA Groups filed under the project that the list
+   * leaves out. EasyCLA builds its list from its own project summary, which does not show every project. A CLA Group left out
+   * is read through its projects. The extra reads are best effort: when they fail, that CLA Group is not added and a warning
+   * is logged, so the page never shows less than EasyCLA's list.
    */
   public async listAllClaGroupSummaries(req: Request, projectSfid: string, fresh: boolean = false): Promise<EasyClaGroupSummary[]> {
     const operation = 'list_all_project_cla_groups';
     const [listed, filed] = await Promise.all([
       this.listClaGroupSummaries(req, projectSfid, fresh),
-      this.listClaGroupsFiledUnder(req, projectSfid, fresh).catch((error: unknown): EasyClaGroupProjects[] => {
-        logger.warning(req, operation, 'Enrolled projects read failed; using the CLA Group list as it came', {
-          reason: (error as Error)?.message ?? 'unknown',
-        });
-        return [];
-      }),
+      this.listClaGroupsFiledUnderOrNone(req, projectSfid, fresh, operation),
     ]);
 
     const leftOut = filed.filter((group) => group.cla_group_id && !listed.some((known) => isSameClaGroup(known.cla_group_id, group.cla_group_id)));
     const found: EasyClaGroupSummary[] = [];
     for (let start = 0; start < leftOut.length; start += LEFT_OUT_CLA_GROUP_BATCH_SIZE) {
       const batch = leftOut.slice(start, start + LEFT_OUT_CLA_GROUP_BATCH_SIZE);
-      const summaries = await Promise.all(batch.map((group) => this.findClaGroupThroughItsProject(req, group, fresh, operation)));
+      const summaries = await Promise.all(batch.map((group) => this.findClaGroupThroughItsProjects(req, group, fresh, operation)));
       found.push(...summaries.filter((summary): summary is EasyClaGroupSummary => summary !== null));
     }
     return [...listed, ...found];
+  }
+
+  /**
+   * One CLA Group of the project, for the membership check, or `null`. EasyCLA's list is read first, so a CLA Group it has
+   * costs that one read. Only a CLA Group the list leaves out is looked up in the table of enrolled projects and read through
+   * its projects.
+   */
+  public async findClaGroupSummary(req: Request, projectSfid: string, claGroupId: string, fresh: boolean = false): Promise<EasyClaGroupSummary | null> {
+    const operation = 'find_project_cla_group';
+    const listed = (await this.listClaGroupSummaries(req, projectSfid, fresh)).find((candidate) => isSameClaGroup(candidate.cla_group_id, claGroupId));
+    if (listed) return listed;
+
+    const filed = (await this.listClaGroupsFiledUnderOrNone(req, projectSfid, fresh, operation)).find((group) =>
+      isSameClaGroup(group.cla_group_id, claGroupId)
+    );
+    return filed ? this.findClaGroupThroughItsProjects(req, filed, fresh, operation) : null;
   }
 
   /**
@@ -1614,24 +1628,45 @@ export class ProjectClaService {
     }
   }
 
-  /** EasyCLA has no read of one CLA Group by its id, so the CLA Group is taken from the list of a project enrolled in it. */
-  private async findClaGroupThroughItsProject(
+  /** The table of enrolled projects as an optional extra: a read that fails is logged and answers nothing filed. */
+  private async listClaGroupsFiledUnderOrNone(req: Request, projectSfid: string, fresh: boolean, operation: string): Promise<EasyClaGroupProjects[]> {
+    try {
+      return await this.listClaGroupsFiledUnder(req, projectSfid, fresh);
+    } catch (error) {
+      logger.warning(req, operation, 'Enrolled projects read failed; using the CLA Group list as it came', { reason: (error as Error)?.message ?? 'unknown' });
+      return [];
+    }
+  }
+
+  /**
+   * EasyCLA has no read of one CLA Group by its id, so the CLA Group is taken from the list of a project enrolled in it.
+   * The next project is tried when one cannot be read or its list lacks the CLA Group. One warning is logged for a CLA Group that stays unread.
+   */
+  private async findClaGroupThroughItsProjects(
     req: Request,
     group: EasyClaGroupProjects,
     fresh: boolean,
     operation: string
   ): Promise<EasyClaGroupSummary | null> {
-    const projectSfid = (group.project_sfid_list ?? []).find((sfid) => SALESFORCE_ID_PATTERN.test(sfid));
-    if (!projectSfid) return null;
-    try {
-      const summaries = await this.listClaGroupSummaries(req, projectSfid, fresh);
-      return summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id, group.cla_group_id)) ?? null;
-    } catch (error) {
-      logger.warning(req, operation, 'A CLA Group the list leaves out could not be read', {
-        cla_group_id: group.cla_group_id,
-        reason: (error as Error)?.message ?? 'unknown',
-      });
-      return null;
+    const projectSfids = [...new Set(group.project_sfid_list ?? [])]
+      .filter((sfid) => SALESFORCE_ID_PATTERN.test(sfid))
+      .slice(0, LEFT_OUT_CLA_GROUP_PROJECT_TRIES);
+    let reason = 'no usable project id';
+    for (const projectSfid of projectSfids) {
+      try {
+        const summaries = await this.listClaGroupSummaries(req, projectSfid, fresh);
+        const found = summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id, group.cla_group_id));
+        if (found) return found;
+        reason = 'not in the list of its project';
+      } catch (error) {
+        reason = (error as Error)?.message ?? 'unknown';
+      }
     }
+    logger.warning(req, operation, 'A CLA Group the list leaves out could not be read', {
+      cla_group_id: group.cla_group_id,
+      projects_tried: projectSfids.length,
+      reason,
+    });
+    return null;
   }
 }

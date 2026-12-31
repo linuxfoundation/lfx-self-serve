@@ -12,7 +12,7 @@ import {
   PROJECT_LENS_CLA_M4_ENABLED_FLAG,
 } from '@lfx-one/shared/constants';
 import type { ProjectIclaInvalidate, ServerFlagUserContext } from '@lfx-one/shared/interfaces';
-import { iclaInvalidationReasonFrom, isSameClaGroup, isUuid } from '@lfx-one/shared/utils';
+import { iclaInvalidationReasonFrom, isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
@@ -81,13 +81,10 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
     }
 
     const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
-    const inList = (summaries: EasyClaGroupSummary[]): EasyClaGroupSummary | undefined =>
-      summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id ?? '', claGroupId));
-    // The cached list first. A CLA Group created a moment ago is only in a fresh one, so a miss is read again.
-    // Both reads include the CLA Groups EasyCLA's own list leaves out, as the list page does.
+    // The cached reads first. A CLA Group created a moment ago is only in fresh ones, so a miss is read again.
     const summary =
-      inList(await projectClaService.listAllClaGroupSummaries(req, projectSfid)) ??
-      inList(await projectClaService.listAllClaGroupSummaries(req, projectSfid, true));
+      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId)) ??
+      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId, true));
     if (!summary) {
       throw new ResourceNotFoundError('CLA Group in this project', claGroupId, {
         operation: 'require_project_cla_group',
