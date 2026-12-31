@@ -104,6 +104,9 @@ describe('public event company code', () => {
   it.each([
     ['the code does not apply to the ticket', { ...check(20000, 20000), valid: false }],
     ['there was no check', null],
+    ['the price is unknown', { ...check(20000, 0), reason: 'price_unknown' as const }],
+    ['the ticket needs no code', { ...check(0, 0), reason: 'not_needed' as const }],
+    ['the answer carries no prices', { valid: true, route: 'native' } as unknown as ReturnType<typeof check>],
   ])('shows no price when %s', (_label, result) => {
     expect(buildPublicEventOffer(code(), result)).toEqual({ companyName: 'Example Co', discountLabel: '25% off', registerPath: code().registerPath });
   });

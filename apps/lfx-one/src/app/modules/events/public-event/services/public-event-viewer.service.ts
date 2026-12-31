@@ -32,25 +32,30 @@ export class PublicEventViewerService {
     if (event.registration_url) return of({ ticket: null, offer: null });
 
     return this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(event.slug)}/register/setup`).pipe(
-      timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
       catchError((error) => this.hide('registration', error, null)),
       switchMap((registration) => {
         if (registration?.kind === 'registered') return this.ticket(event.slug, registration).pipe(map((ticket) => ({ ticket, offer: null })));
         // The register page applies a code only on a form that takes codes; anywhere else the discounted price would not happen.
         if (registration?.kind !== 'form' || registration.discountCodes !== true) return of({ ticket: null, offer: null });
         return this.offer(event, registration.form.tickets).pipe(map((offer) => ({ ticket: null, offer })));
-      })
+      }),
+      // One deadline for everything Register waits on, not one for each read in turn.
+      timeout({ first: PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS }),
+      catchError((error) => this.hide('signed-in details', error, { ticket: null, offer: null }))
     );
   }
 
   private offer(event: PublicEvent, tickets: EventServiceFormTicket[]): Observable<PublicEventOffer | null> {
     return this.eventsService.getMyCompanyCodes().pipe(
-      timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
       map((list) => findPublicEventCode(list.codes, event)),
       catchError((error) => this.hide('company codes', error, null)),
       switchMap((code) => {
         if (!code) return of(null);
-        return this.checkCode(event.slug, code.registerPath, findPublicEventPricedTicket(tickets)).pipe(map((check) => buildPublicEventOffer(code, check)));
+        return this.checkCode(event.slug, code.registerPath, findPublicEventPricedTicket(tickets)).pipe(
+          map((check) => buildPublicEventOffer(code, check)),
+          // Register does not wait for the price.
+          startWith(buildPublicEventOffer(code, null))
+        );
       })
     );
   }
@@ -65,10 +70,7 @@ export class PublicEventViewerService {
         admissionItemId: ticket.admission_item_id,
         discountCode: code,
       })
-      .pipe(
-        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
-        catchError((error) => this.hide('discount check', error, null))
-      );
+      .pipe(catchError((error) => this.hide('discount check', error, null)));
   }
 
   /**

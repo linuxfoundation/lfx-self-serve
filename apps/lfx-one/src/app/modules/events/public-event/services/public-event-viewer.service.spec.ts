@@ -151,6 +151,31 @@ describe('PublicEventViewerService', () => {
     vi.useRealTimers();
   });
 
+  it('shows the code row before its price, so Register does not wait for the check', () => {
+    load();
+    setup().flush(form);
+    mine().flush(codes);
+
+    expect(viewer?.offer).toEqual({ companyName: 'Example Co', discountLabel: '100% off', registerPath: codes.codes[0].registerPath });
+    discountCheck().flush(applies);
+    expect(viewer?.offer?.price).toBe('Free');
+  });
+
+  it('holds Register for one deadline across the reads, not one for each', () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    load();
+    const registration = setup();
+    vi.advanceTimersByTime(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS - 1);
+    registration.flush(form);
+    mine();
+    expect(viewer).toBeUndefined();
+    vi.advanceTimersByTime(1);
+
+    expect(viewer).toEqual({ ticket: null, offer: null });
+    vi.useRealTimers();
+  });
+
   it('asks nothing for an event registered on Cvent', () => {
     load({ ...event, registration_url: 'https://register.example.org/d/abc' });
 

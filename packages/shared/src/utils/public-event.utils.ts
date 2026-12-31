@@ -68,7 +68,10 @@ export function buildPublicEventOffer(code: MyCompanyCode, check: EventServiceDi
     discountLabel: method === 'percent' ? `${value}% off` : companyCodeDiscountLabel(method, value, currency),
     registerPath: code.registerPath,
   };
-  if (!check?.valid) return offer;
+  // As on the register page, these two answers carry no price to show even when the code is valid.
+  if (!check?.valid || check.reason === 'price_unknown' || check.reason === 'not_needed' || !check.price_before?.currency || !check.price_after?.currency) {
+    return offer;
+  }
   return { ...offer, originalPrice: formatMinorUnitPrice(check.price_before), price: formatMinorUnitPrice(check.price_after) };
 }
 
