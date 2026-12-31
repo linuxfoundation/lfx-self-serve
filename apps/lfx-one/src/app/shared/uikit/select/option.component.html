@@ -1,13 +1,16 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
+@if (isExplained()) {
+  <span class="absolute inset-0 rounded-[10px]" aria-hidden="true" [lfxUiTooltip]="disabledReason()" data-testid="ui-option-reason-area"></span>
+}
 @if (host.multiple) {
   <lfx-ui-checkbox
+    [class]="isExplained() ? 'relative' : ''"
     [ariaLabel]="label()"
     [checked]="isSelected()"
     [disabled]="disabled() || isLocked()"
     [disabledReason]="disabled() ? disabledReason() : ''"
-    [reasonArea]="isExplained() ? element : null"
     (checkedChange)="pick()" />
 }
 @if (icon()) {

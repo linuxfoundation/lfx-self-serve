@@ -23,7 +23,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { UiTooltipItem, UiTooltipSide } from '@lfx-one/shared/interfaces';
 import { toSpokenKeys } from '@lfx-one/shared/utils';
-import { EMPTY, fromEvent, merge, Subscription, switchMap, take } from 'rxjs';
+import { Subscription, take } from 'rxjs';
 
 import { UiTooltipPanelComponent } from './tooltip-panel.component';
 
@@ -66,8 +66,6 @@ export class UiTooltipDirective {
   public readonly disabled = input<boolean, unknown>(false, { alias: 'lfxUiTooltipDisabled', transform: booleanAttribute });
   /** Keeps a short plain-text tooltip on one line instead of wrapping it at 240px, such as "AI summary deleted by meeting organizer". */
   public readonly noWrap = input<boolean, unknown>(false, { alias: 'lfxUiTooltipNoWrap', transform: booleanAttribute });
-  /** A larger element whose hover also opens the tooltip, such as the row around a checkbox. Focus and the description stay on the host. */
-  public readonly hoverArea = input<HTMLElement | null>(null, { alias: 'lfxUiTooltipHoverArea' });
   /* eslint-enable @angular-eslint/no-input-rename */
   /** For a component that carries this directive as a host directive and knows when its own tooltip applies, such as a locked menu item. Template users keep `lfxUiTooltipDisabled`. */
   public readonly hostDisabled = signal(false);
@@ -118,14 +116,6 @@ export class UiTooltipDirective {
     toObservable(this.config)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((config) => this.apply(config));
-    toObservable(this.hoverArea)
-      .pipe(
-        switchMap((area) =>
-          this.isBrowser && area ? merge(fromEvent<PointerEvent>(area, 'pointerenter'), fromEvent<PointerEvent>(area, 'pointerleave')) : EMPTY
-        ),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((event) => (event.type === 'pointerenter' ? this.onPointerEnter(event) : this.onPointerLeave(event)));
     this.destroyRef.onDestroy(() => {
       this.stopFocusMonitor();
       this.hide();
@@ -140,8 +130,7 @@ export class UiTooltipDirective {
   }
 
   protected onPointerLeave(event: PointerEvent): void {
-    if (event.pointerType === 'touch' || this.staysInHoverArea(event)) return;
-    this.scheduleHide();
+    if (event.pointerType !== 'touch') this.scheduleHide();
   }
 
   // Every lfx-ui-button instantiates this directive, so the focus monitor runs only while there is something to show.
@@ -284,12 +273,6 @@ export class UiTooltipDirective {
     this.overlayRef = null;
     this.panel = null;
     overlayRef.dispose();
-  }
-
-  private staysInHoverArea(event: PointerEvent): boolean {
-    const area = this.hoverArea();
-    const next = event.relatedTarget;
-    return !!area && next instanceof Node && (area.contains(next) || this.host.contains(next));
   }
 
   private clearShowTimer(): void {

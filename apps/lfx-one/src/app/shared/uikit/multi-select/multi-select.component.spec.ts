@@ -229,24 +229,21 @@ describe('UiMultiSelectComponent', () => {
     });
 
     it('shows the reason while the pointer is anywhere on the row, without the native title', async () => {
-      const pointer = (target: Element, type: string, relatedTarget: Element | null = null): void => {
-        target.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', relatedTarget }));
+      const pointer = (target: Element, type: string): void => {
+        target.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse' }));
       };
       const tooltipText = (): string | null | undefined => document.querySelector('[data-testid="ui-tooltip"]')?.textContent?.trim();
       await open();
-      const text = rows()[3].querySelector('[data-testid="ui-option-content"]') as HTMLElement;
+      const area = rows()[3].querySelector('[data-testid="ui-option-reason-area"]') as HTMLElement;
 
-      expect(text.getAttribute('title')).toBeNull();
+      expect(rows()[1].querySelector('[data-testid="ui-option-reason-area"]')).toBeNull();
+      expect(rows()[3].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBeNull();
       expect(rows()[1].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBe('Production');
 
-      pointer(rows()[3], 'pointerenter');
+      pointer(area, 'pointerenter');
       await vi.waitFor(() => expect(tooltipText()).toBe('Coming soon'));
 
-      pointer(box(3), 'pointerleave', text);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(tooltipText()).toBe('Coming soon');
-
-      pointer(rows()[3], 'pointerleave', document.body);
+      pointer(area, 'pointerleave');
       await vi.waitFor(() => expect(tooltipText()).toBeUndefined());
     });
 

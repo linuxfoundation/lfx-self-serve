@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
-import { booleanAttribute, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, Signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 import { UiOption, UiOptionLabelParts } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
 import { UiCheckboxComponent } from '../checkbox/checkbox.component';
+import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiOptionHost } from './option-host';
 
 /**
@@ -21,7 +22,7 @@ import { UiOptionHost } from './option-host';
  */
 @Component({
   selector: 'lfx-ui-option',
-  imports: [UiButtonComponent, UiCheckboxComponent],
+  imports: [UiButtonComponent, UiCheckboxComponent, UiTooltipDirective],
   templateUrl: './option.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -38,7 +39,6 @@ import { UiOptionHost } from './option-host';
 })
 export class UiOptionComponent {
   protected readonly host = inject(UiOptionHost);
-  protected readonly element: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Stable identifier written to the form control. Unique within the list. */
   public readonly value = input.required<string>();
@@ -123,7 +123,8 @@ export class UiOptionComponent {
         : '';
       // A row the list filters out is removed from the layout and from the accessibility tree.
       const visibility = this.isVisible() ? '' : ' hidden';
-      return `group flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 text-ui-neutral-900 aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 data-[highlighted]:bg-ui-neutral-alpha-50 forced-colors:data-[highlighted]:outline forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:outline-[color:Highlight]${multi}${visibility}`;
+      const explained = this.isExplained() ? ' relative' : '';
+      return `group flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] whitespace-nowrap rounded-[10px] px-[10px] label-14 text-ui-neutral-900 aria-disabled:cursor-not-allowed aria-disabled:text-ui-neutral-500 data-[highlighted]:bg-ui-neutral-alpha-50 forced-colors:data-[highlighted]:outline forced-colors:data-[highlighted]:outline-2 forced-colors:data-[highlighted]:-outline-offset-2 forced-colors:data-[highlighted]:outline-[color:Highlight]${multi}${visibility}${explained}`;
     });
   }
 }
