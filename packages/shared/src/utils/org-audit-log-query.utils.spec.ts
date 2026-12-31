@@ -4,7 +4,20 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OrgAuditLogQuery } from '../interfaces/org-audit-log.interface';
-import { orgAuditLogDefaultQuery, orgAuditLogLastPage, orgAuditLogPageRange, orgAuditLogQueryParams, parseOrgAuditLogQuery } from './org-audit-log-query.utils';
+import {
+  formatOrgAuditLogDay,
+  orgAuditLogClearedFilterParams,
+  orgAuditLogDateRange,
+  orgAuditLogDateRangeParams,
+  orgAuditLogDateToDay,
+  orgAuditLogDateWindowParams,
+  orgAuditLogDayToDate,
+  orgAuditLogDefaultQuery,
+  orgAuditLogLastPage,
+  orgAuditLogPageRange,
+  orgAuditLogQueryParams,
+  parseOrgAuditLogQuery,
+} from './org-audit-log-query.utils';
 
 const TODAY = new Date('2026-12-29T15:30:00Z');
 
@@ -166,5 +179,66 @@ describe('orgAuditLogLastPage', () => {
     [25, 51, 3],
   ])('with %i rows per page and %i rows is page %i', (pageSize, total, lastPage) => {
     expect(orgAuditLogLastPage(pageSize, total)).toBe(lastPage);
+  });
+});
+
+describe('orgAuditLogDateRange', () => {
+  it.each([
+    [{ from: '2026-12-22', to: '2026-12-29' }, 'past_7_days'],
+    [{ from: '2026-11-29', to: '2026-12-29' }, 'past_30_days'],
+    [{ from: '2026-09-30', to: '2026-12-29' }, 'past_90_days'],
+    [{ from: '2026-12-01', to: '2026-12-29' }, 'custom'],
+    [{ from: '2026-12-21', to: '2026-12-28' }, 'custom'],
+  ] as const)('reads %o as %s', (dateWindow, range) => {
+    expect(orgAuditLogDateRange(dateWindow, TODAY)).toBe(range);
+  });
+});
+
+describe('orgAuditLogDateRangeParams', () => {
+  it('writes explicit dates ending today for a preset other than the default', () => {
+    expect(orgAuditLogDateRangeParams('past_7_days', TODAY)).toEqual({ from: '2026-12-22', to: '2026-12-29' });
+    expect(orgAuditLogDateRangeParams('past_90_days', TODAY)).toEqual({ from: '2026-09-30', to: '2026-12-29' });
+  });
+
+  it('drops both dates for the default range', () => {
+    expect(orgAuditLogDateRangeParams('past_30_days', TODAY)).toEqual({ from: null, to: null });
+  });
+});
+
+describe('orgAuditLogDateWindowParams', () => {
+  it('writes a custom window as it is', () => {
+    expect(orgAuditLogDateWindowParams({ from: '2026-12-01', to: '2026-12-15' }, TODAY)).toEqual({ from: '2026-12-01', to: '2026-12-15' });
+  });
+
+  it('drops both dates when the window is the default one', () => {
+    expect(orgAuditLogDateWindowParams({ from: '2026-11-29', to: '2026-12-29' }, TODAY)).toEqual({ from: null, to: null });
+  });
+});
+
+describe('orgAuditLogClearedFilterParams', () => {
+  it('drops every filter key and nothing else', () => {
+    expect(orgAuditLogClearedFilterParams()).toEqual({ from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+  });
+});
+
+describe('formatOrgAuditLogDay', () => {
+  it('shows a calendar day the way the table shows dates, whatever the local timezone', () => {
+    expect(formatOrgAuditLogDay('2026-12-01')).toBe('Dec 01, 2026');
+  });
+
+  it('shows nothing for a value that is not a calendar day', () => {
+    expect(formatOrgAuditLogDay('2026-02-30')).toBe('');
+  });
+});
+
+describe('orgAuditLogDayToDate and orgAuditLogDateToDay', () => {
+  it('round-trip a calendar day through a local midnight date', () => {
+    const date = orgAuditLogDayToDate('2026-03-08');
+    expect(date?.getHours()).toBe(0);
+    expect(orgAuditLogDateToDay(date as Date)).toBe('2026-03-08');
+  });
+
+  it('answers null for a value that is not a calendar day', () => {
+    expect(orgAuditLogDayToDate('soon')).toBeNull();
   });
 });
