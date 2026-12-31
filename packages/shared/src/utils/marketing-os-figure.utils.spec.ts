@@ -94,6 +94,20 @@ describe('Marketing OS figures in a reply', () => {
       expect(readSnapshot({ ...value, data: { ...table, rows } })).toEqual({ status: 'invalid' });
     }
   });
+  it('accepts a single measured period without fabricating a comparison or inferring categories from text', () => {
+    const { values, ...shared } = data;
+    const rows = values.map((current, i) => ({ id: String(i), name: ['Email', 'Search'][i], current, previous: null }));
+    const table = { ...shared, kind: 'table', rowLabel: 'Channel', rows, previous: null };
+    const snapshot = { ...value, data: table };
+    const live = read({ ...custom, value: snapshot });
+    const saved = read({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', figure: snapshot }] });
+    expect(live.entries).toEqual(saved.entries);
+    expect(live.entries[0]).toMatchObject({ figure: snapshot });
+    expect(readSnapshot({ ...snapshot, data: { ...table, rows: [{ ...rows[0], previous: 5 }] } })).toEqual({ status: 'invalid' });
+    expect(read({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: JSON.stringify(table) }] }).entries[0]).not.toHaveProperty(
+      'figure'
+    );
+  });
   it('renders a confirmed event checkpoint from the gateway on initial receipt and after reopening', () => {
     const result = JSON.stringify({ event: 'Forum', lastCount: { on: period.end, confirmed: 0, target: 180 }, goal: 400 });
     const name = 'read_initiative_event';
@@ -115,5 +129,72 @@ describe('Marketing OS figures in a reply', () => {
     for (const change of [{ result: 'Refused.' }, { result: JSON.stringify({ event: 'Forum', lastCount: null, goal: 400 }) }, { name: 'other' }]) {
       expect(marketingOsEventFigure([{ ...step, ...change }])).toBeNull();
     }
+  });
+
+  const first = { on: '2026-11-01', confirmed: 0 };
+  const last = { on: '2026-11-15', confirmed: 90 };
+  const name = 'read_initiative_event';
+  const step = (registrationCheckpoints: unknown): MarketingOsToolCall => ({
+    id: 's',
+    name,
+    args: '{}',
+    status: 'done',
+    result: JSON.stringify({ event: 'Forum', goal: 400, lastCount: { ...last, target: 110 }, registrationCheckpoints }),
+  });
+  it('plots cumulative readings on their exact dates, with a gap and a real zero, through live and saved tool results', () => {
+    const content = step([first, last]).result!;
+    const live = read({ type: 'TOOL_CALL_START', toolCallId: 's', toolCallName: name }, { type: 'TOOL_CALL_RESULT', toolCallId: 's', content });
+    const saved = read({
+      type: 'MESSAGES_SNAPSHOT',
+      messages: [
+        { id: 'a', role: 'assistant', toolCalls: [{ id: 's', function: { name, arguments: '{}' } }] },
+        { id: 'b', role: 'tool', toolCallId: 's', content },
+      ],
+    });
+    for (const transcript of [live, saved]) {
+      expect(marketingOsEventFigure(marketingOsTurns(transcript.entries)[0].steps)).toMatchObject({
+        status: 'ready',
+        answer: null,
+        data: {
+          kind: 'checkpoints',
+          values: [0, null, 90],
+          previous: null,
+          goal: 400,
+          coverage: 'partial',
+          period: { start: first.on, end: last.on },
+          asOf: last.on,
+          unit: { many: 'cumulative registrations' },
+        },
+      });
+    }
+  });
+  it('preserves decreases and compares irregular dates without inventing a weekly series', () => {
+    expect(marketingOsEventFigure([step([{ ...first, confirmed: 102 }, { on: '2026-11-08', confirmed: 99 }, last])])).toMatchObject({
+      data: { kind: 'checkpoints', values: [102, 99, 90], coverage: 'complete' },
+    });
+    const prior = { on: '2026-11-04', confirmed: 50 };
+    expect(marketingOsEventFigure([step([first, prior, last])])).toMatchObject({
+      data: { kind: 'headline', value: 90, previous: { start: prior.on, end: prior.on, value: 50 } },
+    });
+  });
+  it('rejects a discrepant or invalid history and never falls back to an earlier authorized read', () => {
+    const good = step([first, last]);
+    for (const bad of [
+      [],
+      null,
+      [first, first, last],
+      [last, first, last],
+      [{ ...first, on: '2026-10-32' }, last],
+      [{ ...first, confirmed: 1.5 }, last],
+      [first, { ...last, confirmed: 89 }],
+      [{ ...first, notes: 'private' }, last],
+      Array(13).fill(first),
+    ]) {
+      expect(marketingOsEventFigure([good, step(bad)])).toBeNull();
+    }
+    for (const result of ['', 'Access denied', null, '{"status":"revoked"}']) {
+      expect(marketingOsEventFigure([good, { ...good, result }])).toBeNull();
+    }
+    expect(marketingOsEventFigure([{ ...good, name: 'list_marketing_initiatives' }])).toBeNull();
   });
 });

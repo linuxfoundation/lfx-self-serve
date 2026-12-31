@@ -29,6 +29,11 @@ describe('MarketingOsService', () => {
     const [, target, path, options] = proxyRawRequest.mock.calls[0];
     return { target, path, options };
   };
+  const sentJson = (): unknown => {
+    const { body } = sent().options;
+    if (typeof body !== 'string') throw new Error('Expected a JSON request body');
+    return JSON.parse(body);
+  };
 
   beforeEach(() => {
     proxyRawRequest.mockReset().mockImplementation(async () => json({ ok: true }));
@@ -143,7 +148,7 @@ describe('MarketingOsService', () => {
     expect(await service.openRun(request('g'), uid, 'cmo', body, signal)).toBe(stream);
     expect(sent()).toMatchObject({ path: `${base}/api/chat/agent/cmo/run`, options: { method: 'POST', signal } });
     expect(sent().options.headers).toMatchObject({ Accept: 'text/event-stream', 'MOS-Account': 'g' });
-    expect(JSON.parse(sent().options.body!)).toEqual(body);
+    expect(sentJson()).toEqual(body);
   });
 
   it('refuses a run that did not answer with a stream', async () => {
@@ -163,7 +168,7 @@ describe('MarketingOsService', () => {
       crossOriginResourcePolicy: 'same-origin',
     });
     expect(sent()).toMatchObject({ path: `${base}/api/brand-book/brief`, options: { method: 'POST' } });
-    expect(JSON.parse(sent().options.body!)).toEqual({ kind: 'approved', approvedId: 'book-1' });
+    expect(sentJson()).toEqual({ kind: 'approved', approvedId: 'book-1' });
   });
 
   it('asks for a logo as an image of the approved book', async () => {
@@ -175,7 +180,7 @@ describe('MarketingOsService', () => {
       path: `${base}/api/brand-book/logo`,
       options: { method: 'POST', headers: { 'MOS-Brand-Schema': '7', 'MOS-Account': 'g' } },
     });
-    expect(JSON.parse(sent().options.body!)).toEqual({ approvedId: 'book-1', url: 'https://brand.example/a.png' });
+    expect(sentJson()).toEqual({ approvedId: 'book-1', url: 'https://brand.example/a.png' });
   });
 
   it.each([

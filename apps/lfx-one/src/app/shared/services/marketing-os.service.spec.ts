@@ -44,18 +44,21 @@ describe('MarketingOsService', () => {
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
   });
 
-  it('tears down model settings if permission disappears on a same-grant recheck', () => {
-    service.open('project-a');
-    const headers = { 'MOS-Account': 'grant-1' };
-    http.expectOne(`${base}/session`).flush({ ...session, features: { modelSettings: true } }, { headers });
-    const end = vi.fn();
-    service.ended$.subscribe(end);
-    service.checkAccess();
-    http.expectOne(`${base}/session`).flush(session, { headers });
-    expect(end).toHaveBeenCalledOnce();
-    expect(service.session()).toBeNull();
-    http.expectOne(`${base}/session`).flush(session, { headers });
-  });
+  it.each(['modelSettings', 'journeys', 'askPane', 'files', 'brandDecks', 'creativeWork', 'documents'])(
+    'tears down %s if permission disappears on a same-grant recheck',
+    (feature) => {
+      service.open('project-a');
+      const headers = { 'MOS-Account': 'grant-1' };
+      http.expectOne(`${base}/session`).flush({ ...session, features: { [feature]: true } }, { headers });
+      const end = vi.fn();
+      service.ended$.subscribe(end);
+      service.checkAccess();
+      http.expectOne(`${base}/session`).flush(session, { headers });
+      expect(end).toHaveBeenCalledOnce();
+      expect(service.session()).toBeNull();
+      http.expectOne(`${base}/session`).flush(session, { headers });
+    }
+  );
 
   it('opens a session and sends its account on every later call', () => {
     open();

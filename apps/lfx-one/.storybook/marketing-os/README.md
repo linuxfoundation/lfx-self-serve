@@ -9,6 +9,8 @@ These examples import the native Angular pages directly. The Storybook project r
 
 ## What to exercise
 
+Compare Files with and without private upload access. In Artifacts, check Library, Partial Failure, View Only, Edit Slide and Stale Document. In Chat, open Details in Card Without Tools. Inspect a single-period breakdown as both a horizontal chart and a sortable table. These examples use synthetic data. A real event briefing requires an authorized event in the current project, the CMO Agent and a gateway that returns confirmed dated observations.
+
 | Group | Try                                                                                                                       | Expected                                                                                                                                                      |
 | ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent | Select Compact, Welcome, Working, Waiting, Done, Brand Manager or Fallback. Vary the size in Controls.                    | The small mark fits next to the name. Check the larger expression with normal and reduced motion.                                                             |

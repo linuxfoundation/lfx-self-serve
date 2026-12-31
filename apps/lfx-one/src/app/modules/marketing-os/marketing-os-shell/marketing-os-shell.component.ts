@@ -44,6 +44,11 @@ export class MarketingOsShellComponent {
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
     if (this.page() === 'spaces/agntcon-event') return false;
+    if (this.page() === 'presentations' || this.page() === 'artifacts') {
+      const decks = session?.features?.brandDecks === true && (session.role === 'admin' || session.role === 'marketing_admin');
+      if (this.page() === 'presentations') return decks;
+      return session?.features?.documents === true || (decks && session?.features?.creativeWork === true);
+    }
     if (this.page() === 'spaces' || this.page() === 'spaces/playbooks') return marketingOsHasPlaybooks(session);
     if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
     if (this.page() === 'approvals') return marketingOsHasApprovals(session);
@@ -123,7 +128,7 @@ export class MarketingOsShellComponent {
       });
   }
 
-  private initPage(): Signal<MarketingOsPage | 'spaces/agntcon-event'> {
+  private initPage(): Signal<MarketingOsPage | 'spaces/agntcon-event' | 'artifacts' | 'presentations'> {
     return toSignal(
       this.router.events.pipe(
         filter((event) => event instanceof NavigationEnd),
@@ -131,6 +136,8 @@ export class MarketingOsShellComponent {
         map(() => {
           const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
           if (path === 'spaces/agntcon-event') return path;
+          if (path === 'artifacts' || path?.startsWith('artifacts/')) return 'artifacts';
+          if (path?.startsWith('presentations/')) return 'presentations';
           if (path?.startsWith('spaces/playbooks/') || path?.startsWith('spaces/campaigns/')) return 'spaces/playbooks';
           return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
         })

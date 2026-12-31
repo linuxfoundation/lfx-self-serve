@@ -1,0 +1,93 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full min-w-0 max-w-[840px] flex-col gap-[20px]" aria-label="Files" data-testid="marketing-os-files">
+  <header class="flex flex-wrap items-center justify-between gap-[12px]">
+    <div class="flex min-w-0 flex-col gap-[4px]">
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Files</h1>
+      @if (enabled()) {
+        <p class="copy-14 text-ui-neutral-600">Private uploads and generated files for this project.</p>
+      }
+    </div>
+    <div class="flex flex-wrap gap-[8px]">
+      @if (collectionLabel(); as collection) {
+        <lfx-ui-button link="../artifacts" variant="secondary" linkQueryParamsHandling="preserve" icon="fa-light fa-file-lines" data-testid="mos-documents">{{
+          collection
+        }}</lfx-ui-button>
+      }
+      @if (canUpload()) {
+        <input type="file" hidden #picker [accept]="accept" (change)="select(picker)" data-testid="mos-file-input" />
+        <lfx-ui-button [disabled]="uploading()" (click)="picker.click()" icon="fa-light fa-upload" data-testid="mos-file-select">Choose file</lfx-ui-button>
+      }
+    </div>
+  </header>
+  @if (!enabled()) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-folder-open"
+      heading="Private files are off for this project"
+      [headingLevel]="2"
+      description="Open a conversation to find your saved replies."
+      data-testid="marketing-os-files-preview">
+      @if (brandBook()) {
+        <lfx-ui-button
+          empty-state-action
+          variant="secondary"
+          icon="fa-light fa-palette"
+          link="../spaces/brand-manager"
+          linkQueryParamsHandling="preserve"
+          data-testid="marketing-os-files-brand-manager"
+          >Open Brand Book</lfx-ui-button
+        >
+      }
+      <lfx-ui-button
+        empty-state-action
+        variant="secondary"
+        icon="fa-light fa-bullhorn"
+        link="../chat"
+        linkQueryParamsHandling="preserve"
+        data-testid="marketing-os-files-chat"
+        >Ask CMO Agent</lfx-ui-button
+      >
+    </lfx-ui-empty-state>
+  } @else if (error()) {
+    <lfx-ui-note variant="error" announce data-testid="mos-files-error"
+      >{{ error() }}
+      <lfx-ui-button note-action variant="secondary" (click)="refresh()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  } @else if (rows(); as files) {
+    @if (canUpload()) {
+      @if (pending(); as selection) {
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-[12px] rounded-ui-sm bg-ui-neutral-50 p-[12px]">
+          <p class="label-14 min-w-0 flex-[1_1_220px] text-ui-neutral-900 [overflow-wrap:anywhere]">{{ selection.file.name }}</p>
+          <div class="flex flex-wrap gap-[8px]">
+            <lfx-ui-button variant="secondary" [disabled]="uploading()" (click)="clearSelection()">Cancel</lfx-ui-button>
+            <lfx-ui-button [loading]="uploading()" [disabled]="uploading()" (click)="upload()" data-testid="mos-file-upload">Upload</lfx-ui-button>
+          </div>
+        </div>
+      }
+      <p role="status" class="copy-14 min-w-0 text-ui-neutral-900 empty:hidden [overflow-wrap:anywhere]">{{ message() }}</p>
+    }
+    @if (files.length || query()) {
+      <div class="flex flex-wrap items-center justify-between gap-[8px]">
+        <lfx-ui-search-input placeholder="Find a file" ariaLabel="Find a file" [(value)]="query" class="min-w-0 max-w-full" />
+        <p class="copy-13 text-ui-neutral-600" role="status">{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}</p>
+      </div>
+      <ul class="flex min-w-0 flex-col divide-y divide-ui-neutral-alpha-200" data-testid="mos-files-list">
+        @for (file of files; track file.id) {
+          <li><lfx-marketing-os-file-row [file]="file" /></li>
+        } @empty {
+          <li class="copy-14 text-ui-neutral-600">No matches. Try another filename.</li>
+        }
+      </ul>
+    } @else {
+      <lfx-ui-empty-state
+        icon="fa-light fa-folder-open"
+        heading="No files yet"
+        [headingLevel]="2"
+        [description]="canUpload() ? 'Choose a file of up to 20 MB to upload it privately.' : 'Your generated files will appear here.'"
+        data-testid="marketing-os-files-empty" />
+    }
+  } @else {
+    <p role="status" class="copy-14 text-ui-neutral-600">Loading files…</p>
+  }
+</section>

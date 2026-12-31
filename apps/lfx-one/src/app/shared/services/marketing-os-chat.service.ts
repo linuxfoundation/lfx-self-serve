@@ -32,12 +32,14 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   isMarketingOsRevisionReviewable,
+  isUuid,
   marketingOsSafeUrl,
   marketingOsBotCharacter,
   marketingOsHasApprovals,
   parseMarketingOsStream,
   reduceMarketingOsEvent,
 } from '@lfx-one/shared/utils';
+import { marketingOsCanAskAboutEvent } from '@lfx-one/shared/utils/marketing-os-event-access.utils';
 import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 
 import { MarketingOsService } from './marketing-os.service';
@@ -154,12 +156,16 @@ export class MarketingOsChatService {
   }
 
   /** Sends one message. Returns when its reply ended, or when the page gave up following it. */
-  public async send(text: string): Promise<void> {
+  public async send(text: string, eventId?: string): Promise<void> {
     const botId = this.botId();
     const content = text.trim();
     if (!this.isBrowser || !botId || !content || this.status() !== 'idle') return;
 
     const intent = this.build();
+    if (eventId !== undefined && (intent || !isUuid(eventId) || !this.canUseBriefing())) {
+      this.refuseBriefing(content);
+      return;
+    }
     if (intent) {
       if (marketingOsBotCharacter(botId) !== 'brand' || this.threadId()) return;
       return this.sendBuild(content, intent);
@@ -179,6 +185,10 @@ export class MarketingOsChatService {
       return;
     }
 
+    if (eventId !== undefined && (!this.canUseBriefing() || this.outside() !== told)) {
+      this.refuseBriefing(content);
+      return;
+    }
     const messageId = crypto.randomUUID();
     const before = this.transcriptState();
     this.transcriptState.set({
@@ -193,7 +203,11 @@ export class MarketingOsChatService {
       threadId,
       runId: crypto.randomUUID(),
       messages: [{ id: messageId, role: 'user', content }],
-      forwardedProps: { outsideShown: told, filesOutside: { message: false, chat: filesTold } },
+      forwardedProps: {
+        outsideShown: told,
+        filesOutside: { message: false, chat: filesTold },
+        ...(eventId && { page: { kind: 'initiative-event', id: eventId, section: 'briefing' } }),
+      },
     };
     const result = await this.stream(`/chat/agent/${encodeURIComponent(botId)}/run`, body, signal);
     if (signal.aborted) return;
@@ -395,6 +409,16 @@ export class MarketingOsChatService {
 
   private isOver(generation: number): boolean {
     return generation !== this.marketingOs.generation();
+  }
+
+  private canUseBriefing(): boolean {
+    return this.outside() !== null && marketingOsCanAskAboutEvent(this.marketingOs.session(), this.botId());
+  }
+
+  private refuseBriefing(text: string): void {
+    this.returnedText.set(text);
+    this.failure.set({ status: 0, code: 'EVENT_CONTEXT_CHANGED', message: 'Message not sent. Check your access and choose the event again.' });
+    this.status.set('idle');
   }
 
   private leaveThread(): void {

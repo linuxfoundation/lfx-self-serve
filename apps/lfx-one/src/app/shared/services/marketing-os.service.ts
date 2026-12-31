@@ -234,6 +234,34 @@ export class MarketingOsService {
     return this.http.post<T>(url, body, { headers }).pipe(this.watch<T>());
   }
 
+  public put<T>(path: string, body: unknown, conditions: Record<string, string>): Observable<T> {
+    const { url, headers } = this.address(path);
+    return this.http
+      .put<T>(url, body, {
+        headers: headers.set('Idempotency-Key', conditions['Idempotency-Key']).set('If-Match', conditions['If-Match']),
+      })
+      .pipe(this.watch<T>());
+  }
+
+  public downloadFile(id: string): Observable<Blob> {
+    const { url, headers } = this.address(`/files/${encodeURIComponent(id)}`);
+    return this.http.get(url, { headers, responseType: 'blob' }).pipe(
+      catchError((error: unknown) => this.readBlobError(error)),
+      this.watch<Blob>()
+    );
+  }
+
+  public uploadFile<T>(file: File, key: string): Observable<T> {
+    const { url, headers } = this.address('/files');
+    // Keep JSON files out of the app-wide JSON parser. The gateway receives their original type and bytes.
+    return this.http
+      .post<T>(url, file, {
+        params: { name: file.name },
+        headers: headers.set('Content-Type', 'application/octet-stream').set('X-MOS-File-Type', file.type).set('Idempotency-Key', key),
+      })
+      .pipe(this.watch<T>());
+  }
+
   /** The address and headers of a call, for the chat stream, which `HttpClient` cannot read piece by piece. */
   public streamTarget(path: string): { url: string; headers: Record<string, string> } {
     return {
@@ -277,6 +305,13 @@ export class MarketingOsService {
       next: (response) => {
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
+          response.body?.features?.files !== this.session()?.features?.files ||
+          response.body?.features?.['journeys'] !== this.session()?.features?.['journeys'] ||
+          response.body?.features?.['askPane'] !== this.session()?.features?.['askPane'] ||
+          response.body?.features?.documents !== this.session()?.features?.documents ||
+          response.body?.features?.brandDecks !== this.session()?.features?.brandDecks ||
+          response.body?.features?.creativeWork !== this.session()?.features?.creativeWork ||
+          response.body?.role !== this.session()?.role ||
           marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(this.session()) ||
           marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
         ) {

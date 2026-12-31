@@ -92,6 +92,118 @@ describe('/api/marketing-os', () => {
     });
   const sentBody = () => JSON.parse(proxyRawRequest.mock.calls[0][3].body);
 
+  it('limits event selection to names, dates and valid identifiers in the current project', async () => {
+    const event = { id: approvalId, title: 'Annual summit', date: '2027-02-02' };
+    proxyRawRequest.mockResolvedValueOnce(
+      answer({
+        events: [
+          { ...event, budget: 1000 },
+          { ...event, id: 'invalid' },
+        ],
+        plans: ['private'],
+      })
+    );
+    expect(await (await get('/journeys')).json()).toEqual({ events: [event] });
+  });
+
+  it('relays an explicit CMO event briefing without inline event data', async () => {
+    const briefing = { kind: 'initiative-event', id: approvalId, section: 'briefing' };
+    const run = {
+      threadId: 't',
+      runId: 'r',
+      messages: [{ id: 'm', role: 'user', content: 'How are registrations?' }],
+      forwardedProps: { page: briefing, outsideShown: true },
+    };
+    for (const selection of [
+      { ...briefing, id: 'invalid' },
+      { ...briefing, section: 'overview' },
+      { ...briefing, body: 'unexpected' },
+    ]) {
+      expect((await post('/chat/agent/general-assistant/run', { ...run, forwardedProps: { page: selection } })).status).toBe(400);
+    }
+    expect((await post('/chat/agent/brand-manager/run', run)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    proxyRawRequest.mockResolvedValueOnce(new Response('data: {"type":"RUN_FINISHED"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }));
+    expect((await post('/chat/agent/general-assistant/run', run)).status).toBe(200);
+    expect(sentBody().forwardedProps.page).toEqual(briefing);
+  });
+
+  it.each(['/journeys', '/files', '/artifacts', '/creative-work', '/brand-decks/' + approvalId, '/conversations/thread/files'])(
+    'requires the current account for %s',
+    async (path) => {
+      const response = await raw('GET', path, { 'X-MOS-Request': '1', 'Sec-Fetch-Site': 'same-origin' });
+      expect(response.status).toBe(403);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['/files', '/files/' + approvalId + '/text', '/artifacts', '/creative-work', '/brand-decks/' + approvalId, '/conversations/thread/files'])(
+    'uses an account-bound read for %s',
+    async (path) => {
+      expect((await get(path)).status).toBe(200);
+      expect(proxyRawRequest.mock.calls[0][2]).toMatch(new RegExp('/api' + path + '$'));
+      expect(proxyRawRequest.mock.calls[0][3].headers['MOS-Account']).toBe('grant');
+    }
+  );
+
+  it('preserves file bytes and the original media type across the raw upload boundary', async () => {
+    const bytes = '{  "name": "summit" }\n';
+    const upload = (name: string) =>
+      fetch(`${base}/${uid}/files?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: {
+          ...page,
+          Origin: 'https://app.example',
+          'Idempotency-Key': approvalId,
+          'Content-Type': 'application/octet-stream',
+          'X-MOS-File-Type': 'application/json',
+        },
+        body: bytes,
+      });
+    expect((await upload('folder/data.json')).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    expect((await upload('summit data.json')).status).toBe(200);
+    const options = proxyRawRequest.mock.calls[0][3];
+    expect(options).toMatchObject({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': approvalId },
+      search: { name: 'summit data.json' },
+    });
+    expect(new TextDecoder().decode(options.body)).toBe(bytes);
+  });
+
+  it('downloads files only as private attachments', async () => {
+    proxyRawRequest.mockResolvedValueOnce(
+      new Response('report', { headers: { 'Content-Disposition': 'attachment; filename="report.txt"', 'Content-Type': 'text/plain' } })
+    );
+    const response = await get('/files/' + approvalId);
+    expect(response.headers.get('content-disposition')).toBe('attachment');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('content-type')).toBe('application/octet-stream');
+    expect(await response.text()).toBe('report');
+  });
+
+  it('preserves the document precondition and reports a stale revision without retrying it', async () => {
+    const save = (version: string) =>
+      fetch(`${base}/${uid}/artifacts/${'a'.repeat(22)}/content`, {
+        method: 'PUT',
+        headers: { ...page, Origin: 'https://app.example', 'If-Match': version, 'Idempotency-Key': approvalId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'New words' }),
+      });
+    expect((await save('*')).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    proxyRawRequest.mockResolvedValueOnce(answer({ code: 'VERSION_CONFLICT' }, { status: 412 }));
+    expect((await save('"1"')).status).toBe(412);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRawRequest.mock.calls[0][3]).toMatchObject({ method: 'PUT', headers: { 'If-Match': '"1"', 'Idempotency-Key': approvalId } });
+  });
+
+  it('saves a deck revision with the caller’s current grant', async () => {
+    expect((await post('/brand-decks/' + approvalId + '/revisions', { expectedRevision: 1 })).status).toBe(200);
+    expect(sentBody()).toEqual({ expectedRevision: 1 });
+    expect(proxyRawRequest.mock.calls[0][3].headers['MOS-Account']).toBe('grant');
+  });
+
   it('answers 404 and calls nothing while the flag is off', async () => {
     isFlagEnabled.mockResolvedValue(false);
     const response = await get('/session');

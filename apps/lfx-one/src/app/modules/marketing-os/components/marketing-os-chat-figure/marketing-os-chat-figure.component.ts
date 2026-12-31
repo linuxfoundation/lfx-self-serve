@@ -1,12 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, linkedSignal } from '@angular/core';
+import { Component, computed, ElementRef, input, linkedSignal, viewChildren } from '@angular/core';
 import type { MarketingOsFigure, MarketingOsFigureSort, MarketingOsFigureColumn } from '@lfx-one/shared/interfaces';
 import { difference, longDay, orUnknown, range, weekStart, nextSort, sortRows } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
+import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+
 @Component({
   selector: 'lfx-marketing-os-chat-figure',
+  imports: [UiButtonComponent],
   templateUrl: './marketing-os-chat-figure.component.html',
   host: { class: 'block min-w-0' },
 })
@@ -23,6 +26,7 @@ export class MarketingOsChatFigureComponent {
       period: range(d.period),
       previous: d.previous && range(d.previous),
       updated: longDay(d.asOf),
+      goal: d.kind === 'checkpoints' ? orUnknown(d.goal) : null,
     };
   });
   protected readonly headline = computed(() => {
@@ -37,12 +41,23 @@ export class MarketingOsChatFigureComponent {
       change: d.value !== null && previous !== null ? difference(d.value, previous) : null,
     };
   });
-  protected readonly columns = ['name', 'current', 'previous'] as const;
+  /** S23 starts with the current breakdown. A two-period answer leads with both columns. */
+  protected readonly showTable = linkedSignal<MarketingOsFigure, boolean>({
+    source: this.snapshot,
+    computation: (result) => result.status === 'ready' && result.data.kind === 'table' && !!result.data.previous,
+  });
+  protected readonly columns = computed<MarketingOsFigureColumn[]>(() => (this.data()?.previous ? ['name', 'current', 'previous'] : ['name', 'current']));
   protected readonly sort = linkedSignal<MarketingOsFigure, MarketingOsFigureSort | null>({ source: this.snapshot, computation: () => null });
   protected readonly rows = computed(() => {
     const data = this.data();
     if (data?.kind !== 'table') return [];
-    return sortRows(data.rows, this.sort()).map((row) => ({ ...row, current: orUnknown(row.current), previous: orUnknown(row.previous) }));
+    const peak = Math.max(...data.rows.map((row) => row.current ?? 0)) || 1;
+    return sortRows(data.rows, this.sort()).map((row) => ({
+      ...row,
+      width: row.current === null ? null : (row.current / peak) * 100,
+      current: orUnknown(row.current),
+      previous: orUnknown(row.previous),
+    }));
   });
   protected readonly weeks = computed(() => {
     const data = this.data();
@@ -55,12 +70,13 @@ export class MarketingOsChatFigureComponent {
       const priorDate = previous ? longDay(weekStart(previous.start, i)) : '';
       const current = date + ' · ' + orUnknown(value);
       const prior = priorDate + ' · ' + orUnknown(earlier);
+      const comparison = previous ? ', compared with ' + prior : '';
       return {
         date,
         tick: date.split(',')[0],
         current,
         prior,
-        label: 'Week of ' + current + (previous ? ', compared with ' + prior : ''),
+        label: data.kind === 'checkpoints' ? 'Checkpoint on ' + current + ' · ' + data.unit.many : 'Week of ' + current + comparison,
         left: (100 * (i + 0.5)) / data.values.length,
         height: value === null ? null : (value / ceiling) * 100,
         priorHeight: earlier === null ? null : (earlier / ceiling) * 100,
@@ -82,6 +98,13 @@ export class MarketingOsChatFigureComponent {
       return path;
     });
   });
+  private readonly points = viewChildren<ElementRef<HTMLButtonElement>>('pointButton');
+
+  protected focusPoint(index: number, event: Event): void {
+    event.preventDefault();
+    this.points()[index]?.nativeElement.focus();
+  }
+
   protected order(column: MarketingOsFigureColumn): void {
     this.sort.update((current) => nextSort(current, column));
   }

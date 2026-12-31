@@ -4,6 +4,7 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@shared/guards/auth.guard';
 
+import type { MarketingOsArtifactsComponent } from './components/marketing-os-artifacts/marketing-os-artifacts.component';
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
@@ -61,9 +62,14 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       {
         path: 'files',
-        loadComponent: () =>
-          import('./components/marketing-os-files-preview/marketing-os-files-preview.component').then((m) => m.MarketingOsFilesPreviewComponent),
+        loadComponent: () => import('./components/marketing-os-files/marketing-os-files.component').then((m) => m.MarketingOsFilesComponent),
       },
+      ...['artifacts', 'artifacts/:artifactId', 'presentations/:deckId'].map((path) => ({
+        path,
+        runGuardsAndResolvers: 'paramsChange' as const,
+        loadComponent: () => import('./components/marketing-os-artifacts/marketing-os-artifacts.component').then((m) => m.MarketingOsArtifactsComponent),
+        canDeactivate: [(component: MarketingOsArtifactsComponent | null) => component?.canLeave() ?? true],
+      })),
     ],
   },
 ];

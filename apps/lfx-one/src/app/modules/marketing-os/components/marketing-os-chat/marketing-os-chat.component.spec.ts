@@ -19,7 +19,7 @@ import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UserService } from '@services/user.service';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MarketingOsChatComponent } from './marketing-os-chat.component';
@@ -258,6 +258,14 @@ describe('MarketingOsChatComponent', () => {
     fixture.destroy();
     expect(chat.returnedText()).toBe(prompt + 'about');
     expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('offers Details for an output even when there are no tool steps', async () => {
+    transcript.set({ ...MARKETING_OS_EMPTY_TRANSCRIPT, entries: [{ kind: 'card', id: 'c', card: { title: 'Review draft', body: 'Draft text' } }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-steps-toggle')).toBeNull();
+    await click(find('marketing-os-reply-details'));
+    await vi.waitFor(() => expect(find('marketing-os-details-outputs')?.textContent).toContain('Review draft'));
   });
 
   it('draws replies and cards as restricted Markdown, and the person’s own words as text', async () => {
@@ -560,5 +568,60 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-copy')).toBeNull();
     await click(find('marketing-os-stop'));
     expect(chat.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers authorized events only on request and explains the provider and overlap before sending once', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const get = vi.fn(() => of({ events: [{ id, title: 'Community day', date: '2027-03-01' }] }));
+    const workspace = TestBed.inject(MarketingOsService);
+    Object.assign(workspace, { get, session: signal({ role: 'marketing_admin', features: { journeys: true, askPane: true } }) });
+    outside.set(true);
+    await fixture.whenStable();
+    expect(get).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-load'));
+    expect(get).toHaveBeenCalledWith('/journeys');
+    expect(find('marketing-os-outside-note')).toBeNull();
+    await click(find('ui-select-trigger'));
+    await click(find('ui-option'));
+    expect(find('marketing-os-outside-note')?.textContent).toContain('OpenRouter and its model provider');
+    expect(find('marketing-os-outside-note')?.textContent).toContain('names and invitation dates of overlapping events');
+    expect(chat.send).not.toHaveBeenCalled();
+    await type('Are we on track?');
+    await press({});
+    expect(chat.send).toHaveBeenCalledWith('Are we on track?', id);
+    status.set('idle');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')).toBeNull();
+    expect(find('marketing-os-outside-note')).toBeNull();
+  });
+
+  it('allows an ordinary message when the project has no events', async () => {
+    Object.assign(TestBed.inject(MarketingOsService), {
+      get: () => of({ events: [] }),
+      session: signal({ role: 'admin', features: { journeys: true, askPane: true } }),
+    });
+    outside.set(false);
+    await fixture.whenStable();
+    await click(find('marketing-os-event-load'));
+    expect(fixture.nativeElement.textContent).toContain('No events available for this project.');
+    expect(find('marketing-os-event-select')).toBeNull();
+    await type('Help me plan');
+    await press({});
+    expect(chat.send).toHaveBeenCalledWith('Help me plan');
+  });
+
+  it('cancels an event list on access loss and never offers it to another agent', async () => {
+    const response = new Subject<unknown>();
+    const workspace = TestBed.inject(MarketingOsService);
+    Object.assign(workspace, { get: () => response, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    outside.set(false);
+    await fixture.whenStable();
+    await click(find('marketing-os-event-load'));
+    expect(response.observed).toBe(true);
+    ended$.next();
+    expect(response.observed).toBe(false);
+    botId.set('brand-manager');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-load')).toBeNull();
   });
 });

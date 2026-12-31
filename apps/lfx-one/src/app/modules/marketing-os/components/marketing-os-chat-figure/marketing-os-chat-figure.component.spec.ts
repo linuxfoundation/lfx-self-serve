@@ -54,6 +54,60 @@ describe('MarketingOsChatFigureComponent', () => {
     expect(weeks[1].lastElementChild?.hasAttribute('data-zero')).toBe(true);
     expect(weeks[2].querySelector('[data-zero]')).toBeNull();
   });
+  it('names checkpoint dates and cumulative counts without implying a weekly flow', () => {
+    render({
+      ...shared,
+      kind: 'checkpoints',
+      values: [0, null, 12],
+      previous: null,
+      goal: 60,
+      period: { start: '2026-11-02', end: '2026-11-16' },
+      asOf: '2026-11-16',
+      unit: { one: 'cumulative registration', many: 'cumulative registrations' },
+    });
+    expect(host.querySelectorAll('path')[1].getAttribute('d')?.match(/M/g)).toHaveLength(2);
+    expect(host.querySelector('[aria-pressed=true]')?.getAttribute('aria-label')).toContain('Checkpoint on Nov 16, 2026 · 12');
+    expect(host.textContent).not.toContain('Week starting');
+    expect(host.textContent).toContain('Registration goal · 60');
+    expect(host.textContent).toContain('Nov 9, 2026 · Not reported');
+    const buttons = host.querySelectorAll('button');
+    buttons[2].focus();
+    buttons[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    fixture.detectChanges();
+    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
+    buttons[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    fixture.detectChanges();
+    expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
+  });
+  it('switches a measured breakdown between proportional bars and exact values, retaining coverage and sort', () => {
+    const rows = [64, 32, 0, null].map((current, i) => ({ id: String(i), name: ['Email', 'Search', 'Social', 'Community'][i], current, previous: null }));
+    const data = { ...shared, kind: 'table', rowLabel: 'Channel', previous: null, rows } as const;
+    render(data);
+    const toggle = () => {
+      host.querySelector<HTMLButtonElement>('lfx-ui-button button')!.click();
+      fixture.detectChanges();
+    };
+    expect(host.textContent).toContain('Show table');
+    expect(Array.from(host.querySelectorAll<HTMLElement>('dd [style]'), (bar) => bar.style.width)).toEqual(['100%', '50%', '0%']);
+    expect(host.querySelectorAll('dd')[3].textContent).toContain('Not reported');
+    expect(host.textContent).toContain('Partial data');
+    toggle();
+    expect(host.textContent).toContain('Show chart');
+    expect(host.querySelectorAll('thead th')).toHaveLength(2);
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(4);
+    expect(host.textContent).toContain('Partial data');
+    host.querySelectorAll('thead button').item(0).dispatchEvent(new MouseEvent('click'));
+    fixture.detectChanges();
+    toggle();
+    expect(host.querySelector('dt')?.textContent).toBe('Community');
+    toggle();
+    render({ ...data, rows: [{ ...rows[0], name: 'New channel' }] });
+    expect(host.querySelector('dt')?.textContent).toBe('New channel');
+    fixture.componentRef.setInput('snapshot', { status: 'revoked' });
+    fixture.detectChanges();
+    expect(host.querySelector('dl, table, button')).toBeNull();
+    expect(host.textContent).not.toContain('New channel');
+  });
   it('clears sorting on replacement, handles empty rows, and removes the answer on access loss', () => {
     const data = { ...shared, kind: 'table', rowLabel: 'Channel', previous: { start: '2026-10-12', end: '2026-11-01' } } as const;
     render({ ...data, rows: [{ id: 'a', name: 'Email', current: 8, previous: 2 }] });

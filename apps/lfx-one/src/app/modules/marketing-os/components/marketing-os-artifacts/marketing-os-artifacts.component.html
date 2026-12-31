@@ -1,0 +1,245 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (active()) {
+  <section
+    class="mx-auto flex w-full max-w-[900px] flex-col gap-[20px] font-inter text-ui-neutral-900 [overflow-wrap:anywhere]"
+    data-testid="marketing-os-artifacts">
+    @if (listing()) {
+      <h1 class="font-display text-[28px] font-medium leading-tight">Documents and presentations</h1>
+      <lfx-marketing-os-artifact-list />
+    } @else {
+      <div>
+        <lfx-ui-button
+          variant="tertiary"
+          link="../../artifacts"
+          linkQueryParamsHandling="preserve"
+          icon="fa-light fa-arrow-left"
+          data-testid="marketing-os-artifacts-back"
+          >Documents and presentations</lfx-ui-button
+        >
+      </div>
+      @if (draft(); as item) {
+        <header class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[16px]">
+          <div class="flex min-w-0 flex-[1_1_240px] flex-col gap-[6px]">
+            <h1 class="font-display text-[28px] font-medium leading-tight">{{ item.title }}</h1>
+            <p class="copy-13 text-ui-neutral-600" role="status" data-testid="marketing-os-artifact-status">
+              {{ item.kind === 'deck' ? 'Presentation' : 'Document' }} · Version {{ item.number }}
+              @if (saving()) {
+                · Saving…
+              } @else if (saved()) {
+                · Saved
+              } @else if (dirty()) {
+                · Unsaved changes
+              } @else if (!item.canEdit) {
+                · View only
+              }
+            </p>
+          </div>
+          @if (editing()) {
+            <div class="flex flex-wrap items-center gap-[8px]">
+              <lfx-ui-button variant="tertiary" [disabled]="saving()" (click)="cancel()" data-testid="marketing-os-artifact-cancel">{{
+                stale() ? 'Open latest version' : 'Cancel'
+              }}</lfx-ui-button>
+              <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="preview.set(!preview())" data-testid="marketing-os-artifact-preview">{{
+                preview() ? 'Continue editing' : 'Preview'
+              }}</lfx-ui-button>
+              @if (!stale()) {
+                <lfx-ui-button [disabled]="!dirty() || saving()" [loading]="saving()" (click)="save()" data-testid="marketing-os-artifact-save"
+                  >Save new version</lfx-ui-button
+                >
+              }
+            </div>
+          } @else if (item.canEdit) {
+            <lfx-ui-button icon="fa-light fa-pen" (click)="edit()" data-testid="marketing-os-artifact-edit">Edit</lfx-ui-button>
+          }
+        </header>
+        @if (problem()) {
+          <p class="copy-14 text-ui-danger-700" role="alert">{{ problem() }}</p>
+        }
+        @let current = slide();
+        @if (item.kind === 'document') {
+          @if (editing() && !preview()) {
+            <lfx-ui-textarea
+              class="[&_textarea]:min-h-[320px]"
+              label="Document text (Markdown)"
+              [value]="item.markdown"
+              [disabled]="saving()"
+              (valueChange)="changeText($event)"
+              data-testid="marketing-os-artifact-markdown" />
+          } @else {
+            <article class="copy-14 mx-auto w-full max-w-[72ch] overflow-x-auto" aria-label="Document preview" data-testid="marketing-os-artifact-document">
+              @if (item.markdown.trim()) {
+                <lfx-markdown-renderer [restricted]="true" [content]="item.markdown" [headingLevelOffset]="1" />
+              } @else {
+                <p class="text-ui-neutral-600">This document is empty.</p>
+              }
+            </article>
+          }
+        } @else if (current) {
+          <nav class="flex flex-wrap items-center justify-between gap-[8px]" aria-label="Slides">
+            <lfx-ui-button
+              variant="secondary"
+              icon="fa-light fa-chevron-left"
+              [disabled]="index() === 0"
+              (click)="index.set(index() - 1)"
+              data-testid="marketing-os-slide-previous"
+              >Previous</lfx-ui-button
+            >
+            <span class="copy-13 text-ui-neutral-600" aria-live="polite">Slide {{ index() + 1 }} of {{ item.outline.slides.length }}</span>
+            <lfx-ui-button
+              variant="secondary"
+              trailingIcon="fa-light fa-chevron-right"
+              [disabled]="index() + 1 >= item.outline.slides.length"
+              (click)="index.set(index() + 1)"
+              data-testid="marketing-os-slide-next"
+              >Next</lfx-ui-button
+            >
+          </nav>
+          @if (editing() && !preview()) {
+            <div class="flex min-w-0 flex-col gap-[16px]" data-testid="marketing-os-slide-editor">
+              <lfx-ui-input
+                label="Slide heading"
+                [maxlength]="100"
+                [value]="current.heading"
+                [disabled]="saving()"
+                (valueChange)="changeSlide({ heading: $event })"
+                required />
+              @if (current.takeaway !== undefined) {
+                <lfx-ui-input
+                  label="Takeaway"
+                  [maxlength]="150"
+                  [value]="current.takeaway"
+                  [disabled]="saving()"
+                  (valueChange)="changeSlide({ takeaway: $event })"
+                  required />
+              }
+              @for (point of current.points; track $index) {
+                <lfx-ui-input
+                  [label]="'Point ' + ($index + 1)"
+                  [maxlength]="140"
+                  [value]="point"
+                  [disabled]="saving()"
+                  (valueChange)="changePoint($index, $event)"
+                  required />
+              }
+              @if (current.quote; as quote) {
+                <lfx-ui-input
+                  label="Quote"
+                  [maxlength]="280"
+                  [value]="quote.text"
+                  [disabled]="saving()"
+                  (valueChange)="changeSlide({ quote: { text: $event, by: quote.by } })"
+                  required />
+                <lfx-ui-input
+                  label="Attribution"
+                  [maxlength]="100"
+                  [value]="quote.by"
+                  [disabled]="saving()"
+                  (valueChange)="changeSlide({ quote: { text: quote.text, by: $event } })"
+                  required />
+              }
+              @if (current.table; as table) {
+                <div class="overflow-x-auto">
+                  <table class="w-full border-separate border-spacing-[8px]">
+                    <thead>
+                      <tr>
+                        @for (column of table.columns; track $index) {
+                          <th class="min-w-[156px] text-left" scope="col">
+                            <lfx-ui-input
+                              [label]="'Column ' + ($index + 1)"
+                              [maxlength]="40"
+                              [value]="column"
+                              [disabled]="saving()"
+                              (valueChange)="changeCell($index, $event)"
+                              required />
+                          </th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of table.rows; track $index; let rowIndex = $index) {
+                        <tr>
+                          @for (cell of row; track $index) {
+                            <td>
+                              <lfx-ui-input
+                                [ariaLabel]="'Row ' + (rowIndex + 1) + ', column ' + ($index + 1)"
+                                [maxlength]="40"
+                                [value]="cell"
+                                [disabled]="saving()"
+                                (valueChange)="changeCell($index, $event, rowIndex)" />
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          } @else {
+            <article
+              class="flex min-w-0 flex-col justify-center gap-[20px] rounded-ui-lg border border-ui-neutral-200 p-[20px] @[600px]:min-h-[360px] @[600px]:p-[48px]"
+              aria-label="Slide text preview"
+              data-testid="marketing-os-slide-preview">
+              <h2 class="font-display text-[24px] font-semibold leading-tight">{{ current.heading }}</h2>
+              @if (current.takeaway) {
+                <p>{{ current.takeaway }}</p>
+              }
+              @if (current.points.length) {
+                <ul class="flex list-disc flex-col gap-[10px] pl-[20px]">
+                  @for (point of current.points; track $index) {
+                    <li>{{ point }}</li>
+                  }
+                </ul>
+              }
+              @if (current.quote; as quote) {
+                <figure>
+                  <blockquote class="text-[20px]">{{ quote.text }}</blockquote>
+                  <figcaption class="copy-14 mt-[8px] text-ui-neutral-600">{{ quote.by }}</figcaption>
+                </figure>
+              }
+              @if (current.table; as table) {
+                <div class="overflow-x-auto">
+                  <table class="copy-14 w-full text-left">
+                    <thead>
+                      <tr>
+                        @for (column of table.columns; track $index) {
+                          <th class="min-w-[92px] bg-ui-neutral-100 p-[8px]" scope="col">{{ column }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of table.rows; track $index) {
+                        <tr>
+                          @for (cell of row; track $index) {
+                            <td class="border-b border-ui-neutral-200 p-[8px]">{{ cell }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </article>
+          }
+        }
+      } @else if (problem()) {
+        <div class="flex flex-wrap items-center gap-[12px]">
+          <p role="alert">{{ problem() }}</p>
+          <lfx-ui-button variant="secondary" (click)="load()" data-testid="marketing-os-artifact-retry">Try again</lfx-ui-button>
+        </div>
+      } @else {
+        <p role="status">Opening…</p>
+      }
+    }
+  </section>
+}
+<ng-template #leaveDialog>
+  <lfx-ui-modal heading="Discard changes?" subtitle="Your unsaved edits will be lost.">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="dialog?.close(false)" data-testid="marketing-os-artifact-keep">Keep editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="dialog?.close(true)" data-testid="marketing-os-artifact-discard">Discard changes</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

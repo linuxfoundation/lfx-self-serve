@@ -34,6 +34,9 @@ export interface MarketingOsSessionFeatures {
   brand?: boolean;
   brandChat?: boolean;
   files?: boolean;
+  documents?: boolean;
+  creativeWork?: boolean;
+  brandDecks?: boolean;
   [feature: string]: boolean | undefined;
 }
 
@@ -165,10 +168,18 @@ export type MarketingOsTranscriptEntry =
   | { kind: 'tool'; id: string; call: MarketingOsToolCall }
   | { kind: 'card'; id: string; card: MarketingOsCustomCard };
 
+/** Minimal event choice. The model receives the saved briefing from the gateway only. */
+export interface MarketingOsChatEvent {
+  id: string;
+  title: string;
+  date: string;
+}
+
 /** What the person had been told about where the message goes. The service checks it again. */
 export interface MarketingOsChatForwardedProps {
   outsideShown: boolean;
   filesOutside: { message: boolean; chat: boolean };
+  page?: { kind: 'initiative-event'; id: string; section: 'briefing' };
 }
 
 /** `POST .../run`. The service reads only the last message and keeps the history itself. */
@@ -713,7 +724,8 @@ export interface MarketingOsUpstreamRequest {
   projectUid: string;
   /** Below `/projects/{uid}/marketing-os`, starting with `/`. */
   path: string;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
+  rawBody?: Uint8Array<ArrayBuffer>;
   search?: Record<string, string | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
@@ -729,7 +741,7 @@ export interface RawProxyRequestOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   search?: Record<string, string | undefined>;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 }
 

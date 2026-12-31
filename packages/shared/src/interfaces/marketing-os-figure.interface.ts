@@ -27,12 +27,14 @@ export type HeadlineData = Shared & { kind: 'headline'; value: Figure; goal: num
 type Weekly = Period & { values: Figure[] };
 /** MOS-108. */
 export type TrendData = Shared & { kind: 'trend'; values: Figure[]; previous: Weekly | null };
+/** MOS-108. Point-in-time counts seven days apart. The last date is the last observation. */
+export type CheckpointData = Shared & { kind: 'checkpoints'; values: Figure[]; previous: null; goal: number };
 /** MOS-109. */
 export type BarsData = Shared & { kind: 'bars'; values: Figure[]; previous: Weekly };
 export type TableRowData = { id: string; name: string; current: Figure; previous: Figure };
 /** MOS-110. */
-export type TableData = Shared & { kind: 'table'; rowLabel: string; rows: TableRowData[]; previous: Period };
-export type ChatDataPayload = HeadlineData | TrendData | BarsData | TableData;
+export type TableData = Shared & { kind: 'table'; rowLabel: string; rows: TableRowData[]; previous: Period | null };
+export type ChatDataPayload = HeadlineData | TrendData | CheckpointData | BarsData | TableData;
 
 export type ChatDataSnapshot =
   | { status: 'loading' }
