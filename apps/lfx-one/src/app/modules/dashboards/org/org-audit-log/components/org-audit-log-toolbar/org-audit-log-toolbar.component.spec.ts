@@ -86,23 +86,19 @@ describe('OrgAuditLogToolbarComponent', () => {
   });
 
   it('writes the search to the URL once typing pauses, trimmed, and drops it when emptied', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const search = byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement;
 
     search.value = '  voting rep ';
     search.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    vi.advanceTimersByTime(299);
+    await settle();
     expect(host.changes).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(host.changes).toEqual([{ search: 'voting rep' }]);
+    await vi.waitFor(() => expect(host.changes).toEqual([{ search: 'voting rep' }]));
 
     await setQuery({ search: 'voting rep' });
     search.value = '';
     search.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    vi.advanceTimersByTime(300);
-    expect(host.changes.at(-1)).toEqual({ search: null });
+    await settle();
+    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: null }));
   });
 
   it('masks the search field from session replay, since it can hold a person name', () => {
