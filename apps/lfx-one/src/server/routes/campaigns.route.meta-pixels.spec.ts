@@ -19,8 +19,9 @@ import {
 } from '@lfx-one/shared/constants';
 
 /**
- * Router-level wiring for the Meta pixel and block list (#7418), spending limit (#7967) and custom conversion (#7978) routes, as for the lead form route (#5940): each is
- * answered by its own guard and the controller's strict `global_marketing_ops` check, not by the blanket
+ * Router-level wiring for the Meta pixel and block list (#7418), spending limit (#7967) and custom conversion (#7978)
+ * routes, as for the lead form route (#5940): each is answered by its own guard and the controller's strict
+ * `global_marketing_ops` check, not by the blanket
  * `router.use(requireCampaignManager)`, stubbed here to refuse every request. The payload rules are tested in
  * campaign-meta-pixels.utils.spec.ts, campaign-meta-create-controls.utils.spec.ts and campaign-meta-custom-conversions.utils.spec.ts.
  */

@@ -182,7 +182,7 @@ router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, 
 );
 router.get('/meta/custom-conversions', requireMetaCustomConversionsAccess, (req, res, next) => campaignController.getMetaCustomConversions(req, res, next));
 // That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
-// on `global_marketing_ops` like the two above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+// on `global_marketing_ops` like the reads above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
 router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
