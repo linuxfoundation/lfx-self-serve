@@ -320,6 +320,34 @@ describe('/api/marketing-os', () => {
       expect(JSON.parse(proxyRawRequest.mock.calls[3][3].body)).toEqual({ url });
     });
 
+    it('forwards only declared page details and rejects malformed extracts and answer names', async () => {
+      const url = 'https://example.org/forum';
+      const source = {
+        url,
+        finalUrl: url,
+        title: 'Forum',
+        description: '',
+        headings: ['Agenda'],
+        detectedDates: [],
+        registrationLinks: [url],
+        excerpt: '',
+        fetchedAt: '2026-12-30',
+      };
+      const input = { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'Forum' } };
+      for (const change of [
+        { headings: [false] },
+        { description: 'x'.repeat(601) },
+        { detectedDates: Array(13).fill('date') },
+        { registrationLinks: ['invalid'] },
+      ]) {
+        expect((await post('/playbooks/runs', { ...input, sourceExtract: { ...source, ...change } })).status).toBe(400);
+      }
+      expect((await post('/playbooks/runs', { ...input, inputs: { 'bad key': 'value' } })).status).toBe(400);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+      await post('/playbooks/runs', { ...input, sourceExtract: { ...source, owner: 'other', projectUid: 'other' } });
+      expect(sentBody()).toEqual({ ...input, sourceExtract: source });
+    });
+
     it('rejects missing access, invalid addresses, oversized inputs and malformed run ids before proxying', async () => {
       expect((await raw('GET', '/playbooks/overview', { 'X-MOS-Request': '1', 'Sec-Fetch-Site': 'same-origin' })).status).toBe(403);
       expect((await get('/playbooks/runs/not-a-uuid')).status).toBe(400);

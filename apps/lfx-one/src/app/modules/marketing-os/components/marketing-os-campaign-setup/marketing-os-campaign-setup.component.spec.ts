@@ -78,6 +78,11 @@ describe('MarketingOsCampaignSetupComponent', () => {
     control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
     harness.detectChanges();
   };
+  const chooseTemplate = async (slug: string) => {
+    edit('campaign-template', slug);
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe(`${base}/playbooks/start/${slug}?project=example`);
+  };
   const click = (id: string) => {
     button(id).click();
     harness.detectChanges();
@@ -164,18 +169,18 @@ describe('MarketingOsCampaignSetupComponent', () => {
     click('fetch');
     edit('campaign-paste', 'Private copy');
     click('fetch');
-    edit('campaign-template', 'keywords-ad-campaign');
+    await chooseTemplate('keywords-ad-campaign');
     pending.next(source);
     harness.detectChanges();
     expect(input('campaign_name').value).toBe('');
     expect(input('campaign-extract-title')).toBeNull();
     expect(input('campaign-paste')).toBeNull();
     expect(root().querySelector('[role="alert"]')).toBeNull();
-    edit('campaign-template', 'inbound-campaign');
+    await chooseTemplate('inbound-campaign');
     expect(input('offer_title').value).toBe('');
-    edit('campaign-template', 'early-bird-recovery');
+    await chooseTemplate('early-bird-recovery');
     expect(input('early_bird_cutoff').required).toBe(true);
-    edit('campaign-template', event.slug);
+    await chooseTemplate(event.slug);
     expect(input('source_url').value).toBe('');
     click('paste-toggle');
     expect(input('campaign-paste').value).toBe('');

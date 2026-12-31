@@ -27,6 +27,7 @@ import type {
   MarketingOsModelChoice,
   MarketingOsModelSaveRequest,
   MarketingOsModelTestRequest,
+  MarketingOsPlaybookSource,
 } from '@lfx-one/shared/interfaces';
 import { isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -52,17 +53,16 @@ export class MarketingOsController {
   );
   public readonly ingestPlaybookUrl = this.jsonHandler('marketing_os_playbook_ingest', (req, projectUid) => {
     const url = jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES)['url'];
-    if (typeof url !== 'string' || url.length > MARKETING_OS_MAX_URL_LENGTH || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol))
-      throw invalid('url', 'Enter a website address.');
-    return this.service.ingestPlaybookUrl(req, projectUid, url);
+    return this.service.ingestPlaybookUrl(req, projectUid, playbookUrl(url));
   });
   public readonly createPlaybookRun = this.jsonHandler('marketing_os_playbook_create', (req, projectUid) => {
     const body = jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES);
     const templateIdOrSlug = id(body['templateIdOrSlug'], 'templateIdOrSlug');
     const inputs = jsonObject(body['inputs'], MARKETING_OS_MAX_CAMPAIGN_BYTES);
+    for (const key of Object.keys(inputs)) id(key, 'inputs');
     if (Object.values(inputs).some((value) => typeof value !== 'string' || value.length > 4000))
       throw invalid('inputs', 'Each answer can contain up to 4,000 characters.');
-    const sourceExtract = body['sourceExtract'] == null ? null : jsonObject(body['sourceExtract'], MARKETING_OS_MAX_CAMPAIGN_BYTES);
+    const sourceExtract = body['sourceExtract'] == null ? null : playbookSource(body['sourceExtract']);
     return this.service.createPlaybookRun(req, projectUid, { templateIdOrSlug, inputs, sourceExtract });
   });
 
@@ -307,6 +307,38 @@ function uuid(value: unknown, field: string): string {
 function id(value: unknown, field: string): string {
   if (typeof value !== 'string' || !MARKETING_OS_ID_PATTERN.test(value)) throw invalid(field, `${field} is not valid`);
   return value;
+}
+
+function playbookUrl(value: unknown): string {
+  if (typeof value !== 'string' || value.length > MARKETING_OS_MAX_URL_LENGTH || !URL.canParse(value)) throw invalid('url', 'Enter a website address.');
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw invalid('url', 'Enter a website address.');
+  return value;
+}
+
+/** Mirror the page reader's field limits. Only its declared fields belong in the saved snapshot. */
+function playbookSource(value: unknown): MarketingOsPlaybookSource {
+  const source = jsonObject(value, MARKETING_OS_MAX_CAMPAIGN_BYTES);
+  const text = (item: unknown, limit: number): string => {
+    if (typeof item !== 'string' || item.length > limit) throw invalid('sourceExtract', 'Check the extracted page text.');
+    return item;
+  };
+  const list = (key: string, count: number, validate: (item: unknown) => string): string[] => {
+    const items = source[key];
+    if (!Array.isArray(items) || items.length > count) throw invalid('sourceExtract', 'Check the extracted page details.');
+    return items.map(validate);
+  };
+  return {
+    url: playbookUrl(source['url']),
+    finalUrl: playbookUrl(source['finalUrl']),
+    title: text(source['title'], 300),
+    description: text(source['description'], 600),
+    headings: list('headings', 20, (item) => text(item, 240)),
+    detectedDates: list('detectedDates', 12, (item) => text(item, 80)),
+    registrationLinks: list('registrationLinks', 10, playbookUrl),
+    excerpt: text(source['excerpt'], 4000),
+    fetchedAt: text(source['fetchedAt'], 80),
+  };
 }
 
 function optionalId(value: unknown, field: string): string | undefined {

@@ -5,7 +5,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MarketingOsCampaignIntake, MarketingOsCampaignRun, MarketingOsPlaybookOverview, MarketingOsPlaybookSource } from '@lfx-one/shared/interfaces';
 import { isUuid, marketingOsSpaceRows } from '@lfx-one/shared/utils';
-import { defer, finalize, Observable, shareReplay, tap, throwError } from 'rxjs';
+import { defer, finalize, map, Observable, shareReplay, tap, throwError } from 'rxjs';
 
 import { MarketingOsService } from './marketing-os.service';
 
@@ -37,6 +37,7 @@ export class MarketingOsPlaybooksService {
     return defer(() => {
       if (this.pending) return this.pending;
       const request = this.workspace.get<MarketingOsPlaybookOverview>('/playbooks/overview').pipe(
+        map((data) => ({ ...data, runs: data.runs.filter(({ id }) => isUuid(id)) })),
         tap(({ runs }) => {
           if (this.pending === request) this.runs.set(runs.map(({ id, title }) => ({ id, title })));
         }),

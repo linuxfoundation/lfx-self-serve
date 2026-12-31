@@ -95,7 +95,7 @@ Before a first approval, **Print draft** uses a document-only frame so the open 
 
 ## Spaces and campaign playbooks
 
-My Day and Playbooks require the session to report `features.playbooks === true` and the `admin` or `marketing_admin` role. Brand Book access is independent. The former `/spaces/agntcon-event` placeholder redirects to `/spaces/playbooks`. Choose a template to open `/spaces/playbooks/start/:slug`. A saved campaign reopens at `/spaces/campaigns/:runId`.
+My Day and Playbooks require the session to report `features.playbooks === true` and the `admin` or `marketing_admin` role. Brand Book access is independent. For campaign managers, `/spaces` opens My Day and the former `/spaces/agntcon-event` placeholder redirects to `/spaces/playbooks`. For Brand Book readers without playbook access, both saved links open Brand Book. Choose a template to open `/spaces/playbooks/start/:slug`. A saved campaign reopens at `/spaces/campaigns/:runId`.
 
 The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/playbooks` routes. The gateway checks the manager grant and requires migration 0077. Concurrent overview requests share one read. The sidebar retains only campaign IDs and titles until the session ends. Switching projects or losing access clears those labels.
 

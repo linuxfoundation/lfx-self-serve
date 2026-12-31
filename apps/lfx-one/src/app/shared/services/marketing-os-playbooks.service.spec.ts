@@ -20,7 +20,7 @@ describe('MarketingOsPlaybooksService', () => {
     role: 'marketing_admin',
     features: { playbooks: true },
   };
-  const runs = ['Forum', 'Workshop', 'Meetup', 'Webinar'].map((title, i) => ({ id: String(i), title }));
+  const runs = ['Forum', 'Workshop', 'Meetup', 'Webinar'].map((title, i) => ({ id: '00000000-0000-4000-8000-00000000000' + i, title }));
   let service: MarketingOsPlaybooksService;
   let workspace: MarketingOsService;
   let http: HttpTestingController;
@@ -43,7 +43,8 @@ describe('MarketingOsPlaybooksService', () => {
     const request = http.expectOne(overview);
     expect(request.request.headers.get('MOS-Account')).toBe('grant-a');
     expect(request.request.headers.get('X-MOS-Request')).toBe('1');
-    request.flush({ runs: runs.map((run) => ({ ...run, milestones: [] })) });
+    request.flush({ runs: [{ id: 'invalid', title: 'Invalid' }, ...runs.map((run) => ({ ...run, milestones: [] }))] });
+    expect(receive.mock.calls[0][0].runs).toHaveLength(4);
     expect(receive).toHaveBeenCalledTimes(2);
     expect(service.sidebar()).toEqual({ visible: runs.slice(0, 3), toggle: 'More (1)' });
     service.toggle();

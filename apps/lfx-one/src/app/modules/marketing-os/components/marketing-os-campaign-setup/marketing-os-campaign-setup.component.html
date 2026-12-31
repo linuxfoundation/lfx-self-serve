@@ -20,7 +20,7 @@
           <fieldset class="flex min-w-0 flex-col gap-[16px]" [disabled]="locked">
             <label for="campaign-template"
               >Playbook
-              <select #picker id="campaign-template" data-testid="campaign-template" (change)="selectTemplate(picker.value)">
+              <select #picker id="campaign-template" data-testid="campaign-template" (change)="changeTemplate(picker.value)">
                 @for (choice of templates(); track choice.slug) {
                   <option [value]="choice.slug" [selected]="choice.slug === template.slug">{{ choice.title }} ({{ choice.category }})</option>
                 }

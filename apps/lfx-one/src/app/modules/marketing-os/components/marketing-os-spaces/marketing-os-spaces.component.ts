@@ -76,7 +76,7 @@ export class MarketingOsSpacesComponent {
     // The overview supplies outstanding dates. Include milestones from campaigns beyond the six recent runs.
     return computed(() =>
       (this.overview()?.runs ?? [])
-        .flatMap((run) => (run.milestones ?? []).map((item) => ({ ...item, runId: run.id, campaign: run.title })))
+        .flatMap((run) => (run.milestones ?? []).map((item) => ({ ...item, key: `${run.id}:${item.date}:${item.title}`, runId: run.id, campaign: run.title })))
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(0, 5)
     );

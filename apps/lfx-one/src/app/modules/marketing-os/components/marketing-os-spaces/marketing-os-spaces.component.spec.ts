@@ -65,6 +65,19 @@ describe('MarketingOsSpacesComponent', () => {
     });
   });
 
+  it('keeps the same milestone row and link when an earlier milestone is completed', async () => {
+    const changes = new Subject<MarketingOsPlaybookOverview>();
+    overview.mockReturnValueOnce(changes);
+    await show();
+    changes.next({ ...empty, runs });
+    await harness.fixture.whenStable();
+    const next = all('milestone')[1];
+    changes.next({ ...empty, runs: runs.slice(0, 6) });
+    await harness.fixture.whenStable();
+    expect(all('milestone')[0]).toBe(next);
+    expect(href('open-milestone')).toBe('/project/marketing-os/spaces/campaigns/campaign-5?project=example');
+  });
+
   it('keeps the current lens and project across header links and the empty state', async () => {
     await show('/foundation/marketing-os/spaces');
     expect(root().querySelector('h1')?.textContent?.trim()).toBe('My Day');
@@ -130,6 +143,7 @@ describe('MarketingOsSpacesComponent', () => {
     expect(all('day')[0].getAttribute('href')).toBe('/project/marketing-os/spaces?project=example');
     expect(titles('template')).toEqual([paid.title, template.title]);
     expect(all('template')[0].textContent).toContain('LFX Built-in');
+    expect(all('template')[0].querySelector('lfx-ui-badge[title]')?.getAttribute('title')).toBe(paid.category);
     expect(all('template')[0].textContent).toContain('Paid Acquisition');
     expect(all('template')[0].textContent).toMatch(/1 deliverable\s*·\s*1 routine\s*·\s*1 action/);
     expect(href('run-playbook')).toBe('/project/marketing-os/spaces/playbooks/start/keywords-ad-campaign?project=example');

@@ -38,11 +38,12 @@ export class MarketingOsShellComponent {
     this.userService.impersonating() ? 'impersonating' : this.marketingOs.status()
   );
   protected readonly projectUid = this.projectContext.activeContextUid;
-  private readonly page: Signal<MarketingOsPage> = this.initPage();
+  private readonly page = this.initPage();
   protected readonly pageIsAdmin = computed(() => this.page() === 'admin/model-settings');
   /** The sidebar lists every page, so one this project has not turned on says so here. */
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
+    if (this.page() === 'spaces/agntcon-event') return false;
     if (this.page() === 'spaces' || this.page() === 'spaces/playbooks') return marketingOsHasPlaybooks(session);
     if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
     if (this.page() === 'approvals') return marketingOsHasApprovals(session);
@@ -51,6 +52,7 @@ export class MarketingOsShellComponent {
 
   public constructor() {
     this.openActiveProject();
+    this.resolveSavedSpacesLinks();
     this.refreshApprovals();
     const playbooks = inject(MarketingOsPlaybooksService);
     toObservable(this.marketingOs.session)
@@ -104,13 +106,31 @@ export class MarketingOsShellComponent {
       .subscribe(() => this.marketingOs.checkAccess());
   }
 
-  private initPage(): Signal<MarketingOsPage> {
+  /** The old Spaces shortcut opened Brand Book. Keep it usable without exposing a campaign page. */
+  private resolveSavedSpacesLinks(): void {
+    if (!this.isBrowser) return;
+    const destination = computed(() => {
+      const page = this.page();
+      if (this.view() !== 'ready' || (page !== 'spaces' && page !== 'spaces/agntcon-event')) return null;
+      const session = this.marketingOs.session();
+      if (marketingOsHasPlaybooks(session)) return page === 'spaces/agntcon-event' ? 'spaces/playbooks' : null;
+      return marketingOsHasBrandBook(session) ? 'spaces/brand-manager' : null;
+    });
+    toObservable(destination)
+      .pipe(takeUntilDestroyed())
+      .subscribe((path) => {
+        if (path) void this.router.navigate([path], { relativeTo: this.route, queryParamsHandling: 'preserve', preserveFragment: true, replaceUrl: true });
+      });
+  }
+
+  private initPage(): Signal<MarketingOsPage | 'spaces/agntcon-event'> {
     return toSignal(
       this.router.events.pipe(
         filter((event) => event instanceof NavigationEnd),
         startWith(null),
         map(() => {
           const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
+          if (path === 'spaces/agntcon-event') return path;
           if (path?.startsWith('spaces/playbooks/') || path?.startsWith('spaces/campaigns/')) return 'spaces/playbooks';
           return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
         })

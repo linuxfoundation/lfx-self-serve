@@ -32,7 +32,8 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       // The Brand Book's address before it moved under Spaces. Saved links keep working.
       { path: 'brand-book', pathMatch: 'full', redirectTo: 'spaces/brand-manager' },
-      { path: 'spaces/agntcon-event', pathMatch: 'full', redirectTo: 'spaces/playbooks' },
+      // The shell resolves this saved link after the project's capabilities arrive.
+      { path: 'spaces/agntcon-event', pathMatch: 'full', children: [] },
       {
         path: 'spaces/playbooks/start/:slug',
         loadComponent: () =>

@@ -71,12 +71,8 @@ export class MarketingOsCampaignSetupComponent {
       });
   }
 
-  protected selectTemplate(slug: string): void {
-    this.resetSource();
-    this.setup.set(marketingOsCampaignSetup(this.templates(), slug));
-    this.showPaste.set(false);
-    this.invalidField.set('');
-    this.error.set('');
+  protected changeTemplate(slug: string): void {
+    void this.router.navigate(['..', slug], { relativeTo: this.route, queryParamsHandling: 'preserve', replaceUrl: true });
   }
 
   protected edit(id: string, value: string): void {
@@ -175,6 +171,14 @@ export class MarketingOsCampaignSetupComponent {
           this.error.set('Couldn’t start this campaign. Check your entries and project access, then try again.');
         },
       });
+  }
+
+  private selectTemplate(slug: string): void {
+    this.resetSource();
+    this.setup.set(marketingOsCampaignSetup(this.templates(), slug));
+    this.showPaste.set(false);
+    this.invalidField.set('');
+    this.error.set('');
   }
 
   private resetSource(): void {

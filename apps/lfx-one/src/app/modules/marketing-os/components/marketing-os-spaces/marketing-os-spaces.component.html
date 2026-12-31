@@ -27,7 +27,7 @@
                 <div class="flex flex-wrap items-center gap-x-[6px] gap-y-[3px]">
                   <h3>{{ template.title }}</h3>
                   <lfx-ui-badge tone="accent" size="sm">LFX Built-in</lfx-ui-badge>
-                  <lfx-ui-badge tone="accent" size="sm" class="max-w-full"
+                  <lfx-ui-badge tone="accent" size="sm" class="max-w-full" [attr.title]="template.category"
                     ><span class="min-w-0 truncate">{{ template.category }}</span></lfx-ui-badge
                   >
                 </div>
@@ -143,7 +143,7 @@
   }
   @if (!catalog && milestones().length) {
     <h2>Campaign milestones</h2>
-    @for (item of milestones(); track $index) {
+    @for (item of milestones(); track item.key) {
       <div
         class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[14px] pt-[10px]"
         data-testid="marketing-os-spaces-milestone">
