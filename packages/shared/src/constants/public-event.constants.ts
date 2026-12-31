@@ -35,6 +35,9 @@ export const PUBLIC_EVENT_TEXT_FIELDS = [
 /** The event service's URL fields, copied only when https. */
 export const PUBLIC_EVENT_URL_FIELDS = ['cover_url', 'website_url', 'registration_url'] as const;
 
+/** Link preview image for an event without a cover (#8006): 1200x630, served from the app's public assets. */
+export const PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH = '/images/event-card-default.png';
+
 /** Everything the public event page writes to the head for a link preview (#7940). */
 export const PUBLIC_EVENT_PREVIEW_TAG_SELECTORS = [
   'meta[name="description"]',
