@@ -61,7 +61,7 @@ export const LINKEDIN_SCHEDULE_UPDATE_FIELD_LABEL = 'New end date (UTC)';
 /**
  * The end-date panel's wording and date rule per platform (#7462, #7515). LinkedIn runs a campaign THROUGH its end date,
  * so today (UTC) is the earliest; Reddit stops it at 00:00 UTC OF its end date, so tomorrow (UTC) is the earliest. Google
- * Ads (#7548) runs it through its end date in the ad account's time zone, so today (UTC) is the earliest offered and
+ * Ads (#7548) runs it through its end date in the ad account's time zone, so yesterday (UTC) is the earliest offered and
  * campaign-service holds the date against the account's own day; Google alone offers a start date. Meta (#7952) runs it
  * through its end date in UTC, like LinkedIn.
  */

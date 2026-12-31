@@ -63,10 +63,14 @@ export const LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED =
 export const LINKEDIN_SCHEDULE_UPDATE_NOT_INDEXED_MESSAGE = 'This campaign cannot be changed until it is re-indexed.';
 
 /**
- * campaign-service's 500 for a fault found before LinkedIn was written (the LF system connection, stored credentials):
- * a definite failure, unlike its 500 after LinkedIn confirmed.
+ * campaign-service's 500 for a fault found before the platform was written (the LF system connection, stored
+ * credentials): a definite failure, unlike its 500 after the platform confirmed. Lower case; it says "dates" since
+ * linuxfoundation/lfx-v2-campaign-service#925.
  */
-export const LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500 = 'the campaign end date could not be changed';
+export const LINKEDIN_SCHEDULE_UPDATE_CS_DEFINITE_500S: readonly string[] = [
+  'the campaign end date could not be changed',
+  'the campaign dates could not be changed',
+];
 
 /** Shown for an end-date refusal whose response carried no readable message. */
 export const LINKEDIN_SCHEDULE_UPDATE_FAILURE_FALLBACK = 'The end date could not be changed.';

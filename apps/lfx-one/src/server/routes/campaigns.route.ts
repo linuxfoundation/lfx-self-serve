@@ -349,9 +349,9 @@ router.get('/audiences', (req, res, next) => campaignController.listAudiences(re
 router.post('/keywords/actions', blockDuringImpersonation, (req, res, next) => campaignController.executeKeywordActions(req, res, next));
 // Refused while impersonating (#7508), like every live-campaign write below.
 router.patch('/:campaignId/status', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
-// campaign-service only, LinkedIn (#7462) and Reddit (#7515): a live campaign's end date, `{ briefId, etag, endDate,
-// platform? }`. 404 while the platform's flag (LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE or
-// LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
+// campaign-service only, LinkedIn (#7462), Reddit (#7515), Google Ads (#7548) and Meta (#7952): a live campaign's end
+// date, `{ briefId, etag, endDate, platform?, startDate? }`. 404 while the platform's own flag
+// (LFX_CUTOVER_CAMPAIGN_SERVICE_<PLATFORM>_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
 // Refused while impersonating: the write would reach the platform under the impersonated manager's token.
 router.patch('/:campaignId/schedule', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignSchedule(req, res, next));
 // campaign-service only: the id must be a campaign-service UUID. Amount in the ad account's own currency.

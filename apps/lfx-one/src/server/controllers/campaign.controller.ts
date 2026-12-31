@@ -541,6 +541,7 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  CAMPAIGN_SCHEDULE_UPDATE_COPY,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
@@ -7681,13 +7682,7 @@ export class CampaignController {
 
     const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
     if (body.platform !== undefined && !isCampaignSchedulePlatform(body.platform)) {
-      next(
-        ServiceValidationError.forField(
-          'platform',
-          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}, ${GOOGLE_SCHEDULE_UPDATE_PLATFORM}, ${META_SCHEDULE_UPDATE_PLATFORM}`,
-          context
-        )
-      );
+      next(ServiceValidationError.forField('platform', `platform must be one of: ${Object.keys(CAMPAIGN_SCHEDULE_UPDATE_COPY).join(', ')}`, context));
       return;
     }
     const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;

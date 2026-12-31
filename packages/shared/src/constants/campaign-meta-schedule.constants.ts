@@ -8,7 +8,8 @@
 //
 // Meta keeps the flight on the AD SETS, not the campaign: campaign-service moves the end of each ad set it created to
 // 23:59:59 UTC of `end_date`, as at create. With several ad sets a change can stop part way; its message then names each
-// ad set's state, and sending the same date again finishes it.
+// ad set's state, and sending the same date again finishes it (once any ad set
+// Meta refused is fixed).
 // ---------------------------------------------------------------------------
 
 /** The Meta platform id whose end date the Optimize tab can change after launch. */

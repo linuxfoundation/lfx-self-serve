@@ -60,6 +60,11 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
       httpError(500, { error: 'the campaign end date could not be changed', code: 'INTERNAL_ERROR' }),
       { state: 'failed', message: 'The campaign end date could not be changed.' },
     ],
+    [
+      "campaign-service's 500 before the platform was written, as worded since cs#925",
+      httpError(500, { error: 'the campaign dates could not be changed', code: 'INTERNAL_ERROR' }),
+      { state: 'failed', message: 'The campaign dates could not be changed.' },
+    ],
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('%s', (_label, error, expected) => {
     expect(linkedInScheduleUpdateFailureOutcome(error)).toEqual(expected);
