@@ -52,7 +52,7 @@
         <header class="flex flex-col gap-3" data-testid="project-cla-group-detail-header">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <h1 class="font-display text-2xl font-light text-gray-900" data-testid="project-cla-group-detail-title">{{ view.group.claGroupName }}</h1>
-            @if (view.permissions.claGroupUpdate) {
+            @if (canEdit() && view.permissions.claGroupUpdate) {
               <lfx-button
                 [label]="editCopy.editButton"
                 icon="fa-light fa-pen"
@@ -120,8 +120,8 @@
               <lfx-project-cla-group-projects
                 [projectUid]="activeProject.uid"
                 [group]="view.group"
-                [canEnroll]="view.permissions.enrollProjectsUpdate"
-                [canUnenroll]="view.permissions.unenrollProjectsUpdate"
+                [canEnroll]="canEdit() && view.permissions.enrollProjectsUpdate"
+                [canUnenroll]="canEdit() && view.permissions.unenrollProjectsUpdate"
                 (manageRepositories)="selectTab('repositories')" />
             }
           </div>
@@ -169,7 +169,7 @@
             <lfx-project-cla-group-template
               [group]="view.group"
               [isLfStaff]="view.isLfStaff"
-              [canEdit]="view.permissions.claGroupTemplateCreate"
+              [canEdit]="canEdit() && view.permissions.claGroupTemplateCreate"
               [saving]="saving()"
               (edit)="editTemplate(view)" />
           </div>

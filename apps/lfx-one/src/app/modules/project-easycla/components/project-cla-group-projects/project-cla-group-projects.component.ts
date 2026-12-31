@@ -6,6 +6,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, Si
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_DETAIL_COPY, PROJECT_CLA_EDIT_COPY } from '@lfx-one/shared/constants';
 import type { ProjectClaGroupDetail, ProjectClaGroupProjectRow, ProjectClaGroupProjectsState } from '@lfx-one/shared/interfaces';
+import { escapeHtml } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
@@ -64,7 +65,8 @@ export class ProjectClaGroupProjectsComponent {
     }
     this.confirmationService.confirm({
       header: this.editCopy.unenrollTitle,
-      message: `${this.editCopy.unenrollPrompt} (${row.name})`,
+      // The dialog renders its message as HTML.
+      message: `${this.editCopy.unenrollPrompt} (${escapeHtml(row.name)})`,
       acceptLabel: this.editCopy.unenrollConfirm,
       rejectLabel: this.editCopy.cancel,
       acceptButtonStyleClass: 'p-button-danger p-button-sm',

@@ -190,6 +190,18 @@ describe('ProjectClaGroupProjectsComponent (#6717)', () => {
     expect(setClaGroupProjectEnrolled).toHaveBeenCalledWith(PROJECT_UID, GROUP_ID, CHILD_A, false);
   });
 
+  it('escapes the project name in the question, which the dialog renders as HTML', () => {
+    listClaGroupProjects.mockReturnValue(
+      of({ ...PROJECTS, rows: [{ ...PROJECTS.rows[0], name: 'Child <b>A</b>' }, ...PROJECTS.rows.slice(1)] } as ProjectClaGroupProjects)
+    );
+    const { click, confirm } = create();
+    confirm.mockImplementation(() => fixtureless);
+
+    click(`project-cla-group-projects-unenroll-${CHILD_A}`);
+
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('(Child &lt;b&gt;A&lt;/b&gt;)') }));
+  });
+
   it('sends nothing when the question is not answered', () => {
     const { click, confirm } = create();
     confirm.mockImplementation(() => fixtureless);

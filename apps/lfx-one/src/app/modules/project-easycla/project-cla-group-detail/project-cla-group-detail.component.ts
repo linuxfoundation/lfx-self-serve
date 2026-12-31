@@ -32,6 +32,7 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { UserService } from '@services/user.service';
 import { nameDynamicDialog } from '@shared/utils/name-dynamic-dialog';
 import { MessageService } from 'primeng/api';
 import type { MenuItem } from 'primeng/api';
@@ -69,6 +70,7 @@ export class ProjectClaGroupDetailComponent {
   private readonly router = inject(Router);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly userService = inject(UserService);
   private readonly dialogService = inject(DialogService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
@@ -83,6 +85,8 @@ export class ProjectClaGroupDetailComponent {
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
   /** An edit of the CLA Group is on its way; the edit actions wait for it. */
   protected readonly saving = this.projectEasycla.claGroupWriteInFlight;
+  /** The server refuses every write while impersonating, so the edit actions are not offered. */
+  protected readonly canEdit = computed((): boolean => !this.userService.impersonating());
 
   private readonly claGroupId = toSignal(this.route.paramMap.pipe(map((params) => params.get('claGroupId') ?? '')), {
     initialValue: this.route.snapshot.paramMap.get('claGroupId') ?? '',

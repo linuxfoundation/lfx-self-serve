@@ -432,6 +432,16 @@ describe('ProjectClaGroupDetailComponent (#7227)', () => {
       expect(query('project-cla-template-edit')).toBeNull();
     });
 
+    it('offers no edit action while impersonating, because the server refuses every write then', async () => {
+      getAccess.mockReturnValue(of(editor({ claGroupUpdate: true, claGroupTemplateCreate: true })));
+      (TestBed.inject(UserService).impersonating as WritableSignal<boolean>).set(true);
+      await render();
+      click('project-cla-group-detail-tab-template');
+
+      expect(query('project-cla-group-detail-edit')).toBeNull();
+      expect(query('project-cla-template-edit')).toBeNull();
+    });
+
     it('opens Edit CLA Group with the current values and saves what the dialog closes with', async () => {
       getAccess.mockReturnValue(of(editor({ claGroupUpdate: true })));
       await render();
