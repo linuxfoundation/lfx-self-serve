@@ -39,8 +39,10 @@
             <span class="text-red-600" [attr.data-testid]="'meta-ad-preview-error-' + adId()">{{ state().message }}</span>
           }
           @case ('ready') {
+            <!-- data-dd-privacy="mask": the href may grant access to the preview; keep it out of Session Replay. -->
             <a
               [href]="state().url"
+              data-dd-privacy="mask"
               target="_blank"
               rel="noopener noreferrer"
               class="font-medium text-blue-600 hover:underline"
