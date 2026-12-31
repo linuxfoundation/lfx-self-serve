@@ -24,6 +24,9 @@ import { isImpersonating } from '../utils/auth-helper';
 //    Share to Slack, an incoming-webhook POST with no reply-to equivalent — weekly-brief.route.ts).
 // Block every such write while impersonating; impersonated viewing/reads stay unaffected.
 //
+// The exception is LF staff formation admin work (formation, project, mailing list and weekly brief
+// generate/email writes), which is allowed and logged with both people by `auditImpersonatedWrite`.
+//
 // The Flow C and social-link root-level auth callbacks (/passwordless/callback,
 // /social/callback in server.ts) are the same class-1 risk but can't use this middleware: they're
 // redirect-only handlers outside the /api error-handler mount, so a next(err) here would render as
@@ -35,6 +38,41 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
     return;
   }
 
+  const details = describeImpersonatedWrite(req);
+  logger.warning(req, 'impersonation_readonly', 'Blocked write during impersonation', {
+    ...details,
+    outcome: 'blocked',
+    impersonator_sub: req.appSession?.['impersonator']?.sub,
+    target_sub: req.appSession?.['impersonationUser']?.sub,
+  });
+
+  next(
+    new AuthorizationError('This action is not available while impersonating a user', {
+      operation: 'impersonation_readonly',
+      service: 'authorization',
+      path: details.route,
+      code: 'IMPERSONATION_READ_ONLY',
+    })
+  );
+}
+
+/**
+ * Lets a write through during impersonation and records who made it. Upstream services see only the target's token, so
+ * this line is the record of the staff member. A no-op otherwise.
+ */
+export function auditImpersonatedWrite(req: Request, _res: Response, next: NextFunction): void {
+  if (isImpersonating(req)) {
+    logger.info(req, 'impersonation_write', 'Write allowed during impersonation', {
+      ...describeImpersonatedWrite(req),
+      outcome: 'allowed',
+      impersonator_sub: req.appSession?.['impersonator']?.sub,
+      target_sub: req.appSession?.['impersonationUser']?.sub,
+    });
+  }
+  next();
+}
+
+function describeImpersonatedWrite(req: Request): { route: string; project_uid?: string; method: string; action: string } {
   // The route pattern, never the request path: on the permission routes the path ends in a person's
   // username or email (#7901). A `router.use` guard has no matched route, so only the mount is named.
   const route = `${req.baseUrl}${req.route?.path ?? ''}`;
@@ -45,22 +83,5 @@ export function blockDuringImpersonation(req: Request, _res: Response, next: Nex
       .split('/')
       .filter((segment) => segment && !segment.startsWith(':'))
       .at(-1) ?? req.method.toLowerCase();
-  logger.warning(req, 'impersonation_readonly', 'Blocked write during impersonation', {
-    route,
-    ...(projectUid && { project_uid: projectUid }),
-    method: req.method,
-    action,
-    outcome: 'blocked',
-    impersonator_sub: req.appSession?.['impersonator']?.sub,
-    target_sub: req.appSession?.['impersonationUser']?.sub,
-  });
-
-  next(
-    new AuthorizationError('This action is not available while impersonating a user', {
-      operation: 'impersonation_readonly',
-      service: 'authorization',
-      path: route,
-      code: 'IMPERSONATION_READ_ONLY',
-    })
-  );
+  return { route, ...(projectUid && { project_uid: projectUid }), method: req.method, action };
 }

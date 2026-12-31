@@ -4,12 +4,6 @@
 <form [formGroup]="form" (ngSubmit)="onSubmit()" class="flex flex-col gap-5" data-testid="formation-people-invite-dialog">
   <p class="m-0 text-sm text-gray-500">{{ intro }}</p>
 
-  @if (impersonating()) {
-    <p class="m-0 text-sm text-gray-600" role="status" data-testid="formation-people-invite-impersonating">
-      Editing is not available while viewing as someone else
-    </p>
-  }
-
   <!-- Either path writes the same `email` control, which drives the BFF's directory lookup (#2772): the
        search box is discovery — the committee-member index, by name or email — and the Name + Email fields
        are the escape hatch for a partner the index cannot surface, whose invite email needs a typed name. -->
@@ -153,7 +147,7 @@
     <lfx-button
       label="Send invite"
       [loading]="submitting()"
-      [disabled]="submitting() || impersonating()"
+      [disabled]="submitting()"
       type="submit"
       size="small"
       data-testid="formation-people-invite-submit"></lfx-button>

@@ -729,6 +729,22 @@ describe('WeeklyBriefService', () => {
       });
     });
 
+    it('generateBrief records the real staff username when requested while impersonating', async () => {
+      proxyRequestWithResponse.mockResolvedValueOnce({ status: 202, data: { brief: null, throttle: {} }, statusText: 'Accepted', headers: {} });
+      const impersonating = {
+        appSession: { impersonationToken: 'imp-token', impersonationExpiresAt: Date.now() + 60_000, impersonationUser: { username: 'target-user' } },
+        oidc: { user: { 'https://sso.linuxfoundation.org/claims/username': 'staff-user' } },
+        bearerToken: 'imp-token',
+      } as unknown as Request;
+
+      await service.generateBrief(impersonating, 'committee-1', {});
+
+      expect(logger.info).toHaveBeenCalledWith(impersonating, 'generate_weekly_brief_impersonated', expect.any(String), {
+        committee_id: 'committee-1',
+        generated_by: 'staff-user',
+      });
+    });
+
     it('generateBrief forwards the upstream 429 throttle body instead of dropping it', async () => {
       const upstreamBody = {
         code: 'throttle_exceeded',
@@ -2618,6 +2634,16 @@ describe('WeeklyBriefService', () => {
       expect(createNewsletterMock).toHaveBeenCalledWith(req, 'project-1', expect.objectContaining({ ed_reply_email: 'staff@example.com' }));
       // Restored to the impersonation token once the write finishes, regardless of outcome.
       expect(req.bearerToken).toBe('imp-token');
+    });
+
+    it('impersonating: records the real staff username as the sharer', async () => {
+      mockShareableBrief();
+      const req = buildImpersonatingReq();
+      (req.oidc.user as Record<string, unknown>)['https://sso.linuxfoundation.org/claims/username'] = 'staff-user';
+
+      await service.shareBrief(req, 'committee-1', 1);
+
+      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief_queued', expect.any(String), expect.objectContaining({ shared_by: 'staff-user' }));
     });
 
     it('impersonating: refreshes an expired real access token and sends under the refreshed token', async () => {

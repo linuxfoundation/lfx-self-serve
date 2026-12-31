@@ -24,7 +24,6 @@ import {
   WEEKLY_BRIEF_SHAREABLE_STATES,
   WEEKLY_BRIEF_SOURCE_SECTIONS,
   WEEKLY_BRIEF_SOURCES_COLLAPSE_THRESHOLD,
-  WEEKLY_BRIEF_IMPERSONATION_NOTE,
   WEEKLY_BRIEF_TERMINAL_STATES,
   WEEKLY_BRIEF_TEXT_MAX_LENGTH,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
@@ -397,25 +396,22 @@ export class WeeklyBriefCardComponent {
     return `${s.event_count}${suffix} new ${noun} since this brief was last updated`;
   });
 
-  // Generate is refused server-side while impersonating (#7927).
   public readonly canGenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !this.impersonating() && (!t || t.generates_used < t.generates_limit);
+    return !t || t.generates_used < t.generates_limit;
   });
 
   public readonly canRegenerate: Signal<boolean> = computed(() => {
     const t = this.throttle();
-    return !this.impersonating() && (!t || t.regenerations_used < t.regenerations_limit);
+    return !t || t.regenerations_used < t.regenerations_limit;
   });
 
   /** Why Generate and Regenerate are disabled, `''` while they are not. */
   public readonly generateDisabledReason: Signal<string> = computed(() => {
-    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
     return this.canGenerate() ? '' : 'Weekly generate limit reached';
   });
 
   public readonly regenerateDisabledReason: Signal<string> = computed(() => {
-    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
     return this.canRegenerate() ? '' : 'Weekly regeneration limit reached';
   });
 
@@ -432,9 +428,10 @@ export class WeeklyBriefCardComponent {
   // promise a destination the send never uses.
   public readonly shareAudienceLabel: Signal<string> = computed(() => weeklyBriefAudienceLabel(this.committee()?.name));
 
-  // Email is refused server-side while impersonating (#7927), whatever the access input says.
+  // While impersonating, the server authorizes email against the real caller (LFXV2-3093), but the access input
+  // reflects the effective user, so the client gate is skipped and the server decides.
   public readonly shareBlockedByAccess: Signal<boolean> = computed(
-    () => this.impersonating() || this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail()
+    () => !this.impersonating() && (this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail())
   );
   // Denial copy only once the lookup settles, so authorized writers never see a flash of it.
   public readonly shareAccessDenied: Signal<boolean> = computed(
@@ -452,7 +449,7 @@ export class WeeklyBriefCardComponent {
   }
 
   public onGenerate(): void {
-    if (this.generating() || this.impersonating()) return;
+    if (this.generating()) return;
     const committeeUid = this.committee()?.uid;
     if (!committeeUid) return;
     this.generating.set(true);

@@ -175,7 +175,7 @@ describe('MailingListViewComponent indexed address', () => {
   });
 });
 
-describe('MailingListViewComponent impersonation (#7900)', () => {
+describe('MailingListViewComponent while viewing as someone else', () => {
   async function render(impersonating: boolean): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [
@@ -199,16 +199,9 @@ describe('MailingListViewComponent impersonation (#7900)', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  const note = (element: HTMLElement): Element | null => element.querySelector('[data-testid="mailing-list-view-impersonating"]');
+  it.each([true, false])('shows no read-only note (viewing as someone else: %s)', async (impersonating) => {
+    const element = await render(impersonating);
 
-  it('says editing is not available while viewing as someone else', async () => {
-    const element = await render(true);
-
-    expect(note(element)?.getAttribute('role')).toBe('status');
-    expect(note(element)?.textContent?.trim()).toBe('Editing is not available while viewing as someone else');
-  });
-
-  it('shows no note otherwise', async () => {
-    expect(note(await render(false))).toBeNull();
+    expect(element.textContent).not.toContain('Editing is not available');
   });
 });

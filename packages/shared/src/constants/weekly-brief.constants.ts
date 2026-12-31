@@ -274,6 +274,3 @@ export const WEEKLY_BRIEF_SOURCE_KIND_LABELS: Readonly<Record<string, string>> =
 
 /** Heading of the confirmation shown before a brief is emailed, on the group page and the Dashboard. */
 export const WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING = 'Email Group Members';
-
-/** Shown wherever Generate and Email are disabled because the caller is viewing as someone else (#7927). */
-export const WEEKLY_BRIEF_IMPERSONATION_NOTE = 'Generating and emailing are not available while viewing as someone else';

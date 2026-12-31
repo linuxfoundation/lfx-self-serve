@@ -43,7 +43,7 @@ import { Request } from 'express';
 import { WEEKLY_BRIEF_MOCK_QUIET_WEEK_COMMITTEE_UID, WEEKLY_BRIEF_STALENESS_FETCH_TIMEOUT_MS } from '../constants';
 import { AuthenticationError, AuthorizationError, ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
-import { getEffectiveSub, getEffectiveUsername, getRealEmail, resolveRealAccessToken } from '../utils/auth-helper';
+import { getEffectiveSub, getEffectiveUsername, getRealEmail, getRealUsername, isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
 
 import { AccessCheckService } from './access-check.service';
 import { AiService } from './ai.service';
@@ -759,6 +759,13 @@ export class WeeklyBriefService {
         undefined,
         body
       );
+      // Upstream stores no generator and sees the viewed person's token, so the staff member is recorded here.
+      if (isImpersonating(req)) {
+        logger.info(req, 'generate_weekly_brief_impersonated', 'Weekly brief generation requested while impersonating', {
+          committee_id: committeeId,
+          generated_by: getRealUsername(req),
+        });
+      }
       return { status: response.status, data: response.data };
     } catch (error) {
       throw this.withConflictBody(error);
@@ -834,10 +841,10 @@ export class WeeklyBriefService {
    * otherwise, after still enforcing the brief/writer/mailing-list
    * preconditions below (so mock-mode testing exercises the same guards).
    *
-   * The route refuses this during impersonation (`blockDuringImpersonation`, #7927). The write boundary
-   * (from the project-writer check through the newsletter create/send/cleanup below) still runs under the
-   * REAL caller's identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so a missed route
-   * guard can never send under, or misattribute to, a user who never took the action.
+   * Allowed during impersonation (`auditImpersonatedWrite` on the route). The write boundary
+   * (from the project-writer check through the newsletter create/send/cleanup below) runs under the
+   * REAL caller's identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so the email is
+   * never sent under, or attributed to, the person being viewed.
    */
   public async shareBrief(req: Request, committeeId: string, expectedRevision: number): Promise<ShareWeeklyBriefResult> {
     const { brief } = (await this.fetchCurrentBrief(req, committeeId)).response;
@@ -1036,6 +1043,7 @@ export class WeeklyBriefService {
         committee_id: committeeId,
         newsletter_id: newsletter.id,
         total_recipients: sendResult.total_recipients,
+        ...(isImpersonating(req) && { shared_by: getRealUsername(req) }),
       });
 
       return {

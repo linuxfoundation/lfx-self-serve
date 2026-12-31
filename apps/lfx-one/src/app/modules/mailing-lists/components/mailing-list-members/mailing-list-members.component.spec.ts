@@ -382,7 +382,7 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
   });
 });
 
-describe('MailingListMembersComponent impersonation (#7900)', () => {
+describe('MailingListMembersComponent while viewing as someone else', () => {
   const MEMBER = {
     uid: 'member-1',
     first_name: 'Ada',
@@ -427,27 +427,19 @@ describe('MailingListMembersComponent impersonation (#7900)', () => {
     vi.clearAllMocks();
   });
 
-  it('disables every write control while viewing as someone else', async () => {
+  it('keeps every write control enabled while viewing as someone else', async () => {
     const fixture = await mount(true);
 
-    expect(disabledStates(fixture.nativeElement)).toEqual([true, true, true, true, true]);
+    expect(disabledStates(fixture.nativeElement)).toEqual([false, false, false, false, false]);
   });
 
-  it('opens no dialog and sends no write when a handler is reached anyway', async () => {
+  it('opens the delete confirmation while viewing as someone else', async () => {
     const fixture = await mount(true);
-    const component = fixture.componentInstance;
     const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
 
-    component.openAddMemberModal();
-    component.openEditMemberModal(MEMBER);
-    component.deleteMember(MEMBER);
-    component.onRoleChange(MEMBER, MailingListMemberModStatus.MODERATOR);
-    component.onDeliveryModeChange(MEMBER, MailingListMemberDeliveryMode.NONE);
+    fixture.componentInstance.deleteMember(MEMBER);
 
-    expect(open).not.toHaveBeenCalled();
-    expect(confirm).not.toHaveBeenCalled();
-    expect(getMemberForEdit).not.toHaveBeenCalled();
-    expect(deleteMember).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledOnce();
   });
 
   it('leaves the controls enabled otherwise', async () => {

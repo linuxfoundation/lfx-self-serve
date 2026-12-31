@@ -4,7 +4,7 @@
 import { Router } from 'express';
 
 import { WeeklyBriefController } from '../controllers/weekly-brief.controller';
-import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { auditImpersonatedWrite, blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 const router = Router();
 
@@ -25,16 +25,16 @@ router.get('/:committeeId/weekly-briefs/action-items', (req, res, next) => weekl
 router.get('/:committeeId/weekly-briefs/status-line', (req, res, next) => weeklyBriefController.getStatusLine(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/generate - generate (or regenerate) the current brief
-// Blocked during impersonation (#7927): it spends the group's quota and can replace an edited brief.
-router.post('/:committeeId/weekly-briefs/generate', blockDuringImpersonation, (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
+// Allowed and audited during impersonation. It spends the group's quota, and the group's limits apply as usual.
+router.post('/:committeeId/weekly-briefs/generate', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
 
 // PUT /committees/:committeeId/weekly-briefs/current - save edits to the current brief
 router.put('/:committeeId/weekly-briefs/current', (req, res, next) => weeklyBriefController.saveBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share - share the current brief to the committee mailing list
-// Blocked during impersonation (#7927), replacing the support exception of LFXV2-3093: an email to every group member
-// cannot be recalled. shareBrief still authorizes and sends as the real caller, so a missed guard fails safe.
-router.post('/:committeeId/weekly-briefs/share', blockDuringImpersonation, (req, res, next) => weeklyBriefController.shareBrief(req, res, next));
+// Allowed and audited during impersonation: shareBrief authorizes and sends as the real caller, never the person being
+// viewed (LFXV2-3093).
+router.post('/:committeeId/weekly-briefs/share', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.shareBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share-slack - share the current brief to the committee's Slack channel
 // Blocked during impersonation: a Slack incoming-webhook

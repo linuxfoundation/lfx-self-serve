@@ -2,10 +2,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <lfx-ui-drawer heading="Edit formation details" data-testid="formation-record-edit-drawer">
-  @if (impersonating()) {
-    <p class="text-ui-neutral-600" role="status" data-testid="formation-record-edit-impersonating">Editing is not available while viewing as someone else</p>
-  }
-
   @if (loading()) {
     <p class="text-ui-neutral-600" role="status" data-testid="formation-record-edit-loading">Loading the current record…</p>
   } @else if (loadFailed()) {
@@ -106,17 +102,10 @@
   <ng-container drawerFooter>
     @if (confirming()) {
       <lfx-ui-button variant="tertiary" (click)="onBack()" data-testid="formation-record-confirm-back">Back</lfx-ui-button>
-      <lfx-ui-button variant="primary" [disabled]="impersonating()" [loading]="saving()" (click)="onSave()" data-testid="formation-record-confirm"
-        >Confirm and save</lfx-ui-button
-      >
+      <lfx-ui-button variant="primary" [loading]="saving()" (click)="onSave()" data-testid="formation-record-confirm">Confirm and save</lfx-ui-button>
     } @else {
       <lfx-ui-button variant="tertiary" [disabled]="saving()" (click)="onCancel()" data-testid="formation-record-cancel">Cancel</lfx-ui-button>
-      <lfx-ui-button
-        variant="primary"
-        [disabled]="loading() || loadFailed() || impersonating()"
-        [loading]="saving()"
-        (click)="onSave()"
-        data-testid="formation-record-save"
+      <lfx-ui-button variant="primary" [disabled]="loading() || loadFailed()" [loading]="saving()" (click)="onSave()" data-testid="formation-record-save"
         >Save changes</lfx-ui-button
       >
     }

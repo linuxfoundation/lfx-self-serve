@@ -5,7 +5,7 @@ import { Router } from 'express';
 
 import { ProjectController } from '../controllers/project.controller';
 import { ProjectParticipatingOrgsController } from '../controllers/project-participating-orgs.controller';
-import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { auditImpersonatedWrite } from '../middleware/impersonation-readonly.middleware';
 import { requireExecutiveOrLFStaff } from '../middleware/require-dashboard-access.middleware';
 import { requireProjectParticipatingOrgsAccess } from '../middleware/require-project-participating-orgs-access.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
@@ -42,29 +42,29 @@ router.get('/:slug/participating-orgs', requireExecutiveOrLFStaff, requireProjec
   participatingOrgsController.getList(req, res, next)
 );
 
-// Every write below is refused while impersonating (#7869): it would be attributed to the person being viewed.
+// Every write below is allowed and audited while impersonating: upstream sees the person being viewed, the log names both.
 router.get('/:uid/permissions', (req, res, next) => projectController.getProjectPermissions(req, res, next));
 
-router.post('/:uid/permissions', blockDuringImpersonation, (req, res, next) => projectController.addUserToProjectPermissions(req, res, next));
+router.post('/:uid/permissions', auditImpersonatedWrite, (req, res, next) => projectController.addUserToProjectPermissions(req, res, next));
 
-router.put('/:uid/permissions/:username', blockDuringImpersonation, (req, res, next) => projectController.updateUserPermissionRole(req, res, next));
+router.put('/:uid/permissions/:username', auditImpersonatedWrite, (req, res, next) => projectController.updateUserPermissionRole(req, res, next));
 
-router.delete('/:uid/permissions/:username', blockDuringImpersonation, (req, res, next) => projectController.removeUserFromProjectPermissions(req, res, next));
+router.delete('/:uid/permissions/:username', auditImpersonatedWrite, (req, res, next) => projectController.removeUserFromProjectPermissions(req, res, next));
 
-router.put('/:uid/staff', blockDuringImpersonation, (req, res, next) => projectController.updateProjectStaff(req, res, next));
+router.put('/:uid/staff', auditImpersonatedWrite, (req, res, next) => projectController.updateProjectStaff(req, res, next));
 
-router.put('/:uid/formation-record', blockDuringImpersonation, (req, res, next) => projectController.updateFormationRecord(req, res, next));
+router.put('/:uid/formation-record', auditImpersonatedWrite, (req, res, next) => projectController.updateFormationRecord(req, res, next));
 
 router.get('/:uid/sfid', (req, res, next) => projectController.getProjectSfid(req, res, next));
 
 // ── Document routes (folders + links + file uploads) ─────────────────────
 router.get('/:uid/documents', (req, res, next) => projectController.getProjectDocuments(req, res, next));
-router.post('/:uid/documents', blockDuringImpersonation, (req, res, next) => projectController.createProjectDocument(req, res, next));
+router.post('/:uid/documents', auditImpersonatedWrite, (req, res, next) => projectController.createProjectDocument(req, res, next));
 // Upload a file document — receives raw binary, BFF forwards multipart/form-data to upstream
-router.post('/:uid/documents/upload', blockDuringImpersonation, uploadBodyParser, (req, res, next) => projectController.uploadProjectDocument(req, res, next));
+router.post('/:uid/documents/upload', auditImpersonatedWrite, uploadBodyParser, (req, res, next) => projectController.uploadProjectDocument(req, res, next));
 // Stream a project document file binary back to the browser with Content-Disposition.
 router.get('/:uid/documents/:documentId/download', (req, res, next) => projectController.downloadProjectDocument(req, res, next));
-router.patch('/:uid/documents/:documentId', blockDuringImpersonation, (req, res, next) => projectController.updateProjectDocument(req, res, next));
-router.delete('/:uid/documents/:documentId', blockDuringImpersonation, (req, res, next) => projectController.deleteProjectDocument(req, res, next));
+router.patch('/:uid/documents/:documentId', auditImpersonatedWrite, (req, res, next) => projectController.updateProjectDocument(req, res, next));
+router.delete('/:uid/documents/:documentId', auditImpersonatedWrite, (req, res, next) => projectController.deleteProjectDocument(req, res, next));
 
 export default router;
