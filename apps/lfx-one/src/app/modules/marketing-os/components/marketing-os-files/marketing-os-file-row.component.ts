@@ -4,8 +4,8 @@
 import { DecimalPipe, isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, DOCUMENT, inject, input, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MARKETING_OS_FILE_MIMES } from '@lfx-one/shared/constants/marketing-os-files.constants';
-import { MarketingOsFileText, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces/marketing-os-files.interface';
+import { MARKETING_OS_FILE_MIMES } from '@lfx-one/shared/constants';
+import { MarketingOsFileText, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces';
 import { isUuid } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { finalize, timer } from 'rxjs';

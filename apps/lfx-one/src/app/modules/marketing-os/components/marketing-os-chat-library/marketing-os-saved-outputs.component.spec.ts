@@ -5,12 +5,39 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MarketingOsSavedOutputsComponent } from './marketing-os-saved-outputs.component';
 
 describe('MarketingOsSavedOutputsComponent', () => {
+  it('refreshes the open Library on completion and cancels a stale next page', async () => {
+    const earlier = new Subject<unknown>();
+    const get = vi
+      .fn()
+      .mockReturnValueOnce(of({ items: [], nextCursor: 'older' }))
+      .mockReturnValueOnce(earlier)
+      .mockReturnValueOnce(of({ items: [{ kind: 'artifact', title: 'New draft', artifact: { artifactId: 'abcdefghijklmnopqrstu1' } }], nextCursor: null }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: MarketingOsService, useValue: { get, session: signal({ features: { documents: true } }), generation: signal(1) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(MarketingOsSavedOutputsComponent);
+    fixture.componentRef.setInput('thread', 'example');
+    fixture.componentRef.setInput('running', true);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('[data-testid="mos-more-outputs"] button')!.click();
+    expect(earlier.observed).toBe(true);
+    fixture.componentRef.setInput('running', false);
+    await fixture.whenStable();
+    expect(earlier.observed).toBe(false);
+    expect(get).toHaveBeenLastCalledWith('/conversations/example/files', {});
+    expect(root.textContent).toContain('New draft');
+  });
+
   it('loads only the granted chat, ignores untrusted file links, and clears items on refusal', async () => {
     const get = vi
       .fn()

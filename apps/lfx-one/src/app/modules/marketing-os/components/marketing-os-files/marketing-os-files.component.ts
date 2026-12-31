@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, effect, inject, PLATFORM_ID, signal, untracked } from '@angular/core';
-import { MARKETING_OS_FILE_LIMIT, MARKETING_OS_FILE_MIMES } from '@lfx-one/shared/constants/marketing-os-files.constants';
-import { MarketingOsFileList, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces/marketing-os-files.interface';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { MARKETING_OS_FILE_LIMIT, MARKETING_OS_FILE_MIMES } from '@lfx-one/shared/constants';
+import { MarketingOsFileList, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces';
 import { isUuid, marketingOsHasBrandBook } from '@lfx-one/shared/utils';
 import { MarketingOsArtifactsService } from '@services/marketing-os-artifacts.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { Subscription } from 'rxjs';
+import { catchError, EMPTY, Subscription, switchMap } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
@@ -53,27 +54,29 @@ export class MarketingOsFilesComponent {
   });
 
   public constructor() {
-    effect((onCleanup) => {
-      this.workspace.generation();
-      this.reload();
-      const enabled = this.enabled();
-      this.requests = new Subscription();
-      onCleanup(() => this.requests.unsubscribe());
-      this.list.set(null);
-      this.error.set('');
-      this.query.set('');
-      this.clearSelection();
-      this.uploading.set(false);
-      if (!enabled || !this.browser) return;
-      untracked(() => {
-        this.requests.add(
-          this.workspace.get<MarketingOsFileList>('/files').subscribe({
-            next: ({ files, canUpload }) => this.list.set({ files: files.filter((item) => isUuid(item.id)), canUpload }),
-            error: () => this.error.set('Couldn’t load your files. Try again.'),
-          })
-        );
-      });
-    });
+    inject(DestroyRef).onDestroy(() => this.requests.unsubscribe());
+    const context = computed(() => ({ generation: this.workspace.generation(), reload: this.reload(), enabled: this.enabled() }));
+    toObservable(context)
+      .pipe(
+        switchMap(({ enabled }) => {
+          this.requests.unsubscribe();
+          this.requests = new Subscription();
+          this.list.set(null);
+          this.error.set('');
+          this.query.set('');
+          this.clearSelection();
+          this.uploading.set(false);
+          if (!enabled || !this.browser) return EMPTY;
+          return this.workspace.get<MarketingOsFileList>('/files').pipe(
+            catchError(() => {
+              this.error.set('Couldn’t load your files. Try again.');
+              return EMPTY;
+            })
+          );
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ files, canUpload }) => this.list.set({ files: files.filter((item) => isUuid(item.id)), canUpload }));
   }
 
   protected refresh(): void {

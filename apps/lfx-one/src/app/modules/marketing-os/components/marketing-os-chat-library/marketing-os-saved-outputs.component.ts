@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { MarketingOsConversationFiles, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces/marketing-os-files.interface';
+import { MarketingOsConversationFiles, MarketingOsPrivateFile } from '@lfx-one/shared/interfaces';
 import { isUuid } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { Subscription } from 'rxjs';
+import { catchError, EMPTY, exhaustMap, filter, merge, pairwise, startWith, Subject, switchMap } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { MarketingOsFileRowComponent } from '../marketing-os-files/marketing-os-file-row.component';
@@ -20,9 +21,10 @@ import { MarketingOsFileRowComponent } from '../marketing-os-files/marketing-os-
 export class MarketingOsSavedOutputsComponent {
   private readonly workspace = inject(MarketingOsService);
   private readonly page = signal<MarketingOsConversationFiles | null>(null);
-  private request?: Subscription;
+  private readonly nextPage = new Subject<void>();
 
   public readonly thread = input.required<string>();
+  public readonly running = input(false);
   public readonly openSeparately = input(false);
 
   protected readonly loading = signal(false);
@@ -54,34 +56,51 @@ export class MarketingOsSavedOutputsComponent {
   });
 
   public constructor() {
-    effect((onCleanup) => {
-      this.workspace.generation();
-      const id = this.thread();
-      this.page.set(null);
-      this.failed.set(false);
-      this.loading.set(false);
-      onCleanup(() => this.request?.unsubscribe());
-      if (this.workspace.session()?.features?.['documents'] && id && id !== '.' && id !== '..') untracked(() => this.load());
-    });
+    const context = computed(() => ({
+      generation: this.workspace.generation(),
+      thread: this.thread(),
+      enabled: this.workspace.session()?.features?.documents,
+    }));
+    const settled = toObservable(this.running).pipe(
+      pairwise(),
+      filter(([before, now]) => before && !now)
+    );
+    merge(toObservable(context), settled)
+      .pipe(
+        switchMap(() => {
+          this.page.set(null);
+          this.failed.set(false);
+          this.loading.set(false);
+          const { thread, enabled } = context();
+          if (!enabled || !thread || thread === '.' || thread === '..') return EMPTY;
+          const path = `/conversations/${encodeURIComponent(thread)}/files`;
+          return this.nextPage.pipe(
+            startWith(undefined),
+            exhaustMap(() => {
+              const cursor = this.page()?.nextCursor;
+              this.failed.set(false);
+              this.loading.set(true);
+              return this.workspace.get<MarketingOsConversationFiles>(path, cursor ? { cursor } : {}).pipe(
+                catchError((error: unknown) => {
+                  const { status } = this.workspace.failure(error, '');
+                  if ([401, 403, 404].includes(status)) this.page.set(null);
+                  this.loading.set(false);
+                  this.failed.set(true);
+                  return EMPTY;
+                })
+              );
+            })
+          );
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ items, nextCursor }) => {
+        this.page.update((previous) => ({ items: [...(previous?.items ?? []), ...items], nextCursor }));
+        this.loading.set(false);
+      });
   }
 
   protected load(): void {
-    if (this.loading() || !this.workspace.session()?.features?.['documents']) return;
-    const cursor = this.page()?.nextCursor;
-    const path = `/conversations/${encodeURIComponent(this.thread())}/files`;
-    this.failed.set(false);
-    this.loading.set(true);
-    this.request = this.workspace.get<MarketingOsConversationFiles>(path, cursor ? { cursor } : {}).subscribe({
-      next: ({ items, nextCursor }) => {
-        this.page.set({ items: [...(this.page()?.items ?? []), ...items], nextCursor });
-        this.loading.set(false);
-      },
-      error: (error: unknown) => {
-        const { status } = this.workspace.failure(error, '');
-        if ([401, 403, 404].includes(status)) this.page.set(null);
-        this.loading.set(false);
-        this.failed.set(true);
-      },
-    });
+    this.nextPage.next();
   }
 }

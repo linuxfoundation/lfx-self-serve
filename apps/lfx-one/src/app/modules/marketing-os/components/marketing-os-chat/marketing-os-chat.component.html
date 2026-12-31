@@ -303,7 +303,7 @@
 <ng-template #libraryDrawer>
   <lfx-ui-drawer heading="Library" data-testid="marketing-os-library-drawer">
     @if (savedThread(); as thread) {
-      <lfx-marketing-os-saved-outputs [thread]="thread" [openSeparately]="keepChat()" />
+      <lfx-marketing-os-saved-outputs [thread]="thread" [running]="status() !== 'idle'" [openSeparately]="keepChat()" />
     }
     <lfx-marketing-os-chat-library
       [turns]="turns()"
