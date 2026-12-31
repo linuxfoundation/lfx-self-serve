@@ -35,7 +35,7 @@ const run = async (
   const handler = createEventsRegisterHandler({
     resolver: new RegistrationModeResolver({ getNativeStatus }),
     events: { getEventLinksBySlug },
-    eventIds: { lookUpEventId: vi.fn(async () => 'not_id' as const) },
+    eventIds: { lookUpEventId: vi.fn(async () => 'not_id' as const), isServedKey: vi.fn(async () => false) },
     pageSlugs: { forEventId: vi.fn(async () => undefined) },
   });
   const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
@@ -113,7 +113,7 @@ describe('events register deep link with an LFX event ID (#7822)', () => {
     const handler = createEventsRegisterHandler({
       resolver: new RegistrationModeResolver({ getNativeStatus }),
       events: { getEventLinksBySlug: vi.fn(async () => null) },
-      eventIds: { lookUpEventId: vi.fn(async () => lookup) },
+      eventIds: { lookUpEventId: vi.fn(async () => lookup), isServedKey: vi.fn(async () => false) },
       pageSlugs: { forEventId },
     });
     const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
@@ -155,5 +155,36 @@ describe('events register deep link with an LFX event ID (#7822)', () => {
     expect(res.redirect).not.toHaveBeenCalled();
     expect(forEventId).not.toHaveBeenCalled();
     expect(getNativeStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('events register deep link with a served key that is not a slug (#8001)', () => {
+  const KEY = 'Scz_Bp3';
+  const open = async (status: NativeRegistrationStatus) => {
+    const getNativeStatus = vi.fn(async () => status);
+    const getEventLinksBySlug = vi.fn(async () => LINKS);
+    const handler = createEventsRegisterHandler({
+      resolver: new RegistrationModeResolver({ getNativeStatus }),
+      events: { getEventLinksBySlug },
+      eventIds: { lookUpEventId: vi.fn(async () => 'not_id' as const), isServedKey: vi.fn(async () => true) },
+      pageSlugs: { forEventId: vi.fn(async () => undefined) },
+    });
+    const res = { redirect: vi.fn(), setHeader: vi.fn() } as unknown as Response;
+    const next = vi.fn() as unknown as NextFunction;
+    await handler({ params: { slug: KEY }, originalUrl: `/events/${KEY}/register` } as unknown as Request, res, next);
+    return { res, next, getNativeStatus, getEventLinksBySlug };
+  };
+
+  it('serves the register page with the case kept', async () => {
+    const { res, next, getNativeStatus } = await open('native');
+    expect(getNativeStatus).toHaveBeenCalledWith(expect.anything(), KEY);
+    expect(next).toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the flag gate, and never searches the warehouse with a key that is not a slug', async () => {
+    const { res, getEventLinksBySlug } = await open('off');
+    expect(res.redirect).toHaveBeenCalledWith(302, '/events');
+    expect(getEventLinksBySlug).not.toHaveBeenCalled();
   });
 });
