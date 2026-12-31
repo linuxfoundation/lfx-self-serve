@@ -7,7 +7,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { environment } from '@environments/environment';
-import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, PUBLIC_EVENT_PREVIEW_TAG_SELECTORS } from '@lfx-one/shared/constants';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH, PUBLIC_EVENT_PREVIEW_TAG_SELECTORS } from '@lfx-one/shared/constants';
 import { PublicEvent, PublicEventDateRow, PublicEventPageState, ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { buildPublicEventJsonLd, buildPublicEventSummary, formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
 import { ClipboardShareService } from '@services/clipboard-share.service';
@@ -194,27 +194,23 @@ export class PublicEventPageComponent {
     this.removePreviewTags();
     const url = this.canonicalUrl();
     const description = buildPublicEventSummary(event);
-    const image = event.cover_url;
+    const image = event.cover_url ?? `${environment.urls.home}${PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH}`;
 
     this.meta.addTags([
       { property: 'og:title', content: event.name },
       { property: 'og:type', content: 'website' },
       { property: 'og:site_name', content: 'LFX' },
       { property: 'og:url', content: url },
-      { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' },
+      { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:title', content: event.name },
+      { property: 'og:image', content: image },
+      { name: 'twitter:image', content: image },
     ]);
     if (description) {
       this.meta.addTags([
         { name: 'description', content: description },
         { property: 'og:description', content: description },
         { name: 'twitter:description', content: description },
-      ]);
-    }
-    if (image) {
-      this.meta.addTags([
-        { property: 'og:image', content: image },
-        { name: 'twitter:image', content: image },
       ]);
     }
 
