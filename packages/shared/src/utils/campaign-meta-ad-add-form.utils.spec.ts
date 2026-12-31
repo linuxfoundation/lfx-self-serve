@@ -18,6 +18,16 @@ import { readMetaAdAddContent } from './campaign-meta-ad-add.utils';
 
 const IMAGE = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
 const VIDEO = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+
+const storedImage = (overrides: Partial<StoredCreativeAsset> = {}): StoredCreativeAsset => ({
+  id: IMAGE,
+  projectId: 'p-1',
+  briefId: 'b-1',
+  mimeType: 'image/png',
+  byteSize: 1,
+  checksum: 'x',
+  ...overrides,
+});
 const VALID: MetaAdAddDraft = { ...EMPTY_META_AD_ADD_DRAFT, primaryText: ' Join us ', headline: 'Open source summit' };
 const ADS = [
   { id: '1', name: 'Ad one', listed: true, status: 'ACTIVE' },
@@ -54,22 +64,24 @@ describe('metaAdAddContentFromDraft (#7960)', () => {
       { imageAssetId: IMAGE, description: 'In May', activate: false },
     ],
     ['a replaced ad with the new one on', { activate: true, replacesAdId: '1' }, { activate: true, replacesAdId: '1' }],
+    ['no replaced ad once it is no longer on', { activate: true, replacesAdId: '2' }, { activate: true }],
     ['no replaced ad while the new one stays paused', { replacesAdId: '1' }, { activate: false }],
   ])('sends %s, as the server reads it back', (_label, change, expected) => {
-    const ad = metaAdAddContentFromDraft({ ...VALID, ...change }, '12');
+    const ad = metaAdAddContentFromDraft({ ...VALID, ...change }, '12', ADS);
     expect(ad).toEqual({ primaryText: 'Join us', headline: 'Open source summit', adSetId: '12', ...expected });
     expect(readMetaAdAddContent({ ...ad })).toEqual(ad);
   });
 
   it('sends nothing while a field is refused', () => {
-    expect(metaAdAddContentFromDraft(EMPTY_META_AD_ADD_DRAFT, '12')).toBeNull();
+    expect(metaAdAddContentFromDraft(EMPTY_META_AD_ADD_DRAFT, '12', ADS)).toBeNull();
   });
 });
 
 describe('the form lists and confirm step (#7960)', () => {
   it('offers stored images and videos, and only ads that are on for replacing', () => {
-    const image = { id: IMAGE, mimeType: 'image/png', width: 1080, height: 1080 } as StoredCreativeAsset;
-    expect(metaAdAddFileOptions({ assets: [image], videos: [{ id: VIDEO, byteSize: 12_345_678, checksum: 'x' }] })).toEqual({
+    expect(
+      metaAdAddFileOptions({ assets: [storedImage({ width: 1080, height: 1080 })], videos: [{ id: VIDEO, byteSize: 12_345_678, checksum: 'x' }] })
+    ).toEqual({
       images: [{ value: IMAGE, label: 'PNG 1080×1080 (3f2504e0)' }],
       videos: [{ value: VIDEO, label: 'MP4 12.3 MB (6f9619ff)' }],
     });

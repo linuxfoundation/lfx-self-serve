@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -36,6 +36,11 @@ import { map, startWith } from 'rxjs';
 export class MetaAdAddFormComponent {
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+
+  /** Focus moves to these as the confirm step opens and closes, since each step replaces the button that was pressed. */
+  private readonly formRoot = viewChild<ElementRef<HTMLElement>>('formRoot');
+  private readonly confirmText = viewChild<ElementRef<HTMLElement>>('confirmText');
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -88,6 +93,7 @@ export class MetaAdAddFormComponent {
   ]);
   protected readonly replaceOptions = computed<MetaAdAddOption[]>(() => [{ label: 'No ad', value: '' }, ...metaAdAddReplaceOptions(this.ads())]);
   protected readonly errors = computed<MetaAdAddFieldErrors>(() => (this.attempted() ? metaAdAddDraftErrors(this.draft()) : {}));
+  protected readonly fileError = computed(() => this.errors().imageAssetId ?? this.errors().videoAssetId ?? '');
   protected readonly errorSummary = computed(() => metaAdAddErrorSummary(this.errors()));
   protected readonly confirmation = computed(() => {
     const ad = this.reviewed();
@@ -104,14 +110,20 @@ export class MetaAdAddFormComponent {
   /** Checks the form, then shows the confirm step. */
   protected review(): void {
     this.attempted.set(true);
-    this.reviewed.set(metaAdAddContentFromDraft(this.draft(), this.adSetId()));
+    this.reviewed.set(metaAdAddContentFromDraft(this.draft(), this.adSetId(), this.ads()));
+    if (this.reviewed() !== null) this.focusAfterRender(this.confirmText);
+  }
+
+  protected back(): void {
+    this.reviewed.set(null);
+    this.focusAfterRender(this.formRoot);
   }
 
   /** The confirm step's Add ad: hands the reviewed ad to the parent, once. */
   protected confirm(): void {
     const ad = this.reviewed();
     if (ad === null || this.disabled()) return;
-    this.reviewed.set(null);
+    this.back();
     this.submitted.emit(ad);
   }
 
@@ -124,5 +136,9 @@ export class MetaAdAddFormComponent {
         next: (library) => this.files.set({ status: 'ready', ...metaAdAddFileOptions(library) }),
         error: () => this.files.set({ status: 'error', images: [], videos: [] }),
       });
+  }
+
+  private focusAfterRender(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
   }
 }

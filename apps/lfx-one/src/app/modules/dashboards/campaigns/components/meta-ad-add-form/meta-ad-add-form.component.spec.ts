@@ -56,6 +56,7 @@ describe('MetaAdAddFormComponent (#7960)', () => {
     press('meta-ad-add-review');
     expect(el('meta-ad-add-confirm')?.textContent).toContain('Ad one is paused');
     expect(sent).toEqual([]);
+    expect(document.activeElement?.textContent).toContain('Ad one is paused');
 
     press('meta-ad-add-submit');
     expect(sent).toEqual([{ primaryText: 'Join us', headline: 'Open source summit', activate: true, adSetId: '12', replacesAdId: '1' }]);

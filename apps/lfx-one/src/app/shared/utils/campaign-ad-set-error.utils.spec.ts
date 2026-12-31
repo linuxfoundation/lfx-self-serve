@@ -37,6 +37,20 @@ describe('metaAdAddFailure (#7960)', () => {
     ['an ad that exists, on a 503', 503, { error: 'x', code: META_AD_ADD_INCOMPLETE_CODE }, 'incomplete', META_AD_ADD_INCOMPLETE_MESSAGE],
     ['an ad nobody could confirm', 503, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
     ['no answer', 0, null, 'unconfirmed', unconfirmed],
+    [
+      'an unsure creative with no ad',
+      503,
+      { error: "whether the new ad's creative was created is UNCONFIRMED: no ad was created", code: 'UPSTREAM' },
+      'failed',
+      "whether the new ad's creative was created is UNCONFIRMED: no ad was created",
+    ],
+    [
+      'an unsure upload with no ad',
+      503,
+      { error: 'so no creative or ad was created; whether its upload arrived is UNCONFIRMED', code: 'UPSTREAM' },
+      'failed',
+      'so no creative or ad was created; whether its upload arrived is UNCONFIRMED',
+    ],
     ['a changed campaign', 412, { error: 'x', code: 'PRECONDITION_FAILED' }, 'conflict', META_AD_ADD_CONFLICT_MESSAGE],
     ['a refusal', 409, { error: 'the ad set is deleted — nothing was added', code: 'CONFLICT' }, 'failed', 'the ad set is deleted — nothing was added'],
   ])('reports %s', (_label, status, body, state, message) => {

@@ -1,7 +1,13 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-3" role="group" [attr.aria-label]="'New ad in ' + adSetName()" [attr.data-testid]="'meta-ad-add-form-' + adSetId()">
+<div
+  #formRoot
+  tabindex="-1"
+  class="flex flex-col gap-3"
+  role="group"
+  [attr.aria-label]="'New ad in ' + adSetName()"
+  [attr.data-testid]="'meta-ad-add-form-' + adSetId()">
   <p class="text-xs text-gray-700">{{ note }}</p>
 
   <!-- Always present (visually hidden; each field shows its own reason), so an invalid review's reasons are announced. -->
@@ -9,10 +15,10 @@
 
   @if (reviewed()) {
     <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2" data-testid="meta-ad-add-confirm">
-      <p class="text-xs text-amber-800" role="status">{{ confirmation() }}</p>
+      <p #confirmText tabindex="-1" class="text-xs text-amber-800">{{ confirmation() }}</p>
       <div class="flex items-center gap-2">
         <lfx-button label="Add ad" size="small" [disabled]="disabled()" (onClick)="confirm()" data-testid="meta-ad-add-submit" />
-        <lfx-button label="Back" size="small" severity="secondary" [text]="true" (onClick)="reviewed.set(null)" data-testid="meta-ad-add-back" />
+        <lfx-button label="Back" size="small" severity="secondary" [text]="true" (onClick)="back()" data-testid="meta-ad-add-back" />
       </div>
     </div>
   } @else {
@@ -91,6 +97,7 @@
             [options]="files().images"
             placeholder="Choose a stored image"
             ariaLabel="Stored image"
+            [ariaLabelledBy]="fileError() ? 'meta-ad-add-media-label-' + adSetId() + ' meta-ad-add-file-error-' + adSetId() : undefined"
             [autoDisplayFirst]="false"
             styleClass="w-full"
             dataTest="meta-ad-add-image" />
@@ -101,12 +108,13 @@
             [options]="files().videos"
             placeholder="Choose a stored video"
             ariaLabel="Stored video"
+            [ariaLabelledBy]="fileError() ? 'meta-ad-add-media-label-' + adSetId() + ' meta-ad-add-file-error-' + adSetId() : undefined"
             [autoDisplayFirst]="false"
             styleClass="w-full"
             dataTest="meta-ad-add-video" />
         }
-        @if (errors().imageAssetId ?? errors().videoAssetId; as error) {
-          <p class="text-xs text-red-600" data-testid="meta-ad-add-error-file">{{ error }}</p>
+        @if (fileError(); as error) {
+          <p class="text-xs text-red-600" [id]="'meta-ad-add-file-error-' + adSetId()" data-testid="meta-ad-add-error-file">{{ error }}</p>
         }
       }
     </div>

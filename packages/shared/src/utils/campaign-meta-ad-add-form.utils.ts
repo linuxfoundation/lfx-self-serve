@@ -35,11 +35,16 @@ export function metaAdAddErrorSummary(errors: MetaAdAddFieldErrors): string {
 
 /**
  * The ad a valid form adds to `adSetId`, or `null` when it cannot be sent. Only the chosen kind of file is sent, and an ad
- * is replaced only when the new one is turned on.
+ * is replaced only when the new one is turned on and `ads`, which may be re-read while the form is open, still offers it.
  */
-export function metaAdAddContentFromDraft(draft: MetaAdAddDraft, adSetId: string): MetaAdAddContent | null {
+export function metaAdAddContentFromDraft(
+  draft: MetaAdAddDraft,
+  adSetId: string,
+  ads: readonly Pick<MetaAdDisplayRow, 'id' | 'name' | 'listed' | 'status'>[]
+): MetaAdAddContent | null {
   if (Object.keys(metaAdAddDraftErrors(draft)).length > 0) return null;
   const description = draft.description.trim();
+  const replaces = draft.activate && metaAdAddReplaceOptions(ads).some(({ value }) => value === draft.replacesAdId);
   return {
     primaryText: draft.primaryText.trim(),
     headline: draft.headline.trim(),
@@ -48,7 +53,7 @@ export function metaAdAddContentFromDraft(draft: MetaAdAddDraft, adSetId: string
     ...(draft.media === 'video' && { videoAssetId: draft.videoAssetId }),
     activate: draft.activate,
     adSetId,
-    ...(draft.activate && draft.replacesAdId !== '' && { replacesAdId: draft.replacesAdId }),
+    ...(replaces && { replacesAdId: draft.replacesAdId }),
   };
 }
 

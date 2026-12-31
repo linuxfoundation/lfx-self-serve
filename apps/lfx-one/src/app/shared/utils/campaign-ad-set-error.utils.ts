@@ -7,6 +7,7 @@ import {
   META_AD_ADD_FAILURE_FALLBACK,
   META_AD_ADD_INCOMPLETE_CODE,
   META_AD_ADD_INCOMPLETE_MESSAGE,
+  META_AD_ADD_NOT_CREATED_MARKER,
   META_AD_ADD_UNCONFIRMED_OUTCOME,
   META_AD_CONFLICT_MESSAGE,
   META_AD_FAILURE_FALLBACK,
@@ -20,7 +21,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type { CampaignBudgetOutcome, MetaAdAddFailure } from '@lfx-one/shared/interfaces';
 
-import { classifyCampaignWriteFailure, isBffErrorEnvelope } from './campaign-write-error.utils';
+import { classifyCampaignWriteFailure, isBffErrorEnvelope, readCampaignWriteErrorMessage } from './campaign-write-error.utils';
 
 /**
  * Classify a failed `POST /api/campaigns/:id/meta-ad-sets/:adSetId/status`, through the shared
@@ -64,12 +65,17 @@ export function metaAdFailureOutcome(error: unknown): CampaignBudgetOutcome {
 
 /**
  * Classify a failed `POST /api/campaigns/:id/meta-ads` (#7960). `META_AD_ADD_INCOMPLETE`, whatever its status, means the ad
- * exists; everything else goes through the shared `classifyCampaignWriteFailure`.
+ * exists. A BFF answer that says no ad was created is a definite failure, though the shared classifier would read its
+ * "UNCONFIRMED" (about the creative or an upload) as an ad that may exist. Everything else goes through the shared `classifyCampaignWriteFailure`.
  */
 export function metaAdAddFailure(error: unknown): MetaAdAddFailure {
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
   if (isBffErrorEnvelope(body) && (body as { code: string }).code === META_AD_ADD_INCOMPLETE_CODE) {
     return { state: 'incomplete', message: META_AD_ADD_INCOMPLETE_MESSAGE };
+  }
+  const message = isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined;
+  if (message !== undefined && META_AD_ADD_NOT_CREATED_MARKER.test(message)) {
+    return { state: 'failed', message };
   }
   return classifyCampaignWriteFailure(error, {
     conflict: META_AD_ADD_CONFLICT_MESSAGE,
