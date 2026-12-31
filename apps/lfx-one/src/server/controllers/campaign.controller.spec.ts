@@ -53,6 +53,7 @@ import {
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
+  META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3146,6 +3147,23 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
       expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
+    });
+
+    it('sends a custom conversion only for a caller with global_marketing_ops, and never beside a pixel (#7979)', async () => {
+      const meta = { objective: 'conversions', customConversionId: ' 11 ' };
+      expect(await sendWith({ ...meta, pixelId: '111' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.customConversionId');
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[2]?.[0]).toMatchObject({ code: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.unavailable.code });
+
+      expect(await sendWith(meta)).toMatchObject({ customConversionId: '11' });
     });
 
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {

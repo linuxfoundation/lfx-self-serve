@@ -118,13 +118,15 @@ export function metaCallToActionAllowedWithLeadForm(callToAction: string, withLe
 
 /**
  * Why the Implement tab's Meta draft cannot be created with its lead form, or `null`. `leads` is only ever sent with
- * a form, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
+ * a form or a custom conversion, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
  * one that passes the create route's own rules ({@link metaLeadFormRefusal}); while they are off (or not yet read) no
- * form can be sent, so any `leads` draft, with or without a form, is held until another objective is chosen.
+ * form can be sent, so any `leads` draft, with or without a form, is held until another objective is chosen. A custom conversion
+ * takes the form's place (#7979), and campaign-service then runs a website leads campaign.
  */
 export function metaLeadFormDraftRefusal(draft: MetaLeadFormDraft): MetaConfigRefusal | null {
   if (draft.objective !== 'leads') return null;
   if (!draft.leadFormsEnabled) return { field: 'metaConfig.leadFormId', message: META_LEAD_FORM_UNAVAILABLE_REFUSAL };
+  if (draft.customConversion) return null;
   const leadFormId = draft.leadFormId.trim();
   if (leadFormId === '') return { field: 'metaConfig.leadFormId', message: 'Choose a lead form for the Leads objective.' };
   return metaLeadFormRefusal({ leadFormId, objective: draft.objective, callToAction: draft.callToAction }, draft.manualBidding);

@@ -47,6 +47,7 @@ const ON = {
   advantagePlus: true,
   specialAdCategories: true,
   valueBidding: true,
+  customConversionId: true,
 };
 const OFF = {
   spendCap: false,
@@ -57,6 +58,7 @@ const OFF = {
   advantagePlus: false,
   specialAdCategories: false,
   valueBidding: false,
+  customConversionId: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -67,6 +69,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   advantagePlus: true,
   specialAdCategories: true,
   valueBidding: true,
+  customConversionId: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -77,6 +80,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   advantagePlus: null,
   specialAdCategories: null,
   valueBidding: null,
+  customConversionId: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -208,7 +212,7 @@ describe('metaCreateControlsRefusal', () => {
       ['empty device lists', { targeting: { advantageAudience: true, devicePlatforms: [], userOs: [] } }, null],
       ['off, whatever the rest', { advantagePlus: false, objective: 'traffic' }, null],
       ['another objective', { objective: 'traffic' }, 'the Conversions or Leads objective'],
-      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form for Leads'],
+      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form or a custom conversion for Leads'],
       ['a special ad category', { specialAdCategories: ['HOUSING'], targeting: undefined }, 'no special ad category'],
       ['the budget on the ad set', { campaignBudget: false }, 'the budget on the campaign'],
       ['chosen placements', { advantagePlacements: undefined }, 'Advantage+ placements'],
@@ -320,6 +324,32 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('a custom conversion (#7979)', () => {
+    it('is refused while its flag is off, and beside what the ad set cannot count with it', () => {
+      const meta = { objective: 'conversions', customConversionId: '11' };
+      expect(metaCreateControlsRefusal(meta, { ...ON, customConversionId: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.customConversionId);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, pixelId: '111' }, ON)?.field).toBe('metaConfig.customConversionId');
+      expect(metaCreateControlsRefusal({ ...meta, valueBidding: {} }, ON)?.message).toContain('needs no custom conversion');
+      expect(metaConfigKeyVariant({ CustomConversionId: '11' })).toBe('metaConfig.customConversionId');
+    });
+
+    it('stands in for the lead form of an Advantage+ leads campaign', () => {
+      const leads = { objective: 'leads', advantagePlus: true, campaignBudget: true, advantagePlacements: true, targeting: { advantageAudience: true } };
+      expect(metaCreateControlsRefusal(leads, ON)?.message).toContain('a lead form or a custom conversion for Leads');
+      expect(metaCreateControlsRefusal({ ...leads, customConversionId: '11' }, ON)).toBeNull();
+    });
+
+    it('goes from the draft to the create trimmed, only on its explicit yes, and a blank one is not sent', () => {
+      const held = draft({ customConversionId: ' 11 ' });
+      expect(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES))).toEqual({ customConversionId: '11' });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, customConversionId: null })).toEqual({});
+      expect(metaCreateControlsDraftRefusal(held, { ...ALL_YES, customConversionId: false })).toBe(META_CREATE_CONTROL_OFF_MESSAGES.customConversionId);
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED).customConversionId).toBe(true);
+      expect(compactMetaCreateControls({ customConversionId: '  ' })).toEqual({});
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -380,6 +410,7 @@ describe('the Implement tab draft', () => {
         advantagePlus: null,
         specialAdCategories: null,
         valueBidding: null,
+        customConversionId: null,
       },
       { spendCap: 500 },
     ],
@@ -451,6 +482,7 @@ describe('the Implement tab draft', () => {
         advantagePlus: false,
         specialAdCategories: false,
         valueBidding: false,
+        customConversionId: false,
       },
     ],
     [
@@ -466,6 +498,7 @@ describe('the Implement tab draft', () => {
         advantagePlus: true,
         specialAdCategories: true,
         valueBidding: true,
+        customConversionId: true,
       },
     ],
     [
@@ -481,6 +514,7 @@ describe('the Implement tab draft', () => {
         advantagePlus: false,
         specialAdCategories: false,
         valueBidding: false,
+        customConversionId: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -498,6 +532,7 @@ describe('the Implement tab draft', () => {
       advantagePlus: null,
       specialAdCategories: null,
       valueBidding: null,
+      customConversionId: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -509,6 +544,7 @@ describe('the Implement tab draft', () => {
       advantagePlus: null,
       specialAdCategories: null,
       valueBidding: null,
+      customConversionId: null,
     });
   });
 });

@@ -1279,7 +1279,7 @@ export function canSetMetaSpecialAdCategories(): boolean {
 export function canSetMetaValueBidding(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaValueBidding);
 }
-/** Whether `GET /api/campaigns/meta/custom-conversions` answers (#7978). */
+/** The same for `metaConfig.customConversionId` (#7979), and whether `GET /api/campaigns/meta/custom-conversions` answers (#7978). */
 export function canSetMetaCustomConversion(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCustomConversion);
 }
@@ -2087,6 +2087,7 @@ export class CampaignServiceClient {
         metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
         metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
         metaValueBiddingEnabled: canSetMetaValueBidding(),
+        metaCustomConversionEnabled: canSetMetaCustomConversion(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2248,6 +2249,7 @@ export class CampaignServiceClient {
       metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
       metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
       metaValueBiddingEnabled: canSetMetaValueBidding(),
+      metaCustomConversionEnabled: canSetMetaCustomConversion(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

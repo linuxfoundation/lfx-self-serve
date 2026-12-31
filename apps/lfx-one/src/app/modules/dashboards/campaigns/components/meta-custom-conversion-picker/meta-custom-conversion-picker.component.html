@@ -1,0 +1,28 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" data-testid="meta-custom-conversion-picker">
+  @switch (view().mode) {
+    @case ('loading') {
+      <p class="text-xs text-gray-500" data-testid="meta-custom-conversion-picker-loading">{{ loadingText }}</p>
+    }
+    @case ('select') {
+      <lfx-ui-select
+        class="md:w-96"
+        label="Custom conversion (optional)"
+        size="small"
+        [value]="customConversionId()"
+        (valueChange)="onPick($event)"
+        hint="Counts this instead of the pixel's conversion event, or instead of a lead form. It needs the Conversions or Leads objective and automatic bidding."
+        data-testid="meta-custom-conversion-picker-select">
+        <lfx-ui-option value="" label="None" />
+        @for (choice of view().choices; track choice.value) {
+          <lfx-ui-option [value]="choice.value" [label]="choice.label" />
+        }
+      </lfx-ui-select>
+    }
+  }
+  @if (view().note; as note) {
+    <p class="text-xs text-gray-500" data-testid="meta-custom-conversion-picker-note">{{ note }}</p>
+  }
+</div>

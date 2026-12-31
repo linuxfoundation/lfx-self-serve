@@ -22,6 +22,14 @@
     </div>
   }
 
+  @if (shown().customConversionId) {
+    <lfx-meta-custom-conversion-picker
+      [projectSlug]="projectSlug()"
+      [customConversionId]="controls().customConversionId"
+      (customConversionIdChange)="onCustomConversion($event)"
+      data-testid="meta-create-controls-custom-conversion" />
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"
@@ -44,7 +52,7 @@
         data-testid="meta-create-controls-value-bidding-toggle" />
       <p class="text-xs text-gray-500">
         Off by default, so Meta aims for the most conversions. On, it aims for the most purchase value your pixel reports. It needs the Conversions objective,
-        the Purchase conversion event and automatic bidding, and an ad account Meta lets optimize for value.
+        the Purchase conversion event, no custom conversion and automatic bidding, and an ad account Meta lets optimize for value.
       </p>
       @if (controls().valueBidding) {
         <lfx-ui-input
@@ -113,8 +121,8 @@
         data-testid="meta-create-controls-advantage-plus-toggle" />
       <p class="text-xs text-gray-500">
         Off by default. Meta decides this from the campaign's other settings, so turning it on only checks them before the campaign is created. It needs the
-        Conversions objective, or Leads with a lead form; the budget on the campaign; Advantage+ placements; Advantage+ audience; no special ad category; and no
-        chosen devices or operating systems.
+        Conversions objective, or Leads with a lead form or a custom conversion; the budget on the campaign; Advantage+ placements; Advantage+ audience; no
+        special ad category; and no chosen devices or operating systems.
       </p>
     </div>
   }

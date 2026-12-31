@@ -4841,6 +4841,11 @@ export interface MetaCampaignCreateRequest {
    * return on ad spend. The create route sends it as `optimizationGoal: "VALUE"` and `minRoas`. Same gate, on `metaValueBiddingEnabled`.
    */
   valueBidding?: MetaValueBidding;
+  /**
+   * The custom conversion of the ad account the ad set optimizes for (#7979; campaign-service #1139), in place of a pixel and its
+   * conversion event, or of a lead form. Only `global_marketing_ops` may send one. Same gate, on `metaCustomConversionEnabled`.
+   */
+  customConversionId?: string;
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6112,6 +6117,8 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
+  /** Whether a custom conversion takes the form's place (#7979, `metaCustomConversionChosen`). */
+  customConversion?: boolean;
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
@@ -6126,7 +6133,8 @@ export type MetaCreateControlKey =
   | 'campaignBudget'
   | 'advantagePlus'
   | 'specialAdCategories'
-  | 'valueBidding';
+  | 'valueBidding'
+  | 'customConversionId';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6182,6 +6190,8 @@ export interface MetaCreateControlsDraft {
   valueBidding: boolean;
   /** The minimum ROAS as typed; read only while `valueBidding` is on. */
   minRoas: string;
+  /** The custom conversion picked (#7979); blank is none. */
+  customConversionId: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -6238,6 +6248,18 @@ export interface MetaCustomConversionOption {
 export interface MetaCustomConversionsResult {
   accountId: string;
   customConversions: MetaCustomConversionOption[];
+}
+/** Where the Meta custom conversion picker stands; `unavailable` carries why. */
+export interface MetaCustomConversionPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  customConversions: MetaCustomConversionOption[];
+  reason: string | null;
+}
+/** What the custom conversion picker shows: a select over the read list (a held id it lacks kept as its own option), or why not. */
+export interface MetaCustomConversionPickerView {
+  mode: 'loading' | 'select' | 'note';
+  choices: { value: string; label: string }[];
+  note: string | null;
 }
 /** Where the Meta block list picker stands; `unavailable` carries why. */
 export interface MetaPublisherBlockListPickerState {
@@ -12493,6 +12515,8 @@ export interface CampaignListResult {
   metaSpecialAdCategoriesEnabled?: boolean;
   /** The same for `metaConfig.valueBidding` (#7976), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING`. */
   metaValueBiddingEnabled?: boolean;
+  /** The same for `metaConfig.customConversionId` (#7979), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION`. */
+  metaCustomConversionEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

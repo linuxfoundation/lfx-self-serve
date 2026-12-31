@@ -22,16 +22,19 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiToggleComponent } from '@shared/uikit/toggle/toggle.component';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
+import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-picker/meta-custom-conversion-picker.component';
+
 /**
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
- * Advantage+ sales or leads (#7974), special ad categories (#7975) and value bidding (#7976) on the Implement tab. Each shows only where the parent
+ * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976) and
+ * a custom conversion (#7979) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
 @Component({
   selector: 'lfx-meta-create-controls',
-  imports: [UiInputComponent, UiMultiSelectComponent, UiOptionComponent, UiSelectComponent, UiToggleComponent],
+  imports: [MetaCustomConversionPickerComponent, UiInputComponent, UiMultiSelectComponent, UiOptionComponent, UiSelectComponent, UiToggleComponent],
   templateUrl: './meta-create-controls.component.html',
 })
 export class MetaCreateControlsComponent {
@@ -79,6 +82,10 @@ export class MetaCreateControlsComponent {
 
   protected onMinRoas(value: string): void {
     this.update({ minRoas: value });
+  }
+
+  protected onCustomConversion(id: string): void {
+    this.update({ customConversionId: id });
   }
 
   protected onAdvantageCreative(on: boolean): void {
