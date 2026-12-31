@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta, reddit]
-last_updated: 2026-12-29
+last_updated: 2026-12-31
 intercom_collection: Dashboards
 ---
 
@@ -90,6 +90,15 @@ Where your deployment searches Reddit's own locations and interests, the Reddit 
 With **Microsoft Advertising** selected, **Create Campaign** waits while the page checks whether the campaign's start and end dates can be sent to Microsoft, so a campaign is not created without them before the check has answered. A note in the Microsoft section says so, or asks you to save the brief first if it is not saved yet. If the check fails, select **Retry** in the note. Once the check answers, the note says whether the flight dates are applied to the Microsoft ad group. Under the Microsoft Advertising daily budget, a line says what it comes to over the flight, with the start and end days both counted, for example **About 500 a day, 15,000 over 30 days.** When the flight dates are not applied, the line says the budget runs with no end date instead. X shows the same line under its daily budget, counting one day fewer, since X stops at the start of the end date. Both amounts are in the ad account's own currency.
 
 On **Optimize**, select **Ad sets** on a Meta campaign to list its ad sets, and **Show ads** on an ad set to list its ads. Each ad has its own **Pause** or **Resume**, beside the ad set's. Any ad can be paused here, but only the ads of the ad set created from LFX Self Serve can be resumed here; resume any other ad in Meta Ads Manager. In that ad set, an ad you pause here is tagged **Deliberately paused**. If LFX can't confirm a change, it reads the ads again. Before you try again, check the ad's status and its **Deliberately paused** tag. If the tag is wrong, use **Pause again (record)** or **Resume again (clear record)**. While the ads are being read again, their buttons are unavailable.
+
+Under an ad set's status, LFX shows what Meta reports about its delivery:
+
+- **Learning**: Meta is still working out how best to deliver the ad set, so results may change. A significant edit starts this again. When Meta reports it, the line also says how many conversions the ad set has had since the last one.
+- **Learning complete**: the ad set has finished learning.
+- **Learning limited**: the ad set is not getting enough results to finish learning.
+- **Delivery issues**: Meta reports a problem with delivery, with Meta's description. Resolve it in Meta Ads Manager.
+
+Meta reports a learning phase only for some active ad sets, so an ad set without one is not a sign of a problem.
 
 Each ad in that list also shows how Meta treats it. An ad Meta's review disapproved is tagged **Disapproved**, with the reasons Meta gives and what to do: edit the ad to meet Meta's advertising standards and resubmit it, or request another review, in Meta Ads Manager. An ad still in review is tagged **In review**. An ad Meta reports with delivery issues is tagged **Delivery issues**, with Meta's description of the issue. The **Rankings** column shows Meta's **Quality**, **Engagement** and **Conversion** rankings, which compare the ad with ads competing for the same audience: **Above average**, **Average**, or **Below average** with the bottom 35%, 20% or 10%. Meta ranks an ad only once it has enough impressions, so a new or small ad reads **Not ranked**, or **Not ranked yet** when Meta says it has not ranked the ad.
 
