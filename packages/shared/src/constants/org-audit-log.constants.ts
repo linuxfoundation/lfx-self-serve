@@ -76,3 +76,42 @@ export const ORG_AUDIT_LOG_FILTER_PARAMS = [
   ORG_AUDIT_LOG_QUERY_PARAMS.highImpact,
   ORG_AUDIT_LOG_QUERY_PARAMS.search,
 ] as const;
+
+export const ORG_AUDIT_LOG_PRESET_DATE_RANGES = ['past_7_days', 'past_30_days', 'past_90_days'] as const;
+export const ORG_AUDIT_LOG_DATE_RANGES = [...ORG_AUDIT_LOG_PRESET_DATE_RANGES, 'custom'] as const;
+export const ORG_AUDIT_LOG_DEFAULT_DATE_RANGE = 'past_30_days';
+
+export const ORG_AUDIT_LOG_DATE_RANGE_DAYS = {
+  past_7_days: 7,
+  past_30_days: ORG_AUDIT_LOG_DEFAULT_RANGE_DAYS,
+  past_90_days: 90,
+} as const;
+
+export const ORG_AUDIT_LOG_DATE_RANGE_LABELS = {
+  past_7_days: 'Past 7 days',
+  past_30_days: 'Past 30 days',
+  past_90_days: 'Past 90 days',
+  custom: 'Custom',
+} as const;
+
+export const ORG_AUDIT_LOG_PERFORMED_BY_ANYONE = 'anyone';
+
+export const ORG_AUDIT_LOG_PERFORMED_BY_OPTIONS = [
+  { value: ORG_AUDIT_LOG_PERFORMED_BY_ANYONE, label: 'Anyone' },
+  { value: 'company_employee', label: 'Company employees' },
+  { value: 'lf_staff', label: 'LF staff' },
+  { value: 'automated', label: 'Automated' },
+] as const;
+
+export const ORG_AUDIT_LOG_ALL_TYPES_LABEL = 'All types';
+export const ORG_AUDIT_LOG_SOME_TYPES_LABEL = 'Types';
+
+export const ORG_AUDIT_LOG_COMING_SOON_TYPES = [
+  { value: 'key_contacts', label: 'Key Contacts', icon: 'fa-light fa-address-card' },
+  { value: 'profile', label: 'Profile', icon: 'fa-light fa-building' },
+  { value: 'access_admins', label: 'Access & Admins', icon: 'fa-light fa-shield-halved' },
+] as const;
+export const ORG_AUDIT_LOG_COMING_SOON_REASON = 'Coming soon';
+
+export const ORG_AUDIT_LOG_HIGH_IMPACT_LABEL = 'High impact';
+export const ORG_AUDIT_LOG_SEARCH_DEBOUNCE_MS = 300;

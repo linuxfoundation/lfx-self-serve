@@ -5,9 +5,12 @@ import type {
   ORG_AUDIT_LOG_ACTOR_TYPES,
   ORG_AUDIT_LOG_CHANGE_KINDS,
   ORG_AUDIT_LOG_CHANGED_FIELDS,
+  ORG_AUDIT_LOG_DATE_RANGES,
+  ORG_AUDIT_LOG_FILTER_PARAMS,
   ORG_AUDIT_LOG_GROUP_TYPES,
   ORG_AUDIT_LOG_LOAD_STATUSES,
   ORG_AUDIT_LOG_PAGE_SIZES,
+  ORG_AUDIT_LOG_PRESET_DATE_RANGES,
   ORG_AUDIT_LOG_SORT_DIRECTIONS,
   ORG_AUDIT_LOG_SORT_FIELDS,
   ORG_AUDIT_LOG_VALUE_CHANGE_KINDS,
@@ -22,6 +25,10 @@ export type OrgAuditLogGroupType = (typeof ORG_AUDIT_LOG_GROUP_TYPES)[number];
 export type OrgAuditLogChangeKind = (typeof ORG_AUDIT_LOG_CHANGE_KINDS)[number];
 export type OrgAuditLogChangedField = (typeof ORG_AUDIT_LOG_CHANGED_FIELDS)[number];
 export type OrgAuditLogLoadStatus = (typeof ORG_AUDIT_LOG_LOAD_STATUSES)[number];
+export type OrgAuditLogDateRange = (typeof ORG_AUDIT_LOG_DATE_RANGES)[number];
+export type OrgAuditLogPresetDateRange = (typeof ORG_AUDIT_LOG_PRESET_DATE_RANGES)[number];
+export type OrgAuditLogFilterParam = (typeof ORG_AUDIT_LOG_FILTER_PARAMS)[number];
+export type OrgAuditLogFilterPatch = Partial<Record<OrgAuditLogFilterParam, string | null>>;
 
 export interface OrgAuditLogQuery {
   from: string;
@@ -173,4 +180,15 @@ export interface OrgAuditLogPageRange {
   total: number;
   hasPrevious: boolean;
   hasNext: boolean;
+}
+
+export interface OrgAuditLogDateWindow {
+  from: string;
+  to: string;
+}
+
+export interface OrgAuditLogFilterOption {
+  value: string;
+  label: string;
+  icon?: string;
 }
