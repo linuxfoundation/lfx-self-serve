@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_DETAIL_COPY, PROJECT_CLA_EDIT_COPY } from '@lfx-one/shared/constants';
@@ -100,7 +101,11 @@ export class ProjectClaGroupProjectsComponent {
           return this.projectEasycla.listClaGroupProjects(projectUid, group.claGroupId).pipe(
             map((projects): ProjectClaGroupProjectsState => (projects.editable ? { kind: 'editable', rows: projects.rows } : { kind: 'read-only' })),
             // The enrolled list is already on the page, so a failed read of the other projects leaves the tab readable.
-            catchError(() => of<ProjectClaGroupProjectsState>({ kind: 'read-only' })),
+            catchError((error: unknown) => {
+              const httpError = error instanceof HttpErrorResponse ? error : null;
+              console.error('Failed to load the projects of the CLA Group:', httpError?.status ?? 'unknown', httpError?.message ?? String(error));
+              return of<ProjectClaGroupProjectsState>({ kind: 'read-only' });
+            }),
             startWith<ProjectClaGroupProjectsState>({ kind: 'loading' })
           );
         })

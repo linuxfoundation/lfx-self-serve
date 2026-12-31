@@ -92,10 +92,20 @@ describe('ProjectClaGroupProjectsComponent (#6717)', () => {
     ['the other projects could not be read', () => throwError(() => new HttpErrorResponse({ status: 502 }))],
   ])('falls back to the enrolled projects when %s', (_label, answer) => {
     listClaGroupProjects.mockImplementation(answer);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const { root } = create();
 
     expect(root.querySelectorAll('[data-testid="project-cla-group-detail-project"]')).toHaveLength(2);
+  });
+
+  it('logs a failed read of the other projects before it falls back', () => {
+    listClaGroupProjects.mockImplementation(() => throwError(() => new HttpErrorResponse({ status: 502 })));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    create();
+
+    expect(logged).toHaveBeenCalledWith('Failed to load the projects of the CLA Group:', 502, expect.any(String));
   });
 
   it("lists every project of the page with one action each: Unenroll, the other CLA Group's name, or Enroll", () => {
