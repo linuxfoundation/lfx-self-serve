@@ -122,6 +122,8 @@ In the Reddit campaign table on **Monitor**, a campaign with ads Reddit's review
 
 A campaign with nothing rejected or in review has no badge, and neither does one whose ad review LFX did not read.
 
+For the LF marketing team, **Monitor**'s Meta panel also shows the spending limit of the Meta ad account LFX creates the foundation's campaigns on: what is spent, the limit and what is left, or that the account has no limit. The figures cover every campaign on that account, whichever foundation it belongs to and whichever account you pick above. When a tenth of the limit or less is left, the line turns amber; when nothing is left, it turns red, because at the limit Meta stops every campaign on the account. The limit can only be changed in Meta Ads Manager. If you are not on that team, the line doesn't appear.
+
 In the Meta campaign table on **Monitor**, an active campaign whose ads Meta's review disapproved, still holds, or reports with delivery issues has a badge under its name:
 
 - **Ads disapproved** (red): Meta's review disapproved some of the campaign's ads. The line says how many, how many more are still in review, and the reasons Meta gives. Fix the ads in Meta Ads Manager, or request another review.
