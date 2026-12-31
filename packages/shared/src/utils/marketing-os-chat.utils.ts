@@ -77,7 +77,7 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
     case events.messagesSnapshot:
       return { ...state, entries: marketingOsTranscript(event.messages ?? []), settled: !state.running };
     case events.runStarted:
-      return { ...state, runId: event.runId ?? null, running: true, settled: false, notice: null, error: null };
+      return { ...state, runId: event.runId ?? null, running: true, settled: false, cancelled: false, notice: null, error: null };
     case events.textStart:
       return event.messageId ? startMessage(state, event.messageId, event.role === 'user' ? 'user' : 'assistant') : state;
     case events.textContent:
@@ -98,6 +98,7 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
     case events.runFinished:
       return {
         ...settle(state),
+        cancelled: event.outcome?.type === 'cancelled',
         notice: event.outcome?.type === 'cancelled' ? 'Reply stopped.' : (event.result?.notice?.message ?? null),
       };
     case events.runError:

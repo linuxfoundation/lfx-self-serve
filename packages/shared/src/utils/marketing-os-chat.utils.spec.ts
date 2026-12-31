@@ -77,6 +77,9 @@ describe('reduceMarketingOsEvent', () => {
     const cancelled = play([{ type: 'RUN_FINISHED', outcome: { type: 'cancelled' } }], running);
     expect(cancelled.entries[0]).toMatchObject({ call: { status: 'stopped' } });
     expect(cancelled.notice).toBe('Reply stopped.');
+    expect(cancelled.cancelled).toBe(true);
+    const next = play([{ type: 'RUN_STARTED' }, { type: 'RUN_FINISHED', result: { notice: { message: 'Source unavailable.' } } }], cancelled);
+    expect(next).toMatchObject({ cancelled: false, settled: true, notice: 'Source unavailable.' });
   });
 
   it('draws a card only for a custom event that carries one', () => {

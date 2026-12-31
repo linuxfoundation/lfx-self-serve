@@ -300,7 +300,7 @@
   <lfx-ui-drawer heading="Library" data-testid="marketing-os-library-drawer">
     <lfx-marketing-os-chat-library
       [turns]="turns()"
-      [busy]="status() !== 'idle' || !!transcript().error || !!transcript().notice"
+      [busy]="status() !== 'idle' || !!transcript().error || !!transcript().cancelled"
       [canReuse]="!draft() && status() === 'idle' && !preparingBuild()"
       (reuse)="reuseReply($event)">
       <lfx-ui-empty-state

@@ -110,6 +110,7 @@ describe('MarketingOsChatLibraryComponent', () => {
     fixture.componentRef.setInput('turns', [
       { id: 'a', question: 'Make a plan', items: [{ kind: 'message', id: 'a', role: 'assistant', text, streaming: false }], steps: [] },
     ]);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:reply');
     const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await fixture.whenStable();
@@ -120,5 +121,8 @@ describe('MarketingOsChatLibraryComponent', () => {
     await click('download');
     expect((download.mock.instances[0] as HTMLAnchorElement).download).toBe('agent-reply-1.txt');
     expect(create.mock.calls[0][0]).toMatchObject({ type: 'text/plain;charset=utf-8', size: text.length });
+    expect(revoke).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:reply');
   });
 });

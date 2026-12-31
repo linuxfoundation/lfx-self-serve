@@ -15,7 +15,7 @@ import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular'
 import { NEVER } from 'rxjs';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import type {} from '../../../../types/window';
+import type {} from '../../src/types/window';
 
 type Scene = 'welcome' | 'brand' | 'working' | 'interrupted' | 'answer' | 'card' | 'waiting';
 

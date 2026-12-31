@@ -5,7 +5,7 @@
 
 Run `yarn storybook` from the repository root and open **Marketing OS**. Use the individual story canvas to run interactions. To build the static catalog, run `yarn build-storybook`.
 
-These examples import the native Angular pages directly. Only the story files live here to use the existing Storybook discovery and typed lint rules. Keep feature code in the Marketing OS module. Production components must never import a story.
+These examples import the native Angular pages directly. The Storybook project registers these feature examples separately from the shared UI kit. Keep feature code in the Marketing OS module. Production components must never import a story.
 
 ## What to exercise
 

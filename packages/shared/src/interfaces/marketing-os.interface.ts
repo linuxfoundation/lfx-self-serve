@@ -240,6 +240,8 @@ export interface MarketingOsTranscriptState {
   running: boolean;
   /** True once the stream said how it ended, or returned a conversation with no answer in progress. */
   settled: boolean;
+  /** The last run was stopped, independently of any informational notice. */
+  cancelled?: boolean;
   notice: string | null;
   error: { code: string; message: string } | null;
 }

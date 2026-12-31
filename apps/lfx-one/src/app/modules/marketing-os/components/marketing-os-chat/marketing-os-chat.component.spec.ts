@@ -455,6 +455,16 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-library-reuse')?.querySelector('button')?.disabled).toBe(true);
   });
 
+  it('keeps finished replies with informational notices and excludes a cancelled reply', async () => {
+    await conversation();
+    transcript.update((state) => ({ ...state, settled: true, notice: 'Source unavailable.' }));
+    await click(find('marketing-os-library-button'));
+    expect(find('marketing-os-library-item')?.textContent).toContain('Here it is');
+    transcript.update((state) => ({ ...state, cancelled: true, notice: 'Reply stopped.' }));
+    await fixture.whenStable();
+    expect(find('marketing-os-library-item')).toBeNull();
+  });
+
   describe('an open drawer', () => {
     /** Keeps the slide-out pending for as long as the test needs. The styles that slide it out are the drawer's own. */
     const holdOpen = () => {

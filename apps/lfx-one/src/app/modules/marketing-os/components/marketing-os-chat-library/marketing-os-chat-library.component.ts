@@ -3,11 +3,14 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, DOCUMENT, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, DOCUMENT, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MARKETING_OS_MAX_MESSAGE_LENGTH } from '@lfx-one/shared/constants';
 import { MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import { marketingOsReplyRecord, marketingOsReplyText, stripMarkdown } from '@lfx-one/shared/utils';
+
+import { finalize, timer } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 
@@ -19,6 +22,7 @@ import { UiButtonComponent } from '../../../../shared/uikit/button/button.compon
   host: { class: 'flex min-w-0 flex-col gap-[20px]' },
 })
 export class MarketingOsChatLibraryComponent {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly clipboard = inject(Clipboard);
   private readonly document = inject(DOCUMENT);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -58,7 +62,12 @@ export class MarketingOsChatLibraryComponent {
     try {
       const link = this.document.createElement('a');
       const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      timer(30000)
+        .pipe(
+          takeUntilDestroyed(this.destroyRef),
+          finalize(() => URL.revokeObjectURL(url))
+        )
+        .subscribe();
       link.href = url;
       link.download = `agent-reply-${number}.txt`;
       link.click();
