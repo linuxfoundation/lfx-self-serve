@@ -52,12 +52,17 @@ vi.mock('./project.service', () => ({
     public getProjectById = getProjectById;
   },
 }));
-vi.mock('./project-cla.service', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./project-cla.service')>()),
-  ProjectClaService: class {
-    public listClaGroupSummaries = listClaGroupSummaries;
-  },
-}));
+vi.mock('./project-cla.service', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./project-cla.service')>();
+  return {
+    ...original,
+    ProjectClaService: class {
+      public listClaGroupSummaries = listClaGroupSummaries;
+      /** The real read, so these tests answer `foundation-mapping` by its address and cover its failures end to end. */
+      public listClaGroupsFiledUnder = original.ProjectClaService.prototype.listClaGroupsFiledUnder;
+    },
+  };
+});
 vi.mock('./project-cla-access.service', () => ({
   ProjectClaAccessService: class {
     public canCreateClaGroups = canCreateClaGroups;
