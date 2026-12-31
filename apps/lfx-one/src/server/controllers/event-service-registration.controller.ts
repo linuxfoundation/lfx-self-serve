@@ -293,8 +293,8 @@ export class EventServiceRegistrationController {
   }
 
   /**
-   * The page slug, lowercased, or a value the event service serves as written, whose case is kept: an LFX event ID (#7822) or another key the
-   * public event page accepts (#8001).
+   * The page slug, lowercased. Case is kept for a value the event service serves as written, an LFX event ID (#7822) or another key the public
+   * event page accepts (#8001), and for one that could not be checked as an ID.
    */
   private async slug(req: Request, operation: string): Promise<string> {
     if (!req.oidc?.user?.['sub'] && !req.bearerToken) {

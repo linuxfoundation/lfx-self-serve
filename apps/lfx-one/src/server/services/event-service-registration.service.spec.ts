@@ -149,6 +149,11 @@ describe('EventServiceRegistrationService', () => {
     ).toBeUndefined();
   });
 
+  it('eventSiteUrl never searches the warehouse with a key that is not a page slug', async () => {
+    const { service } = make({}, undefined, { registrationUrl: 'https://cvent.example/r', eventUrl: null } as never);
+    await expect(service.eventSiteUrl(req, 'Scz_Bp3')).resolves.toBeUndefined();
+  });
+
   it('eventSiteUrl is the registration page, else the event page, else undefined (also when the read fails)', async () => {
     expect(
       await make({}, undefined, { registrationUrl: 'https://cvent.example/r', eventUrl: 'https://e.example' } as never).service.eventSiteUrl(req, 's')
