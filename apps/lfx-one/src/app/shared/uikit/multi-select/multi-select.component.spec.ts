@@ -220,6 +220,36 @@ describe('UiMultiSelectComponent', () => {
       expect(document.activeElement).toBe(box(3));
     });
 
+    it('opening the list skips a checked row that cannot be picked', async () => {
+      await set('values', ['edge']);
+      await open();
+
+      expect(box(0).checked).toBe(true);
+      expect(document.activeElement).toBe(box(1));
+    });
+
+    it('shows the reason while the pointer is anywhere on the row, without the native title', async () => {
+      const pointer = (target: Element, type: string, relatedTarget: Element | null = null): void => {
+        target.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', relatedTarget }));
+      };
+      const tooltipText = (): string | null | undefined => document.querySelector('[data-testid="ui-tooltip"]')?.textContent?.trim();
+      await open();
+      const text = rows()[3].querySelector('[data-testid="ui-option-content"]') as HTMLElement;
+
+      expect(text.getAttribute('title')).toBeNull();
+      expect(rows()[1].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBe('Production');
+
+      pointer(rows()[3], 'pointerenter');
+      await vi.waitFor(() => expect(tooltipText()).toBe('Coming soon'));
+
+      pointer(box(3), 'pointerleave', text);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(tooltipText()).toBe('Coming soon');
+
+      pointer(rows()[3], 'pointerleave', document.body);
+      await vi.waitFor(() => expect(tooltipText()).toBeUndefined());
+    });
+
     it('describes the row only while it is disabled', async () => {
       await set('options', [{ ...COMING_SOON[3], disabled: false }]);
       await open();

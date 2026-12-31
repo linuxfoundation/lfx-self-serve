@@ -161,6 +161,17 @@ describe('UiCheckboxComponent', () => {
       expect(inputOf().getAttribute('aria-describedby')).toBeNull();
     });
 
+    it('keeps focus on the same box when the reason stops applying', async () => {
+      const focused = inputOf();
+      focused.focus();
+      fixture.componentRef.setInput('disabled', false);
+      await fixture.whenStable();
+
+      expect(inputOf()).toBe(focused);
+      expect(document.activeElement).toBe(focused);
+      expect(focused.getAttribute('aria-disabled')).toBeNull();
+    });
+
     it('ignores the reason while the checkbox is enabled', async () => {
       fixture.componentRef.setInput('disabled', false);
       await fixture.whenStable();

@@ -417,7 +417,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   private focusFirst(): void {
     const boxes = this.controls(this.boxSelector());
     const pickable = boxes.filter((box) => box.getAttribute('aria-disabled') !== 'true');
-    (boxes.find((box) => (box as HTMLInputElement).checked) ?? pickable[0] ?? boxes[0] ?? this.panel())?.focus();
+    (pickable.find((box) => (box as HTMLInputElement).checked) ?? pickable[0] ?? boxes[0] ?? this.panel())?.focus();
   }
 
   /**

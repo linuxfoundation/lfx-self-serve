@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
-import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, Signal } from '@angular/core';
 import { UiOption, UiOptionLabelParts } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
@@ -16,7 +16,7 @@ import { UiOptionHost } from './option-host';
  * name comes from it.
  *
  * A `disabled` option cannot be picked. In an `lfx-ui-multi-select`, `disabledReason` keeps the disabled row's checkbox in the arrow-key order,
- * announced as unavailable, and shows the reason in a tooltip on hover and keyboard focus, such as "Coming soon". The single-value lists move a
+ * announced as unavailable, and shows the reason in a tooltip on hover anywhere on the row and on keyboard focus, such as "Coming soon". The single-value lists move a
  * highlight past disabled rows rather than focus, so they do not show it.
  */
 @Component({
@@ -38,6 +38,7 @@ import { UiOptionHost } from './option-host';
 })
 export class UiOptionComponent {
   protected readonly host = inject(UiOptionHost);
+  protected readonly element: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Stable identifier written to the form control. Unique within the list. */
   public readonly value = input.required<string>();
@@ -58,6 +59,7 @@ export class UiOptionComponent {
   protected readonly isActive: Signal<boolean> = computed(() => this.host.isActive(this.item));
   protected readonly isVisible: Signal<boolean> = computed(() => this.host.isVisible?.(this.item) ?? true);
   protected readonly isLocked: Signal<boolean> = computed(() => this.host.isLocked?.(this.item) ?? false);
+  protected readonly isExplained: Signal<boolean> = computed(() => this.host.multiple && this.disabled() && this.disabledReason().trim() !== '');
   /** The plain label split around the part the list emphasises (the typed text of a combobox). */
   protected readonly labelParts: Signal<UiOptionLabelParts> = this.initLabelParts();
   protected readonly hostClasses: Signal<string> = this.initHostClasses();

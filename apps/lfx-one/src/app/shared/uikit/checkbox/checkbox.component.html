@@ -3,32 +3,21 @@
 
 <label [class]="labelClasses()" data-testid="ui-checkbox-label">
   <span class="relative inline-flex shrink-0">
-    @if (isExplained()) {
-      <input
-        type="checkbox"
-        [class]="boxClasses()"
-        [checked]="checked()"
-        [indeterminate]="indeterminate()"
-        aria-disabled="true"
-        [lfxUiTooltip]="disabledReason()"
-        [attr.name]="name() || null"
-        [attr.aria-label]="label() ? null : ariaLabel() || null"
-        (click)="onClick($event)"
-        (blur)="onBlur()"
-        data-testid="ui-checkbox-input" />
-    } @else {
-      <input
-        type="checkbox"
-        [class]="boxClasses()"
-        [checked]="checked()"
-        [indeterminate]="indeterminate()"
-        [disabled]="isDisabled()"
-        [attr.name]="name() || null"
-        [attr.aria-label]="label() ? null : ariaLabel() || null"
-        (change)="onChange($event)"
-        (blur)="onBlur()"
-        data-testid="ui-checkbox-input" />
-    }
+    <input
+      type="checkbox"
+      [class]="boxClasses()"
+      [checked]="checked()"
+      [indeterminate]="indeterminate()"
+      [disabled]="isDisabled() && !isExplained()"
+      [attr.aria-disabled]="isExplained() ? 'true' : null"
+      [lfxUiTooltip]="isExplained() ? disabledReason() : ''"
+      [lfxUiTooltipHoverArea]="isExplained() ? reasonHoverArea() : null"
+      [attr.name]="name() || null"
+      [attr.aria-label]="label() ? null : ariaLabel() || null"
+      (click)="onClick($event)"
+      (change)="onChange($event)"
+      (blur)="onBlur()"
+      data-testid="ui-checkbox-input" />
     @if (indeterminate()) {
       <!-- 9px dash, 2px thick, centred in the 16px box. -->
       <span
