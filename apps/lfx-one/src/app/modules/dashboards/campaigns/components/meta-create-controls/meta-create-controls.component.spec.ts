@@ -34,6 +34,7 @@ describe('MetaCreateControlsComponent', () => {
     campaignBudget: boolean;
     advantagePlus: boolean;
     specialAdCategories: boolean;
+    valueBidding: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -59,6 +60,7 @@ describe('MetaCreateControlsComponent', () => {
       campaignBudget: true,
       advantagePlus: true,
       specialAdCategories: true,
+      valueBidding: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -70,6 +72,9 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-campaign-budget-toggle', 'checkedChange', true);
     emit('meta-create-controls-advantage-plus-toggle', 'checkedChange', true);
     emit('meta-create-controls-special-ad-categories-select', 'valuesChange', ['HOUSING']);
+    emit('meta-create-controls-value-bidding-toggle', 'checkedChange', true);
+    fixture.detectChanges();
+    emit('meta-create-controls-min-roas', 'valueChange', '2');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -79,6 +84,8 @@ describe('MetaCreateControlsComponent', () => {
       campaignBudget: true,
       advantagePlus: true,
       specialAdCategories: ['HOUSING'],
+      valueBidding: true,
+      minRoas: '2',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -93,6 +100,7 @@ describe('MetaCreateControlsComponent', () => {
       campaignBudget: false,
       advantagePlus: false,
       specialAdCategories: false,
+      valueBidding: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -103,5 +111,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-campaign-budget')).toBeNull();
     expect(query('meta-create-controls-advantage-plus')).toBeNull();
     expect(query('meta-create-controls-special-ad-categories')).toBeNull();
+    expect(query('meta-create-controls-value-bidding')).toBeNull();
   });
 });

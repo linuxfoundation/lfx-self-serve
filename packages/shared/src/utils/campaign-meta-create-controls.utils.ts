@@ -12,6 +12,9 @@ import {
   META_CREATE_CONTROL_PENDING_MESSAGES,
   META_CREATE_CONTROL_UNSAVED_MESSAGES,
   META_MAX_EXCLUDED_PUBLISHER_LISTS,
+  META_MIN_ROAS_HIGHEST,
+  META_MIN_ROAS_LOWEST,
+  META_MIN_ROAS_STEPS_PER_UNIT,
   META_NUMERIC_ID_PATTERN,
   META_PUBLISHER_BLOCK_LISTS_REASONS,
   META_SPEND_CAP_MAX_MINOR_UNITS,
@@ -35,12 +38,13 @@ import type {
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
   MetaPublisherBlockListsResult,
+  MetaValueBidding,
 } from '../interfaces/campaign.interface';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -68,6 +72,9 @@ const CHECK_MESSAGES: Readonly<Record<MetaCreateControlsCheck, Readonly<Record<M
   unsaved: META_CREATE_CONTROL_UNSAVED_MESSAGES,
   failed: META_CREATE_CONTROL_FAILED_MESSAGES,
 };
+
+/** A typed minimum ROAS: digits, then any decimals; the rule below names one too fine. */
+const MIN_ROAS_TEXT_PATTERN = /^\d+(\.\d+)?$/;
 
 /** A typed spend cap: digits, then at most two decimals. */
 const SPEND_CAP_TEXT_PATTERN = /^\d+(\.\d{1,2})?$/;
@@ -99,6 +106,7 @@ export function metaCreateCapabilities(
     | 'metaCampaignBudgetEnabled'
     | 'metaAdvantagePlusEnabled'
     | 'metaSpecialAdCategoriesEnabled'
+    | 'metaValueBiddingEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -110,6 +118,7 @@ export function metaCreateCapabilities(
     campaignBudget: result?.metaCampaignBudgetEnabled ?? null,
     advantagePlus: result?.metaAdvantagePlusEnabled ?? null,
     specialAdCategories: result?.metaSpecialAdCategoriesEnabled ?? null,
+    valueBidding: result?.metaValueBiddingEnabled ?? null,
   };
 }
 
@@ -124,6 +133,8 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     campaignBudget: false,
     advantagePlus: false,
     specialAdCategories: [],
+    valueBidding: false,
+    minRoas: '',
   };
 }
 
@@ -227,7 +238,33 @@ function specialAdCategoriesRefusal(value: unknown, targeting: Record<string, un
 }
 
 /**
- * Why `raw`'s spend cap, brand safety, special ad categories or switches cannot be sent, or `null`. Typed runtime checks, since the
+ * Why value bidding cannot be sent beside the rest of `meta`, or `null`, as campaign-service has it: only conversions aims for
+ * value, it counts the Purchase event (its default when none is sent), and a manual bid is a bid per link click.
+ */
+function valueBiddingRefusal(value: unknown, meta: Record<string, unknown>): MetaConfigRefusal | null {
+  const field = 'metaConfig.valueBidding';
+  const block = plainRecord(value);
+  if (!block) return { field, message: 'Purchase value bidding must be an object.' };
+  if (Object.keys(block).some((key) => key !== 'minRoas')) return { field, message: 'Send only minRoas, spelled exactly.' };
+  const text = (key: string): string => (typeof meta[key] === 'string' ? (meta[key] as string).trim().toUpperCase() : '');
+  let need: string | null = null;
+  if (text('objective') !== 'CONVERSIONS') need = 'the Conversions objective';
+  else if (text('conversionEvent') !== '' && text('conversionEvent') !== 'PURCHASE') need = 'the Purchase conversion event';
+  else if (plainRecord(meta['bidding'])?.['strategy'] === 'manual') need = 'automatic bidding';
+  if (need !== null) return { field, message: `Aiming for purchase value needs ${need}. Change that, or turn off the purchase value switch.` };
+  const roas = block['minRoas'];
+  if (roas === undefined || roas === null) return null;
+  if (typeof roas !== 'number' || !(roas >= META_MIN_ROAS_LOWEST && roas <= META_MIN_ROAS_HIGHEST)) {
+    return { field: `${field}.minRoas`, message: `The minimum ROAS must be a number from ${META_MIN_ROAS_LOWEST} to ${META_MIN_ROAS_HIGHEST}.` };
+  }
+  if (Math.round(roas * META_MIN_ROAS_STEPS_PER_UNIT) / META_MIN_ROAS_STEPS_PER_UNIT !== roas) {
+    return { field: `${field}.minRoas`, message: 'The minimum ROAS takes at most four decimals.' };
+  }
+  return null;
+}
+
+/**
+ * Why `raw`'s spend cap, brand safety, special ad categories, value bidding or switches cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
  * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
  * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with and what Advantage+ needs.
@@ -251,6 +288,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   }
   if (meta['specialAdCategories'] !== undefined && meta['specialAdCategories'] !== null) {
     const refusal = specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(meta['targeting']));
+    if (refusal !== null) return refusal;
+  }
+  if (meta['valueBidding'] !== undefined && meta['valueBidding'] !== null) {
+    const refusal = valueBiddingRefusal(meta['valueBidding'], meta);
     if (refusal !== null) return refusal;
   }
   for (const { key, refusal } of SWITCHES) {
@@ -301,14 +342,29 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   }
   const categories = Array.isArray(meta['specialAdCategories']) ? (meta['specialAdCategories'] as string[]).map((c) => c.trim().toUpperCase()) : [];
   if (categories.length > 0) out.specialAdCategories = [...new Set(categories)];
+  const valueBidding = plainRecord(meta['valueBidding']);
+  if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
+}
+
+/** The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a minimum ROAS. */
+export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
+  const { valueBidding, ...rest } = controls;
+  return valueBidding === undefined ? rest : { ...rest, optimizationGoal: 'VALUE', ...valueBidding };
 }
 
 /** Whether `raw` names Publisher Block Lists of the shared ad account, which only `global_marketing_ops` may send (#848). */
 export function metaCreateControlsNameBlockLists(raw: unknown): boolean {
   const ids = plainRecord(plainRecord(raw)?.['brandSafety'])?.['excludedPublisherListIds'];
   return Array.isArray(ids) && ids.length > 0;
+}
+
+/** Value bidding with the minimum ROAS as typed: none when blank, and `NaN`, which the rule refuses, when not plain decimal text. */
+function draftValueBidding(typed: string): MetaValueBidding {
+  const text = typed.trim();
+  if (text === '') return {};
+  return { minRoas: MIN_ROAS_TEXT_PATTERN.test(text) ? Number(text) : Number.NaN };
 }
 
 /** The #7418 controls a draft asks for, before any flag: what the tab would send if every control were on. */
@@ -328,6 +384,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
     };
   }
   if (draft.specialAdCategories.length > 0) out.specialAdCategories = [...draft.specialAdCategories];
+  if (draft.valueBidding) out.valueBidding = draftValueBidding(draft.minRoas);
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -339,6 +396,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.spendCap !== undefined && enabled.spendCap === true) out.spendCap = requested.spendCap;
   if (requested.brandSafety !== undefined && enabled.brandSafety === true) out.brandSafety = requested.brandSafety;
   if (requested.specialAdCategories !== undefined && enabled.specialAdCategories === true) out.specialAdCategories = requested.specialAdCategories;
+  if (requested.valueBidding !== undefined && enabled.valueBidding === true) out.valueBidding = requested.valueBidding;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -352,7 +410,7 @@ export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, ena
 }
 
 /**
- * Why the draft's spend cap, brand safety, special ad categories or switches hold Create, or `null`: one the page is still checking, one this
+ * Why the draft's spend cap, brand safety, special ad categories, value bidding or switches hold Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  * `rest` is what else the same create carries that those rules read.
  */
@@ -375,6 +433,7 @@ export function metaCreateControlsDraftRefusal(
     campaignBudget: enabled.campaignBudget === true,
     advantagePlus: enabled.advantagePlus === true,
     specialAdCategories: enabled.specialAdCategories === true,
+    valueBidding: enabled.valueBidding === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -390,6 +449,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     campaignBudget: enabled.campaignBudget === true || requested.campaignBudget === true,
     advantagePlus: enabled.advantagePlus === true || requested.advantagePlus === true,
     specialAdCategories: enabled.specialAdCategories === true || requested.specialAdCategories !== undefined,
+    valueBidding: enabled.valueBidding === true || requested.valueBidding !== undefined,
   };
 }
 

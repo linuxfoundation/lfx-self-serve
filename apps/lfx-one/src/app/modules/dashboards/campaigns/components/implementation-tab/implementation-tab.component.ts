@@ -2795,6 +2795,8 @@ export class ImplementationTabComponent implements OnInit {
       objective: this.metaObjective(),
       ...this.metaDeliveryRequested(),
       ...this.metaTargetingField(),
+      conversionEvent: this.metaAdOptionsField().conversionEvent,
+      ...this.biddingField('meta-ads'),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
     })
   );
@@ -11044,7 +11046,7 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The spend cap, brand safety, special ad categories and switches this deployment sends (#7418, #7972–#7975); any other holds Create.
+              // The Meta create controls (`MetaCreateControlKey`) this deployment sends; any other holds Create.
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),

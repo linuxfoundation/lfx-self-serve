@@ -1273,6 +1273,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaSpecialAdCategories = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES',
 
   /**
+   * Meta purchase value bidding on the Implement tab (#7976), `metaConfig.valueBidding`, sent as `optimizationGoal` `VALUE` and
+   * `minRoas`. A capability flag like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED
+   * (lfx-v2-campaign-service#1187) with its `META_VALUE_BIDDING_ENABLED` on, and a Meta ad account with access to value
+   * optimization, which nothing here checks. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaValueBidding = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

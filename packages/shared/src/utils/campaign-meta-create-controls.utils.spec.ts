@@ -32,6 +32,7 @@ import {
   metaCreateControlsNameBlockLists,
   metaCreateControlsRefusal,
   metaCreateControlsShown,
+  metaCreateControlsToSend,
   metaPublisherBlockListPickerReason,
   metaPublisherBlockListPickerView,
   metaPublisherBlockListsFromPayload,
@@ -45,6 +46,7 @@ const ON = {
   campaignBudget: true,
   advantagePlus: true,
   specialAdCategories: true,
+  valueBidding: true,
 };
 const OFF = {
   spendCap: false,
@@ -54,6 +56,7 @@ const OFF = {
   campaignBudget: false,
   advantagePlus: false,
   specialAdCategories: false,
+  valueBidding: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -63,6 +66,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   campaignBudget: true,
   advantagePlus: true,
   specialAdCategories: true,
+  valueBidding: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -72,6 +76,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   campaignBudget: null,
   advantagePlus: null,
   specialAdCategories: null,
+  valueBidding: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -264,6 +269,52 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('value bidding (#7976)', () => {
+    const NEEDS = (need: string): string => `Aiming for purchase value needs ${need}. Change that, or turn off the purchase value switch.`;
+
+    it.each<[string, Record<string, unknown>, string | null]>([
+      ['no minimum', { valueBidding: {} }, null],
+      ['a minimum with four decimals', { valueBidding: { minRoas: 1.2345 }, conversionEvent: ' purchase ', bidding: { strategy: 'automatic' } }, null],
+      ['the lowest and no event', { valueBidding: { minRoas: 0.01 }, conversionEvent: '' }, null],
+      ['the highest', { valueBidding: { minRoas: 1000 } }, null],
+      ['another objective', { objective: 'traffic' }, NEEDS('the Conversions objective')],
+      ['another event', { conversionEvent: 'COMPLETE_REGISTRATION' }, NEEDS('the Purchase conversion event')],
+      ['manual bidding', { bidding: { strategy: 'manual', bidAmount: 2 } }, NEEDS('automatic bidding')],
+      ['a minimum of 0', { valueBidding: { minRoas: 0 } }, 'The minimum ROAS must be a number from 0.01 to 1000.'],
+      ['a minimum above 1000', { valueBidding: { minRoas: 1000.5 } }, 'The minimum ROAS must be a number from 0.01 to 1000.'],
+      ['a minimum as text', { valueBidding: { minRoas: '2' } }, 'The minimum ROAS must be a number from 0.01 to 1000.'],
+      ['a fifth decimal', { valueBidding: { minRoas: 1.23456 } }, 'The minimum ROAS takes at most four decimals.'],
+      ['another key', { valueBidding: { MinRoas: 2 } }, 'Send only minRoas, spelled exactly.'],
+      ['a value that is not an object', { valueBidding: true }, 'Purchase value bidding must be an object.'],
+    ])('%s', (_name, changes, message) => {
+      expect(metaCreateControlsRefusal({ objective: 'conversions', valueBidding: { minRoas: 2 }, ...changes }, ON)?.message ?? null).toBe(message);
+    });
+
+    it('is refused while its flag is off', () => {
+      const refusal = metaCreateControlsRefusal({ objective: 'conversions', valueBidding: {} }, { ...ON, valueBidding: false });
+      expect(refusal?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.valueBidding);
+    });
+
+    it('goes from the draft to what campaign-service takes', () => {
+      const draft = { ...emptyMetaCreateControlsDraft(), valueBidding: true, minRoas: ' 2.5 ' };
+      const sent = metaCreateControlsForCreate(draft, ALL_YES);
+      expect(sent).toEqual({ valueBidding: { minRoas: 2.5 } });
+      expect(metaCreateControlsToSend(compactMetaCreateControls({ ...sent, spendCap: 500 }))).toEqual({
+        spendCap: 500,
+        optimizationGoal: 'VALUE',
+        minRoas: 2.5,
+      });
+      expect(metaCreateControlsToSend(compactMetaCreateControls({ valueBidding: { minRoas: null } }))).toEqual({ optimizationGoal: 'VALUE' });
+      expect(metaCreateControlsForCreate({ ...draft, valueBidding: false }, ALL_YES)).toEqual({});
+      expect(metaCreateControlsForCreate(draft, { ...ALL_YES, valueBidding: null })).toEqual({});
+    });
+
+    it('holds Create for a minimum that is not plain decimal text', () => {
+      const draft = { ...emptyMetaCreateControlsDraft(), valueBidding: true, minRoas: '1e2' };
+      expect(metaCreateControlsDraftRefusal(draft, ALL_YES, 'pending', { objective: 'conversions' })).toContain('must be a number');
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -323,6 +374,7 @@ describe('the Implement tab draft', () => {
         campaignBudget: null,
         advantagePlus: null,
         specialAdCategories: null,
+        valueBidding: null,
       },
       { spendCap: 500 },
     ],
@@ -393,6 +445,7 @@ describe('the Implement tab draft', () => {
         campaignBudget: false,
         advantagePlus: false,
         specialAdCategories: false,
+        valueBidding: false,
       },
     ],
     [
@@ -407,6 +460,7 @@ describe('the Implement tab draft', () => {
         campaignBudget: true,
         advantagePlus: true,
         specialAdCategories: true,
+        valueBidding: true,
       },
     ],
     [
@@ -421,6 +475,7 @@ describe('the Implement tab draft', () => {
         campaignBudget: false,
         advantagePlus: false,
         specialAdCategories: false,
+        valueBidding: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -437,6 +492,7 @@ describe('the Implement tab draft', () => {
       campaignBudget: null,
       advantagePlus: null,
       specialAdCategories: null,
+      valueBidding: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -447,6 +503,7 @@ describe('the Implement tab draft', () => {
       campaignBudget: null,
       advantagePlus: null,
       specialAdCategories: null,
+      valueBidding: null,
     });
   });
 });

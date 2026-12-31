@@ -35,6 +35,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     campaignBudget: true,
     advantagePlus: true,
     specialAdCategories: true,
+    valueBidding: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -110,6 +111,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       campaignBudget: null,
       advantagePlus: null,
       specialAdCategories: null,
+      valueBidding: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -179,6 +181,17 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ specialAdCategories: ['EMPLOYMENT'] });
+  });
+
+  it('holds Create for purchase value beside another conversion event (#7976)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    c(f)['metaAdOptions'].set({ conversionEvent: 'COMPLETE_REGISTRATION' });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), valueBidding: true });
+    expect(c(f)['metaCreateControlsError']()).toContain('needs the Purchase conversion event');
+
+    c(f)['metaAdOptions'].set({ conversionEvent: 'PURCHASE' });
+    expect(c(f)['metaCreateControlsError']()).toBeNull();
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

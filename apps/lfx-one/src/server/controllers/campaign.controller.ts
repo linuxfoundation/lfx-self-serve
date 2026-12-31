@@ -160,6 +160,7 @@ import {
   compactMetaCreateControls,
   metaCreateControlsNameBlockLists,
   metaCreateControlsRefusal,
+  metaCreateControlsToSend,
   metaPublisherBlockListsFromPayload,
 } from '@lfx-one/shared/utils/campaign-meta-create-controls.utils';
 import {
@@ -631,6 +632,7 @@ import {
   canSetMetaLeadForm,
   canListMetaPixels,
   canSetMetaSpendCap,
+  canSetMetaValueBidding,
   canSetMetaSpecialAdCategories,
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
@@ -12594,6 +12596,7 @@ export class CampaignController {
     delete rest.campaignBudget;
     delete rest.advantagePlus;
     delete rest.specialAdCategories;
+    delete rest.valueBidding;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12603,7 +12606,7 @@ export class CampaignController {
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
-      ...createControls,
+      ...metaCreateControlsToSend(createControls),
       ...(rest.variants !== undefined ? { variants: metaVariantsToSend(rest.variants, canSetMetaVideo()) } : {}),
     };
   }
@@ -12688,11 +12691,11 @@ export class CampaignController {
 
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
-   * `campaignBudget` (#7973), `advantagePlus` (#7974) and `specialAdCategories` (#7975) a create sends:
+   * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975) and `valueBidding` (#7976) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
-   *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
    *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
@@ -12712,6 +12715,7 @@ export class CampaignController {
       campaignBudget: canSetMetaCampaignBudget(),
       advantagePlus: canSetMetaAdvantagePlus(),
       specialAdCategories: canSetMetaSpecialAdCategories(),
+      valueBidding: canSetMetaValueBidding(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
