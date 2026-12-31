@@ -16,6 +16,7 @@ import type {
   MetaConfigRefusal,
   MetaCreateControls,
   MetaCreateControlsCheck,
+  MetaCreateControlsContext,
   MetaCreateControlsDraft,
   MetaCreateControlsEnabled,
   MetaPublisherBlockListPickerState,
@@ -48,6 +49,7 @@ const ON = {
   specialAdCategories: true,
   valueBidding: true,
   customConversionId: true,
+  dynamicCreative: true,
 };
 const OFF = {
   spendCap: false,
@@ -59,6 +61,7 @@ const OFF = {
   specialAdCategories: false,
   valueBidding: false,
   customConversionId: false,
+  dynamicCreative: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -70,6 +73,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   specialAdCategories: true,
   valueBidding: true,
   customConversionId: true,
+  dynamicCreative: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -81,6 +85,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   specialAdCategories: null,
   valueBidding: null,
   customConversionId: null,
+  dynamicCreative: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -351,6 +356,27 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('dynamic creative (#7980)', () => {
+    const meta = { objective: 'conversions', dynamicCreative: true, variants: [{ primaryText: 'P', headline: 'H', imageUrl: 'https://cdn.example/a.png' }] };
+
+    it('is refused while its flag is off, when not a boolean, and by its own rules', () => {
+      expect(metaCreateControlsRefusal(meta, { ...ON, dynamicCreative: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.dynamicCreative);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, dynamicCreative: { images: [] } }, ON)?.message).toBe('Dynamic creative must be on or off.');
+      expect(metaCreateControlsRefusal({ ...meta, variants: [] }, ON)?.field).toBe('metaConfig.dynamicCreative');
+      expect(metaConfigKeyVariant({ DynamicCreative: true })).toBe('metaConfig.dynamicCreative');
+    });
+
+    it('holds Create by what the rest of the create carries, and is never itself a campaign-service field', () => {
+      const held = draft({ dynamicCreative: true });
+      const { dynamicCreative: _on, ...rest } = meta;
+      expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', rest as MetaCreateControlsContext)).toBeNull();
+      expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', { objective: 'traffic' })).toContain('Dynamic creative needs the Conversions objective');
+      expect(metaCreateControlsForCreate(held, ALL_YES)).toEqual({ dynamicCreative: true });
+      expect(metaCreateControlsToSend({ dynamicCreative: true, spendCap: 500 })).toEqual({ spendCap: 500 });
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -412,6 +438,7 @@ describe('the Implement tab draft', () => {
         specialAdCategories: null,
         valueBidding: null,
         customConversionId: null,
+        dynamicCreative: null,
       },
       { spendCap: 500 },
     ],
@@ -484,6 +511,7 @@ describe('the Implement tab draft', () => {
         specialAdCategories: false,
         valueBidding: false,
         customConversionId: false,
+        dynamicCreative: false,
       },
     ],
     [
@@ -500,6 +528,7 @@ describe('the Implement tab draft', () => {
         specialAdCategories: true,
         valueBidding: true,
         customConversionId: true,
+        dynamicCreative: true,
       },
     ],
     [
@@ -516,6 +545,7 @@ describe('the Implement tab draft', () => {
         specialAdCategories: false,
         valueBidding: false,
         customConversionId: false,
+        dynamicCreative: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -534,6 +564,7 @@ describe('the Implement tab draft', () => {
       specialAdCategories: null,
       valueBidding: null,
       customConversionId: null,
+      dynamicCreative: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -546,6 +577,7 @@ describe('the Implement tab draft', () => {
       specialAdCategories: null,
       valueBidding: null,
       customConversionId: null,
+      dynamicCreative: null,
     });
   });
 });

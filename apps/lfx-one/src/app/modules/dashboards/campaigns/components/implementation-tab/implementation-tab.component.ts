@@ -2801,6 +2801,7 @@ export class ImplementationTabComponent implements OnInit {
       conversionEvent: this.metaAdOptionsField().conversionEvent,
       ...this.biddingField('meta-ads'),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
+      ...this.metaCreativesField(),
     })
   );
   /**

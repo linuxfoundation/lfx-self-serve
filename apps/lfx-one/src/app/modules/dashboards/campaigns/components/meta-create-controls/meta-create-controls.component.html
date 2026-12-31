@@ -154,6 +154,21 @@
     </div>
   }
 
+  @if (shown().dynamicCreative) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-dynamic-creative">
+      <lfx-ui-toggle
+        label="Let Meta mix the ad texts in one ad (dynamic creative)"
+        [checked]="controls().dynamicCreative"
+        (checkedChange)="onDynamicCreative($event)"
+        data-testid="meta-create-controls-dynamic-creative-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so each ad text is an ad of its own. On creates a single ad from the image and all the texts, and Meta picks the mix each person sees.
+        It needs an image, at most 5 different primary texts, headlines and descriptions each, and the Conversions objective, or Leads with a custom conversion.
+        It can't be used with a carousel, videos, a lead form, Advantage+ creative or the purchase value switch. No ads can be added to the campaign later.
+      </p>
+    </div>
+  }
+
   @if (shown().advantageCreative) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage">
       <lfx-ui-toggle

@@ -37,6 +37,7 @@ describe('MetaCreateControlsComponent', () => {
     specialAdCategories: boolean;
     valueBidding: boolean;
     customConversionId: boolean;
+    dynamicCreative: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -65,6 +66,7 @@ describe('MetaCreateControlsComponent', () => {
       specialAdCategories: true,
       valueBidding: true,
       customConversionId: true,
+      dynamicCreative: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -80,6 +82,7 @@ describe('MetaCreateControlsComponent', () => {
     fixture.detectChanges();
     emit('meta-create-controls-min-roas', 'valueChange', '2');
     emit('meta-create-controls-custom-conversion', 'customConversionIdChange', '11');
+    emit('meta-create-controls-dynamic-creative-toggle', 'checkedChange', true);
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -92,6 +95,7 @@ describe('MetaCreateControlsComponent', () => {
       valueBidding: true,
       minRoas: '2',
       customConversionId: '11',
+      dynamicCreative: true,
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -108,6 +112,7 @@ describe('MetaCreateControlsComponent', () => {
       specialAdCategories: false,
       valueBidding: false,
       customConversionId: false,
+      dynamicCreative: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -120,5 +125,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-special-ad-categories')).toBeNull();
     expect(query('meta-create-controls-value-bidding')).toBeNull();
     expect(query('meta-create-controls-custom-conversion')).toBeNull();
+    expect(query('meta-create-controls-dynamic-creative')).toBeNull();
   });
 });

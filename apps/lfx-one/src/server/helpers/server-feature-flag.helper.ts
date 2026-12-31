@@ -1290,6 +1290,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCustomConversion = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION',
 
   /**
+   * Offer Meta dynamic creative on the Implement tab (#7980): one ad that Meta mixes from the variants, sent as
+   * `metaConfig.dynamicCreative`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1154) with its `META_DYNAMIC_CREATIVE_ENABLED` on. Off (the default), the switch is hidden and the
+   * create route refuses the field.
+   */
+  CampaignServiceMetaDynamicCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_DYNAMIC_CREATIVE',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:
