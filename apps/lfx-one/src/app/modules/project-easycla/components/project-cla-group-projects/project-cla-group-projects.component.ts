@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_DETAIL_COPY, PROJECT_CLA_EDIT_COPY } from '@lfx-one/shared/constants';
 import type { ProjectClaGroupDetail, ProjectClaGroupProjectRow, ProjectClaGroupProjectsState } from '@lfx-one/shared/interfaces';
 import { ButtonComponent } from '@components/button/button.component';
+import { TableComponent } from '@components/table/table.component';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -20,7 +21,7 @@ import { projectClaEditErrorCopy } from '../../project-easycla.utils';
  */
 @Component({
   selector: 'lfx-project-cla-group-projects',
-  imports: [ButtonComponent, ConfirmDialogModule],
+  imports: [ButtonComponent, ConfirmDialogModule, TableComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-projects.component.html',
@@ -34,6 +35,8 @@ export class ProjectClaGroupProjectsComponent {
   public readonly group = input.required<ProjectClaGroupDetail>();
   public readonly canEnroll = input.required<boolean>();
   public readonly canUnenroll = input.required<boolean>();
+  /** Manage, next to a project's repository count: the page opens its Repositories tab. */
+  public readonly manageRepositories = output<void>();
 
   protected readonly copy = PROJECT_CLA_DETAIL_COPY;
   protected readonly editCopy = PROJECT_CLA_EDIT_COPY;
@@ -46,6 +49,7 @@ export class ProjectClaGroupProjectsComponent {
     const state = this.state();
     return state.kind === 'editable' ? state.rows : [];
   });
+  protected readonly trackRow = (_index: number, row: ProjectClaGroupProjectRow): string => row.projectUid;
 
   protected enroll(row: ProjectClaGroupProjectRow): void {
     this.run(row, true);

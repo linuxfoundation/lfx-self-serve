@@ -59,6 +59,8 @@ describe('ProjectClaGroupProjectsComponent (#6717)', () => {
     fixture.componentRef.setInput('group', inputs.group ?? GROUP);
     fixture.componentRef.setInput('canEnroll', inputs.canEnroll ?? true);
     fixture.componentRef.setInput('canUnenroll', inputs.canUnenroll ?? true);
+    const manage = vi.fn();
+    fixture.componentInstance.manageRepositories.subscribe(manage);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
@@ -67,7 +69,7 @@ describe('ProjectClaGroupProjectsComponent (#6717)', () => {
       button(testId).click();
       fixture.detectChanges();
     };
-    return { root, button, click, confirm };
+    return { root, button, click, confirm, manage };
   }
 
   beforeEach(() => {
@@ -127,6 +129,15 @@ describe('ProjectClaGroupProjectsComponent (#6717)', () => {
     expect(row?.textContent).toContain('Old Child');
     expect(row?.textContent).toContain(PROJECT_CLA_EDIT_COPY.locked);
     expect(row?.querySelector('button')).toBeNull();
+  });
+
+  it("offers Manage next to an enrolled project's repository count, and tells the page to open its Repositories tab", () => {
+    const { root, click, manage } = create();
+
+    expect(root.querySelector(`[data-testid="project-cla-group-projects-manage-${CHILD_C}"]`)).toBeNull();
+    click(`project-cla-group-projects-manage-${CHILD_A}`);
+
+    expect(manage).toHaveBeenCalledTimes(1);
   });
 
   it('names each action with its project for a screen reader', () => {

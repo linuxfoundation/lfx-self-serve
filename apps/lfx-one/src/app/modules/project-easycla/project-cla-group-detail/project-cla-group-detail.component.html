@@ -50,7 +50,7 @@
     @case ('ready') {
       @if (ready(); as view) {
         <header class="flex flex-col gap-3" data-testid="project-cla-group-detail-header">
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-start justify-between gap-3">
             <h1 class="font-display text-2xl font-light text-gray-900" data-testid="project-cla-group-detail-title">{{ view.group.claGroupName }}</h1>
             @if (view.permissions.claGroupUpdate) {
               <lfx-button
@@ -121,7 +121,8 @@
                 [projectUid]="activeProject.uid"
                 [group]="view.group"
                 [canEnroll]="view.permissions.enrollProjectsUpdate"
-                [canUnenroll]="view.permissions.unenrollProjectsUpdate" />
+                [canUnenroll]="view.permissions.unenrollProjectsUpdate"
+                (manageRepositories)="selectTab('repositories')" />
             }
           </div>
         } @else if (activeTab() === 'repositories') {

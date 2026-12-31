@@ -12,86 +12,91 @@
       </div>
     }
     @case ('editable') {
-      <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-        <table class="w-full text-left text-sm" data-testid="project-cla-group-projects-editable">
-          <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
-            <tr>
-              <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
-              <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
-              <th scope="col" class="px-4 py-2">{{ editCopy.selectColumn }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of rows(); track row.projectUid) {
-              <tr class="border-t border-gray-100" [attr.data-testid]="'project-cla-group-projects-row-' + row.projectUid">
-                <td class="px-4 py-2 text-gray-900">{{ row.name }}</td>
-                <td class="px-4 py-2 text-gray-700">{{ row.repositoriesCount ?? '—' }}</td>
-                <td class="px-4 py-2 text-gray-700">
-                  @switch (row.state) {
-                    @case ('enrolled') {
-                      @if (canUnenroll()) {
-                        <lfx-button
-                          [label]="editCopy.unenrollLabel"
-                          severity="secondary"
-                          [outlined]="true"
-                          size="small"
-                          [disabled]="writing()"
-                          [loading]="busy() === row.projectUid"
-                          [ariaLabel]="editCopy.unenrollLabel + ' ' + row.name"
-                          (onClick)="unenroll(row)"
-                          [attr.data-testid]="'project-cla-group-projects-unenroll-' + row.projectUid" />
-                      }
-                    }
-                    @case ('locked') {
-                      <span class="text-xs text-gray-500">{{ editCopy.locked }}</span>
-                    }
-                    @case ('free') {
-                      @if (canEnroll()) {
-                        <lfx-button
-                          [label]="editCopy.enrollLabel"
-                          size="small"
-                          [disabled]="writing()"
-                          [loading]="busy() === row.projectUid"
-                          [ariaLabel]="editCopy.enrollLabel + ' ' + row.name"
-                          (onClick)="enroll(row)"
-                          [attr.data-testid]="'project-cla-group-projects-enroll-' + row.projectUid" />
-                      }
-                    }
-                    @case ('taken') {
-                      <span class="text-xs text-gray-500">{{ row.claGroupName ? editCopy.takenBy + ' ' + row.claGroupName : editCopy.takenNoName }}</span>
-                    }
-                    @default {
-                      <span class="text-xs text-gray-500">{{ editCopy.unavailable }}</span>
-                    }
+      <lfx-table [value]="rows()" [rowTrackBy]="trackRow" [ariaLabel]="editCopy.projectsTableLabel" data-testid="project-cla-group-projects-editable">
+        <ng-template #header>
+          <tr>
+            <th scope="col">{{ copy.projectName }}</th>
+            <th scope="col">{{ copy.projectRepositories }}</th>
+            <th scope="col">{{ editCopy.selectColumn }}</th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-row>
+          <tr [attr.data-testid]="'project-cla-group-projects-row-' + row.projectUid">
+            <td class="text-sm text-gray-900">{{ row.name }}</td>
+            <td class="text-sm text-gray-700">
+              <div class="flex flex-wrap items-center gap-2">
+                <span>{{ row.repositoriesCount ?? '—' }}</span>
+                @if (row.state === 'enrolled') {
+                  <lfx-button
+                    [label]="editCopy.manageLabel"
+                    [link]="true"
+                    size="small"
+                    [ariaLabel]="editCopy.manageAriaLabel + ' ' + row.name"
+                    (onClick)="manageRepositories.emit()"
+                    [attr.data-testid]="'project-cla-group-projects-manage-' + row.projectUid" />
+                }
+              </div>
+            </td>
+            <td class="text-sm text-gray-700">
+              @switch (row.state) {
+                @case ('enrolled') {
+                  @if (canUnenroll()) {
+                    <lfx-button
+                      [label]="editCopy.unenrollLabel"
+                      severity="secondary"
+                      [outlined]="true"
+                      size="small"
+                      [disabled]="writing()"
+                      [loading]="busy() === row.projectUid"
+                      [ariaLabel]="editCopy.unenrollLabel + ' ' + row.name"
+                      (onClick)="unenroll(row)"
+                      [attr.data-testid]="'project-cla-group-projects-unenroll-' + row.projectUid" />
                   }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+                }
+                @case ('locked') {
+                  <span class="text-xs text-gray-500">{{ editCopy.locked }}</span>
+                }
+                @case ('free') {
+                  @if (canEnroll()) {
+                    <lfx-button
+                      [label]="editCopy.enrollLabel"
+                      size="small"
+                      [disabled]="writing()"
+                      [loading]="busy() === row.projectUid"
+                      [ariaLabel]="editCopy.enrollLabel + ' ' + row.name"
+                      (onClick)="enroll(row)"
+                      [attr.data-testid]="'project-cla-group-projects-enroll-' + row.projectUid" />
+                  }
+                }
+                @case ('taken') {
+                  <span class="text-xs text-gray-500">{{ row.claGroupName ? editCopy.takenBy + ' ' + row.claGroupName : editCopy.takenNoName }}</span>
+                }
+                @default {
+                  <span class="text-xs text-gray-500">{{ editCopy.unavailable }}</span>
+                }
+              }
+            </td>
+          </tr>
+        </ng-template>
+      </lfx-table>
       <p-confirmDialog />
     }
     @default {
       @if (group().projects.length > 0) {
-        <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table class="w-full text-left text-sm" data-testid="project-cla-group-detail-projects">
-            <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
-              <tr>
-                <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
-                <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (project of group().projects; track project.projectSfid) {
-                <tr class="border-t border-gray-100" data-testid="project-cla-group-detail-project">
-                  <td class="px-4 py-2 text-gray-900">{{ project.projectName }}</td>
-                  <td class="px-4 py-2 text-gray-700">{{ project.repositoriesCount }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <lfx-table [value]="group().projects" [ariaLabel]="editCopy.projectsTableLabel" data-testid="project-cla-group-detail-projects">
+          <ng-template #header>
+            <tr>
+              <th scope="col">{{ copy.projectName }}</th>
+              <th scope="col">{{ copy.projectRepositories }}</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-project>
+            <tr data-testid="project-cla-group-detail-project">
+              <td class="text-sm text-gray-900">{{ project.projectName }}</td>
+              <td class="text-sm text-gray-700">{{ project.repositoriesCount }}</td>
+            </tr>
+          </ng-template>
+        </lfx-table>
       } @else {
         <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-no-projects">{{ copy.noProjects }}</p>
       }
