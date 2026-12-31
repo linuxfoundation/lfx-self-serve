@@ -18,7 +18,6 @@ import { MailingListMemberDeliveryMode, MailingListMemberModStatus } from '@lfx-
 import { GroupsIOMailingList, MailingListMember, UpdateMailingListMemberRequest } from '@lfx-one/shared/interfaces';
 import { getPersonCompanyName } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
-import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -53,9 +52,6 @@ export class MailingListMembersComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly fullNamePipe = inject(FullNamePipe);
   private readonly refresh$ = new BehaviorSubject<void>(undefined);
-
-  /** Member writes are refused while impersonating (#7900). */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   // Input
   public mailingList = input<GroupsIOMailingList | null>(null);
@@ -113,18 +109,18 @@ export class MailingListMembersComponent {
   }
 
   public onDeliveryModeChange(member: MailingListMember, mode: MailingListMemberDeliveryMode): void {
-    if (this.impersonating() || member.delivery_mode === mode || this.savingMemberUids().has(member.uid)) return;
+    if (member.delivery_mode === mode || this.savingMemberUids().has(member.uid)) return;
     this.updateMember({ ...member, delivery_mode: mode }, { delivery_mode: mode }, 'Delivery mode updated', 'Failed to update delivery mode');
   }
 
   public onRoleChange(member: MailingListMember, role: MailingListMemberModStatus): void {
-    if (this.impersonating() || member.mod_status === role || this.savingMemberUids().has(member.uid)) return;
+    if (member.mod_status === role || this.savingMemberUids().has(member.uid)) return;
     this.updateMember({ ...member, mod_status: role }, { mod_status: role }, 'Role updated', 'Failed to update role');
   }
 
   public deleteMember(member: MailingListMember): void {
     const ml = this.mailingList();
-    if (this.impersonating() || !ml || this.deletingUid() !== null) return;
+    if (!ml || this.deletingUid() !== null) return;
 
     const memberName = this.fullNamePipe.transform(member);
     const listName = ml.title || ml.group_name;
@@ -168,7 +164,7 @@ export class MailingListMembersComponent {
 
   public openAddMemberModal(): void {
     const ml = this.mailingList();
-    if (this.impersonating() || !ml) return;
+    if (!ml) return;
 
     const dialogRef = this.dialogService.open(ManageMemberModalComponent, {
       header: `Add ${this.memberLabel.singular}`,
@@ -192,7 +188,7 @@ export class MailingListMembersComponent {
 
   public openEditMemberModal(member: MailingListMember): void {
     const ml = this.mailingList();
-    if (this.impersonating() || !ml) return;
+    if (!ml) return;
 
     const dialogRef = this.dialogService.open(ManageMemberModalComponent, {
       header: `Edit ${this.memberLabel.singular}`,

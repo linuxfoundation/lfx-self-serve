@@ -121,7 +121,7 @@ When the formation team has marked the project's formation committee, the sectio
 
 Formation team members who can edit the project set the Formation Lead from the project dashboard. Next to the **Project in formation** heading, select the pencil icon (**Edit formation details**). Under **Formation Lead**, search for a person and pick them, or select **Enter details manually** and type the name and email of a contact who does not have an LFX account. To clear the lead, use the clear button in the search box (or empty both typed fields). Select **Save changes**.
 
-The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while. While you are impersonating another user, the drawer says editing is not available and **Save changes** is disabled, so nothing in it can be changed.
+The block shows the new lead right away. The pipeline list reads the project's search index, so it can take a short while to show it; the admin tool is updated by sync, which also takes a short while.
 
 ### Choose the committee and mailing list to read
 

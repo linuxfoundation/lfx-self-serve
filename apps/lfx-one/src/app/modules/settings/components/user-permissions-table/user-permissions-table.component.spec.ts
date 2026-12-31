@@ -209,7 +209,7 @@ describe('UserPermissionsTableComponent pending invite', () => {
   });
 });
 
-describe('UserPermissionsTableComponent while viewing as someone else (#7869)', () => {
+describe('UserPermissionsTableComponent while viewing as someone else', () => {
   async function render(impersonating: boolean) {
     const removeUserFromProject = vi.fn();
     const confirm = vi.fn();
@@ -236,22 +236,13 @@ describe('UserPermissionsTableComponent while viewing as someone else (#7869)', 
     return { el: fixture.nativeElement as HTMLElement, component: fixture.componentInstance, remove, confirm };
   }
 
-  it('says editing is unavailable, disables Remove and asks for nothing', async () => {
+  it('keeps Remove enabled and asks to confirm', async () => {
     const { el, component, remove, confirm } = await render(true);
 
     component['onRemoveUser'](MANAGER);
 
-    expect(el.querySelector('[data-testid="settings-permissions-impersonating"]')?.textContent).toContain(
-      'Editing is not available while viewing as someone else'
-    );
-    expect(remove.disabled).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it('shows no note and keeps Remove enabled otherwise', async () => {
-    const { el, remove } = await render(false);
-
-    expect(el.querySelector('[data-testid="settings-permissions-impersonating"]')).toBeNull();
+    expect(el.textContent).not.toContain('Editing is not available');
     expect(remove.disabled).toBeFalsy();
+    expect(confirm).toHaveBeenCalledOnce();
   });
 });

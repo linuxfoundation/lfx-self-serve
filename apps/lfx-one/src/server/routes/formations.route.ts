@@ -17,7 +17,7 @@ import {
 } from '../controllers/formation.controller';
 import { requireAuditor } from '../middleware/require-auditor.middleware';
 import { requireLiveFormation } from '../middleware/require-live-formation.middleware';
-import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { auditImpersonatedWrite } from '../middleware/impersonation-readonly.middleware';
 
 const router = Router();
 
@@ -55,15 +55,15 @@ router.get('/formations/:projectUid/companies', getFormationCompanies);
 router.get('/formations/:projectUid/status-brief', getFormationStatusBrief);
 
 // Formation committee and mailing list markers (#7190) and Formation Lead (#7827): formation team + project writer, enforced in the service
-// before any upstream read. The write is refused while impersonating.
+// before any upstream read. The write is allowed and audited while impersonating.
 router.get('/formations/:projectUid/sources', getFormationSources);
-router.put('/formations/:projectUid/sources', blockDuringImpersonation, updateFormationSources);
+router.put('/formations/:projectUid/sources', auditImpersonatedWrite, updateFormationSources);
 
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
-// Item writes are refused while impersonating (#7869).
-router.post('/formations/:projectUid/items/:itemKey/assignment', blockDuringImpersonation, updateFormationItemAssignment);
-router.post('/formations/:projectUid/items/:itemKey/status', blockDuringImpersonation, updateFormationItemStatus);
-router.patch('/formations/:projectUid/items/:itemKey', blockDuringImpersonation, updateFormationItem);
+// Item writes are allowed and audited while impersonating.
+router.post('/formations/:projectUid/items/:itemKey/assignment', auditImpersonatedWrite, updateFormationItemAssignment);
+router.post('/formations/:projectUid/items/:itemKey/status', auditImpersonatedWrite, updateFormationItemStatus);
+router.patch('/formations/:projectUid/items/:itemKey', auditImpersonatedWrite, updateFormationItem);
 
 // Queue drill-down checklist read (LFXV2-3386, #2690 review): the same controller and response as
 // `GET /projects/:slug/formation` above, but auditor-gated. The drill-down

@@ -45,7 +45,6 @@ import { MailingListService } from '@services/mailing-list.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
-import { UserService } from '@services/user.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { combineLatest, catchError, debounceTime, distinctUntilChanged, finalize, map, merge, Observable, of, startWith, Subject, switchMap, take } from 'rxjs';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -97,9 +96,6 @@ export class DocumentsDashboardComponent {
   private readonly projectService = inject(ProjectService);
   private readonly mailingListService = inject(MailingListService);
   private readonly messageService = inject(MessageService);
-
-  /** Project and mailing list document writes are refused while impersonating (#7869). */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   // === Constants ===
   protected readonly documentLabel = DOCUMENT_LABEL;
@@ -214,11 +210,6 @@ export class DocumentsDashboardComponent {
     }
     return 'No results found';
   });
-
-  /** Shown when this viewer would otherwise have an edit action: the upload toolbar, or a mailing list row they can manage. */
-  protected readonly showImpersonationNote = computed(
-    () => this.impersonating() && (this.canUpload() || this.documents().some((doc) => doc.source === 'mailing_list' && !!doc.manageableType))
-  );
 
   // === Protected Methods ===
   protected onSourceTabChange(tab: string): void {
