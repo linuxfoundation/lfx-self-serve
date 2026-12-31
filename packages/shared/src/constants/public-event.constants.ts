@@ -41,7 +41,7 @@ export const PUBLIC_EVENT_IMAGE_FIELDS = ['cover_url', 'share_image_url'] as con
 /** The one host an event's images are shown from. */
 export const PUBLIC_EVENT_IMAGE_HOST = 'events.linuxfoundation.org';
 
-/** Link preview image for an event without a cover (#8006): 1200x630, served from the app's public assets. */
+/** Link preview image for an event with neither a share image nor a cover (#8006): 1200x630, served from the app's public assets. */
 export const PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH = '/images/event-card-default.png';
 
 /** Everything the public event page writes to the head for a link preview (#7940). */

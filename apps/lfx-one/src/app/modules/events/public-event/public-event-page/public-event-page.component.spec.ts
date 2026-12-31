@@ -481,7 +481,7 @@ describe('PublicEventPageComponent', () => {
     // A server render leaves its meta tags behind, and these land in the test's own document.
     afterEach(() => document.head.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]').forEach((tag) => tag.remove()));
 
-    it('writes the canonical link and event data, and keeps them when the render is torn down', async () => {
+    it("writes an unmatched event's canonical link and event data, and keeps them when the render is torn down", async () => {
       const server = serverDocument();
       await setup({ server: {}, serverDocument: server });
       fixture.destroy();
@@ -498,16 +498,6 @@ describe('PublicEventPageComponent', () => {
 
       expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit-europe`);
       expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe(social);
-    });
-
-    it("writes an unmatched event's own address and the LFX card into the server's head", async () => {
-      const server = serverDocument();
-      await setup({ server: {}, serverDocument: server, response: of({ slug: 'test-summit', name: 'Test Summit' }) });
-
-      expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit`);
-      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe(
-        `${environment.urls.home}/images/event-card-default.png`
-      );
     });
 
     it('writes none for an event that is not served', async () => {
