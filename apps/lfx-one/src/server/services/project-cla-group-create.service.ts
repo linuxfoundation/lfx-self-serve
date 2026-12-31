@@ -31,7 +31,15 @@ import type {
 import { claLegalEntityOf, claWizardBlockReason, claWizardFilingParent, claWizardSelectionError, isHttpsUrl } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
-import type { EasyClaGroupCreateInput, EasyClaGroupSummary, EasyClaGroupValidation, EasyClaTemplate, EasyClaTemplateMetaField } from '../types/cla.types';
+import type {
+  EasyClaFoundationMappingList,
+  EasyClaGroupCreateInput,
+  EasyClaGroupProjects,
+  EasyClaGroupSummary,
+  EasyClaGroupValidation,
+  EasyClaTemplate,
+  EasyClaTemplateMetaField,
+} from '../types/cla.types';
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
@@ -66,6 +74,20 @@ function isOfferedTemplate(template: unknown): template is EasyClaTemplate {
   const { ID, Name, metaFields } = template as EasyClaTemplate;
   if (typeof ID !== 'string' || ID === '' || typeof Name !== 'string' || Name === '') return false;
   return metaFields === undefined || (Array.isArray(metaFields) && metaFields.every((field) => TEMPLATE_VARIABLES.has(field?.templateVariable ?? '')));
+}
+
+function isFoundationMappingList(value: unknown): value is EasyClaFoundationMappingList {
+  const list = (value as EasyClaFoundationMappingList | null)?.list;
+  return (
+    Array.isArray(list) &&
+    list.every(
+      (foundation) =>
+        Array.isArray(foundation?.cla_groups) &&
+        foundation.cla_groups.every(
+          (group) => Array.isArray(group?.project_sfid_list) && group.project_sfid_list.every((sfid: unknown) => typeof sfid === 'string')
+        )
+    )
+  );
 }
 
 function toWizardTemplate(template: EasyClaTemplate): ProjectClaWizardTemplate {
@@ -432,10 +454,11 @@ export class ProjectClaGroupCreateService {
     projectSfid: string,
     operation: string
   ): Promise<{ topLevel: boolean; parentSfid: string | null; rows: ProjectClaWizardProjectRow[]; sfidByUid: Map<string, string> }> {
-    const [parent, children, groups] = await Promise.all([
+    const [parent, children, groups, filed] = await Promise.all([
       this.readV2(operation, () => this.readParent(req, project)),
       this.readV2(operation, () => this.listActiveChildren(req, project.uid)),
       this.listFreshClaGroups(req, projectSfid, operation),
+      this.listClaGroupsFiledUnder(req, projectSfid, operation),
     ]);
 
     const lookedUp = [...children.map((child) => child.uid), ...(parent ? [parent.uid] : [])];
@@ -451,7 +474,11 @@ export class ProjectClaGroupCreateService {
     }
     const sfidByUid = new Map([...resolved].filter(([, sfid]) => SALESFORCE_ID_PATTERN.test(sfid))).set(project.uid, projectSfid);
 
+    // EasyCLA's list leaves out the CLA Group of a project its own project summary does not show; its table of enrolled projects has it, without a name.
     const claGroupNameBySfid = new Map<string, string>();
+    for (const group of filed) {
+      for (const sfid of group.project_sfid_list ?? []) claGroupNameBySfid.set(sfid, '');
+    }
     for (const group of groups) {
       for (const enrolled of group.project_list ?? []) {
         if (enrolled.project_sfid) claGroupNameBySfid.set(enrolled.project_sfid, group.cla_group_name ?? '');
@@ -459,7 +486,10 @@ export class ProjectClaGroupCreateService {
     }
     // Project Group level is one setting for everything filed under a top-level project, so it is not offered once another CLA Group is there.
     // Below the top the project is filed under its parent, which changes nothing for the projects under it.
-    const othersCovered = parent === null && groups.some((group) => !(group.project_list ?? []).some((enrolled) => enrolled.project_sfid === projectSfid));
+    const othersCovered =
+      parent === null &&
+      (groups.some((group) => !(group.project_list ?? []).some((enrolled) => enrolled.project_sfid === projectSfid)) ||
+        filed.some((group) => !(group.project_sfid_list ?? []).includes(projectSfid)));
     const parentSfid = parent ? (sfidByUid.get(parent.uid) ?? null) : null;
     let ownState: ProjectClaWizardRowState = 'free';
     if (claGroupNameBySfid.has(projectSfid)) ownState = 'taken';
@@ -474,7 +504,7 @@ export class ProjectClaGroupCreateService {
         level: 0,
         activeChildren: children.length,
         state: ownState,
-        claGroupName: claGroupNameBySfid.get(projectSfid) ?? null,
+        claGroupName: claGroupNameBySfid.get(projectSfid) || null,
       },
       ...children.map((child): ProjectClaWizardProjectRow => {
         const sfid = sfidByUid.get(child.uid);
@@ -482,7 +512,7 @@ export class ProjectClaGroupCreateService {
         let state: ProjectClaWizardRowState = 'free';
         if (!sfid) state = 'unavailable';
         else if (claGroupName !== undefined) state = 'taken';
-        return { projectUid: child.uid, name: child.name, level: 1, activeChildren: null, state, claGroupName: claGroupName ?? null };
+        return { projectUid: child.uid, name: child.name, level: 1, activeChildren: null, state, claGroupName: claGroupName || null };
       }),
     ];
 
@@ -499,6 +529,35 @@ export class ProjectClaGroupCreateService {
       }
       throw error;
     }
+  }
+
+  /**
+   * The CLA Groups filed under this project, from the table EasyCLA's own enrollment check reads, so a project
+   * the CLA Group list leaves out is never offered as free. A read that fails is an outage, never "nothing is taken".
+   */
+  private async listClaGroupsFiledUnder(req: Request, projectSfid: string, operation: string): Promise<EasyClaGroupProjects[]> {
+    let upstream: unknown;
+    try {
+      upstream = await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/foundation-mapping?foundationSFID=${encodeURIComponent(projectSfid)}`, {
+        operation,
+        service: SERVICE,
+        errorMessage: 'Failed to fetch the projects enrolled in CLA Groups',
+        errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBodyFromLogs: true,
+        bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
+        bypassCache: true,
+      });
+    } catch (error: unknown) {
+      const mapped = toProjectClaError(error, operation);
+      if (mapped instanceof MicroserviceError && mapped.code === PROJECT_CLA_ERROR_CODES.rejected) {
+        throw unavailable(operation, mapped.message);
+      }
+      throw mapped;
+    }
+    if (!isFoundationMappingList(upstream)) {
+      throw unavailable(operation, 'Failed to fetch the projects enrolled in CLA Groups: malformed response from upstream');
+    }
+    return (upstream.list ?? []).flatMap((foundation) => foundation.cla_groups ?? []);
   }
 
   /** The parent a CLA Group of this project is filed under, or `null` at the top: no parent, the hidden root, or The Linux Foundation. */

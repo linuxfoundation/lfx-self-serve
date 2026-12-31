@@ -1757,6 +1757,7 @@ export const PROJECT_CLA_WIZARD_COPY = {
   blockedTitle: 'Cannot create CLA Group',
   blocked: {
     'project-in-cla-group': 'CLA group already available for this project',
+    'projects-in-cla-groups': 'All projects here are already in a CLA Group',
     'no-active-projects': 'No active projects are available',
   },
   backToEasycla: 'Back to EasyCLA',
@@ -1826,6 +1827,8 @@ export const PROJECT_CLA_WIZARD_COPY = {
     'sibling-ticked': 'Only one of these projects can be in a new CLA Group.',
     'other-level-ticked': 'Only one of these projects can be in a new CLA Group.',
   },
+  /** A taken project whose CLA Group name EasyCLA's list did not give. */
+  rowTakenNoName: 'Already in a CLA Group',
   groupLevelTitle: 'Foundation Level CLA group',
   groupLevelMessage: 'By creating a project level CLA group for all sub-projects are not reversible. Are you sure you wish to continue?',
   groupLevelAccept: 'Create Group',
