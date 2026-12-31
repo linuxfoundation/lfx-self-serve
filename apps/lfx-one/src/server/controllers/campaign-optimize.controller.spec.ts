@@ -168,6 +168,14 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
     expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['placement', 'dma']);
   });
 
+  it("passes Meta's checked dimensions through (#7962)", async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['country', 'region'] } }), res, next, 'meta-ads');
+
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'meta-ads', undefined, ['country', 'region']);
+  });
+
   it('reads Reddit results by ad group and by ad only while the flag is on, and says which (#7494)', async () => {
     getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf' } }), res, next, 'reddit-ads');
@@ -182,7 +190,8 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
   it.each([
     ['an unknown Reddit breakdown', 'reddit-ads', 'age'],
-    ['dimensions on a platform without them', 'meta-ads', 'placement'],
+    ['an unknown Meta breakdown', 'meta-ads', 'dma'],
+    ['dimensions on a platform without them', 'linkedin-ads', 'country'],
   ] as const)('refuses %s', async (_name, platform, dimensions) => {
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions } }), res, next, platform);
 

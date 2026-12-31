@@ -574,7 +574,8 @@ function eventNameForms(name: string): string[] {
  */
 const FILLER_WORDS = new Set(['in', 'on', 'at', 'the', 'and', 'to', 'through', 'thru', 'from', 'of', 'this', 'th', 'st', 'nd', 'rd']);
 
-function countryName(code: string | null | undefined): string {
+/** A two-letter country code's English name, or `''`. */
+export function countryName(code: string | null | undefined): string {
   if (!code || !/^[A-Za-z]{2}$/u.test(code)) return '';
   try {
     return new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase()) ?? '';

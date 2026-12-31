@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS } from '../constants/campaign.constants';
-import { attachExceedsCombinedCap, toPlatformAudienceView } from './campaign-audience.utils';
+import type { MetaAudienceDimension } from '../interfaces/campaign-meta-audience.interface';
+import {
+  attachExceedsCombinedCap,
+  platformAudienceBreakdownDimensions,
+  platformAudienceBreakdownOptions,
+  platformAudienceDimensionsFromQuery,
+  toPlatformAudienceView,
+} from './campaign-audience.utils';
 
 describe('toPlatformAudienceView', () => {
   it('splits Meta buckets into age/gender and placement, labels missing values Unknown, and converts micros', () => {
@@ -26,6 +33,32 @@ describe('toPlatformAudienceView', () => {
     expect(second).toMatchObject({ label: '35-44 · Unknown', barPct: 50 });
     // A measured zero stays a zero: only an ABSENT counter is "not measured".
     expect(view.sections[1].rows[0].spend).toBe(0);
+  });
+
+  it('names Meta countries and devices, and lists hours in clock order (#7962)', () => {
+    const labels = (buckets: [MetaAudienceDimension, string | undefined][]): string[] =>
+      toPlatformAudienceView('meta-ads', {
+        window: 'last_30_days',
+        bucket_count: buckets.length,
+        buckets: buckets.map(([dimension, value]) => ({ dimension, value, impressions: 1, clicks: 0, cost_micros: 0, ctr: 0 })),
+      }).sections.flatMap(({ key, rows }) => rows.map(({ label }) => `${key}: ${label}`));
+
+    expect(
+      labels([
+        ['country', 'DE'],
+        ['country', 'unknown'],
+        ['region', 'Bavaria'],
+        ['device', 'mobile_app'],
+        ['device', 'glasses'],
+        ['device', undefined],
+      ])
+    ).toEqual(['country: Germany', 'country: unknown', 'region: Bavaria', 'device: Mobile app', 'device: glasses', 'device: Unknown']);
+    expect(
+      labels([
+        ['hour', '14:00:00 - 14:59:59'],
+        ['hour', '09:00:00 - 09:59:59'],
+      ])
+    ).toEqual(['hour: 09:00', 'hour: 14:00']);
   });
 
   it('reports a counter absent on the wire as not measured (null), never as 0', () => {
@@ -157,5 +190,20 @@ describe('attachExceedsCombinedCap', () => {
     ['the single-master form past any sum', 0, cap * 2, false],
   ])('%s', (_label, includes, suppressions, expected) => {
     expect(attachExceedsCombinedCap(includes, suppressions)).toBe(expected);
+  });
+});
+
+describe('the breakdowns a platform reads (#7962)', () => {
+  it('every offered set is one the server passes on, and the first sends none', () => {
+    for (const platform of ['meta-ads', 'reddit-ads'] as const) {
+      const [first, ...rest] = platformAudienceBreakdownOptions(platform, true);
+      expect([first.value, first.dimensions]).toEqual(['audience', []]);
+      for (const { value, dimensions } of rest) {
+        expect(platformAudienceBreakdownDimensions(platform, value)).toEqual(dimensions);
+        expect(platformAudienceDimensionsFromQuery(platform, [...dimensions])).toEqual(dimensions);
+      }
+    }
+    expect(platformAudienceBreakdownOptions('linkedin-ads', true)).toEqual([]);
+    expect(platformAudienceDimensionsFromQuery('linkedin-ads', undefined)).toBeUndefined();
   });
 });

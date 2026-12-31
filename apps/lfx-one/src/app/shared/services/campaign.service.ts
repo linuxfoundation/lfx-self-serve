@@ -1791,7 +1791,7 @@ export class CampaignService {
   /**
    * One platform's audience demographics for the project's own campaigns. A failure carries a fixed
    * message and a `CAMPAIGN_AUDIENCE_*` code per cause; campaign-service's own text never arrives.
-   * `dimensions` (Reddit only, #866/#879) names the breakdowns to read; none reads the platform's default.
+   * `dimensions` (Reddit #866/#879, Meta #7962) names the breakdowns to read; none reads the platform's default.
    */
   public getPlatformAudience<P extends CampaignAudiencePlatform>(
     projectSlug: string,

@@ -86,7 +86,6 @@ import type {
   KeywordTargetingRemovalItem,
   MetaAdSetStatus,
   QueryServiceResponse,
-  RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -152,7 +151,7 @@ export class CampaignOptimizeService {
     projectSlug: string,
     platform: P,
     window?: string,
-    dimensions?: readonly RedditAudienceDimension[]
+    dimensions?: readonly string[]
   ): Promise<CampaignServicePlatformAudienceMap[P]> {
     if (projectSlug === '') {
       throw ServiceValidationError.forField('project', 'An audience read requires the project it is scoped to.', {
@@ -167,7 +166,7 @@ export class CampaignOptimizeService {
       });
     }
     logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window, dimensions });
-    // `dimensions` (Reddit only, #866/#879) goes out as a repeated query parameter, as campaign-service's design reads it.
+    // `dimensions` (Reddit #866/#879, Meta #7962) goes out as a repeated query parameter, as campaign-service's design reads it.
     const query: Record<string, string | string[]> = {};
     if (window) query['window'] = window;
     if (dimensions && dimensions.length > 0) query['dimensions'] = [...dimensions];

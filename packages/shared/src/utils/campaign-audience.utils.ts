@@ -1,15 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { META_AUDIENCE_BREAKDOWN_OPTIONS, META_AUDIENCE_DIMENSIONS } from '../constants/campaign-meta-audience.constants';
 import {
   PLATFORM_AUDIENCE_SECTION_TITLES,
   PLATFORM_AUDIENCE_UNATTRIBUTED_LABEL,
   PLATFORM_AUDIENCE_UNKNOWN_LABEL,
+  REDDIT_AUDIENCE_BREAKDOWN_OPTIONS,
+  REDDIT_AUDIENCE_DIMENSIONS,
 } from '../constants/campaign-optimize.constants';
 import { AUDIENCE_ATTACH_MAX_COMBINED_LIST_IDS } from '../constants/campaign.constants';
+import type { PlatformAudienceBreakdownOption } from '../interfaces/campaign-meta-audience.interface';
 import type {
+  CampaignAudiencePlatform,
   CampaignServiceLinkedInAdsAudience,
   CampaignServiceMetaAdsAudience,
+  CampaignServiceMetaAdsAudienceBucket,
   CampaignServiceMicrosoftAdsAudience,
   CampaignServicePlatformAudienceMap,
   CampaignServiceRedditAdsAudience,
@@ -20,7 +26,8 @@ import type {
   PlatformAudienceView,
 } from '../interfaces/campaign-optimize.interface';
 import { linkedInAudienceValueLabel } from './campaign-linkedin-audience.utils';
-import { redditAudienceValueLabel } from './campaign-reddit-audience.utils';
+import { metaAudienceValueLabel } from './campaign-meta-audience.utils';
+import { audienceDimensionsFromQuery, redditAudienceBreakdownOptions, redditAudienceValueLabel } from './campaign-reddit-audience.utils';
 
 /** The counters every audience bucket carries, read defensively off the unvalidated wire. */
 interface AudienceCounters {
@@ -71,11 +78,9 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
     case 'meta-ads': {
       const meta = data as CampaignServiceMetaAdsAudience;
       view.currency = readCurrency(meta.account_currency);
-      pending = bucketsOf(meta).map((bucket) =>
-        bucket.dimension === 'placement'
-          ? { section: 'placement', label: joinLabel(bucket.publisher_platform, bucket.platform_position), counters: bucket }
-          : { section: 'age_gender', label: joinLabel(bucket.age, bucket.gender), counters: bucket }
-      );
+      pending = bucketsOf(meta).map((bucket) => ({ section: String(bucket.dimension), label: metaBucketLabel(bucket), counters: bucket }));
+      // Hours read as a clock, not by impressions; an hour panel holds no other section.
+      if (pending.every((row) => row.section === 'hour')) pending.sort((a, b) => a.label.localeCompare(b.label));
       break;
     }
     case 'linkedin-ads': {
@@ -131,6 +136,35 @@ export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
   }
   view.empty = view.sections.length === 0;
   return view;
+}
+
+/** What one platform's audience read may be asked for, from the browser's `dimensions` query; see `audienceDimensionsFromQuery`. */
+export function platformAudienceDimensionsFromQuery(platform: CampaignAudiencePlatform, raw: unknown): string[] | null | undefined {
+  if (platform === 'meta-ads') return audienceDimensionsFromQuery<string>(raw, META_AUDIENCE_DIMENSIONS);
+  return audienceDimensionsFromQuery<string>(raw, platform === 'reddit-ads' ? REDDIT_AUDIENCE_DIMENSIONS : []);
+}
+
+/** The breakdown sets a panel offers: Meta's (#7962), Reddit's (#866, #879, #7494), and none on a platform that takes no choice. */
+export function platformAudienceBreakdownOptions(
+  platform: PlatformAudiencePanelPlatform,
+  redditAdResults: boolean
+): readonly PlatformAudienceBreakdownOption[] {
+  if (platform === 'meta-ads') return META_AUDIENCE_BREAKDOWN_OPTIONS;
+  return platform === 'reddit-ads' ? redditAudienceBreakdownOptions(redditAdResults) : [];
+}
+
+/** The dimensions a breakdown set reads; the default set, and a platform without a choice, sends none. */
+export function platformAudienceBreakdownDimensions(platform: PlatformAudiencePanelPlatform, value: string): readonly string[] {
+  const options: readonly PlatformAudienceBreakdownOption[] =
+    platform === 'reddit-ads' ? REDDIT_AUDIENCE_BREAKDOWN_OPTIONS : platformAudienceBreakdownOptions(platform, false);
+  return options.find((option) => option.value === value)?.dimensions ?? [];
+}
+
+function metaBucketLabel(bucket: CampaignServiceMetaAdsAudienceBucket): string {
+  if (bucket.dimension === 'placement') return joinLabel(bucket.publisher_platform, bucket.platform_position);
+  if (bucket.dimension === 'age_gender') return joinLabel(bucket.age, bucket.gender);
+  const raw = labelOf(bucket.value);
+  return raw === PLATFORM_AUDIENCE_UNKNOWN_LABEL ? raw : metaAudienceValueLabel(bucket.dimension, raw);
 }
 
 function toSection(key: string, title: string, members: PendingRow[], platformSaidUnmeasured: boolean): PlatformAudienceSection {
