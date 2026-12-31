@@ -8,7 +8,7 @@ import type {
   MarketingOsPlanDocument,
   MarketingOsPlanSource,
   MarketingOsPlanSuggestion,
-} from '@lfx-one/shared/interfaces/marketing-os-plans.interface';
+} from '@lfx-one/shared/interfaces';
 import { isUuid } from '@lfx-one/shared/utils';
 import { map, Observable, throwError } from 'rxjs';
 

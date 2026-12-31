@@ -1,20 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { provideLocationMocks } from '@angular/common/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import type { MarketingOsPlanDocument } from '@lfx-one/shared/interfaces/marketing-os-plans.interface';
+import type { MarketingOsPlanDocument } from '@lfx-one/shared/interfaces';
 import { MarketingOsPlansComponent } from '@modules/marketing-os/components/marketing-os-plans/marketing-os-plans.component';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
 import { NEVER, of, throwError } from 'rxjs';
 import { expect, userEvent, within } from 'storybook/test';
 
-type Scene = 'catalog' | 'reader' | 'review' | 'stale' | 'empty' | 'loading' | 'failed';
+type Scene = 'catalog' | 'reader' | 'review' | 'stale' | 'empty' | 'emptyReader' | 'loading' | 'failed';
 
 function sample(scene: Scene) {
   const id = '0a8a45a7-bd33-488a-ad24-a186e0865216';
-  const owner = scene !== 'reader';
+  const owner = scene !== 'reader' && scene !== 'emptyReader';
   const unanswered = { state: 'unanswered', text: '' } as const;
   const doc: MarketingOsPlanDocument = {
     owner,
@@ -63,7 +64,8 @@ function sample(scene: Scene) {
     get: (path: string) => {
       if (scene === 'loading') return NEVER;
       if (scene === 'failed') return throwError(() => ({ status: 503, message: 'Plans are unavailable. Try again in a moment.' }));
-      if (path === '/plans') return of({ canCreate: owner, plans: scene === 'empty' ? [] : [{ ...doc.plan, reviewed: 2, owner, sharedRevision: 1 }] });
+      if (path === '/plans')
+        return of({ canCreate: owner, plans: scene === 'empty' || scene === 'emptyReader' ? [] : [{ ...doc.plan, reviewed: 2, owner, sharedRevision: 1 }] });
       if (path.endsWith('/conversation')) return of({ turns });
       return of(doc);
     },
@@ -83,12 +85,31 @@ export default meta;
 type Story = StoryObj<MarketingOsPlansComponent>;
 
 function scene(name: Scene): Story {
-  return { decorators: [applicationConfig({ providers: [provideRouter([]), { provide: MarketingOsService, useFactory: () => sample(name) }] })] };
+  return {
+    decorators: [
+      applicationConfig({ providers: [provideRouter([]), provideLocationMocks(), { provide: MarketingOsService, useFactory: () => sample(name) }] }),
+    ],
+  };
 }
 
 export const Catalog: Story = scene('catalog');
 export const Loading: Story = scene('loading');
-export const Empty: Story = scene('empty');
+export const Empty: Story = {
+  ...scene('empty'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('plans-empty')).toHaveTextContent('No plans yet');
+    await expect(canvas.getByTestId('plans-new')).toBeVisible();
+  },
+};
+export const EmptyReader: Story = {
+  ...scene('emptyReader'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('plans-empty')).toHaveTextContent('No plans have been shared with you yet');
+    await expect(canvas.queryByTestId('plans-new')).toBeNull();
+  },
+};
 export const Unavailable: Story = scene('failed');
 
 export const SharedRevision: Story = {

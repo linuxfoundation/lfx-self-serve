@@ -99,7 +99,7 @@ The sidebar and the `plans` route require `features.plans` in the current projec
 
 Under `/api/marketing-os/projects/:projectUid/plans`, GET lists available plans and POST creates one. GET `/:planId` retrieves the private or shared revision the caller may see. POST `/:planId/save` checks the expected revision and request ID. POST `/:planId/share` requires confirmation of the revision, audience and previous shared version. An edit never silently replaces a shared version. The service decides whether a repeated request is safe.
 
-The owner can inspect existing suggestions through GET `/:planId/conversation`, decline one through POST `/:planId/conversation/:turnId/decline` and read available slide text through GET `/:planId/materials/:materialId/slides`. No model request, new source upload or publication follows from opening a plan. See [Working with Plans](../../user/dashboards/marketing-os-plans/index.md).
+The owner can inspect existing suggestions through GET `/:planId/conversation`, decline one through POST `/:planId/conversation/:turnId/decline` and read available slide text through GET `/:planId/materials/:materialId/slides`. No model request, new source upload or publication follows from opening a plan. See [Working with Plans](marketing-os-preview/plans.md).
 
 ## Not in this slice
 

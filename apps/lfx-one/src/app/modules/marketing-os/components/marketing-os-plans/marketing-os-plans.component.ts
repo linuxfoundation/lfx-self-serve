@@ -5,7 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { CurrencyPipe } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MARKETING_OS_PLAN_SECTIONS } from '@lfx-one/shared/constants/marketing-os-plans.constants';
+import { MARKETING_OS_PLAN_SECTIONS } from '@lfx-one/shared/constants';
 import type {
   MarketingOsPlanCatalog,
   MarketingOsPlanCommand,
@@ -13,7 +13,7 @@ import type {
   MarketingOsPlanField,
   MarketingOsPlanSource,
   MarketingOsPlanSuggestion,
-} from '@lfx-one/shared/interfaces/marketing-os-plans.interface';
+} from '@lfx-one/shared/interfaces';
 import { MarketingOsPlansService } from '@services/marketing-os-plans.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { firstValueFrom, Observable } from 'rxjs';
@@ -43,7 +43,16 @@ export class MarketingOsPlansComponent {
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly shareDialog = viewChild.required<TemplateRef<unknown>>('shareDialog');
 
-  protected readonly sections = MARKETING_OS_PLAN_SECTIONS;
+  protected readonly sections = computed(() => MARKETING_OS_PLAN_SECTIONS.map((part) => ({ ...part, words: this.text(part.key) })));
+  protected readonly proposals = computed(() =>
+    (this.suggestions()?.[0]?.proposals ?? []).map((item) => ({
+      ...item,
+      label: MARKETING_OS_PLAN_SECTIONS.find((part) => part.key === item.topic)?.label ?? '',
+      checked: this.selected().includes(item.topic),
+      current: this.text(item.topic),
+    }))
+  );
+  protected readonly trimmedDraft = computed(() => this.draft().trim());
   protected readonly catalog = signal<MarketingOsPlanCatalog | null>(null);
   protected readonly book = signal<MarketingOsPlanDocument | null>(null);
   protected readonly busy = signal('');
@@ -117,10 +126,6 @@ export class MarketingOsPlansComponent {
     const plan = this.book()?.plan;
     if (!plan) return '';
     return field === 'summary' ? plan.summary : plan.answers[field].text;
-  }
-
-  protected label(field: MarketingOsPlanField): string {
-    return this.sections.find((section) => section.key === field)?.label ?? '';
   }
 
   protected edit(field: MarketingOsPlanField): void {

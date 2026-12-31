@@ -131,18 +131,18 @@
         @if (turns[0]; as turn) {
           <h2 class="heading-18">Review suggestions for revision {{ turn.revision }}</h2>
           <p class="copy-14">Select the changes to save in a new private revision. The other suggestions in this group will be dismissed.</p>
-          @for (item of turn.proposals; track item.topic) {
+          @for (item of proposals(); track item.topic) {
             <div class="flex min-w-0 flex-col gap-[10px] border-t border-ui-neutral-200 pt-[14px]">
               <lfx-ui-checkbox
-                [label]="label(item.topic)"
-                [checked]="selected().includes(item.topic)"
+                [label]="item.label"
+                [checked]="item.checked"
                 (checkedChange)="select(item.topic, $event)"
                 [disabled]="!!busy() || stale()"
                 data-testid="plans-include" />
               <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-[16px]">
                 <div class="flex min-w-0 flex-col gap-[6px]">
                   <h3 class="label-13 text-ui-neutral-600">Current</h3>
-                  <p class="copy-14 whitespace-pre-wrap">{{ text(item.topic) || 'No text yet' }}</p>
+                  <p class="copy-14 whitespace-pre-wrap">{{ item.current || 'No text yet' }}</p>
                 </div>
                 <div class="flex min-w-0 flex-col gap-[6px]">
                   <h3 class="label-13 text-ui-neutral-600">Suggested</h3>
@@ -169,7 +169,7 @@
       </div>
     } @else {
       <div class="flex min-w-0 flex-col divide-y divide-ui-neutral-200 border-t border-ui-neutral-200">
-        @for (part of sections; track part.key) {
+        @for (part of sections(); track part.key) {
           <section class="flex min-w-0 flex-col gap-[8px] py-[16px]" [attr.aria-label]="part.label">
             <div class="flex items-center justify-between gap-[12px]">
               <h2 class="heading-16">{{ part.label }}</h2>
@@ -196,12 +196,12 @@
                 <p class="copy-13">Saving returns this plan to Draft.</p>
               }
               <div class="flex flex-wrap gap-[8px]">
-                <lfx-ui-button [disabled]="!!busy() || stale() || draft().trim() === text(part.key)" (click)="save()" data-testid="plans-save"
+                <lfx-ui-button [disabled]="!!busy() || stale() || trimmedDraft() === part.words" (click)="save()" data-testid="plans-save"
                   >Save revision</lfx-ui-button
                 >
                 <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="cancel()">Cancel</lfx-ui-button>
               </div>
-            } @else if (text(part.key); as words) {
+            } @else if (part.words; as words) {
               <p class="copy-14 max-w-[74ch] whitespace-pre-wrap">{{ words }}</p>
               @if (doc.owner && part.key !== 'summary' && doc.plan.answers[part.key].citation; as citation) {
                 <p class="copy-13 text-ui-neutral-600">Private source · {{ citation }}</p>
