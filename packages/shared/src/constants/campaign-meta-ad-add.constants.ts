@@ -15,11 +15,15 @@ export const META_AD_ADD_TIMEOUT_MS = 120_000;
 /** The `code` the BFF answers when the new ad may or may not exist. A repeat could add a second one. */
 export const META_AD_ADD_UNCONFIRMED_CODE = 'META_AD_ADD_UNCONFIRMED';
 
-/** How the BFF classifies a failed add: campaign-service's 503s say UNCONFIRMED when a write may have reached Meta. */
+/**
+ * How the BFF classifies a failed add: campaign-service's 503s say UNCONFIRMED when a write may have reached Meta. Two of
+ * them are only unsure about the creative or an upload and say that no ad was created, so they are not matched and keep
+ * campaign-service's own sentence.
+ */
 export const META_AD_ADD_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
   code: META_AD_ADD_UNCONFIRMED_CODE,
   message: 'Whether the new ad was added could not be confirmed. Check the ad set in Meta Ads Manager before trying again, because a repeat adds another ad.',
-  marker: /\bunconfirmed\b/i,
+  marker: /^(?!.*\bno (?:creative or )?ad was created\b).*\bunconfirmed\b/i,
 };
 
 /** The `code` the BFF answers when the new ad exists but a later step did not finish. The add must not be repeated. */
@@ -27,7 +31,7 @@ export const META_AD_ADD_INCOMPLETE_CODE = 'META_AD_ADD_INCOMPLETE';
 
 /** What the BFF says alongside `META_AD_ADD_INCOMPLETE_CODE`. */
 export const META_AD_ADD_INCOMPLETE_MESSAGE =
-  'The new ad was added on Meta, but a later step did not finish. Do not add it again. Reload the ads and check that the new ad is on, and that the ad it replaces is paused.';
+  'The new ad was added on Meta, but a later step did not finish. Do not add it again. Reload the ads and check the status of the new ad, and of any ad it replaces.';
 
 /**
  * campaign-service's words for an ad that exists, whatever came after: "the new ad 120… WAS added on Meta" and "the new

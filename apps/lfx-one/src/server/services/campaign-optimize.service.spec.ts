@@ -544,6 +544,8 @@ describe('CampaignOptimizeService.addMetaAd (#7959)', () => {
     ],
     ['an unsure add', upstreamError(503, 'the creative 13 was created, but whether its ad was created is UNCONFIRMED'), 503, META_AD_ADD_UNCONFIRMED_CODE],
     ['no answer', transportError(), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['an unsure creative with no ad', upstreamError(503, "whether the new ad's creative was created is UNCONFIRMED: no ad was created"), 503, 'UPSTREAM'],
+    ['an unsure upload with no ad', upstreamError(503, 'so no creative or ad was created; whether its upload arrived is UNCONFIRMED'), 503, 'UPSTREAM'],
     ['a stale row', upstreamError(412, 'the supplied ETag does not match the current version'), 412, CAMPAIGN_ETAG_STALE_CODE],
     ['a definite failure', upstreamError(503, "the new ad's creative was not created, so no ad was created"), 503, 'UPSTREAM'],
   ])('reports %s', async (_label, error, status, code) => {
