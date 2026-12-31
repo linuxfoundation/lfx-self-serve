@@ -21,6 +21,7 @@ import {
 import { MARKETING_OS_BRAND_MAX_RULES, MARKETING_OS_BRAND_TABS } from '@lfx-one/shared/constants';
 import {
   MarketingOsBrandBookDraft,
+  MarketingOsBrandBookState,
   MarketingOsBrandBookEntry,
   MarketingOsBrandFramework,
   MarketingOsBrandKit,
@@ -72,7 +73,7 @@ export class MarketingOsBrandStudioComponent {
   public readonly foundationName = input('Brand Book');
   public readonly versionNumber = input<number | null>();
   public readonly approvedAt = input<string | null>();
-  public readonly botContext = input<string | null>();
+  public readonly botContext = input<MarketingOsBrandBookState['botKit']>();
   public readonly readerPreview = model(false);
   public readonly canChangeRules = input(false);
   public readonly privateRules = input<MarketingOsBrandKit | null>();
@@ -137,8 +138,8 @@ export class MarketingOsBrandStudioComponent {
     { title: '03 · Visual Identity', section: 'visual', spread: 2 },
     { title: '04 · Voice & Writing', section: 'voice', spread: 3 },
     { title: '05 · Rules & Guardrails', section: 'rules', spread: 3 },
-    { title: '06 · Products & Audiences', section: 'products', spread: 4 },
-    { title: '07 · Live Bot Org Context', section: 'context', spread: 4 },
+    { title: '06 · Products', section: 'products', spread: 4 },
+    { title: '07 · Audiences & Links', section: 'audiences', spread: 4 },
   ];
   protected readonly pages = computed(
     () =>
@@ -241,10 +242,6 @@ export class MarketingOsBrandStudioComponent {
       maxWidth: '100vw',
       autoFocus: 'first-tabbable',
     });
-  }
-
-  public showContext(): void {
-    if (this.approved()) this.view('context', 'Live Bot Org Context');
   }
 
   protected turn(event: Event, offset: number): void {

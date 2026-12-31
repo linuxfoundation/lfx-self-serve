@@ -122,8 +122,11 @@ describe('MarketingOsBrandStudioComponent', () => {
     fixture.componentRef.setInput('privateRules', { rules: ['A private rule'] });
     await open('rules');
     expect(fixture.nativeElement.textContent).toContain('A private rule');
+    fixture.componentRef.setInput('botContext', [{ label: 'Rule 1', text: 'Published writing guidance' }]);
     await click('Manage');
+    expect(find('marketing-os-writing-guidance')?.textContent).toContain('Published writing guidance');
     await click('Preview as reader');
+    expect(find('marketing-os-writing-guidance')).toBeNull();
     expect(button('Manage')).toBeUndefined();
     expect(button('Request edit access')).toBeUndefined();
     expect(fixture.nativeElement.textContent).not.toContain('A private rule');
@@ -211,18 +214,17 @@ describe('MarketingOsBrandStudioComponent', () => {
     ]);
   });
 
-  it('opens the approved magazine, jumps to the live bot context and closes', async () => {
+  it('opens the approved magazine, jumps to audiences and closes', async () => {
     fixture.componentInstance.showMagazine();
     expect(document.querySelector('[aria-label="Magazine Preview"]')).toBeNull();
     fixture.componentRef.setInput('approved', true);
     fixture.componentRef.setInput('versionNumber', 2);
-    fixture.componentRef.setInput('botContext', 'Approved context text');
     await fixture.whenStable();
     fixture.componentInstance.showMagazine();
     await fixture.whenStable();
-    await click('07 · Live Bot Org Context', document);
+    await click('07 · Audiences & Links', document);
     expect(document.body.textContent).toContain('Spread 5 / 5');
-    expect(document.body.textContent).toContain('Approved context text');
+    expect(document.body.textContent).toContain('07 · Audiences & Links');
     await click('← Prev', document);
     expect(document.body.textContent).toContain('Spread 4 / 5');
     await click('Close (Esc)', document);

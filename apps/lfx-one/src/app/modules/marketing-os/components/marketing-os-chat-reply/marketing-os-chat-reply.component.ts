@@ -4,7 +4,7 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { Component, computed, DestroyRef, inject, input, output, signal, Signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
-import { MarketingOsBotIdentity, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
+import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import { marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -24,6 +24,7 @@ export class MarketingOsChatReplyComponent {
   public readonly turn = input.required<MarketingOsTurn>();
   public readonly bot = input.required<MarketingOsBotIdentity>();
   /** What the Bot is doing now, such as "Writing…". Empty once the reply is complete. */
+  public readonly expression = input<MarketingOsAgentExpression | null>(null);
   public readonly activity = input<string>('');
   /** Its Details are open beside the conversation. */
   public readonly detailsOpen = input<boolean>(false);

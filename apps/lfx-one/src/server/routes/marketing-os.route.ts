@@ -40,6 +40,7 @@ router.post(`${project}/approvals/:approvalId/decision`, write, controller.decid
 
 router.get(`${project}/brand-book`, read, controller.getBrandBook);
 router.get(`${project}/brand-book/brief`, read, controller.getBrief);
+router.get(`${project}/brand-book/export`, read, controller.exportBrandBook);
 // A POST that only reads: the address of the logo goes in the body.
 router.post(`${project}/brand-book/logo`, read, controller.getLogo);
 router.post(`${project}/brand-book/website`, write, controller.brandBookAction('website'));

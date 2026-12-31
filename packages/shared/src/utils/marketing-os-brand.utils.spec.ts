@@ -109,8 +109,35 @@ describe('the reader', () => {
       kit: { ...draft.kit, rules: undefined, traits: [{ name: 'Warm', description: 'Kind' }] },
     };
     const changes = marketingOsFieldChanges(draft, after);
-    expect(changes.map(({ counts }) => counts).sort()).toEqual(['1 added', '1 added', '1 removed']);
-    expect(changes[0].parts).toContainEqual({ kind: 'added', text: 'longer ' });
+    expect(changes).toHaveLength(3);
+    expect(changes[0]).toMatchObject({ before: ['A summary'], after: ['A longer summary'], passages: [] });
+    expect(changes[1]).toMatchObject({ before: [], list: true, passages: [] });
+    expect(changes[2]).toMatchObject({ before: ['First\nrule'], after: [], passages: [] });
+  });
+
+  it('matches only edited lines and flags a changed fact', () => {
+    const withRules = (rules: string[]) => ({ ...draft, kit: { ...draft.kit, rules } });
+    const first = 'Keep it simple.';
+    const second = 'Launch on July 1.';
+    const before = withRules([first, second]);
+    const [change] = marketingOsFieldChanges(before, withRules([first, 'Launch on July 5.']));
+    expect(change.passages).toHaveLength(1);
+    expect(change.passages[0].factNote).toBe('The date changes from July 1 to July 5. Check it first.');
+    expect(change.passages[0].parts).toContainEqual({ kind: 'added', text: '5' });
+    expect(marketingOsFieldChanges(before, withRules([second, first]))[0].passages).toEqual([]);
+    expect(marketingOsFieldChanges(before, withRules([first]))[0].passages).toEqual([]);
+  });
+
+  it('uses complete values for rewrites, reordered lines and structured data', () => {
+    const before = { ...draft, summary: quoted('A community of developers'), kit: { ...draft.kit, rules: ['We build it', 'We build together'] } };
+    const after = {
+      ...draft,
+      summary: quoted('Projects built for everyone'),
+      kit: { ...draft.kit, rules: ['We build together', 'We build it'], colors: [{ name: 'New', value: '#123456' }] },
+    };
+    const changes = marketingOsFieldChanges(before, after);
+    expect(changes).toHaveLength(3);
+    expect(changes.every((change) => !change.passages.length)).toBe(true);
   });
 
   it('names what a version changes and what it would remove', () => {

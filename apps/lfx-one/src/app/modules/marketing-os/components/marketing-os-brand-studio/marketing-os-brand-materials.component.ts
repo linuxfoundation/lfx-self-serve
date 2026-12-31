@@ -3,6 +3,7 @@
 
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { MARKETING_OS_LF_LOGOS } from '@lfx-one/shared/constants';
 import { MarketingOsBrandBookDraft } from '@lfx-one/shared/interfaces';
 import { marketingOsSafeUrl } from '@lfx-one/shared/utils';
 
@@ -62,17 +63,18 @@ export class MarketingOsBrandMaterialsComponent {
       const { default: Zip } = await import('jszip');
       const zip = new Zip();
       const missing: string[] = [];
-      // Only read blobs fetched by the project-scoped gateway. No remote asset request is made here.
+      // Only gateway blobs and exact bundled LF artwork can enter the archive.
       for (const [i, item] of kit.logos.entries()) {
         const image = this.logos()[item.url];
-        if (!image?.startsWith('blob:')) {
+        const bundled = !!image && image === MARKETING_OS_LF_LOGOS.get(item.url);
+        if (!image?.startsWith('blob:') && !bundled) {
           missing.push(item.label);
           continue;
         }
         try {
           const response = await fetch(image);
           const blob = await response.blob();
-          const format = blob.type.match(/^image\/(png|jpeg|webp|gif)$/)?.[1];
+          const format = bundled && blob.type === 'image/svg+xml' ? 'svg' : blob.type.match(/^image\/(png|jpeg|webp|gif)$/)?.[1];
           if (!response.ok || !format || !blob.size) {
             missing.push(item.label);
             continue;

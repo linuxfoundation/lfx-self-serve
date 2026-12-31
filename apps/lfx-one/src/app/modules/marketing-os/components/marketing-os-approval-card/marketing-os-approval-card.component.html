@@ -9,7 +9,7 @@
     <div class="flex items-start justify-between gap-[12px]">
       <p class="copy-13 flex min-w-0 flex-wrap items-center gap-x-[6px] text-ui-neutral-600" data-testid="marketing-os-approval-meta">
         <lfx-marketing-os-bot-mark [character]="bot()?.character ?? 'other'" [size]="20" />
-        <span>{{ bot()?.name ?? 'Your Bot' }}</span>
+        <span>{{ bot()?.name ?? 'Your agent' }}</span>
         <span aria-hidden="true">·</span>
         <time [attr.datetime]="item().createdAt">{{ timeOf(item().createdAt) }}</time>
         @if (bot()) {

@@ -57,6 +57,22 @@
         <lfx-ui-button size="small" (click)="historyRequested.emit()">Review history and sources</lfx-ui-button>
       </div>
     </lfx-marketing-os-brand-panel>
+    @if (approved() && botContext()?.length) {
+      <details class="rounded-ui-md border border-ui-neutral-alpha-200 p-[20px]" data-testid="marketing-os-writing-guidance">
+        <summary class="heading-16 cursor-pointer">What the writing assistant uses</summary>
+        <p class="copy-14 mt-[12px]">
+          The assistant uses the approved book when drafting copy. These details supplement the main chapters. Private drafts and review notes stay out.
+        </p>
+        <dl class="mt-[16px] flex flex-col gap-[16px]">
+          @for (item of botContext(); track $index) {
+            <div class="[overflow-wrap:anywhere]">
+              <dt class="heading-14">{{ item.label }}</dt>
+              <dd class="copy-14 mt-[4px] whitespace-pre-line">{{ item.text }}</dd>
+            </div>
+          }
+        </dl>
+      </details>
+    }
     <lfx-marketing-os-brand-panel heading="Assets, copy and proof">
       <div class="flex flex-wrap gap-[8px]">
         <lfx-ui-button variant="secondary" size="small" (click)="edit('assets')">Add asset</lfx-ui-button>
@@ -334,8 +350,11 @@
               @for (logo of logoCards(); track $index) {
                 <li class="edge flex min-w-0 flex-col gap-[10px] rounded-ui-sm bg-ui-background-100 p-[16px]" data-testid="marketing-os-logo-card">
                   @if (logo.image) {
-                    <span class="grid h-[96px] place-items-center rounded-ui-xs bg-ui-white p-[8px]">
-                      <img class="max-h-full max-w-full object-contain" [src]="logo.image" [alt]="logo.label" data-testid="marketing-os-logo" />
+                    <span
+                      class="grid h-[96px] min-w-0 place-items-center rounded-ui-xs p-[8px]"
+                      [class.bg-ui-neutral-900]="logo.image.endsWith('-white.svg')"
+                      [class.bg-ui-white]="!logo.image.endsWith('-white.svg')">
+                      <img class="h-[80px] w-full min-w-0 object-contain" [src]="logo.image" [alt]="logo.label" data-testid="marketing-os-logo" />
                     </span>
                   }
                   <span class="label-14 break-words font-medium text-ui-neutral-900">{{ logo.label }}</span>
@@ -409,7 +428,7 @@
                 class="min-w-[min(210px,100%)] flex-1"
                 size="small"
                 ariaLabel="Quick-add rule"
-                placeholder="A rule every Bot should remember…"
+                placeholder="A rule every agent should remember…"
                 [maxlength]="300"
                 [(value)]="rule"
                 [disabled]="!canChangeRules()" />
@@ -424,7 +443,7 @@
                     @if (editable() && privateRules()) {
                       Private draft
                     } @else {
-                      {{ i < onPrompt() ? 'In Bot prompt' : 'Available on demand' }}
+                      {{ i < onPrompt() ? 'Always included' : 'Available on demand' }}
                     }
                   </span>
                   @if (editable()) {
@@ -747,7 +766,7 @@
       @for (ruleText of kit().rules; track $index) {
         <div>
           <p>{{ ruleText }}</p>
-          <small>In Bot prompt</small>
+          <small>Always included</small>
         </div>
       }
       @for (ruleText of kit().lookupRules; track $index) {
@@ -774,16 +793,8 @@
         <p>{{ claim.text }} · {{ claim.source }} · {{ claim.verifiedOn }} – {{ claim.expiresOn }}</p>
       }
     }
-    @case ('context') {
-      @if (approved() && botContext(); as context) {
-        <p class="copy-13-mono">{{ context.length }} characters</p>
-        <pre class="copy-13-mono rounded-ui-sm bg-ui-neutral-alpha-50 p-[16px] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ context }}</pre>
-      } @else {
-        <p>Bot context is unavailable for this version.</p>
-      }
-    }
   }
-  @if (key === 'audiences' || (key === 'products' && print)) {
+  @if (key === 'audiences') {
     <p>{{ draft().audience.text }}</p>
     @for (item of kit().audiences; track $index) {
       <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: item.name, text: item.description }" />
@@ -835,9 +846,6 @@
             @if (editable() && labels[page.section]) {
               <div class="flex flex-wrap gap-[8px]">
                 <lfx-ui-button size="small" variant="secondary" (click)="edit(page.section)">Edit {{ labels[page.section] }}</lfx-ui-button>
-                @if (page.section === 'products') {
-                  <lfx-ui-button size="small" variant="secondary" (click)="edit('audiences')">Edit audiences</lfx-ui-button>
-                }
               </div>
             }
             @switch (page.section) {
@@ -855,15 +863,10 @@
                 </div>
               }
               @case ('contents') {
-                <p class="page-title italic">What every Bot remembers</p>
+                <p class="page-title italic">Inside this edition</p>
                 @for (chapterItem of chapters; track chapterItem.section) {
                   <button class="w-full text-left" type="button" (click)="spread.set(chapterItem.spread)">{{ chapterItem.title }}</button>
                 }
-                <p class="rounded-ui-sm border border-ui-neutral-alpha-200 p-[16px]">
-                  Approved version {{ versionNumber() }}. {{ kit().rules?.length ?? 0 }} of
-                  {{ (kit().rules?.length ?? 0) + (kit().lookupRules?.length ?? 0) }} rules travel with every built-in Bot turn. The complete book stays
-                  available on demand.
-                </p>
               }
               @default {
                 <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: page.section, print: true }" />

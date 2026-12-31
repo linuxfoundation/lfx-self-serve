@@ -32,6 +32,8 @@ export class MarketingOsChatComposerComponent {
   /** A new chat shows its suggestion as a button; later ones show in the box itself. */
   public readonly starter = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Who else reads the message, once the service has said so. */
+  public readonly outside = input(false);
+  public readonly filesOutside = input(false);
   public readonly disclosure = input<string>('');
 
   public readonly sent = output<void>();

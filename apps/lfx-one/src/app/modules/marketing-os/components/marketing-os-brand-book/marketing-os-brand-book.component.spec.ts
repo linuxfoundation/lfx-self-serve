@@ -53,13 +53,13 @@ describe('MarketingOsBrandBookComponent', () => {
   const generation = signal(1);
   const ended$ = new Subject<void>();
   const marketingOs = {
-    session: signal({ features: { brand: true } }),
+    session: signal({ features: { brand: true }, foundation: { id: 'tlf' } }),
     status,
     generation,
     ended$,
     getLogo: vi.fn(),
     getBrandBook: vi.fn(),
-    getBrief: vi.fn(),
+    downloadBrandBook: vi.fn(),
     readWebsite: vi.fn(),
     generateFromWebsite: vi.fn(),
     generateDraft: vi.fn(),
@@ -78,7 +78,7 @@ describe('MarketingOsBrandBookComponent', () => {
   // Dialogs are drawn in the overlay, outside the component.
   const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   const press = async (id: string) => {
-    if (['marketing-os-brand-edit', 'marketing-os-brand-pdf'].includes(id) && !find(id)) {
+    if (['marketing-os-brand-edit', 'marketing-os-brand-pdf', 'marketing-os-brand-html'].includes(id) && !find(id)) {
       await press('marketing-os-brand-more');
     }
     const element = find(id);
@@ -120,6 +120,7 @@ describe('MarketingOsBrandBookComponent', () => {
     vi.resetAllMocks();
     status.set('ready');
     generation.set(1);
+    marketingOs.session.set({ features: { brand: true }, foundation: { id: 'tlf' } });
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: MarketingOsService, useValue: marketingOs }, { provide: MarketingOsChatService, useValue: chat }],
     });
@@ -143,7 +144,7 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(find('marketing-os-edit-identity')).toBeNull();
     expect(find('marketing-os-draft-card')).toBeNull();
     await press('marketing-os-brand-more');
-    expect(find('marketing-os-brand-brief')).not.toBeNull();
+    expect(find('marketing-os-brand-html')).not.toBeNull();
     expect(find('marketing-os-brand-source')?.textContent).toContain('Version details');
     expect(find('marketing-os-brand-pdf')).not.toBeNull();
   });
@@ -347,12 +348,25 @@ describe('MarketingOsBrandBookComponent', () => {
       expect(marketingOs.getLogo.mock.calls.map(([request]) => request.url)).toEqual([logo('small').url]);
     });
 
-    it('are never loaded from their own website, on the page or on paper', async () => {
+    it.each(['tlf', 'other'])('only resolves exact bundled logo URLs in the approved TLF book for %s', async (id) => {
+      marketingOs.session.set({ features: { brand: true }, foundation: { id } });
+      const state = withLogos({ canManage: false });
+      const url = 'https://www.linuxfoundation.org/hubfs/lf-stacked-color.svg';
+      state.current.guidance.kit = {
+        logos: [
+          { label: 'Unavailable', url: url + '?other' },
+          { label: 'Main', url },
+        ],
+      };
+      await show(state);
+      expect(find('marketing-os-brand-logo')?.getAttribute('src')).toBe(id === 'tlf' ? '/images/brands/lf-stacked-color.svg' : undefined);
+      expect(marketingOs.getLogo).not.toHaveBeenCalled();
+    });
+
+    it('never loads remote logos directly', async () => {
       await show(withLogos({}));
-      await press('marketing-os-brand-pdf');
       expect(marketingOs.getLogo).not.toHaveBeenCalled();
       expect(images()).toEqual([]);
-      expect(images((find('marketing-os-print-frame') as HTMLIFrameElement).contentDocument)).toEqual([]);
       await tab('visual');
       expect(images()).toEqual([]);
       expect(find('marketing-os-logo-card')?.querySelector('a')?.href).toBe(logo('main').url);
@@ -529,7 +543,10 @@ describe('MarketingOsBrandBookComponent', () => {
       await show(book({ privateDraft: changed }));
       expect(find('marketing-os-draft-basis')?.textContent).toContain('Only you can see it');
       expect(find('marketing-os-draft-count')?.textContent).toContain('2 fields changed');
-      expect(find('marketing-os-book-overview')?.textContent).not.toContain('A better summary');
+      expect(find('marketing-os-draft-preview')?.textContent).toContain('A better summary');
+      const identity = find('marketing-os-book-overview')?.querySelector('lfx-marketing-os-brand-panel');
+      expect(identity?.textContent).toContain('A summary');
+      expect(identity?.textContent).not.toContain('A better summary');
       await press('marketing-os-draft-keep');
       expect(find('marketing-os-draft-preview')).toBeNull();
       expect(marketingOs.discardDraft).not.toHaveBeenCalled();
@@ -575,9 +592,11 @@ describe('MarketingOsBrandBookComponent', () => {
       await review();
       const fields = [...document.querySelectorAll('[data-testid="marketing-os-field-change"]')];
       expect(fields).toHaveLength(2);
-      expect(fields[0].querySelector('ins')?.textContent).toContain('better');
-      expect(fields[1].querySelector('del')?.textContent).toContain('Plain');
-      expect(fields[1].textContent).toContain('1 removed · 1 added');
+      expect(fields[0].querySelector('ins,del')).toBeNull();
+      expect(fields[0].querySelector('[data-testid="marketing-os-wording-before"] p')?.textContent).toBe('A summary');
+      expect(fields[0].querySelector('[data-testid="marketing-os-wording-after"] p')?.textContent).toBe('A better summary');
+      expect(fields[1].querySelector('[data-testid="marketing-os-wording-before"] p')?.textContent).toBe('Plain');
+      expect(fields[1].querySelector('[data-testid="marketing-os-wording-after"] p')?.textContent).toBe('Warm');
 
       await press('marketing-os-draft-edit');
       await vi.waitFor(() => expect(find('marketing-os-compare-draft')).toBeNull());
@@ -585,17 +604,27 @@ describe('MarketingOsBrandBookComponent', () => {
     });
   });
 
-  it('prints only the document, from a frame that holds no script', async () => {
+  it.each(['html', 'pdf'])('downloads the approved %s even when a private draft exists', async (format) => {
+    const file = new Blob(['edition']);
+    marketingOs.downloadBrandBook.mockReturnValue(of(file));
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:edition');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await show(book({ privateDraft: mine }));
+    await press('marketing-os-brand-more');
+    expect(document.body.textContent).not.toMatch(/Download Markdown|Live Bot Org Context/);
+    await press('marketing-os-brand-' + format);
+    expect(marketingOs.downloadBrandBook).toHaveBeenCalledWith('now', format);
+    expect(create).toHaveBeenCalledWith(file);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe('example-brand-book.' + format);
+  });
+
+  it('reports failed exports without downloading an error response', async () => {
+    marketingOs.downloadBrandBook.mockReturnValue(throwError(() => new Error('stale')));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
     await show(book());
     await press('marketing-os-brand-pdf');
-    const frame = find('marketing-os-print-frame') as HTMLIFrameElement;
-    const page = frame.contentDocument!;
-    expect(page.title).toBe('Example Brand Book');
-    expect(page.querySelector('[data-testid="marketing-os-print-document"]')?.textContent).toContain('A summary');
-    expect(page.querySelector('[data-testid="marketing-os-print-document"]')?.hasAttribute('hidden')).toBe(false);
-    expect(page.querySelector('script, button')).toBeNull();
-    fixture.destroy();
-    expect(find('marketing-os-print-frame')).toBeNull();
+    expect(document.body.textContent).toContain('Refresh the book');
+    expect(click).not.toHaveBeenCalled();
   });
 
   it('keeps a surviving control and its edits when a middle row is removed', async () => {

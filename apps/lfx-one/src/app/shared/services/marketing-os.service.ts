@@ -211,10 +211,12 @@ export class MarketingOsService {
     );
   }
 
-  /** The approved book as Markdown text. */
-  public getBrief(approvedId: string): Observable<string> {
-    const { url, headers } = this.address('/brand-book/brief');
-    return this.http.get(url, { headers, params: { approvedId }, responseType: 'text' }).pipe(this.watch<string>());
+  public downloadBrandBook(approvedId: string, format: 'html' | 'pdf'): Observable<Blob> {
+    const { url, headers } = this.address('/brand-book/export');
+    return this.http.get(url, { headers, params: { approvedId, format }, responseType: 'blob' }).pipe(
+      catchError((error: unknown) => this.readBlobError(error)),
+      this.watch<Blob>()
+    );
   }
 
   // ── Requests ────────────────────────────────────────────────────────────────

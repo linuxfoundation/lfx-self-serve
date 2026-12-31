@@ -13,10 +13,10 @@
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex min-w-0 flex-wrap items-center gap-6">
           @if (publishedLogo(); as image) {
-            <img class="hidden sm:block h-[64px] w-[146px] object-contain" [src]="image" alt="" />
+            <img class="block h-[42px] w-[112px] sm:h-[64px] sm:w-[146px] object-contain" [src]="image" alt="" data-testid="marketing-os-brand-logo" />
           } @else {
             <lfx-ui-avatar
-              class="hidden sm:block"
+              class="hidden sm:flex"
               shape="rounded"
               [size]="48"
               [name]="foundationName()"
@@ -71,7 +71,7 @@
         [foundationName]="foundationName()"
         [versionNumber]="state.current?.version"
         [approvedAt]="state.current?.approvedAt"
-        [botContext]="readerPreview() ? null : context()"
+        [botContext]="canManage() && !readerPreview() ? book()?.botKit : undefined"
         [privateRules]="readerPreview() ? null : state.privateDraft?.draft?.kit"
         [canEdit]="canEdit()"
         [(readerPreview)]="readerPreview"
@@ -112,7 +112,9 @@
               @if (!draftKept() && draftChanges()[0]; as first) {
                 <div class="flex flex-col gap-1 copy-14 break-words" data-testid="marketing-os-draft-preview">
                   <span class="copy-13 text-ui-neutral-600">{{ first.label }}</span>
-                  <div class="max-h-[116px] overflow-auto"><lfx-marketing-os-wording [parts]="first.parts" /></div>
+                  <div class="max-h-[116px] overflow-auto">
+                    <lfx-marketing-os-wording [change]="first" [beforeLabel]="activeName()" afterLabel="Private draft" />
+                  </div>
                   @if (draftChanges().length > 1) {
                     <span class="copy-13 text-ui-neutral-600">Also changed: {{ otherChanges() }}</span>
                   }
@@ -267,17 +269,16 @@
     <lfx-ui-menu-item icon="fa-light fa-clock-rotate-left" (triggered)="startFromSource()" data-testid="marketing-os-brand-source">{{
       canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'
     }}</lfx-ui-menu-item>
-    @if (canManage() && !readerPreview() && book()?.current) {
-      <lfx-ui-menu-item icon="fa-light fa-robot" (triggered)="studio()?.showContext()">Live Bot Org Context</lfx-ui-menu-item>
-    }
     @if (canEdit() && !readerPreview()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="edit()" data-testid="marketing-os-brand-edit">{{
         book()?.privateDraft ? 'Edit Your Draft' : 'Edit'
       }}</lfx-ui-menu-item>
     }
-    <lfx-ui-menu-item icon="fa-light fa-file-pdf" (triggered)="print()" data-testid="marketing-os-brand-pdf">Save as PDF</lfx-ui-menu-item>
     @if (book()?.current) {
-      <lfx-ui-menu-item icon="fa-light fa-download" (triggered)="downloadBrief()" data-testid="marketing-os-brand-brief">Download Markdown</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-file-pdf" (triggered)="download('pdf')" data-testid="marketing-os-brand-pdf">Download PDF</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-file-code" (triggered)="download('html')" data-testid="marketing-os-brand-html">Download HTML</lfx-ui-menu-item>
+    } @else {
+      <lfx-ui-menu-item icon="fa-light fa-print" (triggered)="print()" data-testid="marketing-os-draft-print">Print draft</lfx-ui-menu-item>
     }
   </lfx-ui-menu>
 </ng-template>
@@ -299,7 +300,7 @@
       }
       <ng-container
         [ngTemplateOutlet]="changeList"
-        [ngTemplateOutletContext]="{ changes: draftChanges(), caption: activeName() + ' to private draft', selectable: !!book()?.current }" />
+        [ngTemplateOutletContext]="{ changes: draftChanges(), before: activeName(), after: 'Private draft', selectable: !!book()?.current }" />
     }
     <ng-container drawerFooter>
       <lfx-ui-button variant="danger-tertiary" [disabled]="!!busy()" (click)="discardDraft(discardDialog)" data-testid="marketing-os-brand-discard"
@@ -360,7 +361,7 @@
         }
         <ng-container
           [ngTemplateOutlet]="changeList"
-          [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], caption: comparison()?.name + ' to ' + revisionName(row) }" />
+          [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], before: comparison()?.name, after: revisionName(row) }" />
         @if (comparison()?.unchanged?.length) {
           <details data-testid="marketing-os-review-unchanged">
             <summary class="cursor-pointer heading-14">Unchanged fields</summary>
@@ -439,7 +440,7 @@
     </ng-container>
   </lfx-ui-modal>
 </ng-template>
-<ng-template #changeList let-selectable="selectable" let-changes="changes" let-caption="caption">
+<ng-template #changeList let-selectable="selectable" let-changes="changes" let-before="before" let-after="after">
   <div class="flex flex-col gap-[20px]">
     @for (change of changes; track change.label) {
       <section class="flex flex-col gap-[8px]" data-testid="marketing-os-field-change">
@@ -457,13 +458,7 @@
             >
           }
         </div>
-        <div class="edge flex flex-col gap-[8px] rounded-ui-sm p-[14px]">
-          <p class="copy-13 flex flex-wrap justify-between gap-[8px] text-ui-neutral-600">
-            <span>{{ caption }}</span
-            ><span>{{ change.counts }}</span>
-          </p>
-          <lfx-marketing-os-wording class="copy-14 text-ui-neutral-900" [parts]="change.parts" />
-        </div>
+        <lfx-marketing-os-wording [change]="change" [beforeLabel]="before" [afterLabel]="after" />
       </section>
     } @empty {
       <p class="copy-14 text-ui-neutral-600" data-testid="marketing-os-no-changes">The wording is the same as in the approved book.</p>

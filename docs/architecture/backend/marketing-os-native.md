@@ -71,14 +71,22 @@ Readers can use the approved version and request edit access. A manager can resp
 
 When both features are available, the Inbox links to Brand Book revisions using `?review=`. Brand Book decisions come from the revision history. Requesting review shares the selected private revision. Approval is a separate action, including when the submitter approves. The client sends `reviewedRevisionId` matching the displayed revision and `expectedCurrentId` for the base. Rejection requires confirmation and sends the reason or an explicit null. The gateway needs migration 0076 for a rejection without a reason.
 
+## Conversation controls
+
+The CMO Agent and Brand Manager follow MOS-105. The welcome animates once and compact marks remain still. The latest reply reflects work, pending approvals and completion. Saved replies open at rest. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
+
+The composer identifies OpenRouter next to Send when an external message is ready. Brand Book requests retain their model and source notice. The gateway can still reject a provider change before sending.
+
 ## Logos
 
-The browser never asks a logo's own website for it. For the approved book, the page asks `POST …/brand-book/logo` for each address the service says it can read: all of them with `canDownloadLogos`, or those in `previewLogos`. The answer is passed on with its `Content-Security-Policy` and `Cross-Origin-Resource-Policy`, only as PNG, JPEG, GIF or WebP, and up to 1 MB. Every other logo is shown as a link, on the page and in the PDF: drafts, versions that are not approved, and anything the service refuses.
+The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
 
-## PDF
+## Offline editions
 
-The Brand Book prints from a frame that holds only the document. Safari does not print a window with an open stream, and LFX One always has one.
+`GET …/brand-book/export?approvedId=…&format=html` also accepts `format=pdf`. The same project read gate applies. The BFF rereads the current book and returns 409 if the requested version has changed. Both renderers use only the approved guidance, with no private draft, review evidence or bot configuration. They embed eligible bundled TLF artwork and keep external addresses as links. HTML is self-contained and script-free. PDFKit embeds fonts and adds bookmarks. The existing Markdown brief endpoint remains available for API clients.
+
+Before a first approval, **Print draft** uses a document-only frame so the open event stream in the main window does not block Safari printing.
 
 ## Not in this slice
 
-Websites, campaigns, plans, Playbooks, files, attachments, the Library, the Bot Computer and Bot settings stay in the Marketing OS app.
+Websites, campaigns, plans, Playbooks, files, attachments, the Library, the Agent Computer and agent settings stay in the Marketing OS app.

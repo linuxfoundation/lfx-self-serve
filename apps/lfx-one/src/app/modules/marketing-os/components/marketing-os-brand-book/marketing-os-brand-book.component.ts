@@ -6,7 +6,7 @@ import { DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { MARKETING_OS_BRAND_STATUS, MARKETING_OS_BRAND_TABS, MARKETING_OS_SECTION_DESCRIPTIONS } from '@lfx-one/shared/constants';
+import { MARKETING_OS_LF_LOGOS, MARKETING_OS_BRAND_STATUS, MARKETING_OS_BRAND_TABS, MARKETING_OS_SECTION_DESCRIPTIONS } from '@lfx-one/shared/constants';
 import {
   MarketingOsBrandAccessRequest,
   MarketingOsBrandBookChanges,
@@ -54,11 +54,12 @@ import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.
 import { MarketingOsBrandBookEditorComponent } from '../marketing-os-brand-book-editor/marketing-os-brand-book-editor.component';
 import { MarketingOsBrandBookPrintComponent } from '../marketing-os-brand-book-print/marketing-os-brand-book-print.component';
 import { MarketingOsBrandBookWebsiteComponent } from '../marketing-os-brand-book-website/marketing-os-brand-book-website.component';
+import { approvedMaterials } from '../marketing-os-brand-studio/materials';
 import { MarketingOsBrandStudioComponent } from '../marketing-os-brand-studio/marketing-os-brand-studio.component';
 import { MarketingOsWordingComponent } from '../marketing-os-wording/marketing-os-wording.component';
 
 /**
- * The Brand Book page. Everyone reads the approved book and saves it as a PDF or Markdown; managers draft, review and
+ * The Brand Book page. Everyone reads the approved book and saves it as PDF or HTML; managers draft, review and
  * restore versions. Every change names the version it was made against, so the service refuses one made on old text.
  */
 @Component({
@@ -109,11 +110,6 @@ export class MarketingOsBrandBookComponent {
     return [MARKETING_OS_SECTION_DESCRIPTIONS[this.section()], 'Save privately before requesting review.'].filter(Boolean).join(' ');
   });
   protected readonly tabLabel = computed(() => MARKETING_OS_BRAND_TABS.find((t) => t.value === this.studio()?.tab())?.label ?? 'Overview');
-  protected readonly context = computed(() =>
-    this.book()
-      ?.botKit?.map((item) => item.label + ' · ' + item.text)
-      .join('\n')
-  );
   protected readonly pending = computed(() => {
     const state = this.book();
     return state?.canManage ? state.revisions.filter((rev) => isMarketingOsRevisionReviewable(rev, state.current)) : [];
@@ -122,8 +118,10 @@ export class MarketingOsBrandBookComponent {
   protected readonly canDecide = computed(() => this.pending().some((item) => item.id === this.chosenId()));
   protected readonly approvedRevision = computed(() => this.book()?.revisions.find((item) => item.id === this.book()?.current?.id));
   protected readonly publishedLogo = computed(() => {
-    const logo = this.book()?.current?.guidance.kit?.logos?.[0];
-    return logo ? this.logos()[logo.url] : undefined;
+    const images = this.logos();
+    return this.book()
+      ?.current?.guidance.kit?.logos?.map((item) => images[item.url])
+      .find(Boolean);
   });
   protected readonly draftKept = signal(false);
   protected readonly active = computed(() => (this.book()?.current ? this.currentDraft() : this.shown()));
@@ -144,8 +142,18 @@ export class MarketingOsBrandBookComponent {
   protected readonly unsaved = signal(false);
   protected readonly chosenId = signal<string | null>(null);
   protected readonly note = signal('');
-  /** Logos of the approved book as local images, by address. Empty while another version is on screen. */
-  protected readonly logos = signal<Record<string, string>>({});
+  private readonly fetchedLogos = signal<Record<string, string>>({});
+  private readonly bundledLogos = computed(() => {
+    if (!this.book()?.current || this.marketingOs.session()?.foundation?.id !== 'tlf') return {};
+    const allowed = approvedMaterials(this.currentDraft(), new Date().toISOString().slice(0, 10)).logos;
+    const images: Record<string, string> = {};
+    for (const { url } of allowed) {
+      const local = MARKETING_OS_LF_LOGOS.get(url);
+      if (local) images[url] = local;
+    }
+    return images;
+  });
+  protected readonly logos = computed<Record<string, string>>(() => ({ ...this.fetchedLogos(), ...this.bundledLogos() }));
   protected readonly canManage: Signal<boolean> = computed(() => this.book()?.canManage === true);
   protected readonly versions: Signal<MarketingOsBrandVersionOption[]> = this.initVersions();
   protected readonly version: Signal<MarketingOsBrandVersionOption | null> = computed(
@@ -164,7 +172,7 @@ export class MarketingOsBrandBookComponent {
   protected readonly foundationName: Signal<string> = computed(
     () => this.book()?.foundationName || this.marketingOs.session()?.foundation.name || 'Brand Book'
   );
-  /** Names the PDF and the Markdown file. */
+  /** Names the PDF and HTML file. */
   protected readonly heading: Signal<string> = computed(() => {
     const name = this.foundationName();
     return name === 'Brand Book' ? name : `${name} Brand Book`;
@@ -201,7 +209,7 @@ export class MarketingOsBrandBookComponent {
   });
   protected readonly decisionHelp = computed(() => {
     if (this.restoring()) return 'This creates a private draft. The current book stays active until you request review and an editor approves it.';
-    if (this.canDecide()) return 'Approving makes this the Brand Book every Bot writes and designs with. Rejecting leaves the current book as it is.';
+    if (this.canDecide()) return 'Approving makes this the Brand Book every agent writes and designs with. Rejecting leaves the current book as it is.';
     return this.revision()?.declinedAt ? 'Rejected. The approved book stayed active.' : '';
   });
   // Keep the comparison that was opened, including its original baseline after a decision.
@@ -371,18 +379,19 @@ export class MarketingOsBrandBookComponent {
     void this.printer()?.print();
   }
 
-  protected downloadBrief(): void {
+  protected download(format: 'html' | 'pdf'): void {
     const id = this.book()?.current?.id;
-    if (!id || !this.isBrowser) return;
-    void this.run('brief', 'The file couldn’t be made.', this.marketingOs.getBrief(id), (text) => {
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+    if (!id || this.busy() || !this.isBrowser) return;
+    void this.run('brief', 'The download failed. Refresh the book and try again.', this.marketingOs.downloadBrandBook(id, format), (file) => {
+      if (this.book()?.current?.id !== id) return;
+      const url = URL.createObjectURL(file);
       const link = this.document.createElement('a');
       link.href = url;
       link.download = `${this.heading()
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')}.md`;
+        .replace(/[^a-z0-9]+/g, '-')}.${format}`;
       link.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
     });
   }
 
@@ -618,8 +627,8 @@ export class MarketingOsBrandBookComponent {
     if (!this.isBrowser) return;
     // Keep completed images until the selection changes or the session ends.
     const clear = () => {
-      Object.values(this.logos()).forEach((address) => URL.revokeObjectURL(address));
-      this.logos.set({});
+      Object.values(this.fetchedLogos()).forEach((address) => URL.revokeObjectURL(address));
+      this.fetchedLogos.set({});
     };
     toObservable(this.logoKey)
       .pipe(
@@ -641,14 +650,15 @@ export class MarketingOsBrandBookComponent {
         takeUntilDestroyed(),
         finalize(clear)
       )
-      .subscribe(({ url, image }) => this.logos.update((images) => ({ ...images, [url]: URL.createObjectURL(image) })));
+      .subscribe(({ url, image }) => this.fetchedLogos.update((images) => ({ ...images, [url]: URL.createObjectURL(image) })));
   }
 
   private initLogoKey(): Signal<string> {
     return computed(() => {
       const book = this.book();
       if (!book?.current) return '';
-      const urls = [...new Set(marketingOsReadableLogos(book))];
+      const local: Record<string, string> = this.bundledLogos();
+      const urls = [...new Set(marketingOsReadableLogos(book))].filter((url) => !local[url]);
       return urls.length ? JSON.stringify({ approvedId: book.current.id, urls }) : '';
     });
   }

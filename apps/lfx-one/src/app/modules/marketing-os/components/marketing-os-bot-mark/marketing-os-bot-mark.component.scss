@@ -1,0 +1,115 @@
+/* Copyright The Linux Foundation and each contributor to LFX.
+ * SPDX-License-Identifier: MIT */
+
+/* MOS-105. Animate only the full drawing in the active conversation. */
+svg [data-part='happy'] {
+  opacity: 0;
+}
+svg [data-part='eyes'],
+svg [data-part='smile'] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+svg[data-expression='waiting'] [data-part='eyes'] {
+  transform: scaleY(1.18);
+}
+svg:is([data-expression='working'], [data-expression='waiting']) [data-part='smile'] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  svg[data-motion='welcome'] [data-part='eyes'] {
+    animation: lfx-bot-blink 1s ease-in-out;
+  }
+  svg[data-motion='welcome'] [data-part='antenna'] {
+    transform-origin: 60px 36px;
+    animation: lfx-bot-tip 0.9s ease-in-out;
+  }
+  svg[data-motion='working'] [data-part='mark'] {
+    transform-origin: 60px 62px;
+    animation: lfx-bot-breathe 5.5s ease-in-out infinite;
+  }
+  svg[data-motion='working'] [data-part='eyes'] {
+    animation: lfx-bot-glance 3s ease-in-out infinite;
+  }
+  svg[data-motion='done'] [data-part='eyes'] {
+    animation: lfx-bot-eyes 1.3s both;
+  }
+  svg[data-motion='done'] [data-part='happy'] {
+    animation: lfx-bot-happy 1.3s both;
+  }
+  svg[data-motion='done'] [data-part='smile'] {
+    animation: lfx-bot-smile 1.3s ease-in-out;
+  }
+}
+
+@keyframes lfx-bot-breathe {
+  50% {
+    transform: scale(0.966);
+  }
+}
+@keyframes lfx-bot-blink {
+  19%,
+  36% {
+    transform: scaleY(1);
+  }
+  27% {
+    transform: scaleY(0.09);
+  }
+}
+@keyframes lfx-bot-tip {
+  28% {
+    transform: rotate(18deg);
+  }
+  64% {
+    transform: rotate(-7deg);
+  }
+}
+@keyframes lfx-bot-glance {
+  24%,
+  48% {
+    transform: translate(5px, -2px);
+  }
+  70%,
+  83% {
+    transform: translate(-3px, 0);
+  }
+}
+@keyframes lfx-bot-eyes {
+  18%,
+  78% {
+    opacity: 1;
+  }
+  21%,
+  75% {
+    opacity: 0;
+  }
+}
+@keyframes lfx-bot-happy {
+  18%,
+  78% {
+    opacity: 0;
+  }
+  21%,
+  75% {
+    opacity: 1;
+  }
+}
+@keyframes lfx-bot-smile {
+  30%,
+  70% {
+    transform: scale(1.45);
+  }
+}
+@media (forced-colors: active) {
+  svg {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+  .fill-ui-white {
+    fill: Canvas;
+  }
+  .stroke-ui-white {
+    stroke: Canvas;
+  }
+}

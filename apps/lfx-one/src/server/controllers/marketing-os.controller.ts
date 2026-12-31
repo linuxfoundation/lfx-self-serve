@@ -30,6 +30,8 @@ import { isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import { MicroserviceError, ServiceValidationError } from '../errors';
+import { marketingOsBrandHtml } from '../helpers/marketing-os-brand-html.helper';
+import { marketingOsBrandPdf } from '../helpers/marketing-os-brand-pdf.helper';
 import { closeMarketingOsStreams, relayMarketingOsStream } from '../helpers/marketing-os-sse.helper';
 import { logger } from '../services/logger.service';
 import { MktgSourceTextService } from '../services/mktg-source-text.service';
@@ -140,6 +142,34 @@ export class MarketingOsController {
     });
   };
 
+  /** Recheck access and the selected edition. Only the approved projection reaches either renderer. */
+  public readonly exportBrandBook: RequestHandler = async (req, res, next) => {
+    const operation = 'export_marketing_os_brand_book';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const projectUid = projectId(req.params['projectUid']);
+      const approvedId = id(req.query['approvedId'], 'approvedId');
+      const format = req.query['format'];
+      if (format !== 'html' && format !== 'pdf') throw invalid('format', 'Choose HTML or PDF');
+      const { data } = await this.service.getBrandBook(req, projectUid);
+      if (data.current?.id !== approvedId) {
+        throw new MicroserviceError('Refresh to download the approved edition', 409, 'BRAND_BOOK_CHANGED', { operation, service: 'marketing_os_controller' });
+      }
+      const { data: session } = await this.service.getSession(req, projectUid);
+      const name = data.foundationName || session.foundation.name || 'Brand Book';
+      const file =
+        format === 'pdf'
+          ? await marketingOsBrandPdf(data.current, name, session.foundation.id)
+          : marketingOsBrandHtml(data.current, name, session.foundation.id);
+      setFileHeaders(res, format === 'pdf' ? 'application/pdf' : 'text/html; charset=utf-8', {}, `attachment; filename="brand-book.${format}"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      logger.success(req, operation, startTime, { project_uid: projectUid });
+      res.send(file);
+    } catch (error) {
+      refuse(res, error, next);
+    }
+  };
+
   public readonly getBrief: RequestHandler = async (req, res, next) => {
     const operation = 'get_marketing_os_brand_brief';
     const startTime = logger.startOperation(req, operation);
@@ -226,7 +256,7 @@ function refuse(res: Response, error: unknown, next: NextFunction): void {
 }
 
 /** The service's own headers for a file. Where it sent none, the strict ones it uses today. */
-function setFileHeaders(res: Response, contentType: string, headers: MarketingOsFileHeaders, disposition: string): void {
+function setFileHeaders(res: Response, contentType: string, headers: Partial<MarketingOsFileHeaders>, disposition: string): void {
   res.setHeader('Content-Type', contentType);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', headers.contentDisposition ?? disposition);
