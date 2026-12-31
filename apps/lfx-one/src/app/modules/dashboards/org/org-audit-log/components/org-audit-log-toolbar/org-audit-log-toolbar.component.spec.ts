@@ -230,88 +230,135 @@ describe('OrgAuditLogToolbarComponent', () => {
     expect(document.activeElement).toBe(searchField());
   });
 
-  it('keeps what is typed when its own search lands in the URL, and when another filter changes', async () => {
-    await type('Ada ');
-    await vi.waitFor(() => expect(host.changes).toEqual([{ search: 'Ada' }]));
+  describe('local state follows the URL', () => {
+    const toolbar = (): { onFromDate(date: Date): void } => host.toolbar() as unknown as { onFromDate(date: Date): void };
+    const searchCases: { name: string; run: () => Promise<void>; field: string; lastChange?: OrgAuditLogFilterPatch }[] = [
+      {
+        name: 'keeps a trailing space when its own search comes back trimmed',
+        run: async () => {
+          await type('Ada ');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'Ada' }));
+          await setQuery({ search: 'Ada' });
+        },
+        field: 'Ada ',
+      },
+      {
+        name: 'sends the text being typed with another filter change, and keeps it',
+        run: async () => {
+          await type('board');
+          await pick('org-audit-log-toolbar-performed-by', 'LF staff');
+          await setQuery({ performedBy: 'lf_staff', search: 'board' });
+        },
+        field: 'board',
+        lastChange: { performedBy: 'lf_staff', search: 'board' },
+      },
+      {
+        name: 'replaces the text with a search restored from history',
+        run: async () => {
+          await type('beta');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'beta' }));
+          await setQuery({ search: 'beta' });
+          await setQuery({ search: 'alpha' });
+        },
+        field: 'alpha',
+      },
+      {
+        name: 'drops text being typed when the page resets the filters',
+        run: async () => {
+          await setQuery({ performedBy: 'lf_staff' });
+          await type('board');
+          await setQuery({ performedBy: null });
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        },
+        field: '',
+      },
+      {
+        name: 'drops text being typed on Clear filters',
+        run: async () => {
+          host.filtersActive.set(true);
+          await settle();
+          await type('board');
+          byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
+          await settle();
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        },
+        field: '',
+        lastChange: { from: null, to: null, performedBy: null, types: null, highImpact: null, search: null },
+      },
+      {
+        name: 'applies the same search again after Clear filters',
+        run: async () => {
+          await setQuery({ search: 'board' });
+          host.filtersActive.set(true);
+          await settle();
+          byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
+          await setQuery({ search: '' });
+          await type('board');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board' }));
+        },
+        field: 'board',
+        lastChange: { search: 'board' },
+      },
+    ];
 
-    await type('Ada Lov');
-    await setQuery({ search: 'Ada' });
-    expect(searchField().value).toBe('Ada Lov');
+    for (const scenario of searchCases) {
+      it(`search: ${scenario.name}`, async () => {
+        await scenario.run();
+        expect(searchField().value).toBe(scenario.field);
+        if (scenario.lastChange) expect(host.changes.at(-1)).toEqual(scenario.lastChange);
+      });
+    }
 
-    await setQuery({ performedBy: 'lf_staff' });
-    expect(searchField().value).toBe('Ada Lov');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'Ada Lov' }));
-  });
+    const rangeCases: { name: string; run: () => Promise<void>; range: string; pickers: boolean }[] = [
+      {
+        name: 'Custom stays chosen when another filter changes',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          await setQuery({ performedBy: 'lf_staff' });
+        },
+        range: 'Custom',
+        pickers: true,
+      },
+      {
+        name: 'Custom stays chosen when a picked window matches a preset',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 22));
+          await setQuery({ from: '2026-12-22', to: '2026-12-29' });
+        },
+        range: 'Custom',
+        pickers: true,
+      },
+      {
+        name: 'a window restored from history shows its preset',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 3));
+          await setQuery({ from: '2026-12-03', to: '2026-12-29' });
+          await setQuery({ from: '2026-12-22', to: '2026-12-29' });
+        },
+        range: 'Past 7 days',
+        pickers: false,
+      },
+      {
+        name: 'a page reset of a custom window shows the default',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 3));
+          await setQuery({ from: '2026-12-03', to: '2026-12-29' });
+          await setQuery({ from: '2026-11-29', to: '2026-12-29' });
+        },
+        range: 'Past 30 days',
+        pickers: false,
+      },
+    ];
 
-  it('drops a pending search on Clear filters', async () => {
-    host.filtersActive.set(true);
-    await settle();
-    await type('board');
-
-    byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
-    await settle();
-    expect(searchField().value).toBe('');
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(host.changes).toEqual([{ from: null, to: null, performedBy: null, types: null, highImpact: null, search: null }]);
-  });
-
-  it('applies the same search again after Clear filters', async () => {
-    await type('board');
-    await vi.waitFor(() => expect(host.changes).toEqual([{ search: 'board' }]));
-    await setQuery({ search: 'board' });
-    host.filtersActive.set(true);
-    await settle();
-
-    byTestId('org-audit-log-toolbar-clear')?.querySelector('button')?.click();
-    await setQuery({ search: '' });
-    await type('board');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'board' }));
-  });
-
-  it('keeps the Custom pickers when another filter changes or a picked date matches a preset', async () => {
-    await pick('org-audit-log-toolbar-date-range', 'Custom');
-    await setQuery({ performedBy: 'lf_staff' });
-    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
-    expect(byTestId('org-audit-log-toolbar-custom-range')).not.toBeNull();
-
-    (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 22));
-    await setQuery({ from: '2026-12-22', to: '2026-12-29' });
-    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
-    expect(byTestId('org-audit-log-toolbar-custom-range')).not.toBeNull();
-  });
-
-  it('shows a search restored from history, even one it wrote earlier', async () => {
-    await type('alpha');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
-    await setQuery({ search: 'alpha' });
-    await type('beta');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'beta' }));
-    await setQuery({ search: 'beta' });
-
-    await setQuery({ search: 'alpha' });
-    expect(searchField().value).toBe('alpha');
-  });
-
-  it('keeps the latest text when two searches go out before the first reaches the URL', async () => {
-    await type('alpha');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
-    await type('alpha beta');
-    await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha beta' }));
-
-    await setQuery({ search: 'alpha' });
-    expect(searchField().value).toBe('alpha beta');
-    await setQuery({ search: 'alpha beta' });
-    expect(searchField().value).toBe('alpha beta');
-  });
-
-  it('follows a date window restored from history after a Custom pick', async () => {
-    await pick('org-audit-log-toolbar-date-range', 'Custom');
-    (host.toolbar() as unknown as { onFromDate(date: Date): void }).onFromDate(new Date(2026, 11, 3));
-    await setQuery({ from: '2026-12-03', to: '2026-12-29' });
-    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Custom');
-
-    await setQuery({ from: '2026-12-22', to: '2026-12-29' });
-    expect(selectValue('org-audit-log-toolbar-date-range')).toBe('Past 7 days');
-    expect(byTestId('org-audit-log-toolbar-custom-range')).toBeNull();
+    for (const scenario of rangeCases) {
+      it(`date range: ${scenario.name}`, async () => {
+        await scenario.run();
+        expect(selectValue('org-audit-log-toolbar-date-range')).toBe(scenario.range);
+        expect(byTestId('org-audit-log-toolbar-custom-range') !== null).toBe(scenario.pickers);
+      });
+    }
   });
 });

@@ -386,8 +386,11 @@ describe('OrgAuditLogComponent', () => {
     fixture.detectChanges();
 
     byTestId('org-audit-log-no-results')?.querySelector<HTMLElement>('[data-testid="empty-state-reset-filters"] button')?.click();
+    expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+    queryParamMap.next(convertToParamMap({}));
     fixture.detectChanges();
     await new Promise((resolve) => setTimeout(resolve, 400));
+    fixture.detectChanges();
 
     expect(search.value).toBe('');
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });

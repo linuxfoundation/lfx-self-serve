@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, signal, Signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Params, Router } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -45,7 +45,6 @@ export class OrgAuditLogComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly toolbar = viewChild(OrgAuditLogToolbarComponent);
   protected readonly today = new Date();
   private readonly defaultQuery = orgAuditLogDefaultQuery(this.today);
   private loadedOrgUid: string | null = null;
@@ -92,7 +91,6 @@ export class OrgAuditLogComponent {
   }
 
   protected clearFilters(): void {
-    this.toolbar()?.resetLocalState();
     this.onFilterChange(orgAuditLogClearedFilterParams());
   }
 
