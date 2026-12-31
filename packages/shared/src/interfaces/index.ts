@@ -520,3 +520,4 @@ export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
 export * from './campaign-meta-spending-limit.interface';
 export * from './campaign-meta-ad-add.interface';
+export * from './campaign-meta-ad-add-form.interface';

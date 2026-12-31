@@ -1,0 +1,144 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" role="group" [attr.aria-label]="'New ad in ' + adSetName()" [attr.data-testid]="'meta-ad-add-form-' + adSetId()">
+  <p class="text-xs text-gray-700">{{ note }}</p>
+
+  <!-- Always present (visually hidden; each field shows its own reason), so an invalid review's reasons are announced. -->
+  <p class="sr-only" role="alert" data-testid="meta-ad-add-error-summary">{{ errorSummary() }}</p>
+
+  @if (reviewed()) {
+    <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2" data-testid="meta-ad-add-confirm">
+      <p class="text-xs text-amber-800" role="status">{{ confirmation() }}</p>
+      <div class="flex items-center gap-2">
+        <lfx-button label="Add ad" size="small" [disabled]="disabled()" (onClick)="confirm()" data-testid="meta-ad-add-submit" />
+        <lfx-button label="Back" size="small" severity="secondary" [text]="true" (onClick)="reviewed.set(null)" data-testid="meta-ad-add-back" />
+      </div>
+    </div>
+  } @else {
+    <div class="flex flex-col gap-1">
+      <label class="text-xs font-medium text-gray-700" [attr.for]="'meta-ad-add-primary-text-' + adSetId()">Primary text</label>
+      <lfx-textarea
+        [form]="form"
+        control="primaryText"
+        [inputId]="'meta-ad-add-primary-text-' + adSetId()"
+        styleClass="w-full"
+        [required]="true"
+        [invalid]="!!errors().primaryText"
+        [describedBy]="errors().primaryText ? 'meta-ad-add-primary-text-error-' + adSetId() : undefined"
+        dataTest="meta-ad-add-primary-text" />
+      @if (errors().primaryText; as error) {
+        <p class="text-xs text-red-600" [id]="'meta-ad-add-primary-text-error-' + adSetId()" data-testid="meta-ad-add-error-primaryText">{{ error }}</p>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label class="text-xs font-medium text-gray-700" [attr.for]="'meta-ad-add-headline-' + adSetId()">Headline</label>
+      <lfx-input-text
+        [form]="form"
+        control="headline"
+        [inputId]="'meta-ad-add-headline-' + adSetId()"
+        size="small"
+        [required]="true"
+        [invalid]="!!errors().headline"
+        [describedBy]="errors().headline ? 'meta-ad-add-headline-error-' + adSetId() : null"
+        dataTest="meta-ad-add-headline" />
+      @if (errors().headline; as error) {
+        <p class="text-xs text-red-600" [id]="'meta-ad-add-headline-error-' + adSetId()" data-testid="meta-ad-add-error-headline">{{ error }}</p>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label class="text-xs font-medium text-gray-700" [attr.for]="'meta-ad-add-description-' + adSetId()">Description (optional)</label>
+      <lfx-input-text
+        [form]="form"
+        control="description"
+        [inputId]="'meta-ad-add-description-' + adSetId()"
+        size="small"
+        [invalid]="!!errors().description"
+        [describedBy]="errors().description ? 'meta-ad-add-description-error-' + adSetId() : null"
+        dataTest="meta-ad-add-description" />
+      @if (errors().description; as error) {
+        <p class="text-xs text-red-600" [id]="'meta-ad-add-description-error-' + adSetId()" data-testid="meta-ad-add-error-description">{{ error }}</p>
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <span class="text-xs font-medium text-gray-700" [id]="'meta-ad-add-media-label-' + adSetId()">Image or video</span>
+      <lfx-select
+        [form]="form"
+        control="media"
+        [options]="mediaOptions()"
+        [ariaLabelledBy]="'meta-ad-add-media-label-' + adSetId()"
+        styleClass="w-full"
+        dataTest="meta-ad-add-media" />
+      @if (draft().media !== 'none') {
+        @if (files().status === 'loading') {
+          <p class="text-xs text-gray-500" role="status" data-testid="meta-ad-add-files-loading">Loading the brief's stored files...</p>
+        } @else if (files().status === 'error') {
+          <div class="flex flex-wrap items-center gap-2" role="alert" data-testid="meta-ad-add-files-error">
+            <p class="text-xs text-red-600">The brief's stored files could not be read.</p>
+            <lfx-button label="Retry" size="small" severity="secondary" [text]="true" (onClick)="loadFiles()" data-testid="meta-ad-add-files-retry" />
+          </div>
+        } @else if ((draft().media === 'image' ? files().images : files().videos).length === 0) {
+          <p class="text-xs text-gray-500" data-testid="meta-ad-add-files-empty">
+            This brief has no stored {{ draft().media === 'image' ? 'PNG or JPEG image' : 'MP4 video' }}. Upload one on the Implement tab first.
+          </p>
+        } @else if (draft().media === 'image') {
+          <lfx-select
+            [form]="form"
+            control="imageAssetId"
+            [options]="files().images"
+            placeholder="Choose a stored image"
+            ariaLabel="Stored image"
+            [autoDisplayFirst]="false"
+            styleClass="w-full"
+            dataTest="meta-ad-add-image" />
+        } @else {
+          <lfx-select
+            [form]="form"
+            control="videoAssetId"
+            [options]="files().videos"
+            placeholder="Choose a stored video"
+            ariaLabel="Stored video"
+            [autoDisplayFirst]="false"
+            styleClass="w-full"
+            dataTest="meta-ad-add-video" />
+        }
+        @if (errors().imageAssetId ?? errors().videoAssetId; as error) {
+          <p class="text-xs text-red-600" data-testid="meta-ad-add-error-file">{{ error }}</p>
+        }
+      }
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <lfx-checkbox
+        [form]="form"
+        control="activate"
+        [inputId]="'meta-ad-add-activate-' + adSetId()"
+        [ariaDescribedBy]="'meta-ad-add-activate-note-' + adSetId()"
+        label="Turn the ad on after it is added"
+        labelClass="text-xs text-gray-700"
+        data-testid="meta-ad-add-activate" />
+      <p class="text-xs text-gray-500" [id]="'meta-ad-add-activate-note-' + adSetId()">{{ pausedNote }}</p>
+    </div>
+
+    @if (draft().activate && replaceOptions().length > 1) {
+      <div class="flex flex-col gap-1" data-testid="meta-ad-add-replaces">
+        <span class="text-xs font-medium text-gray-700" [id]="'meta-ad-add-replaces-label-' + adSetId()">Ad to pause once the new one is on</span>
+        <lfx-select
+          [form]="form"
+          control="replacesAdId"
+          [options]="replaceOptions()"
+          [ariaLabelledBy]="'meta-ad-add-replaces-label-' + adSetId()"
+          styleClass="w-full"
+          dataTest="meta-ad-add-replaces-select" />
+      </div>
+    }
+
+    <div class="flex items-center justify-end gap-2">
+      <lfx-button label="Cancel" size="small" severity="secondary" [text]="true" (onClick)="cancelled.emit()" data-testid="meta-ad-add-cancel" />
+      <lfx-button label="Review" size="small" [disabled]="disabled()" (onClick)="review()" data-testid="meta-ad-add-review" />
+    </div>
+  }
+</div>
