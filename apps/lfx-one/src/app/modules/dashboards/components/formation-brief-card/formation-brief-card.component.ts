@@ -15,7 +15,6 @@ import {
   FORMATION_TEAM_REQUIRED_CODE,
   WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING,
   WEEKLY_BRIEF_ERROR_REASON,
-  WEEKLY_BRIEF_IMPERSONATION_NOTE,
   WEEKLY_BRIEF_MAX_POLL_ATTEMPTS,
   WEEKLY_BRIEF_POLL_INTERVAL_MS,
   WEEKLY_BRIEF_SHAREABLE_STATES,
@@ -33,7 +32,6 @@ import type {
 import { formatIsoDateLabel, formatUtcDateRangeLabel } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { FormationService } from '@services/formation.service';
-import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
@@ -104,8 +102,6 @@ export class FormationBriefCardComponent {
   public readonly reloadKey = input<number>(0);
   public readonly editDetailsRequested = output<void>();
 
-  protected readonly impersonating = inject(UserService).impersonating;
-  protected readonly impersonationNote = WEEKLY_BRIEF_IMPERSONATION_NOTE;
   protected readonly confirmHeading = WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING;
 
   private readonly refresh$ = new Subject<void>();
@@ -151,7 +147,6 @@ export class FormationBriefCardComponent {
   });
   protected readonly generateLabel = computed(() => (this.hasBrief() ? 'Regenerate brief' : 'Generate brief'));
   protected readonly generateReason: Signal<string> = computed(() => {
-    if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
     if (this.quietWeek()) return '';
     const throttle = this.view()?.data.throttle;
     if (!throttle) return '';
@@ -161,7 +156,7 @@ export class FormationBriefCardComponent {
   /** Why Email is disabled, when there is something to explain. */
   protected readonly emailReason: Signal<string> = computed(() => {
     const data = this.view()?.data;
-    if (this.impersonating() || !data) return '';
+    if (!data) return '';
     if (data.has_mailing_list === false) return 'No mailing list configured for this committee';
     if (!data.can_share) return 'Only project writers can email the brief to group members. Ask a project administrator.';
     if (data.has_mailing_list === null) return 'Unable to verify the mailing list. Reload to try again.';
@@ -171,7 +166,6 @@ export class FormationBriefCardComponent {
     const data = this.view()?.data;
     const state = data?.brief?.state;
     return (
-      this.impersonating() ||
       this.busy() ||
       this.unsettled() ||
       this.sharing() ||
@@ -245,7 +239,7 @@ export class FormationBriefCardComponent {
   protected sendShare(): void {
     const pending = this.pendingShare();
     this.closeDialog();
-    if (!pending || this.impersonating() || this.sharing()) return;
+    if (!pending || this.sharing()) return;
     this.sharing.set(true);
     this.notice.set(null);
     this.weeklyBriefService

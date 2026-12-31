@@ -834,10 +834,10 @@ export class WeeklyBriefService {
    * otherwise, after still enforcing the brief/writer/mailing-list
    * preconditions below (so mock-mode testing exercises the same guards).
    *
-   * The route refuses this during impersonation (`blockDuringImpersonation`, #7927). The write boundary
-   * (from the project-writer check through the newsletter create/send/cleanup below) still runs under the
-   * REAL caller's identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so a missed route
-   * guard can never send under, or misattribute to, a user who never took the action.
+   * Allowed during impersonation so staff can send for a chair they support. The write boundary (from the
+   * project-writer check through the newsletter create/send/cleanup below) runs under the REAL caller's
+   * identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so it never sends under, or is
+   * attributed to, the impersonated user.
    */
   public async shareBrief(req: Request, committeeId: string, expectedRevision: number): Promise<ShareWeeklyBriefResult> {
     const { brief } = (await this.fetchCurrentBrief(req, committeeId)).response;

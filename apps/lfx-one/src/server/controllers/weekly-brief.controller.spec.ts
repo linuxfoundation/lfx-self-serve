@@ -68,7 +68,7 @@ vi.mock('../services/logger.service', () => ({
 import { WeeklyBriefController } from './weekly-brief.controller';
 
 function buildReq(body: unknown = {}, query: Record<string, string | string[]> = {}): any {
-  return { params: { committeeId: COMMITTEE_ID }, query, body, path: '/test', log: {} };
+  return { params: { committeeId: COMMITTEE_ID }, query, body, path: '/test', log: {}, bearerToken: 'caller-token' };
 }
 
 function buildRatingReq(body: unknown = {}): any {
@@ -145,6 +145,51 @@ describe('WeeklyBriefController', () => {
 
       expect(res.status).toHaveBeenCalledWith(202);
       expect(res.json).toHaveBeenCalledWith(data);
+    });
+  });
+
+  describe('generateBrief — while impersonating', () => {
+    const impersonatingReq = (accessToken: unknown) => ({
+      ...buildReq({}),
+      bearerToken: 'target-token',
+      appSession: { impersonationToken: 'target-token' },
+      oidc: { accessToken },
+    });
+
+    it('checks write access and generates with the real staff token, then restores the session token', async () => {
+      const req = impersonatingReq({ access_token: 'staff-token', isExpired: () => false });
+      const used: string[] = [];
+      assertCommitteeWrite.mockImplementationOnce(async (r: any) => void used.push(r.bearerToken));
+      weeklyBriefSvc.generateBrief.mockImplementationOnce(async (r: any) => {
+        used.push(r.bearerToken);
+        return { status: 202, data: {} };
+      });
+
+      await controller.generateBrief(req, buildRes(), vi.fn());
+
+      expect(used).toEqual(['staff-token', 'staff-token']);
+      expect(req.bearerToken).toBe('target-token');
+    });
+
+    it('restores the session token when the upstream write fails', async () => {
+      const req = impersonatingReq({ access_token: 'staff-token', isExpired: () => false });
+      weeklyBriefSvc.generateBrief.mockRejectedValueOnce(new Error('boom'));
+      const next = vi.fn();
+
+      await controller.generateBrief(req, buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'boom' }));
+      expect(req.bearerToken).toBe('target-token');
+    });
+
+    it('fails closed, without generating as the impersonated user, when the real token cannot be resolved', async () => {
+      const next = vi.fn();
+
+      await controller.generateBrief(impersonatingReq(undefined), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+      expect(assertCommitteeWrite).not.toHaveBeenCalled();
+      expect(weeklyBriefSvc.generateBrief).not.toHaveBeenCalled();
     });
   });
 
