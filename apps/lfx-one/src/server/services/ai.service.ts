@@ -11,6 +11,7 @@ import {
   DURATION_ESTIMATION,
   MEETING_AGENDA_MAX_LENGTH,
   NEWSLETTER_AI_MAX_TOKENS,
+  NEWSLETTER_SUBJECT_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEMS_MAX,
@@ -116,7 +117,6 @@ export class AiService {
                   type: 'string',
                   description:
                     'Well-structured meeting agenda with time allocations and clear objectives. ' + `Must not exceed ${agendaMaxCharacters} characters.`,
-                  maxLength: agendaMaxCharacters,
                 },
                 duration: {
                   type: 'number',
@@ -184,14 +184,12 @@ export class AiService {
               properties: {
                 subject: {
                   type: 'string',
-                  description: 'Concise, inbox-friendly subject line.',
-                  maxLength: 200,
+                  description: `Concise, inbox-friendly subject line, at most ${NEWSLETTER_SUBJECT_MAX_LENGTH} characters.`,
                 },
                 bodyHtml: {
                   type: 'string',
                   description:
                     'Newsletter HTML body. Only allowed tags: <p>, <br>, <strong>, <b>, <em>, <i>, <u>, <s>, <ol>, <ul>, <li>, <a>, <blockquote>, <h2>, <h3>.',
-                  maxLength: 100_000,
                 },
               },
               required: ['subject', 'bodyHtml'],
@@ -252,14 +250,13 @@ export class AiService {
               properties: {
                 items: {
                   type: 'array',
-                  maxItems: WEEKLY_BRIEF_ACTION_ITEMS_MAX,
+                  description: `At most ${WEEKLY_BRIEF_ACTION_ITEMS_MAX} items`,
                   items: {
                     type: 'object',
                     properties: {
                       text: {
                         type: 'string',
-                        description: 'Concise, actionable follow-up item text',
-                        maxLength: WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH,
+                        description: `Concise, actionable follow-up item text, at most ${WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH} characters`,
                       },
                       // Nullable, not optional — OpenAI-style strict mode (strict: true +
                       // additionalProperties: false below) requires every key in `properties` to
@@ -268,8 +265,7 @@ export class AiService {
                       // every real call. See PR #1362 review — Cursor Bugbot + @dealako.
                       suggested_owner_role: {
                         type: ['string', 'null'],
-                        description: 'Suggested owner role/persona for the item, when inferable (e.g. "chair", "maintainer"), or null if not inferable',
-                        maxLength: WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
+                        description: `Suggested owner role/persona for the item, when inferable (e.g. "chair", "maintainer"), or null if not inferable. At most ${WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH} characters.`,
                       },
                       owner_group: { type: 'string', enum: ['linux_foundation', 'community'], description: 'Which side the suggested owner is on' },
                     },
@@ -409,9 +405,9 @@ export class AiService {
               type: 'object',
               properties: {
                 status: { type: 'string', enum: Object.keys(WEEKLY_BRIEF_STATUS_DISPLAY) },
-                risk_count: { type: 'integer', minimum: 0 },
-                decision_count: { type: 'integer', minimum: 0 },
-                headline: { type: 'string', maxLength: WEEKLY_BRIEF_HEADLINE_MAX_LENGTH },
+                risk_count: { type: 'integer', description: 'Number of risks, 0 or more' },
+                decision_count: { type: 'integer', description: 'Number of decisions, 0 or more' },
+                headline: { type: 'string', description: `One line, at most ${WEEKLY_BRIEF_HEADLINE_MAX_LENGTH} characters` },
               },
               required: ['status', 'risk_count', 'decision_count', 'headline'],
               additionalProperties: false,
@@ -537,8 +533,8 @@ export class AiService {
       throw new Error('Invalid items array in brief action items response');
     }
 
-    // The schema's maxLength values are a request to the model, not a guarantee about its
-    // response — clamp defensively here too, since these strings get cached for the full TTL
+    // The lengths in the schema descriptions are a request to the model, not a guarantee about its
+    // response — clamp here, since these strings get cached for the full TTL
     // and rendered into a fixed-layout Pending Actions row. Whitespace-only text is rejected
     // (not just trimmed) — an empty-after-trim item would still cache and render as a blank
     // row with a live Dismiss control (PR #1362 review — Cursor Bugbot + Copilot + @dealako).
@@ -589,7 +585,7 @@ export class AiService {
         throw new Error('Invalid bodyHtml in response');
       }
 
-      const subject = typeof parsed.subject === 'string' ? parsed.subject.trim() : '';
+      const subject = typeof parsed.subject === 'string' ? truncateToUtf16Units(parsed.subject.trim(), NEWSLETTER_SUBJECT_MAX_LENGTH) : '';
 
       return {
         subject,
@@ -718,7 +714,7 @@ export class AiService {
   /**
    * @param maxCharacters Hard cap applied to the returned agenda.
    *
-   * The cap is enforced here rather than trusted from the response schema's `maxLength` hint, which
+   * The cap is enforced here rather than trusted from the length the schema description asks for, which
    * the model is free to overshoot (`MAX_TOKENS` leaves ample room to), and which the text-extraction
    * fallback below bypasses entirely by returning the whole completion. That matters beyond tidiness:
    * the composer writes this string straight into its `description` control, which carries
