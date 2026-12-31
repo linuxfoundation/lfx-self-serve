@@ -163,6 +163,7 @@ describe('parseMinutesDate', () => {
     ['Exhibit A - 2026 May 1st - [Amended] Acme Board Minutes.pdf', '2026-05-01'],
     ['https://lists.acme.example/g/board/files/Acme%20Board%20Minutes%2008.24.2026.pdf', '2026-08-24'],
     ['https://lists.acme.example/g/board/files/Acme%20Board%20Minutes%20-%2020260316.pdf', '2026-03-16'],
+    ['https://lists.acme.example/g/board/files/100%-Acme%20Board%20Minutes%202026%20September%2016.pdf', '2026-09-16'],
   ])('reads the meeting date from %s', (name, date) => {
     expect(parseMinutesDate(name)).toBe(date);
   });
@@ -192,6 +193,8 @@ describe('parseMinutesDate', () => {
     'Board Minutes 2026-02-30.pdf',
     'Board Minutes 2026 October 1-2.pdf',
     'Board Minutes 2026 October 1st-2nd.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%932.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%2D2.pdf',
     'https://lists.acme.example/g/board/files/Board%20Minutes%2010.01-02.2026.pdf',
     'https://lists.acme.example/g/board/files/Board%20Deck%2008.24.2026.pdf',
   ])('finds no date in %s', (name) => {
