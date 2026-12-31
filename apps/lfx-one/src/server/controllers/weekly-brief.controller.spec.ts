@@ -186,7 +186,7 @@ describe('WeeklyBriefController', () => {
 
       await controller.generateBrief(req, buildRes(), vi.fn());
 
-      expect(logger.info).toHaveBeenCalledWith(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', {
+      expect(logger.info).toHaveBeenCalledWith(req, 'generate_weekly_brief', 'Weekly brief generation requested during impersonation', {
         committee_id: COMMITTEE_ID,
       });
     });
@@ -197,7 +197,7 @@ describe('WeeklyBriefController', () => {
 
       await controller.shareBrief(req, buildRes(), vi.fn());
 
-      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', {
+      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief', 'Weekly brief email accepted during impersonation', {
         committee_id: COMMITTEE_ID,
       });
     });

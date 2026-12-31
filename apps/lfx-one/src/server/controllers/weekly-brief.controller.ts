@@ -364,7 +364,7 @@ export class WeeklyBriefController {
       const { status, data } = await this.weeklyBriefService.generateBrief(req, committeeId, body, asRealUser);
       if (isImpersonating(req)) {
         // Per-request impersonation logs are DEBUG; keep an INFO trail. No identities: `impersonation_granted` records them.
-        logger.info(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', { committee_id: committeeId });
+        logger.info(req, 'generate_weekly_brief', 'Weekly brief generation requested during impersonation', { committee_id: committeeId });
       }
 
       // Upstream marks no attribute of the generate result Required — guard every
@@ -482,7 +482,7 @@ export class WeeklyBriefController {
 
       const result = await this.weeklyBriefService.shareBrief(req, committeeId, validation.value.revision);
       if (isImpersonating(req)) {
-        logger.info(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', { committee_id: committeeId });
+        logger.info(req, 'share_weekly_brief', 'Weekly brief email accepted during impersonation', { committee_id: committeeId });
       }
 
       logger.success(req, 'share_weekly_brief', startTime, {
