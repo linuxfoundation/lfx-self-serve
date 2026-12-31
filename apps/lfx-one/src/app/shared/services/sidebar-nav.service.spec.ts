@@ -195,6 +195,7 @@ describe('SidebarNavService', () => {
           useValue: {
             selectedFoundation,
             selectedProject,
+            menuContext: computed(() => (activeLens() === 'foundation' ? selectedFoundation() : selectedProject())),
             menuProject: activeProject,
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,

@@ -8,7 +8,6 @@ import {
   Component,
   computed,
   DestroyRef,
-  effect,
   ElementRef,
   inject,
   PLATFORM_ID,
@@ -18,7 +17,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MARKETING_OS_CMO_BOT_ID, MARKETING_OS_DETAILS_DOCK_QUERY } from '@lfx-one/shared/constants';
 import { MarketingOsBotIdentity, MarketingOsTurn } from '@lfx-one/shared/interfaces';
@@ -247,15 +246,14 @@ export class MarketingOsChatComponent {
   }
 
   private takeBackUnsent(): void {
-    effect(() => {
-      const text = this.chat.returnedText();
-      if (text === null) return;
-      // Words typed since then are kept after it.
-      untracked(() => {
+    toObservable(this.chat.returnedText)
+      .pipe(takeUntilDestroyed())
+      .subscribe((text) => {
+        if (text === null) return;
+        // Words typed since then are kept after it.
         this.draft.update((typed) => (typed.trim() ? `${text}\n\n${typed}` : text));
         this.chat.returnedText.set(null);
       });
-    });
   }
 
   private followText(): void {

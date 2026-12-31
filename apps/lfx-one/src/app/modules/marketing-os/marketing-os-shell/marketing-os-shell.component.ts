@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, PLATFORM_ID, Signal, untracked } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
@@ -11,7 +11,7 @@ import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSe
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
-import { filter, fromEvent, map, merge, startWith } from 'rxjs';
+import { EMPTY, filter, fromEvent, interval, map, merge, startWith, switchMap } from 'rxjs';
 
 import { UiButtonComponent } from '../../../shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '../../../shared/uikit/empty-state/empty-state.component';
@@ -60,26 +60,31 @@ export class MarketingOsShellComponent {
 
   /** Opens each project the person switches to. The server has no session of its own to read, so SSR draws the loading state. */
   private openActiveProject(): void {
-    effect(() => {
-      const uid = this.userService.impersonating() ? '' : this.projectUid();
-      if (!this.isBrowser) return;
-      untracked(() => {
+    if (!this.isBrowser) return;
+    const active = computed(() => (this.userService.impersonating() ? '' : this.projectUid()));
+    toObservable(active)
+      .pipe(takeUntilDestroyed())
+      .subscribe((uid) => {
         if (uid) this.marketingOs.open(uid);
         else this.marketingOs.close();
       });
-    });
   }
 
   /** Keeps the pending count current while Marketing OS is on screen. */
   private refreshApprovals(): void {
-    effect((onCleanup) => {
-      if (!this.isBrowser || !marketingOsHasApprovals(this.marketingOs.session())) return;
-      untracked(() => this.marketingOs.loadApprovals());
-      const timer = setInterval(() => {
-        if (!document.hidden) this.marketingOs.loadApprovals();
-      }, MARKETING_OS_APPROVALS_REFRESH_MS);
-      onCleanup(() => clearInterval(timer));
-    });
+    if (!this.isBrowser) return;
+    toObservable(this.marketingOs.session)
+      .pipe(
+        switchMap((session) => {
+          if (!marketingOsHasApprovals(session)) return EMPTY;
+          return interval(MARKETING_OS_APPROVALS_REFRESH_MS).pipe(
+            filter(() => !document.hidden),
+            startWith(-1)
+          );
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.marketingOs.loadApprovals());
   }
 
   /** Access can end, or another person can sign in, while the page is out of sight. */

@@ -3,8 +3,8 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, PLATFORM_ID, signal, Signal, TemplateRef, untracked, viewChild } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal, TemplateRef, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MARKETING_OS_BRAND_STATUS, MARKETING_OS_MAX_NOTE_LENGTH } from '@lfx-one/shared/constants';
 import {
@@ -31,7 +31,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { catchError, concatMap, EMPTY, firstValueFrom, from, map, Observable, takeUntil } from 'rxjs';
+import { catchError, concatMap, EMPTY, finalize, firstValueFrom, from, map, Observable, switchMap, takeUntil } from 'rxjs';
 
 import { UiAvatarComponent } from '../../../../shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
@@ -432,31 +432,33 @@ export class MarketingOsBrandBookComponent {
    * ends with its session: ending only the request that runs would start the next one, for the wrong session.
    */
   private readLogos(): void {
-    effect((onCleanup) => {
-      const key = this.logoKey();
-      if (!key || !this.isBrowser) return;
-      const { approvedId, urls } = JSON.parse(key) as { approvedId: string; urls: string[] };
-      const images: Record<string, string> = {};
-      const reading = from(urls)
-        .pipe(
-          concatMap((url) =>
-            untracked(() => (this.drawnFor === this.marketingOs.generation() ? this.marketingOs.getLogo({ approvedId, url }) : EMPTY)).pipe(
-              map((image) => ({ url, image })),
-              catchError(() => EMPTY)
-            )
-          ),
-          takeUntil(this.marketingOs.ended$)
-        )
-        .subscribe(({ url, image }) => {
-          images[url] = URL.createObjectURL(image);
-          this.logos.set({ ...images });
-        });
-      onCleanup(() => {
-        reading.unsubscribe();
-        Object.values(images).forEach((address) => URL.revokeObjectURL(address));
-        this.logos.set({});
-      });
-    });
+    if (!this.isBrowser) return;
+    // Keep completed images until the selection changes or the session ends.
+    const clear = () => {
+      Object.values(this.logos()).forEach((address) => URL.revokeObjectURL(address));
+      this.logos.set({});
+    };
+    toObservable(this.logoKey)
+      .pipe(
+        switchMap((key) => {
+          clear();
+          if (!key) return EMPTY;
+          const { approvedId, urls } = JSON.parse(key) as { approvedId: string; urls: string[] };
+          return from(urls).pipe(
+            concatMap((url) => {
+              if (this.drawnFor !== this.marketingOs.generation()) return EMPTY;
+              return this.marketingOs.getLogo({ approvedId, url }).pipe(
+                map((image) => ({ url, image })),
+                catchError(() => EMPTY)
+              );
+            })
+          );
+        }),
+        takeUntil(this.marketingOs.ended$),
+        takeUntilDestroyed(),
+        finalize(clear)
+      )
+      .subscribe(({ url, image }) => this.logos.update((images) => ({ ...images, [url]: URL.createObjectURL(image) })));
   }
 
   private initLogoKey(): Signal<string> {

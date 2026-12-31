@@ -238,7 +238,7 @@ describe('/api/marketing-os', () => {
         standard: { provider: 'ollama', model: 'qwen', keyReference: null },
         paused: false,
         revision: 2,
-        options: { openrouter: { keys: [choice.keyReference], models: [], paidCalls: 'available', exact: true, hasKey: true } },
+        options: { openrouter: { keys: [choice.keyReference], models: [], paidCalls: 'available', exact: true, hasKey: true, requiresKey: false } },
       };
       proxyRawRequest.mockResolvedValue(answer({ ...settings, sealedKey: apiKey, saved: { ...saved, apiKey } }));
       const response = await get(path);

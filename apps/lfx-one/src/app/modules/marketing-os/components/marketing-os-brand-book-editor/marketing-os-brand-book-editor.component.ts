@@ -54,7 +54,12 @@ export class MarketingOsBrandBookEditorComponent {
   protected readonly lists: readonly MarketingOsBrandEditorList[] = [MARKETING_OS_BRAND_PILLAR_LIST, ...MARKETING_OS_BRAND_KIT_LISTS];
   protected readonly visibleFields = marketingOsVisibleFields;
 
-  protected readonly value = linkedSignal<MarketingOsBrandEditorValue>(() => marketingOsEditorValue(this.draft()));
+  protected readonly value = linkedSignal<MarketingOsBrandEditorValue>(() => {
+    const value = marketingOsEditorValue(this.draft());
+    // A cell edit copies its row. Keep the same UI key until that row is removed.
+    for (const rows of Object.values(value.lists)) rows.forEach((row, index) => (row['editorKey'] = String(index)));
+    return value;
+  });
   protected readonly errors = signal<Record<string, string | undefined>>({});
   protected readonly errorCount: Signal<number> = computed(() => Object.values(this.errors()).filter(Boolean).length);
 
@@ -71,7 +76,8 @@ export class MarketingOsBrandBookEditorComponent {
 
   protected addRow(list: MarketingOsBrandEditorList): void {
     // Named here and not when saving, so a save that is sent again is the same save.
-    const row = marketingOsEditorRow(list, crypto.randomUUID());
+    const editorKey = crypto.randomUUID();
+    const row = { ...marketingOsEditorRow(list, editorKey), editorKey };
     this.value.update((value) => this.withRows(value, list.key, (rows) => [...rows, row]));
     this.dirty.set(true);
   }

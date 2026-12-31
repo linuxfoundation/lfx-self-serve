@@ -232,4 +232,14 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(find('marketing-os-approval-problem')?.textContent).toContain('latest status');
     expect(button('marketing-os-approve').disabled).toBe(false);
   });
+
+  it('hides the conversation action until the current bot owns the thread', async () => {
+    approvals.set([item({ threadId: 't1' })]);
+    await fixture.whenStable();
+    expect(find('marketing-os-approval-conversation')).toBeNull();
+    chat.bots.set([{ id: 'general-assistant', name: 'Assistant', description: '' }]);
+    chat.conversations.set([{ threadId: 't2', botIds: ['general-assistant'] } as MarketingOsConversation]);
+    await fixture.whenStable();
+    expect(find('marketing-os-approval-conversation')).toBeNull();
+  });
 });

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal, Signal, untracked } from '@angular/core';
+import { Component, computed, inject, input, signal, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   MARKETING_OS_APPROVAL_STATUS,
@@ -21,7 +22,7 @@ import {
 import { formatRelativeTime, marketingOsBotIdentity } from '@lfx-one/shared/utils';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { Subscription } from 'rxjs';
+import { finalize, Subscription } from 'rxjs';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -76,10 +77,16 @@ export class MarketingOsApprovalCardComponent {
   private liveRequest?: Subscription;
 
   public constructor() {
-    effect((onCleanup) => {
-      if (this.readsLive()) untracked(() => this.loadLive());
-      onCleanup(() => this.liveRequest?.unsubscribe());
-    });
+    toObservable(this.readsLive)
+      .pipe(
+        takeUntilDestroyed(),
+        finalize(() => this.liveRequest?.unsubscribe())
+      )
+      .subscribe((id) => {
+        this.liveRequest?.unsubscribe();
+        this.live.set(null);
+        if (id) this.loadLive();
+      });
   }
 
   /** The first button. It approves, or, once Decline was pressed, confirms that. */

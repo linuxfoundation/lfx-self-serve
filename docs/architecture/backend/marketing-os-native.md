@@ -57,6 +57,8 @@ A broken stream is followed with `connect`, never by sending the message again. 
 
 ## Model settings and website drafts
 
+The [model settings](marketing-os-preview/model-settings.md) and [Brand Book](marketing-os-preview/brand-book.md) walkthroughs are for preview testers. Keep them outside the public docs portal while the feature is gated.
+
 The Marketing OS session exposes `features.modelSettings` only to administrators on an enabled gateway. Under `/admin/model-settings`, an administrator can test a selection without sending a prompt. The service rechecks the selection on save and encrypts a replacement key. Only the service stores the credential. An omitted key retains the existing one.
 
 Brand Manager shows **Create from website** when the workbench grants `canGenerateFromWebsite` to a manager. The schema 7 client sends `generate: true`, a request ID, the disclosed drafting model and an HTTPS address to `POST …/brand-book/website`. The gateway restricts sources to the configured foundation and returns an unsaved proposal. Saving checks the private draft revision and the approved version. Approval remains a separate decision.

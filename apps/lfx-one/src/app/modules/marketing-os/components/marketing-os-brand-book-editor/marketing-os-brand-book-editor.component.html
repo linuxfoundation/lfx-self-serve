@@ -16,7 +16,7 @@
   @for (list of lists; track list.key) {
     <fieldset class="flex min-w-0 flex-col gap-4" [attr.data-testid]="'marketing-os-editor-' + list.key">
       <legend class="mb-4 text-base font-medium text-ui-neutral-900">{{ list.label }}</legend>
-      @for (row of value().lists[list.key]; track $index; let index = $index) {
+      @for (row of value().lists[list.key]; track row['editorKey']; let index = $index) {
         <div class="edge flex flex-col gap-4 rounded-ui-sm p-4" role="group" [attr.aria-label]="list.label + ' ' + (index + 1)">
           @for (field of visibleFields(list, row); track field.key) {
             <ng-container

@@ -583,4 +583,18 @@ describe('MarketingOsBrandBookComponent', () => {
     fixture.destroy();
     expect(find('marketing-os-print-frame')).toBeNull();
   });
+
+  it('keeps a surviving control and its edits when a middle row is removed', async () => {
+    await show(book());
+    await press('marketing-os-brand-edit');
+    await press('marketing-os-editor-add-colors');
+    await press('marketing-os-editor-add-colors');
+    const last = find('marketing-os-editor-colors.2.name')?.querySelector('input');
+    expect(last).toBeTruthy();
+    await type('marketing-os-editor-colors.2.name', 'Blue');
+    find('marketing-os-editor-colors')?.querySelectorAll<HTMLElement>('[role="group"]')[1].querySelector('button')?.click();
+    await fixture.whenStable();
+    expect(find('marketing-os-editor-colors.1.name')?.querySelector('input')).toBe(last);
+    expect(last?.value).toBe('Blue');
+  });
 });
