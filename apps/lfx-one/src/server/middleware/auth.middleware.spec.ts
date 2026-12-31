@@ -116,7 +116,7 @@ describe('authMiddleware route classification', () => {
     await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
 
     const logged = JSON.stringify(Object.values(req.log).flatMap((log) => vi.mocked(log as () => void).mock.calls));
-    expect(logged).toContain('/api/projects/p-1/permissions/[redacted]');
+    expect(logged).toContain('/api/projects/p-1/permissions/[person]');
     expect(logged).not.toMatch(/synthetic-user|example\.com/);
   });
 
