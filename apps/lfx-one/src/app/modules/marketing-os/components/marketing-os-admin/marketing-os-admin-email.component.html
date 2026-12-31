@@ -24,7 +24,7 @@
         </div>
         <lfx-ui-input label="Port" placeholder="587" [value]="smtpPort()" (valueChange)="smtpPort.set($event)" />
       </div>
-      <lfx-ui-input label="From address" placeholder="marketing-os@linuxfoundation.org" [value]="fromAddress()" (valueChange)="fromAddress.set($event)" />
+      <lfx-ui-input label="From address" placeholder="marketing-os@example.org" [value]="fromAddress()" (valueChange)="fromAddress.set($event)" />
       <lfx-ui-input label="SMTP credential key ID" placeholder="SMTP_RELAY_PASSWORD" [value]="credentialKeyId()" (valueChange)="credentialKeyId.set($event)" />
       <label class="flex cursor-pointer items-center gap-[10px]">
         <input type="checkbox" class="size-[16px] accent-blue-700" [checked]="notifyApprovals()" (change)="notifyApprovals.set(!notifyApprovals())" />

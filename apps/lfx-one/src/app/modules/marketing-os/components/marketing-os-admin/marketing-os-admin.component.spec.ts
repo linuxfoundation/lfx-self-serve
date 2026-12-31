@@ -62,16 +62,16 @@ function mockMarketingOs(overrides: Record<string, unknown> = {}) {
               assignable: { allowed: true, reason: null },
             },
           ],
-          sites: [{ id: 'site-tlf-main', name: 'The Linux Foundation', url: 'https://linuxfoundation.org' }],
+          sites: [{ id: 'site-example-main', name: 'Example Foundation', url: 'https://example.org' }],
         });
       }
       if (path === '/admin/org/people') {
         return of({
           people: [
             {
-              id: 'madhukar2026',
-              displayName: 'Madhukar Kumar',
-              email: 'mkumar@linuxfoundation.org',
+              id: 'jane-example',
+              displayName: 'Jane Example',
+              email: 'jane.example@example.org',
               status: 'active',
               assignments: [{ roleId: 'org_super_admin', scope: { type: 'org' } }],
               lastActiveAt: '2026-12-30T18:00:00Z',
@@ -92,7 +92,7 @@ function mockMarketingOs(overrides: Record<string, unknown> = {}) {
               authKind: 'user-oidc',
               enabled: true,
               connected: true,
-              accountLabel: 'madhukar2026 (LFX One sign-in)',
+              accountLabel: 'jane-example (LFX One sign-in)',
               tools: ['lfx_member_counts'],
               grantedBots: ['general-assistant'],
             },
@@ -133,7 +133,7 @@ function mockMarketingOs(overrides: Record<string, unknown> = {}) {
             cachedTokens: null,
           },
         ],
-        people: [{ key: 'madhukar', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
+        people: [{ key: 'jane-example', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
         days: [{ key: '2026-12-30', calls: 42, inputTokens: 12000, outputTokens: 4500, cost: 0.18, unreported: 0, failed: 1, cachedTokens: null }],
         activity: [],
         paidCalls: 'available',
@@ -193,9 +193,9 @@ describe('Packet 02 Full Admin & Connections components', () => {
     const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
-    expect(el.textContent).toContain('Madhukar Kumar');
+    expect(el.textContent).toContain('Jane Example');
     expect(el.textContent).toContain('last Org Super Admin');
-    (el.querySelector('[data-testid="marketing-os-people-edit-madhukar2026"] button') as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="marketing-os-people-edit-jane-example"] button') as HTMLButtonElement).click();
     fixture.detectChanges();
     const drawer = el.querySelector('[data-testid="marketing-os-edit-roles-drawer"]');
     expect(drawer?.textContent).toContain('Org-wide roles');
@@ -331,9 +331,9 @@ describe('Packet 02 Full Admin & Connections components', () => {
         return of({
           people: [
             {
-              id: 'madhukar2026',
-              displayName: 'Madhukar Kumar',
-              email: 'madhukar@linuxfoundation.org',
+              id: 'jane-example',
+              displayName: 'Jane Example',
+              email: 'jane.example@example.org',
               status: 'active',
               lastActiveAt: '2026-12-30T10:00:00Z',
               isSelf: true,
@@ -352,7 +352,7 @@ describe('Packet 02 Full Admin & Connections components', () => {
     const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="marketing-os-people-roles-error"]')).toBeTruthy();
-    const editBtn = fixture.nativeElement.querySelector('[data-testid="marketing-os-people-edit-madhukar2026"] button') as HTMLButtonElement;
+    const editBtn = fixture.nativeElement.querySelector('[data-testid="marketing-os-people-edit-jane-example"] button') as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
   });
 

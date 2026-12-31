@@ -350,6 +350,42 @@
               </div>
             </label>
           }
+
+          @if (siteRoles().length > 0) {
+            <h4 class="label-13 pt-[6px] font-semibold text-ui-neutral-900">Site-scoped roles</h4>
+            @for (role of siteRoles(); track role.id) {
+              <div class="flex flex-col gap-[8px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
+                <div>
+                  <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
+                  <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
+                </div>
+                <label class="flex cursor-pointer items-center gap-[8px]">
+                  <input
+                    type="checkbox"
+                    class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+                    [checked]="hasAllSites(inviteAssignments(), role.id)"
+                    [disabled]="!role.assignable.allowed || saving()"
+                    (change)="toggleAllSites('invite', role.id)" />
+                  <span class="copy-13 text-ui-neutral-800">All sites</span>
+                </label>
+                @if (sites().length > 0 && !hasAllSites(inviteAssignments(), role.id)) {
+                  <div class="flex flex-col gap-[6px] pl-[24px]">
+                    @for (site of sites(); track site.id) {
+                      <label class="flex cursor-pointer items-center gap-[8px]">
+                        <input
+                          type="checkbox"
+                          class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+                          [checked]="hasSpecificSite(inviteAssignments(), role.id, site.id)"
+                          [disabled]="!role.assignable.allowed || saving()"
+                          (change)="toggleSpecificSite('invite', role.id, site.id)" />
+                        <span class="copy-13 text-ui-neutral-700">{{ site.name }}</span>
+                      </label>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
         </div>
       </div>
 

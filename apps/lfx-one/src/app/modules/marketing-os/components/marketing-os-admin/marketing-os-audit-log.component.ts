@@ -45,6 +45,7 @@ export class MarketingOsAuditLogComponent {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private loadSub: Subscription | null = null;
   private loadMoreSub: Subscription | null = null;
+  private exportSub: Subscription | null = null;
   private requestSeq = 0;
   private activeFilters: Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> = {};
 
@@ -62,6 +63,10 @@ export class MarketingOsAuditLogComponent {
 
   public constructor() {
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.loadSub?.unsubscribe();
+      this.loadMoreSub?.unsubscribe();
+      this.exportSub?.unsubscribe();
+      this.requestSeq++;
       this.events.set(null);
       this.nextCursor.set(null);
       this.failure.set(null);
@@ -82,18 +87,21 @@ export class MarketingOsAuditLogComponent {
   protected load(): void {
     this.loadSub?.unsubscribe();
     this.loadMoreSub?.unsubscribe();
+    this.exportSub?.unsubscribe();
     this.loadingMore.set(false);
+    this.exporting.set(false);
     const seq = ++this.requestSeq;
-    this.activeFilters = this.buildFilters();
+    const requestedFilters = this.buildFilters();
     this.loading.set(true);
     this.failure.set(null);
     this.exportNotice.set('');
     this.loadSub = this.marketingOs
-      .getAuditEvents({ ...this.activeFilters, limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT })
+      .getAuditEvents({ ...requestedFilters, limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           if (seq !== this.requestSeq) return;
+          this.activeFilters = requestedFilters;
           this.events.set(response.auditEvents);
           this.nextCursor.set(response.nextCursor);
           this.loading.set(false);
@@ -132,14 +140,17 @@ export class MarketingOsAuditLogComponent {
 
   protected exportCsv(): void {
     if (this.exporting() || !this.isBrowser) return;
+    const seq = this.requestSeq;
     this.exporting.set(true);
     this.failure.set(null);
     this.exportNotice.set('');
-    this.marketingOs
+    this.exportSub?.unsubscribe();
+    this.exportSub = this.marketingOs
       .exportAuditCsv(this.activeFilters)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ csv, filename, truncatedCount }) => {
+          if (seq !== this.requestSeq) return;
           this.exporting.set(false);
           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
           const url = URL.createObjectURL(blob);
@@ -155,6 +166,7 @@ export class MarketingOsAuditLogComponent {
           );
         },
         error: (error: unknown) => {
+          if (seq !== this.requestSeq) return;
           this.exporting.set(false);
           this.failure.set(this.marketingOs.failure(error, 'Audit CSV couldn’t be exported.'));
         },

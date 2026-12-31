@@ -4,7 +4,16 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import {
+  ActivatedRoute,
+  ActivatedRouteSnapshot,
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  Router,
+  RouterOutlet,
+  RoutesRecognized,
+} from '@angular/router';
 import { MARKETING_OS_ADMIN_SECTIONS, MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
 import {
@@ -110,22 +119,40 @@ export class MarketingOsShellComponent {
   }
 
   private initPage(): Signal<MarketingOsPage> {
+    const readFromSnapshot = (root: ActivatedRouteSnapshot): MarketingOsPage => {
+      const segments: string[] = [];
+      let current = root.firstChild;
+      while (current) {
+        segments.push(...current.url.map((segment) => segment.path));
+        current = current.firstChild;
+      }
+      const path = segments.join('/');
+      return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
+    };
+    const findShellSnapshot = (node: ActivatedRouteSnapshot): ActivatedRouteSnapshot | null => {
+      if (node.component === MarketingOsShellComponent) return node;
+      for (const child of node.children) {
+        const match = findShellSnapshot(child);
+        if (match) return match;
+      }
+      return null;
+    };
     return toSignal(
       this.router.events.pipe(
-        filter((event) => event instanceof NavigationEnd),
+        filter(
+          (event) =>
+            event instanceof RoutesRecognized || event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError
+        ),
         startWith(null),
-        map(() => {
-          const segments: string[] = [];
-          let current = this.route.snapshot.firstChild;
-          while (current) {
-            segments.push(...current.url.map((segment) => segment.path));
-            current = current.firstChild;
+        map((event) => {
+          if (event instanceof RoutesRecognized) {
+            const shell = findShellSnapshot(event.state.root);
+            if (shell) return readFromSnapshot(shell);
           }
-          const path = segments.join('/');
-          return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
+          return readFromSnapshot(this.route.snapshot);
         })
       ),
-      { initialValue: 'chat' as MarketingOsPage }
+      { initialValue: readFromSnapshot(this.route.snapshot) }
     );
   }
 }
