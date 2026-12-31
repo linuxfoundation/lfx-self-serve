@@ -23,10 +23,9 @@
         id="marketing-os-composer-help"
         data-testid="marketing-os-composer-help">
         @if (offers()) {
-          <span class="sr-only">Suggested: {{ suggestion() }}</span>
-          Tab to insert · Esc to dismiss
+          <span class="sr-only">Suggested: {{ suggestion() }} Press Tab to use this suggestion or Escape to dismiss it.</span>
         } @else {
-          <span [class]="outside() && canSend() ? 'max-sm:sr-only' : ''">Enter to send · Shift+Enter for a new line</span>
+          <span [class.sr-only]="!draft()" [class.max-sm:sr-only]="outside() && canSend()">Enter to send · Shift+Enter for a new line</span>
         }
         @if (outside() && canSend()) {
           <span class="text-ui-neutral-600" data-testid="marketing-os-send-destination">{{

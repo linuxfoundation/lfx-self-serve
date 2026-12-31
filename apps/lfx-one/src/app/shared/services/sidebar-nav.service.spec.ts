@@ -356,7 +356,7 @@ describe('SidebarNavService', () => {
           isSection: true,
           expanded: true,
           items: [
-            expect.objectContaining({ label: 'CMO Agent', icon: 'fa-light fa-bullhorn', routerLink: `/${lens}/marketing-os/chat` }),
+            expect.objectContaining({ label: 'CMO Agent', icon: 'lfx-icon-cmo-agent', routerLink: `/${lens}/marketing-os/chat` }),
             expect.objectContaining({ label: 'Inbox', icon: 'fa-light fa-inbox', routerLink: `/${lens}/marketing-os/approvals` }),
             {
               label: 'Spaces',

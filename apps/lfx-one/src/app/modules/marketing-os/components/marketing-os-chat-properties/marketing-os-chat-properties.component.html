@@ -2,6 +2,14 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <div class="flex flex-col gap-[8px] p-[8px]" data-testid="marketing-os-properties-card">
+  @if (preparingBuild()) {
+    <section class="flex flex-col gap-[4px] px-[10px] py-[8px]" data-testid="marketing-os-properties-build">
+      <h3 class="heading-14 text-ui-neutral-900">Brand Book draft</h3>
+      <p class="copy-13 text-ui-neutral-600">This chat uses your website or notes to create a private draft. Start a new chat for other questions.</p>
+    </section>
+  } @else if (drafting()) {
+    <p class="copy-13 px-[10px] pt-[6px] text-ui-neutral-600" data-testid="marketing-os-properties-drafting">Send or clear your message to use a prompt.</p>
+  }
   @if (brandBook()) {
     <section class="flex flex-col gap-[4px]">
       <h3>
@@ -20,48 +28,55 @@
           class="label-14 flex min-h-[40px] items-center gap-[10px] rounded-ui-xs px-[10px] py-[8px] text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none"
           routerLink="../spaces/brand-manager"
           queryParamsHandling="preserve"
+          [target]="openSeparately() ? '_blank' : '_self'"
+          rel="noopener noreferrer"
           (click)="closed.emit()"
           data-testid="marketing-os-properties-brand-book">
           <i class="ui-icon fa-light fa-book-open text-[16px]" aria-hidden="true"></i>Open Brand Book
+          @if (openSeparately()) {
+            <span class="sr-only"> (opens in a new tab)</span>
+            <i class="ui-icon fa-light fa-arrow-up-right-from-square ml-auto text-[12px]" aria-hidden="true"></i>
+          }
         </a>
-        <button
-          type="button"
-          class="label-14 flex min-h-[40px] items-center gap-[10px] rounded-ui-xs px-[10px] py-[8px] text-left text-ui-neutral-900 enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45"
-          [disabled]="drafting()"
-          (click)="promptChosen.emit(wordingPrompt)"
-          data-testid="marketing-os-properties-wording">
-          <i class="ui-icon fa-light fa-comment-quote text-[16px]" aria-hidden="true"></i>Look up approved wording
-        </button>
+        @if (!preparingBuild()) {
+          <button
+            type="button"
+            class="label-14 flex min-h-[40px] items-center gap-[10px] rounded-ui-xs px-[10px] py-[8px] text-left text-ui-neutral-900 enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45"
+            [disabled]="drafting()"
+            (click)="promptChosen.emit(wordingPrompt)"
+            data-testid="marketing-os-properties-wording">
+            <i class="ui-icon fa-light fa-comment-quote text-[16px]" aria-hidden="true"></i>Ask about approved wording
+          </button>
+        }
       }
     </section>
   }
-  <section class="flex flex-col gap-[4px]">
-    <h3>
-      <button
-        type="button"
-        class="heading-14 flex w-full items-center justify-between rounded-ui-xs bg-ui-neutral-50 px-[10px] py-[8px] text-ui-neutral-900 hover:bg-ui-neutral-100 focus-visible:shadow-focus focus-visible:outline-none"
-        [attr.aria-expanded]="startersOpen()"
-        (click)="startersOpen.set(!startersOpen())"
-        data-testid="marketing-os-properties-starters">
-        What you can ask for
-        <i class="ui-icon fa-light fa-chevron-down text-[12px]" [class.-rotate-90]="!startersOpen()" aria-hidden="true"></i>
-      </button>
-    </h3>
-    @if (startersOpen()) {
-      @for (starter of starters; track starter.title) {
+  @if (!preparingBuild()) {
+    <section class="flex flex-col gap-[4px]">
+      <h3>
         <button
           type="button"
-          class="flex flex-col gap-[2px] rounded-ui-xs px-[10px] py-[8px] text-left enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45"
-          [disabled]="drafting()"
-          (click)="promptChosen.emit(starter.text)"
-          data-testid="marketing-os-properties-starter">
-          <span class="label-14 text-ui-neutral-900">{{ starter.title }}</span>
-          <span class="copy-13 text-ui-neutral-600">{{ starter.text }}</span>
+          class="heading-14 flex w-full items-center justify-between rounded-ui-xs bg-ui-neutral-50 px-[10px] py-[8px] text-ui-neutral-900 hover:bg-ui-neutral-100 focus-visible:shadow-focus focus-visible:outline-none"
+          [attr.aria-expanded]="startersOpen()"
+          (click)="startersOpen.set(!startersOpen())"
+          data-testid="marketing-os-properties-starters">
+          Example prompts
+          <i class="ui-icon fa-light fa-chevron-down text-[12px]" [class.-rotate-90]="!startersOpen()" aria-hidden="true"></i>
         </button>
+      </h3>
+      @if (startersOpen()) {
+        @for (starter of starters; track starter.title) {
+          <button
+            type="button"
+            class="flex flex-col gap-[2px] rounded-ui-xs px-[10px] py-[8px] text-left enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45"
+            [disabled]="drafting()"
+            (click)="promptChosen.emit(starter.text)"
+            data-testid="marketing-os-properties-starter">
+            <span class="label-14 text-ui-neutral-900">{{ starter.title }}</span>
+            <span class="copy-13 text-ui-neutral-600">{{ starter.text }}</span>
+          </button>
+        }
       }
-    }
-  </section>
-  @if (drafting()) {
-    <p class="copy-13 px-[10px] pb-[6px] text-ui-neutral-600" data-testid="marketing-os-properties-drafting">Send or clear your message to use a prompt.</p>
+    </section>
   }
 </div>

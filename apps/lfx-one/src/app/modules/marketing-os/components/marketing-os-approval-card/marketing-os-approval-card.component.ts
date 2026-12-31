@@ -1,9 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input, signal, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { afterNextRender, Component, computed, DestroyRef, inject, Injector, input, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   MARKETING_OS_APPROVAL_STATUS,
@@ -22,10 +22,12 @@ import {
 import { formatRelativeTime, marketingOsBotIdentity } from '@lfx-one/shared/utils';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { finalize, Subscription } from 'rxjs';
+import { Subscription } from 'rxjs';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
+import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service';
 import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
 import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
@@ -38,7 +40,16 @@ import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-
  */
 @Component({
   selector: 'lfx-marketing-os-approval-card',
-  imports: [DatePipe, MarketingOsBotMarkComponent, UiBadgeComponent, UiButtonComponent, UiNoteComponent, UiSpinnerComponent, UiTextareaComponent],
+  imports: [
+    DatePipe,
+    MarketingOsBotMarkComponent,
+    UiBadgeComponent,
+    UiButtonComponent,
+    UiDrawerComponent,
+    UiNoteComponent,
+    UiSpinnerComponent,
+    UiTextareaComponent,
+  ],
   templateUrl: './marketing-os-approval-card.component.html',
   host: { class: 'block' },
 })
@@ -47,8 +58,14 @@ export class MarketingOsApprovalCardComponent {
   private readonly chat = inject(MarketingOsChatService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly drawers = inject(UiDrawerService);
+  private readonly injector = inject(Injector);
+  private readonly review = viewChild.required<TemplateRef<unknown>>('review');
+  private readonly reviewDigest = signal('');
+  private drawer?: DialogRef;
 
   public readonly item = input.required<MarketingOsApproval>();
+  public readonly fallbackFocus = input.required<HTMLElement>();
 
   protected readonly maxNoteLength = MARKETING_OS_MAX_NOTE_LENGTH;
   protected readonly note = signal('');
@@ -70,29 +87,50 @@ export class MarketingOsApprovalCardComponent {
   protected readonly passages: Signal<MarketingOsApprovalDetail[]> = computed(() => this.item().details.filter((detail) => !this.isShort(detail)));
   protected readonly hidesValue: Signal<boolean> = computed(() => this.item().details.some(({ value }) => value.includes(MARKETING_OS_HIDDEN_VALUE)));
   protected readonly canDecide: Signal<boolean> = computed(() => this.item().status === 'pending');
+  protected readonly changed = computed(() => this.reviewDigest() !== this.item().digest);
   protected readonly canApprove: Signal<boolean> = computed(() => this.canDecide() && (!this.item().live || !!this.live()));
 
-  /** Its own signal, so a refresh of the list does not read the value again under the person's eyes. */
-  private readonly readsLive: Signal<string | null> = computed(() => (this.item().live === true && this.canDecide() ? this.item().id : null));
   private liveRequest?: Subscription;
 
   public constructor() {
-    toObservable(this.readsLive)
-      .pipe(
-        takeUntilDestroyed(),
-        finalize(() => this.liveRequest?.unsubscribe())
-      )
-      .subscribe((id) => {
-        this.liveRequest?.unsubscribe();
-        this.live.set(null);
-        if (id) this.loadLive();
-      });
+    inject(DestroyRef).onDestroy(() => {
+      this.liveRequest?.unsubscribe();
+      // An answered request leaves the queue, so CDK can no longer restore focus to that row.
+      if (this.drawer) {
+        this.drawer.overlayRef.dispose();
+        this.fallbackFocus().focus();
+      }
+    });
+  }
+
+  protected openReview(): void {
+    if (this.drawer) return;
+    // Fetch a live value for this review only. A background list refresh must not replace it.
+    if (this.changed()) this.note.set('');
+    this.reviewDigest.set(this.item().digest);
+    if (this.item().live && this.canDecide()) this.loadLive();
+    this.drawer = this.drawers.open(this.review());
+    this.drawer.closed.subscribe(() => {
+      this.drawer = undefined;
+      this.liveRequest?.unsubscribe();
+      this.live.set(null);
+      this.confirming.set(false);
+    });
   }
 
   /** The first button. It approves, or, once Decline was pressed, confirms that. */
   protected answer(): void {
+    if (this.changed()) return;
     if (this.confirming()) this.decline();
     else this.approve();
+  }
+
+  protected toggleDecline(): void {
+    this.confirming.update((active) => !active);
+    // The optional reason precedes the buttons, so Tab from Decline would otherwise skip it.
+    if (this.confirming()) {
+      afterNextRender(() => this.drawer?.overlayRef.overlayElement.querySelector('textarea')?.focus(), { injector: this.injector });
+    }
   }
 
   protected loadLive(): void {
@@ -153,7 +191,7 @@ export class MarketingOsApprovalCardComponent {
     this.marketingOs.getApproval(id).subscribe({
       next: (item) => {
         this.deciding.set(null);
-        if (item.live && item.status === 'pending') this.loadLive();
+        if (this.drawer && item.digest === this.reviewDigest() && item.live && item.status === 'pending') this.loadLive();
       },
       error: () => {
         this.deciding.set(null);

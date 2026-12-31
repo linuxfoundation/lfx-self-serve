@@ -123,7 +123,7 @@ export const MARKETING_OS_LABEL = {
 
 /** The Marketing OS section of the sidebar. The chat comes first, because the section's own address opens it. */
 export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGroup)[] = [
-  { page: 'chat', label: 'CMO Agent', icon: 'fa-light fa-bullhorn' },
+  { page: 'chat', label: 'CMO Agent', icon: 'lfx-icon-cmo-agent' },
   { page: 'approvals', label: 'Inbox', icon: 'fa-light fa-inbox' },
   {
     group: 'spaces',

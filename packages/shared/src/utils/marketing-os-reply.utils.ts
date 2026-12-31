@@ -147,7 +147,7 @@ export function marketingOsGreeting(hour: number | null, name: string): string {
  */
 export function marketingOsNextPrompt(turns: readonly MarketingOsTurn[]): string {
   const turn = turns.at(-1);
-  if (!turn?.question) return 'Help me plan a campaign to attract new members.';
+  if (!turn?.question) return 'Plan a member recruitment campaign';
   const request = turn.question.slice(-1500);
   const topic = `${request} ${marketingOsReplyText(turn.items).slice(-1500)}`;
   const audience = /\b(prospects?|members?|membership|prospective)\b/i;

@@ -3,7 +3,7 @@
 
 <section class="mx-auto flex w-full max-w-[760px] flex-col gap-[20px]" aria-label="Inbox" data-testid="marketing-os-approvals">
   <header class="flex flex-col gap-[6px]">
-    <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Inbox</h1>
+    <h1 #heading tabindex="-1" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Inbox</h1>
     <p class="copy-14 text-ui-neutral-600">Review proposals, drafts and requests.</p>
   </header>
 
@@ -24,7 +24,7 @@
 
     <!-- Kept while Reviewed is on screen, so an answer on its way cannot be sent a second time from a new card. -->
     <div
-      class="flex flex-col gap-[16px]"
+      class="flex flex-col divide-y divide-ui-neutral-alpha-200"
       role="tabpanel"
       id="marketing-os-inbox-panel-open"
       aria-labelledby="marketing-os-inbox-tab-open"
@@ -38,16 +38,23 @@
         </lfx-ui-note>
       }
       @for (row of brandWaiting(); track row.id) {
-        <article class="edge flex flex-col gap-2 rounded-ui-md p-4" data-testid="marketing-os-inbox-brand">
-          <h2 class="heading-16">Brand book draft</h2>
-          <p class="copy-14 break-words">{{ row.source.title }}</p>
-          <a class="self-start underline" [routerLink]="['../spaces/brand-manager']" [queryParams]="{ review: row.id }" queryParamsHandling="merge"
-            >Review changes</a
-          >
+        <article data-testid="marketing-os-inbox-brand">
+          <a
+            class="flex items-center gap-[12px] rounded-ui-sm p-[12px] hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
+            [routerLink]="['../spaces/brand-manager']"
+            [queryParams]="{ review: row.id }"
+            queryParamsHandling="merge">
+            <i class="ui-icon fa-light fa-file w-[20px] text-center text-ui-neutral-600" aria-hidden="true"></i>
+            <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+              <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ row.source.title }}</span>
+              <span class="copy-13 text-ui-neutral-600">Brand Book draft</span>
+            </span>
+            <span class="copy-13 text-ui-accent-700">Review changes</span>
+          </a>
         </article>
       }
       @for (item of pending(); track item.id) {
-        <lfx-marketing-os-approval-card [item]="item" />
+        <lfx-marketing-os-approval-card [item]="item" [fallbackFocus]="heading" />
       } @empty {
         @if (!brandWaiting().length && !brandFailed()) {
           <lfx-ui-empty-state
@@ -61,20 +68,32 @@
     </div>
     @if (view() === 'reviewed') {
       <div
-        class="flex flex-col gap-[16px]"
+        class="flex flex-col divide-y divide-ui-neutral-alpha-200"
         role="tabpanel"
         id="marketing-os-inbox-panel-reviewed"
         aria-labelledby="marketing-os-inbox-tab-reviewed"
         data-testid="marketing-os-approvals-receipts">
         @for (row of brandReviewed(); track row.id) {
-          <article class="edge rounded-ui-md p-4 flex flex-col gap-2" data-testid="marketing-os-inbox-brand-reviewed">
-            <h2 class="heading-16">Brand book draft · {{ row.approvedAt ? 'Approved' : 'Declined' }}</h2>
-            <p class="copy-14 break-words">{{ row.source.title }}</p>
-            <a class="self-start underline" [routerLink]="['../spaces/brand-manager']" [queryParams]="{ review: row.id }" queryParamsHandling="merge">View</a>
+          <article data-testid="marketing-os-inbox-brand-reviewed">
+            <a
+              class="flex items-center gap-[12px] rounded-ui-sm p-[12px] hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
+              [routerLink]="['../spaces/brand-manager']"
+              [queryParams]="{ review: row.id }"
+              queryParamsHandling="merge">
+              <i class="ui-icon fa-light fa-file w-[20px] text-center text-ui-neutral-600" aria-hidden="true"></i>
+              <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ row.source.title }}</span>
+                <span class="copy-13 text-ui-neutral-600">Brand Book · {{ row.approvedAt ? 'Approved' : 'Declined' }}</span>
+              </span>
+              <span class="copy-13 text-ui-accent-700">View</span>
+            </a>
           </article>
         }
+        @if (receipts().length) {
+          <p class="copy-13 px-[12px] py-[8px] text-ui-neutral-600">Chat decisions are available until you leave Marketing OS.</p>
+        }
         @for (item of receipts(); track item.id) {
-          <lfx-marketing-os-approval-card [item]="item" />
+          <lfx-marketing-os-approval-card [item]="item" [fallbackFocus]="heading" />
         } @empty {
           @if (!brandReviewed().length && !brandFailed()) {
             <lfx-ui-empty-state

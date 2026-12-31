@@ -50,6 +50,7 @@ import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-
 import { MarketingOsChatComposerComponent } from '../marketing-os-chat-composer/marketing-os-chat-composer.component';
 import { MarketingOsChatDetailsComponent } from '../marketing-os-chat-details/marketing-os-chat-details.component';
 import { MarketingOsChatHistoryComponent } from '../marketing-os-chat-history/marketing-os-chat-history.component';
+import { MarketingOsChatLibraryComponent } from '../marketing-os-chat-library/marketing-os-chat-library.component';
 import { MarketingOsChatPropertiesComponent } from '../marketing-os-chat-properties/marketing-os-chat-properties.component';
 import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/marketing-os-chat-reply.component';
 
@@ -63,6 +64,7 @@ import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/market
     MarketingOsChatComposerComponent,
     MarketingOsChatDetailsComponent,
     MarketingOsChatHistoryComponent,
+    MarketingOsChatLibraryComponent,
     MarketingOsChatPropertiesComponent,
     MarketingOsChatReplyComponent,
     UiButtonComponent,
@@ -77,6 +79,7 @@ import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/market
   templateUrl: './marketing-os-chat.component.html',
 })
 export class MarketingOsChatComponent {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly chat = inject(MarketingOsChatService);
   private readonly marketingOs = inject(MarketingOsService);
   private readonly userService = inject(UserService);
@@ -158,7 +161,7 @@ export class MarketingOsChatComponent {
         .subscribe(() => this.closeDetails());
     }
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeDrawer());
-    inject(DestroyRef).onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       // Leave an edited setup in this session's Brand Manager chat when navigating back to the book.
       if (this.chat.brandBuild() && this.status() === 'idle' && this.chat.returnedText() === null) {
         this.chat.returnedText.set(this.draft());
@@ -202,6 +205,16 @@ export class MarketingOsChatComponent {
 
   protected openLibrary(): void {
     this.openDrawer(this.libraryDrawer(), 440);
+  }
+
+  protected reuseReply(text: string): void {
+    if (this.draft() || this.status() !== 'idle' || this.preparingBuild()) return;
+    this.insert(text);
+    const drawer = this.drawer;
+    drawer?.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.drawer && this.draft() === text) this.composer()?.focus();
+    });
+    drawer?.close();
   }
 
   protected showDetails(turnId: string): void {

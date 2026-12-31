@@ -4,10 +4,12 @@
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { DatePipe, DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   inject,
+  Injector,
   input,
   linkedSignal,
   model,
@@ -42,6 +44,7 @@ import { MarketingOsBrandPanelComponent } from '../marketing-os-brand-panel/mark
 
 import { approvedMaterials } from './materials';
 import { MarketingOsBrandMaterialsComponent } from './marketing-os-brand-materials.component';
+import { animatePageTurn } from './page-turn';
 
 /** A Brand Book in six tabs. Everything the book holds is on one of them, and all its text is drawn as text, never as HTML. */
 @Component({
@@ -89,6 +92,8 @@ export class MarketingOsBrandStudioComponent {
   private readonly dialogs = inject(Dialog);
   private readonly details = viewChild.required<TemplateRef<unknown>>('details');
   private readonly magazine = viewChild.required<TemplateRef<unknown>>('magazine');
+  private readonly injector = inject(Injector);
+  private animations: Animation[] = [];
   private overlay: DialogRef | null = null;
 
   protected readonly editable = computed(() => this.canEdit() && !this.readerPreview());
@@ -100,6 +105,11 @@ export class MarketingOsBrandStudioComponent {
   protected readonly section = signal('');
   protected readonly sectionName = signal('');
   protected readonly spread = signal(0);
+  protected readonly departing = signal<number | null>(null);
+  protected readonly renderedSpreads = computed(() => {
+    const old = this.departing();
+    return old === null ? [this.spread()] : [old, this.spread()];
+  });
   protected readonly rule = linkedSignal({
     source: () => this.privateRules()?.rules,
     computation: (rules, previous): string => (rules?.[0] === previous?.value?.trim() ? '' : (previous?.value ?? '')),
@@ -141,19 +151,16 @@ export class MarketingOsBrandStudioComponent {
     { title: '06 · Products', section: 'products', spread: 4 },
     { title: '07 · Audiences & Links', section: 'audiences', spread: 4 },
   ];
-  protected readonly pages = computed(
-    () =>
-      [
-        [
-          { title: '', section: 'cover' },
-          { title: 'Contents', section: 'contents' },
-        ],
-        [this.chapters[0], { title: 'Pillar Messaging Matrix', section: 'pillars' }],
-        this.chapters.slice(1, 3),
-        this.chapters.slice(3, 5),
-        this.chapters.slice(5),
-      ][this.spread()]
-  );
+  protected readonly spreads = [
+    [
+      { title: '', section: 'cover' },
+      { title: 'Contents', section: 'contents' },
+    ],
+    [this.chapters[0], { title: 'Pillar Messaging Matrix', section: 'pillars' }],
+    this.chapters.slice(1, 3),
+    this.chapters.slice(3, 5),
+    this.chapters.slice(5),
+  ];
 
   protected readonly kit: Signal<MarketingOsBrandKit> = computed(() => this.draft().kit ?? {});
   protected readonly framework: Signal<MarketingOsBrandFramework> = computed(() => this.draft().framework ?? { pillars: [] });
@@ -228,12 +235,16 @@ export class MarketingOsBrandStudioComponent {
   protected readonly templates = computed(() => this.kit().links?.filter((l) => /\btemplates?\b/i.test(l.label) && marketingOsSafeUrl(l.url)) ?? []);
 
   public constructor() {
-    inject(DestroyRef).onDestroy(() => this.overlay?.overlayRef.dispose());
+    inject(DestroyRef).onDestroy(() => {
+      this.finishTurn();
+      this.overlay?.overlayRef.dispose();
+    });
   }
 
   public showMagazine(): void {
     if (!this.approved() || !this.isBrowser) return;
     this.overlay?.close();
+    this.finishTurn();
     this.spread.set(0);
     this.overlay = this.dialogs.open(this.magazine(), {
       ariaLabel: 'Magazine Preview',
@@ -242,11 +253,46 @@ export class MarketingOsBrandStudioComponent {
       maxWidth: '100vw',
       autoFocus: 'first-tabbable',
     });
+    this.overlay.closed.subscribe(() => this.finishTurn());
   }
 
   protected turn(event: Event, offset: number): void {
     event.preventDefault();
-    this.spread.update((i) => Math.max(0, Math.min(4, i + offset)));
+    const from = this.spread();
+    const to = from + offset;
+    if (from === to || !this.spreads[to]) return;
+    this.finishTurn();
+    this.spread.set(to);
+    const book = this.overlay?.overlayRef.overlayElement.querySelector<HTMLElement>('.pages');
+    if (!book || !this.isBrowser) return;
+    // Page content is replaced and the navigation buttons disable at the ends.
+    // Keep the next arrow key inside the dialog when its focus target disappears.
+    const focused = this.document.activeElement;
+    if (book.contains(focused) || focused === this.document.body || to === 0 || to === this.spreads.length - 1) {
+      book.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({ preventScroll: true });
+    }
+    if (!this.document.defaultView?.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return;
+
+    this.departing.set(from);
+    afterNextRender(
+      () => {
+        if (this.departing() !== from || this.spread() !== to || !book.isConnected) return;
+        const active = animatePageTurn(book, to > from);
+        this.animations = active;
+        void Promise.allSettled(active.map((animation) => animation.finished)).then(() => {
+          if (this.animations === active) this.finishTurn();
+        });
+      },
+      { injector: this.injector }
+    );
+  }
+
+  protected turnPage(event: MouseEvent): void {
+    const target = event.target as Element;
+    if (target.closest('button, a, summary, input, select, textarea, [inert]') || this.document.getSelection()?.toString()) return;
+    const page = target.closest('.page');
+    if (!page || event.detail > 1) return;
+    this.turn(event, page.matches(':first-child') ? -1 : 1);
   }
 
   protected close(): void {
@@ -331,6 +377,12 @@ export class MarketingOsBrandStudioComponent {
 
   protected fontStack(family: string): string {
     return `"${family.replace(/["\\]/g, '')}", sans-serif`;
+  }
+
+  private finishTurn(): void {
+    for (const animation of this.animations) animation.cancel();
+    this.animations = [];
+    this.departing.set(null);
   }
 
   private initEmptyTab(): Signal<boolean> {

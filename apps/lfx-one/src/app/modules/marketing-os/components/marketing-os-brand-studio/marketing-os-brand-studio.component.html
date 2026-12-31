@@ -826,58 +826,68 @@
   }
 </ng-template>
 <ng-template #magazine>
-  <div class="magazine" (keydown.arrowLeft)="turn($event, -1)" (keydown.arrowRight)="turn($event, 1)">
+  <div class="magazine" (click)="turnPage($event)" (keydown.arrowLeft)="turn($event, -1)" (keydown.arrowRight)="turn($event, 1)">
     <div class="flex flex-wrap items-center gap-[12px] border-b border-ui-neutral-alpha-200 p-[12px]">
       <h2 class="heading-16 min-w-[min(160px,100%)] flex-1 [overflow-wrap:anywhere]">
         {{ kit().name || foundationName() }} · Brand Book v{{ versionNumber() }}
       </h2>
       <button type="button" [disabled]="spread() === 0" (click)="turn($event, -1)">← Prev</button>
-      <span class="copy-14" role="status">Spread {{ spread() + 1 }} / 5</span>
-      <button type="button" [disabled]="spread() === 4" (click)="turn($event, 1)">Next →</button>
+      <span class="copy-14" role="status" tabindex="-1">Spread {{ spread() + 1 }} / {{ spreads.length }}</span>
+      <button type="button" [disabled]="spread() === spreads.length - 1" (click)="turn($event, 1)">Next →</button>
       <button type="button" class="bg-ui-white text-ui-black" (click)="close()">Close (Esc)</button>
     </div>
-    <div class="pages">
-      @for (page of pages(); track page.section) {
-        <article class="page">
-          <div class="page-content">
-            @if (page.title) {
-              <h3 class="page-title">{{ page.title }}</h3>
-            }
-            @if (editable() && labels[page.section]) {
-              <div class="flex flex-wrap gap-[8px]">
-                <lfx-ui-button size="small" variant="secondary" (click)="edit(page.section)">Edit {{ labels[page.section] }}</lfx-ui-button>
-              </div>
-            }
-            @switch (page.section) {
-              @case ('cover') {
-                <div class="my-auto flex flex-col items-start gap-[18px]">
-                  @if (logoCards().at(0)?.image; as image) {
-                    <img class="max-h-[96px] max-w-[180px]" [src]="image" [alt]="logoCards()[0].label" />
-                  }
-                  <p class="copy-14 tracking-widest">BRAND BOOK · VERSION {{ versionNumber() }}</p>
-                  <h3 class="page-title cover-title">{{ kit().name || foundationName() }}</h3>
-                  <p class="page-title italic">{{ framework().tagline || draft().summary.text }}</p>
-                  @if (approvedAt()) {
-                    <p>{{ approvedAt() | date: 'longDate' }}</p>
-                  }
-                </div>
-              }
-              @case ('contents') {
-                <p class="page-title italic">Inside this edition</p>
-                @for (chapterItem of chapters; track chapterItem.section) {
-                  <button class="w-full text-left" type="button" (click)="spread.set(chapterItem.spread)">{{ chapterItem.title }}</button>
+    <div class="pages" [class.forward]="departing() !== null && spread() > departing()!" [class.backward]="departing() !== null && spread() < departing()!">
+      @for (index of renderedSpreads(); track spreads[index]) {
+        <div class="spread" [class.leaving]="index !== spread()" [class.arriving]="index === spread()" [attr.inert]="index !== spread() ? '' : null">
+          @for (page of spreads[index]; track page.section) {
+            <article class="page">
+              <div class="page-content">
+                @if (page.title) {
+                  <h3 class="page-title">{{ page.title }}</h3>
                 }
+                @if (editable() && labels[page.section]) {
+                  <div class="flex flex-wrap gap-[8px]">
+                    <lfx-ui-button size="small" variant="secondary" (click)="edit(page.section)">Edit {{ labels[page.section] }}</lfx-ui-button>
+                  </div>
+                }
+                @switch (page.section) {
+                  @case ('cover') {
+                    <div class="my-auto flex flex-col items-start gap-[18px]">
+                      @if (logoCards().at(0)?.image; as image) {
+                        <img class="max-h-[96px] max-w-[180px]" [src]="image" [alt]="logoCards()[0].label" />
+                      }
+                      <p class="copy-14 tracking-widest">BRAND BOOK · VERSION {{ versionNumber() }}</p>
+                      <h3 class="page-title cover-title">{{ kit().name || foundationName() }}</h3>
+                      <p class="page-title italic">{{ framework().tagline || draft().summary.text }}</p>
+                      @if (approvedAt()) {
+                        <p>{{ approvedAt() | date: 'longDate' }}</p>
+                      }
+                    </div>
+                  }
+                  @case ('contents') {
+                    <p class="page-title italic">Inside this edition</p>
+                    @for (chapterItem of chapters; track chapterItem.section) {
+                      <button class="w-full text-left" type="button" (click)="turn($event, chapterItem.spread - spread())">{{ chapterItem.title }}</button>
+                    }
+                  }
+                  @default {
+                    <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: page.section, print: true }" />
+                  }
+                }
+              </div>
+              <footer class="copy-13 flex items-center justify-between border-t border-ui-neutral-alpha-100 pt-[12px]">
+                <span>{{ kit().shortName || kit().name || foundationName() }}</span
+                ><span>{{ (index * 2 + $index + 1).toString().padStart(2, '0') }}</span>
+              </footer>
+              @if (departing() !== null) {
+                <span class="fold-light" aria-hidden="true"></span>
               }
-              @default {
-                <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: page.section, print: true }" />
-              }
-            }
-          </div>
-          <footer class="copy-13 flex items-center justify-between border-t border-ui-neutral-alpha-100 pt-[12px]">
-            <span>{{ kit().shortName || kit().name || foundationName() }}</span
-            ><span>{{ (spread() * 2 + $index + 1).toString().padStart(2, '0') }}</span>
-          </footer>
-        </article>
+            </article>
+          }
+        </div>
+      }
+      @if (departing() !== null) {
+        <div class="stacked-fold" aria-hidden="true"><span class="fold-light"></span></div>
       }
     </div>
   </div>

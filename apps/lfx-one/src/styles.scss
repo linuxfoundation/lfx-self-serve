@@ -695,6 +695,19 @@ html {
   mask: url('/images/icons/akrites.svg') center / contain no-repeat;
 }
 
+// Compact MOS-105 mark. Keep the navigation link's foreground and selection treatment.
+.lfx-icon-cmo-agent {
+  display: inline-block;
+  width: 1.15em;
+  height: 1em;
+  background-color: currentColor;
+  mask: url('/images/icons/cmo-agent.svg') center / contain no-repeat;
+
+  @media (forced-colors: active) {
+    forced-color-adjust: preserve-parent-color;
+  }
+}
+
 // Pages that carry their own cookie notice, privacy/terms line and a "Cookie settings" link (the
 // signed-out newsletter pages) hide Transcend's automatic prompt — only where nothing tracks until the
 // visitor agrees, or they already chose (TranscendService.suppressPrompt() lifts it otherwise). airgap.js

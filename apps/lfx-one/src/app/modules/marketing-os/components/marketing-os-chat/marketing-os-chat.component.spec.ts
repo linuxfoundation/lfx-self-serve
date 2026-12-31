@@ -193,24 +193,29 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-send-destination')).toBeNull();
   });
 
-  it('uses MOS-105 motion only on the welcome and live agent, never on compact marks or replayed replies', async () => {
+  it('shows MOS-105 work in the header and active reply, with completion only on the live reply', async () => {
     const face = () => find('marketing-os-reply')?.querySelector('svg[data-expression]');
+    const header = () => find('marketing-os-bot-identity')?.querySelector('svg[data-expression]');
     expect(find('marketing-os-welcome')?.querySelector('svg')?.getAttribute('data-motion')).toBe('welcome');
-    expect(find('marketing-os-bot-identity')?.querySelector('[data-motion]')).toBeNull();
+    expect(header()?.getAttribute('data-motion')).toBeNull();
     await conversation();
     expect(face()?.getAttribute('data-expression')).toBe('idle');
+    expect(face()?.getAttribute('data-motion')).toBeNull();
     status.set('running');
     await fixture.whenStable();
+    expect(header()?.getAttribute('data-motion')).toBe('working');
     expect(face()?.getAttribute('data-motion')).toBe('working');
     transcript.update((state) => ({ ...state, settled: true }));
     status.set('idle');
     await fixture.whenStable();
     expect(face()?.getAttribute('data-motion')).toBe('done');
+    expect(header()?.getAttribute('data-motion')).toBeNull();
     pendingApprovals.set([
       { id: 'a', title: 'Review copy', digest: 'd', status: 'pending', details: [], note: null, result: null, createdAt: '', expiresAt: '', decidedAt: null },
     ]);
     await fixture.whenStable();
     expect(face()?.getAttribute('data-expression')).toBe('waiting');
+    expect(header()?.getAttribute('data-motion')).toBeNull();
   });
 
   it('puts a message that was not sent back, before words typed since', async () => {
@@ -314,7 +319,7 @@ describe('MarketingOsChatComponent', () => {
     it('is dismissed with Escape, and Tab then moves on', async () => {
       expect(await press({ key: 'Escape' })).toBe(false);
       expect(find('marketing-os-starter')).toBeNull();
-      expect(find('marketing-os-composer-help')?.textContent).not.toContain('Tab to insert');
+      expect(find('marketing-os-chat')?.textContent).not.toContain('Tab to insert');
       expect(await press({ key: 'Tab' })).toBe(true);
       expect(composer().value).toBe('');
 
@@ -328,7 +333,7 @@ describe('MarketingOsChatComponent', () => {
       botId.set('brand-manager');
       await fixture.whenStable();
       expect(find('marketing-os-starter')).toBeNull();
-      expect(find('marketing-os-composer-help')?.textContent).not.toContain('Tab to insert');
+      expect(find('marketing-os-chat')?.textContent).not.toContain('Tab to insert');
       expect(await press({ key: 'Tab' })).toBe(true);
       expect(composer().value).toBe('');
       await conversation();
@@ -349,7 +354,10 @@ describe('MarketingOsChatComponent', () => {
 
   it('greets by first name with the CMO identity, then names the page after the conversation', async () => {
     expect(find('marketing-os-greeting')?.textContent?.trim()).toMatch(/^Good .+, Sam$/);
-    expect(find('marketing-os-bot-identity')?.textContent).toContain('CMO');
+    expect(find('marketing-os-bot-identity')?.textContent?.trim()).toBe('CMO Agent');
+    expect(find('marketing-os-welcome')?.querySelector('p')).toBeNull();
+    expect(composer().placeholder).toBe('What would you like to work on?');
+    expect(find('marketing-os-starter')?.textContent).toContain('Plan a member recruitment campaign');
     expect(find('marketing-os-bot-switcher')).toBeNull();
     expect(document.querySelector('[data-testid="marketing-os-chat"] select')).toBeNull();
     const box = composer();
@@ -428,9 +436,23 @@ describe('MarketingOsChatComponent', () => {
     await click(find('marketing-os-library-button'));
     const library = find('marketing-os-library-drawer');
     expect(library?.textContent).toContain('Library');
-    expect(library?.textContent).toContain('presentations, dashboards');
+    expect(library?.textContent).toContain('No replies yet');
     expect(find('marketing-os-library-brand-manager')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
     expect(find('marketing-os-library-files')?.querySelector('a')?.getAttribute('href')).toContain('files');
+  });
+
+  it('lets me reuse a finished reply without sending it or replacing a draft', async () => {
+    await conversation();
+    await click(find('marketing-os-library-button'));
+    await click(find('marketing-os-library-item'));
+    expect(find('marketing-os-library-preview')?.textContent).toContain('Here it is');
+    await click(find('marketing-os-library-reuse'));
+    await vi.waitFor(() => expect(find('marketing-os-library-drawer')).toBeNull());
+    expect(composer().value).toBe('Here it is');
+    expect(chat.send).not.toHaveBeenCalled();
+    await click(find('marketing-os-library-button'));
+    await click(find('marketing-os-library-item'));
+    expect(find('marketing-os-library-reuse')?.querySelector('button')?.disabled).toBe(true);
   });
 
   describe('an open drawer', () => {

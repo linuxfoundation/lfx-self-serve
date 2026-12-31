@@ -48,7 +48,7 @@ A broken stream is followed with `connect`, never by sending the message again. 
 
 ## Approvals
 
-`GET …/approvals` lists only requests that wait for an answer, 100 at most. `?threadId=` lists every request of one conversation. The service has no list of answered requests, so the tab shows the pending ones and, below them, what the person answered since the session opened. Those receipts are kept in memory and cleared with the session.
+`GET …/approvals` lists only requests that wait for an answer, 100 at most. `?threadId=` lists every request of one conversation. Inbox lists pending requests in a compact queue. Opening a row shows the complete request in a drawer. The service has no list of answered requests, so Reviewed shows what the person answered since the session opened. Those receipts are kept in memory and cleared with the session.
 
 ## Changes that must not happen twice
 
@@ -73,13 +73,19 @@ When both features are available, the Inbox links to Brand Book revisions using 
 
 ## Conversation controls
 
-The CMO Agent and Brand Manager follow MOS-105. The welcome animates once and compact marks remain still. The latest reply reflects work, pending approvals and completion. Saved replies open at rest. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
+The CMO Agent and Brand Manager use the MOS-105 expressions. The welcome repeats a gentle glance and nod. Hovering over a chat avatar triggers a wink. The header shows when the agent is working, and the latest reply reflects work, pending approvals and completion. Saved replies open at rest. The CMO Agent sidebar link uses a static SVG mask that inherits the link color. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
 
 The composer identifies OpenRouter next to Send when an external message is ready. Brand Book requests retain their model and source notice. The gateway can still reject a provider change before sending.
 
 ## Logos
 
 The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
+
+Library shows completed replies in the open conversation, including saved chats opened from History. You can preview, copy or download the text, or insert it into an empty message box for editing. Document names from tool receipts are labels only. The service supplies no file content in those receipts.
+
+## Magazine Preview
+
+Click the left or right page, use Prev or Next, press the left or right arrow key, or choose a chapter to turn the page. Selecting text and using controls inside a page leave the spread in place. The outgoing spread is inert during the turn. Narrow screens stack the pages and use a shorter transition. With reduced motion, the next spread appears immediately.
 
 ## Offline editions
 
@@ -89,4 +95,4 @@ Before a first approval, **Print draft** uses a document-only frame so the open 
 
 ## Not in this slice
 
-Websites, campaigns, plans, Playbooks, files, attachments, the Library, the Agent Computer and agent settings stay in the Marketing OS app.
+Websites, campaigns, plans, Playbooks, files, attachments, the cross-conversation Library, the Agent Computer and agent settings stay in the Marketing OS app.

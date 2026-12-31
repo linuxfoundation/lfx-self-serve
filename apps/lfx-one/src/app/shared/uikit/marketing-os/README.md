@@ -1,0 +1,29 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# Marketing OS in Angular Storybook
+
+Run `yarn storybook` from the repository root and open **Marketing OS**. Use the individual story canvas to run interactions. To build the static catalog, run `yarn build-storybook`.
+
+These examples import the native Angular pages directly. Only the story files live here to use the existing Storybook discovery and typed lint rules. Keep feature code in the Marketing OS module. Production components must never import a story.
+
+## What to exercise
+
+| Group | Try                                                                                                                       | Expected                                                                                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent | Select Compact, Welcome, Working, Waiting, Done, Brand Manager or Fallback. Vary the size in Controls.                    | The small mark fits next to the name. Check the larger expression with normal and reduced motion.                                                             |
+| Chat  | In Welcome, press Tab in the composer. Try Escape with an empty composer on a fresh canvas.                               | A suggestion is editable before sending. Escape dismisses the suggestion. Computer remains disabled.                                                          |
+| Chat  | Compare Brand Manager, Writing, Waiting for Approval and Connection Lost. Try Stop and Reconnect in the relevant stories. | The correct identity, action and activity are visible. Reconnect shows a local completed sample.                                                              |
+| Chat  | Open Properties With Draft.                                                                                               | The draft survives. The wording action cannot replace it.                                                                                                     |
+| Chat  | Compare Completed with Reply Details.                                                                                     | Two completed steps, one file source, a document name and a card. The refused fetch is absent. Details docks on wide screens and opens in a drawer on phones. |
+| Chat  | Open Library, Card Without Tools and Reuse Card.                                                                          | Finished replies can be expanded. A document name has no download link. A card with no tool calls can populate an unsent draft and return keyboard focus.     |
+| Inbox | Compare Loading, Empty and Retry. Try Again recovers the sample queue.                                                    | Loading stays pending until you switch stories. The empty state and failure are distinct.                                                                     |
+| Inbox | Open Requests, then Decline Confirmation. Use Back or enter a reason and confirm. Visit Reviewed.                         | Back leaves the sample request open. A decision moves it to the session receipts.                                                                             |
+
+Check at desktop and short phone widths. Keep the long title, filename and unrendered Markdown input in the fixtures so wrapping and formatting regressions remain visible.
+
+## Boundaries
+
+Each canvas uses synthetic data and fresh in-memory providers. The app shell, account access, service calls, delivery, persisted history and cross-page navigation are outside these examples. Send starts a sample response. Copy and Download use the browser's normal clipboard and local file functions. Reload to discard sample state.
+
+Run the Storybook TypeScript project with `yarn tsc --noEmit -p .storybook/tsconfig.stories.json` from `apps/lfx-one`. A static build checks compilation and discovery. Run the play functions in a browser to check draft protection, output handling and the review drawer.

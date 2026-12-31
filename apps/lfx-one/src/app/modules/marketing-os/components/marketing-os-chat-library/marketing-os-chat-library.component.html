@@ -1,0 +1,78 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (replies().length) {
+  <section aria-label="Replies in this chat" data-testid="marketing-os-library-replies">
+    <h3 class="heading-14 pb-[8px] text-ui-neutral-900">Replies in this chat</h3>
+    <ul class="flex min-w-0 flex-col divide-y divide-ui-neutral-alpha-200">
+      @for (reply of replies(); track reply.id; let index = $index) {
+        @let open = expanded() === reply.id;
+        <li class="flex min-w-0 flex-col py-[4px]">
+          <button
+            type="button"
+            class="flex w-full min-w-0 items-center gap-[12px] rounded-ui-xs p-[8px] text-left hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none"
+            [attr.aria-expanded]="open"
+            (click)="toggle(reply.id)"
+            data-testid="marketing-os-library-item">
+            <span class="flex min-w-0 flex-1 flex-col gap-[2px] [overflow-wrap:anywhere]">
+              <span class="label-14 line-clamp-2 font-medium text-ui-neutral-900">{{ reply.title }}</span>
+              @if (!open) {
+                <span class="copy-13 line-clamp-2 text-ui-neutral-600">{{ reply.excerpt }}</span>
+              }
+            </span>
+            <i class="ui-icon fa-light fa-chevron-down text-[12px] text-ui-neutral-600" [class.rotate-180]="open" aria-hidden="true"></i>
+          </button>
+          @if (open) {
+            <div class="flex min-w-0 flex-col gap-[12px] p-[8px]" data-testid="marketing-os-library-preview">
+              <div class="flex flex-wrap gap-[8px]">
+                <lfx-ui-button
+                  size="small"
+                  [disabled]="!canReuse() || reply.text.length > maxLength"
+                  (click)="insert(reply.text)"
+                  data-testid="marketing-os-library-reuse"
+                  >Use in chat</lfx-ui-button
+                >
+                <lfx-ui-button size="small" variant="secondary" icon="fa-light fa-copy" (click)="copy(reply.text)" data-testid="marketing-os-library-copy"
+                  >Copy</lfx-ui-button
+                >
+                <lfx-ui-button
+                  size="small"
+                  variant="secondary"
+                  icon="fa-light fa-download"
+                  (click)="download(reply.text, replies().length - index)"
+                  data-testid="marketing-os-library-download"
+                  >Download .txt</lfx-ui-button
+                >
+              </div>
+              @if (reply.text.length > maxLength) {
+                <p class="copy-13 text-ui-neutral-600">This reply is too long for one message. Copy the part you need.</p>
+              } @else if (!canReuse()) {
+                <p class="copy-13 text-ui-neutral-600">You can insert a reply when the message box is empty and the agent is ready.</p>
+              }
+              <p role="status" class="copy-13 text-ui-neutral-900 empty:hidden">{{ feedback() }}</p>
+              <div class="copy-14 min-w-0 overflow-x-auto text-ui-neutral-900 [overflow-wrap:anywhere]">
+                <lfx-markdown-renderer [restricted]="true" [breaks]="true" [headingLevelOffset]="3" [content]="reply.body" />
+              </div>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  </section>
+}
+@if (documents().length) {
+  <section aria-label="Documents in this chat" data-testid="marketing-os-library-documents">
+    <h3 class="heading-14 text-ui-neutral-900">Documents in this chat</h3>
+    <p class="copy-13 py-[8px] text-ui-neutral-600">Only document names are available here.</p>
+    <ul class="flex flex-col gap-[8px]">
+      @for (document of documents(); track $index) {
+        <li class="copy-14 flex items-center gap-[8px] text-ui-neutral-900 [overflow-wrap:anywhere]">
+          <i class="ui-icon fa-light fa-file-lines" aria-hidden="true"></i>{{ document.title }}
+        </li>
+      }
+    </ul>
+  </section>
+}
+@if (!replies().length && !documents().length) {
+  <ng-content />
+}
