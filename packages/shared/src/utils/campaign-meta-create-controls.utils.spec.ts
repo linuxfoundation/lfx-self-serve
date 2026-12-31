@@ -58,6 +58,7 @@ const ON = {
   partnerInstagramUserId: true,
   costCap: true,
   morePlacements: true,
+  storyImageUrl: true,
 };
 const OFF = {
   spendCap: false,
@@ -78,6 +79,7 @@ const OFF = {
   partnerInstagramUserId: false,
   costCap: false,
   morePlacements: false,
+  storyImageUrl: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -98,6 +100,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   partnerInstagramUserId: true,
   costCap: true,
   morePlacements: true,
+  storyImageUrl: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -118,6 +121,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   partnerInstagramUserId: null,
   costCap: null,
   morePlacements: null,
+  storyImageUrl: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -560,6 +564,24 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateCapabilities({ metaMorePlacementsEnabled: true }).morePlacements).toBe(true);
   });
 
+  it('sends a Stories image on its explicit yes, checked against the rest of the create (#7991)', () => {
+    const storyImageUrl = 'https://example.com/story.png';
+    const rest = { placements: { stories: true }, variants: [{ primaryText: 'Join', headline: 'Go', imageUrl: 'https://example.com/own.png' }] };
+    const held = draft({ storyImageUrl: ` ${storyImageUrl} ` });
+    expect(metaCreateControlsRefusal({ ...rest, storyImageUrl }, { ...ON, storyImageUrl: false })?.message).toBe(
+      META_CREATE_CONTROL_OFF_MESSAGES.storyImageUrl
+    );
+    expect(metaCreateControlsRefusal({ variants: [{ storyImageAssetId: 'x' }] }, ON)?.field).toBe('metaConfig.variants[0]');
+    expect(metaConfigKeyVariant({ StoryImageURL: storyImageUrl })).toBe('metaConfig.storyImageUrl');
+    expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', rest)).toBeNull();
+    expect(metaCreateControlsDraftRefusal(held, ALL_YES)).toContain('needs the Stories placement');
+    expect(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES))).toEqual({ storyImageUrl });
+    expect(metaCreateControlsToSend({ storyImageUrl })).toEqual({});
+    expect(metaCreateControlsForCreate(held, { ...ALL_YES, storyImageUrl: null })).toEqual({});
+    expect(metaCreateControlsShown(held, ALL_UNANSWERED).storyImageUrl).toBe(true);
+    expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageUrl).toBe(true);
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -630,6 +652,7 @@ describe('the Implement tab draft', () => {
         partnerInstagramUserId: null,
         costCap: null,
         morePlacements: null,
+        storyImageUrl: null,
       },
       { spendCap: 500 },
     ],
@@ -711,6 +734,7 @@ describe('the Implement tab draft', () => {
         partnerInstagramUserId: false,
         costCap: false,
         morePlacements: false,
+        storyImageUrl: false,
       },
     ],
     [
@@ -736,6 +760,7 @@ describe('the Implement tab draft', () => {
         partnerInstagramUserId: true,
         costCap: true,
         morePlacements: true,
+        storyImageUrl: true,
       },
     ],
     [
@@ -761,6 +786,7 @@ describe('the Implement tab draft', () => {
         partnerInstagramUserId: false,
         costCap: false,
         morePlacements: false,
+        storyImageUrl: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -788,6 +814,7 @@ describe('the Implement tab draft', () => {
       partnerInstagramUserId: null,
       costCap: null,
       morePlacements: null,
+      storyImageUrl: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -809,6 +836,7 @@ describe('the Implement tab draft', () => {
       partnerInstagramUserId: null,
       costCap: null,
       morePlacements: null,
+      storyImageUrl: null,
     });
   });
 });

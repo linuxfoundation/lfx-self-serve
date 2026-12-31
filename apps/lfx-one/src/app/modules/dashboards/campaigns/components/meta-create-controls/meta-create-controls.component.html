@@ -246,6 +246,18 @@
     </div>
   }
 
+  @if (shown().storyImageUrl) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Stories image URL (optional)"
+      size="small"
+      placeholder="https://…"
+      hint="A tall image (9:16) shown in Stories. The ads keep their own image in the other placements. Needs Stories and at least one other placement ticked. Can't be used with Reels or Audience Network."
+      [value]="controls().storyImageUrl"
+      (valueChange)="onStoryImageUrl($event)"
+      data-testid="meta-create-controls-story-image" />
+  }
+
   @if (shown().advantagePlacements) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
       <lfx-ui-toggle

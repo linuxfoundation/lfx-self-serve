@@ -3127,6 +3127,22 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(fields).toEqual(['metaConfig.morePlacements', 'metaConfig.placements.threadsFeed']);
     });
 
+    it('sets a Stories image on the variants only on its own flag, creating nothing otherwise (#7991)', async () => {
+      const own = { primaryText: 'Join', headline: 'Go', imageUrl: 'https://example.com/own.png' };
+      const storyImageUrl = 'https://example.com/story.png';
+      const meta = { objective: 'traffic', placements: { stories: true }, variants: [own], storyImageUrl };
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ variants: [{ ...own, storyImageUrl }] });
+      expect(sent).not.toHaveProperty('storyImageUrl');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaStoryImage);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(await sendWith({ variants: [{ ...own, storyImageUrl }] })).toBeNull();
+      const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
+      expect(fields).toEqual(['metaConfig.storyImageUrl', 'metaConfig.variants[0]']);
+    });
+
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
       const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
       expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();

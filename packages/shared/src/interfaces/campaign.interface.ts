@@ -4897,6 +4897,11 @@ export interface MetaCampaignCreateRequest {
    * campaign-service reads them. Same gate, on `metaMorePlacementsEnabled`.
    */
   morePlacements?: MetaMorePlacement[];
+  /**
+   * The https address of a second image, shown in Stories in place of each image ad's own (#7991; campaign-service #1167). The create
+   * route sets it on the variants, where campaign-service reads it. Same gate, on `metaStoryImageEnabled`.
+   */
+  storyImageUrl?: string;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6205,7 +6210,8 @@ export type MetaCreateControlKey =
   | 'partnerPageId'
   | 'partnerInstagramUserId'
   | 'costCap'
-  | 'morePlacements';
+  | 'morePlacements'
+  | 'storyImageUrl';
 /** A Meta placement offered beyond the main ones (#7990), as `metaConfig.placements` spells it. */
 export type MetaMorePlacement =
   | 'facebookRightColumn'
@@ -6317,6 +6323,8 @@ export interface MetaCreateControlsDraft {
   costCap: string;
   /** The placements picked beyond the main ones (#7990): none. */
   morePlacements: string[];
+  /** The Stories image's address as typed (#7991); blank is none. */
+  storyImageUrl: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12659,6 +12667,8 @@ export interface CampaignListResult {
   metaCostCapEnabled?: boolean;
   /** The same for `metaConfig.morePlacements` (#7990), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS`. */
   metaMorePlacementsEnabled?: boolean;
+  /** The same for `metaConfig.storyImageUrl` (#7991), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE`. */
+  metaStoryImageEnabled?: boolean;
   /**
    * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.
