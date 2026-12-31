@@ -1258,6 +1258,10 @@ export function canSetMetaBrandSafety(): boolean {
 export function canSetMetaAdvantageCreative(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantageCreative);
 }
+/** The same for `metaConfig.advantagePlacements` (#7972). */
+export function canSetMetaAdvantagePlacements(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2037,6 +2041,7 @@ export class CampaignServiceClient {
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
         metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
+        metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2191,6 +2196,7 @@ export class CampaignServiceClient {
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),
       metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
+      metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

@@ -5248,6 +5248,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5540,6 +5541,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaSpendCap,
       ServerFeatureFlag.CampaignServiceMetaBrandSafety,
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5547,12 +5549,13 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     try {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
-      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
-        expected,
-        expected,
-        expected,
-        expected,
-      ]);
+      expect([
+        result.metaPixelListEnabled,
+        result.metaSpendCapEnabled,
+        result.metaBrandSafetyEnabled,
+        result.metaAdvantageCreativeEnabled,
+        result.metaAdvantagePlacementsEnabled,
+      ]).toEqual([expected, expected, expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6432,6 +6435,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,

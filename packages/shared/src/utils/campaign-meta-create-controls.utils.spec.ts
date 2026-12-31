@@ -37,10 +37,10 @@ import {
   metaPublisherBlockListsFromPayload,
 } from './campaign-meta-create-controls.utils';
 
-const ON = { spendCap: true, brandSafety: true, advantageCreative: true };
-const OFF = { spendCap: false, brandSafety: false, advantageCreative: false };
-const ALL_YES: MetaCreateControlsEnabled = { spendCap: true, brandSafety: true, advantageCreative: true };
-const ALL_UNANSWERED: MetaCreateControlsEnabled = { spendCap: null, brandSafety: null, advantageCreative: null };
+const ON = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true };
+const OFF = { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false };
+const ALL_YES: MetaCreateControlsEnabled = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true };
+const ALL_UNANSWERED: MetaCreateControlsEnabled = { spendCap: null, brandSafety: null, advantageCreative: null, advantagePlacements: null };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
   return { ...emptyMetaCreateControlsDraft(), ...patch };
@@ -122,6 +122,20 @@ describe('metaCreateControlsRefusal', () => {
       ON,
       { field: 'metaConfig.brandSafety.excludedPublisherListIds', message: 'Exclude at most 200 block lists.' },
     ],
+    [
+      'Advantage+ placements as text',
+      { advantagePlacements: 'yes' },
+      ON,
+      { field: 'metaConfig.advantagePlacements', message: 'Advantage+ placements must be on or off.' },
+    ],
+    [
+      'Advantage+ placements beside a chosen placement, on or off',
+      { advantagePlacements: true, placements: { reels: false } },
+      ON,
+      { field: 'metaConfig.placements', message: 'With Advantage+ placements on, Meta chooses the placements. Leave them out, or turn it off.' },
+    ],
+    ['Advantage+ placements with none chosen', { advantagePlacements: true, placements: {} }, ON, null],
+    ['Advantage+ placements off beside a chosen placement', { advantagePlacements: false, placements: { reels: true } }, OFF, null],
     ['Advantage+ as text', { advantageCreative: 'yes' }, ON, { field: 'metaConfig.advantageCreative', message: 'Advantage+ creative must be on or off.' }],
   ])('%s', (_name, raw, enabled, expected) => {
     expect(metaCreateControlsRefusal(raw, enabled)).toEqual(expected);
@@ -174,7 +188,7 @@ describe('the Implement tab draft', () => {
       { spendCap: 500, brandSafety: { contentFilterLevels: ['FEED_STRICT', 'AN_RELAXED'], excludedPublisherListIds: ['7'] }, advantageCreative: true },
     ],
     ['a full draft, nothing answered yet', full, ALL_UNANSWERED, {}],
-    ['only the control answered yes', full, { spendCap: true, brandSafety: false, advantageCreative: null }, { spendCap: 500 }],
+    ['only the control answered yes', full, { spendCap: true, brandSafety: false, advantageCreative: null, advantagePlacements: null }, { spendCap: 500 }],
   ])('%s', (_name, d, enabled, expected) => {
     expect(metaCreateControlsForCreate(d, enabled)).toEqual(expected);
   });
@@ -230,20 +244,31 @@ describe('the Implement tab draft', () => {
   });
 
   it.each<[string, MetaCreateControlsDraft, MetaCreateControlsEnabled, Record<string, boolean>]>([
-    ['nothing answered, nothing held', emptyMetaCreateControlsDraft(), ALL_UNANSWERED, { spendCap: false, brandSafety: false, advantageCreative: false }],
-    ['each on its yes', emptyMetaCreateControlsDraft(), ALL_YES, { spendCap: true, brandSafety: true, advantageCreative: true }],
-    ['a held value stays shown so it can be cleared', full, ALL_UNANSWERED, { spendCap: true, brandSafety: true, advantageCreative: true }],
+    [
+      'nothing answered, nothing held',
+      emptyMetaCreateControlsDraft(),
+      ALL_UNANSWERED,
+      { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false },
+    ],
+    ['each on its yes', emptyMetaCreateControlsDraft(), ALL_YES, { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true }],
+    [
+      'a held value stays shown so it can be cleared',
+      full,
+      ALL_UNANSWERED,
+      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: false },
+    ],
   ])('shows %s', (_name, d, enabled, expected) => {
     expect(metaCreateControlsShown(d, enabled)).toEqual(expected);
   });
 
   it('reads the capabilities from a list read, unanswered when absent', () => {
-    expect(metaCreateCapabilities(null)).toEqual({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+    expect(metaCreateCapabilities(null)).toEqual({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null, advantagePlacements: null });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
       spendCap: false,
       brandSafety: true,
       advantageCreative: null,
+      advantagePlacements: null,
     });
   });
 });

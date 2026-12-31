@@ -79,6 +79,14 @@ export function metaHasPlacement(placements: MetaPlacement): boolean {
   return META_SELECTABLE_PLACEMENTS.some((key) => placements[key]);
 }
 
+/**
+ * The placements the form's rules read: the ones ticked, or the defaults while Meta chooses (Advantage+ placements, #7972).
+ * That is how campaign-service judges such a create, and it leaves {@link metaPlacementOverrides} nothing to send beside it.
+ */
+export function metaPlacementsInForce(placements: MetaPlacement, metaChooses: boolean): MetaPlacement {
+  return metaChooses ? { ...META_DEFAULT_PLACEMENTS } : placements;
+}
+
 /** Whether the ad set runs on Instagram: Feed, Stories or Reels, the placements campaign-service maps there (`meta.UsesInstagram`). */
 export function metaUsesInstagram(placements: MetaPlacement): boolean {
   return placements.instagramFeed || placements.stories || placements.reels;

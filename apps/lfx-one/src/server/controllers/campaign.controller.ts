@@ -630,6 +630,7 @@ import {
   canSetMetaSpendCap,
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
+  canSetMetaAdvantagePlacements,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
@@ -12588,6 +12589,7 @@ export class CampaignController {
     delete rest.spendCap;
     delete rest.brandSafety;
     delete rest.advantageCreative;
+    delete rest.advantagePlacements;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12681,10 +12683,11 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418) and `advantagePlacements` (#7972) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
-   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`): 400, never a silent drop. An Advantage+ `false` is
+   *   the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
    *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
@@ -12700,6 +12703,7 @@ export class CampaignController {
       spendCap: canSetMetaSpendCap(),
       brandSafety: canSetMetaBrandSafety(),
       advantageCreative: canSetMetaAdvantageCreative(),
+      advantagePlacements: canSetMetaAdvantagePlacements(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

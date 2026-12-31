@@ -58,6 +58,19 @@
     </fieldset>
   }
 
+  @if (shown().advantagePlacements) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
+      <lfx-ui-toggle
+        label="Let Meta choose the placements (Advantage+ placements)"
+        [checked]="controls().advantagePlacements"
+        (checkedChange)="onAdvantagePlacements($event)"
+        data-testid="meta-create-controls-advantage-placements-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ads run only on the placements ticked above. On lets Meta show them on any of its placements, Instagram included.
+      </p>
+    </div>
+  }
+
   @if (shown().advantageCreative) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage">
       <lfx-ui-toggle

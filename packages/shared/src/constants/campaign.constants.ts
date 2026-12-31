@@ -1926,24 +1926,28 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   spendCap: 'A Meta spend cap is not available on this deployment. Clear it to create the campaign without one.',
   brandSafety: 'Meta brand safety is not available on this deployment. Clear it to create the campaign without it.',
   advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
+  advantagePlacements: 'Meta Advantage+ placements are not available on this deployment. Turn them off to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: 'Checking whether a Meta spend cap can be sent.',
   brandSafety: 'Checking whether Meta brand safety can be sent.',
   advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
+  advantagePlacements: 'Checking whether Meta Advantage+ placements can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: "A Meta spend cap can't be checked until this brief is saved. Save the brief, or clear it.",
   brandSafety: "Meta brand safety can't be checked until this brief is saved. Save the brief, or clear it.",
   advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+  advantagePlacements: "Meta Advantage+ placements can't be checked until this brief is saved. Save the brief, or turn them off.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: 'Could not confirm that a Meta spend cap can be sent. Retry the check, or clear it.',
   brandSafety: 'Could not confirm that Meta brand safety can be sent. Retry the check, or clear it.',
   advantageCreative: 'Could not confirm that Meta Advantage+ creative can be sent. Retry the check, or turn it off.',
+  advantagePlacements: 'Could not confirm that Meta Advantage+ placements can be sent. Retry the check, or turn them off.',
 };
 
 /**

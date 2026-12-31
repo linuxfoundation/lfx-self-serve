@@ -24,6 +24,7 @@ import {
   metaPixelValid,
   metaPlacementIsSelectable,
   metaPlacementOverrides,
+  metaPlacementsInForce,
   metaRequiresPixel,
   metaUsesInstagram,
 } from './campaign-meta-form.utils';
@@ -164,6 +165,15 @@ describe('placements', () => {
     ],
   ])('%j sends the overrides %j', (overrides, expected) => {
     expect(metaPlacementOverrides(placements(overrides))).toEqual(expected);
+  });
+
+  it('reads the ticked placements, or the defaults with nothing to send while Meta chooses (#7972)', () => {
+    const ticked = placements({ facebookFeed: false, instagramFeed: false, audienceNetwork: true });
+    expect(metaPlacementsInForce(ticked, false)).toBe(ticked);
+
+    const automatic = metaPlacementsInForce(ticked, true);
+    expect(metaPlacementOverrides(automatic)).toEqual({});
+    expect([metaHasPlacement(automatic), metaUsesInstagram(automatic), automatic.audienceNetwork]).toEqual([true, true, false]);
   });
 });
 

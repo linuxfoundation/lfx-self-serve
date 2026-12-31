@@ -4814,6 +4814,11 @@ export interface MetaCampaignCreateRequest {
    * `metaAdvantageCreativeEnabled`.
    */
   advantageCreative?: boolean;
+  /**
+   * Advantage+ placements (#7972; campaign-service #1037): `true` lets Meta choose among all its placements, and is refused
+   * beside any entry of `placements`. Same gate, on `metaAdvantagePlacementsEnabled`.
+   */
+  advantagePlacements?: boolean;
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6091,10 +6096,10 @@ export interface MetaLeadFormDraft {
 /** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
 export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
 
-export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
-/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative' | 'advantagePlacements';
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
-/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
 export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
   pixelList: boolean | null;
 }
@@ -6125,6 +6130,8 @@ export interface MetaCreateControlsDraft {
   excludedPublisherListIds: string[];
   /** Advantage+ creative: off (opted out) unless turned on. */
   advantageCreative: boolean;
+  /** Advantage+ placements (#7972): off, so the placements ticked are used, unless turned on. */
+  advantagePlacements: boolean;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12386,6 +12393,8 @@ export interface CampaignListResult {
   metaPixelListEnabled?: boolean;
   metaBrandSafetyEnabled?: boolean;
   metaAdvantageCreativeEnabled?: boolean;
+  /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */
+  metaAdvantagePlacementsEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
