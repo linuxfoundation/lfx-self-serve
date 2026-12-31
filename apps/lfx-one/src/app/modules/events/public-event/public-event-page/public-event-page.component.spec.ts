@@ -328,6 +328,16 @@ describe('PublicEventPageComponent', () => {
       await setup({ signedIn: true, code: 'SAVE1', viewer: { ticket: null, offer } });
 
       expect(registerHrefs()).toEqual(['/events/test-summit/register?code=SAVE1', '/events/test-summit/register?code=SAVE1']);
+      expect(find('public-event-offer')).toBeNull();
+      expect(find('public-event-badge')).toBeNull();
+      expect(find('public-event-price')?.textContent?.trim()).toBe('From $10');
+      expect(find('public-event-register-bar')?.textContent).not.toContain('Free');
+    });
+
+    it('makes none of the reads on the server render', async () => {
+      await setup({ signedIn: true, server: {}, viewer: { ticket, offer } });
+
+      expect(load).not.toHaveBeenCalled();
     });
 
     it('is read-only while impersonating: no reads, no register, cancel or code', async () => {

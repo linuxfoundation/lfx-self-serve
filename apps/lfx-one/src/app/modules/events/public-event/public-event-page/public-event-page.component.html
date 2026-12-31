@@ -47,7 +47,7 @@
             <span class="self-start rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800" data-testid="public-event-badge"
               >You're registered</span
             >
-          } @else if (viewer().offer) {
+          } @else if (offer()) {
             <span class="self-start rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800" data-testid="public-event-badge"
               >Company code available</span
             >
@@ -112,7 +112,7 @@
           } @else {
             <section class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5 md:sticky md:top-4" data-testid="public-event-registration">
               <h2 class="text-base font-semibold">Registration</h2>
-              @if (viewer().offer; as offer) {
+              @if (offer(); as offer) {
                 <p class="flex flex-wrap items-baseline gap-2" data-testid="public-event-price">
                   <s class="text-gray-500">{{ offer.originalPrice }}</s>
                   <span class="text-2xl font-bold">{{ offer.price }}</span>
@@ -130,7 +130,7 @@
                 <p class="text-sm text-gray-600" data-testid="public-event-read-only">You can't register while impersonating.</p>
               } @else {
                 <div class="hidden md:block" data-testid="public-event-register">
-                  @if (appliesCompanyCode()) {
+                  @if (offer()) {
                     <lfx-ui-button size="large" fullWidth (click)="registerWithCompanyCode()">Register</lfx-ui-button>
                   } @else {
                     <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>
@@ -191,11 +191,11 @@
               <lfx-ui-button size="large" fullWidth (click)="showTicket()">My ticket</lfx-ui-button>
             </div>
           } @else {
-            @if (viewer().offer?.price ?? price(); as barPrice) {
+            @if (offer()?.price ?? price(); as barPrice) {
               <span class="shrink-0 font-semibold">{{ barPrice }}</span>
             }
             <div class="min-w-0 flex-1">
-              @if (appliesCompanyCode()) {
+              @if (offer()) {
                 <lfx-ui-button size="large" fullWidth (click)="registerWithCompanyCode()">Register</lfx-ui-button>
               } @else {
                 <lfx-ui-button data-dd-privacy="mask" [href]="registerUrl()" target="_self" size="large" fullWidth>Register</lfx-ui-button>

@@ -83,8 +83,8 @@ export class PublicEventPageComponent {
 
   /** The visitor's own ticket or company code; empty while signed out, impersonating, or on the server render. */
   protected readonly viewer: Signal<PublicEventViewer> = this.initViewer();
-  /** A share link's own code wins over the company's, so Register keeps the link's. */
-  protected readonly appliesCompanyCode = computed(() => !!this.viewer().offer && !this.linkCode());
+  /** The company's code, unless the visitor came with a share link's own: that one wins, so the company price is not shown. */
+  protected readonly offer = computed(() => (this.linkCode() ? null : this.viewer().offer));
   protected readonly eventPagePath = computed(() => `/events/${encodeURIComponent(this.state().slug ?? '')}`);
 
   public constructor() {
@@ -140,7 +140,7 @@ export class PublicEventPageComponent {
 
   /** A full page load, not a link: the company code is in no `href`, and the app takes it out of the address first. */
   protected registerWithCompanyCode(): void {
-    const path = this.viewer().offer?.registerPath;
+    const path = this.offer()?.registerPath;
     if (path && this.isBrowser) this.navigate(path);
   }
 

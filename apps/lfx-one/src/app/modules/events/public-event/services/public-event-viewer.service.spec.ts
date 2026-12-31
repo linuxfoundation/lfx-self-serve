@@ -5,7 +5,7 @@ import { HttpRequest, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { PublicEvent, PublicEventViewer } from '@lfx-one/shared/interfaces';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PublicEventViewerService } from './public-event-viewer.service';
 
@@ -59,7 +59,7 @@ describe('PublicEventViewerService', () => {
 
   it('offers the company code to a visitor who is not registered', () => {
     load();
-    setup().flush({ kind: 'form', form: {} });
+    setup().flush({ kind: 'form', form: {}, discountCodes: true });
     mine().flush(codes);
 
     expect(viewer?.ticket).toBeNull();
@@ -95,13 +95,25 @@ describe('PublicEventViewerService', () => {
     expect(viewer?.ticket).toMatchObject({ appleWallet: false, googleWallet: false, ticketName: 'In person' });
   });
 
-  it('keeps the code row when the registration read fails', () => {
+  it.each([
+    ['registration is not offered', { kind: 'unavailable' }],
+    ['the register form takes no codes', { kind: 'form', form: {} }],
+  ])('shows no code row when %s', (_label, state) => {
+    load();
+    setup().flush(state);
+    mine().flush(codes);
+
+    expect(viewer?.offer).toBeNull();
+  });
+
+  it('shows no code row when the registration read fails, and logs the status only', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     load();
     setup().flush({}, { status: 503, statusText: 'Unavailable' });
     mine().flush(codes);
 
-    expect(viewer?.ticket).toBeNull();
-    expect(viewer?.offer).not.toBeNull();
+    expect(viewer).toEqual({ ticket: null, offer: null });
+    expect(error).toHaveBeenCalledWith('Public event registration could not be read', 503);
   });
 
   it('asks nothing for an event registered on Cvent', () => {
