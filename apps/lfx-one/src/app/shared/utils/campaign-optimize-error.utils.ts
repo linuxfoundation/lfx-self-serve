@@ -39,6 +39,11 @@ import {
   CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
+import {
+  CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_META_DAILY_READ_ERRORS,
+  CAMPAIGN_META_DAILY_READ_FALLBACK,
+} from '@lfx-one/shared/constants/campaign-daily-performance.constants';
 import type {
   CampaignAdoptFailure,
   CampaignConversionPerformancePanelState,
@@ -131,7 +136,7 @@ function perCampaignReadFailure(error: unknown, copy: PerCampaignPerformanceRead
   const status = error instanceof HttpErrorResponse ? error.status : 0;
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
   const code = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
-  if (status === 501 || (status === 404 && code === copy.notServedCode)) {
+  if (status === 501 || (status === 404 && copy.notServedCode !== undefined && code === copy.notServedCode)) {
     return { status: 'unavailable', table: null, message: copy.unavailable };
   }
   // The BFF's own field refusal names what was wrong; it is not the upstream "<platform> campaigns only" 400.
@@ -158,6 +163,16 @@ export function campaignCreativePerformanceFailureState(error: unknown): Campaig
     fallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
     conflictFallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK,
   });
+}
+
+/** What a Meta campaign's daily table (#7965) says when its read fails (lfx-v2-campaign-service#1009). */
+export function campaignMetaDailyFailureMessage(error: unknown): string {
+  return perCampaignReadFailure(error, {
+    unavailable: CAMPAIGN_META_DAILY_READ_FALLBACK,
+    errors: CAMPAIGN_META_DAILY_READ_ERRORS,
+    fallback: CAMPAIGN_META_DAILY_READ_FALLBACK,
+    conflictFallback: CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  }).message;
 }
 
 /** What the conversions-by-rule table (#7556) shows when its read fails (lfx-v2-campaign-service#938). */

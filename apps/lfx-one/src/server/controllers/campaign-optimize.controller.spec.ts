@@ -17,6 +17,7 @@ const {
   getRedditAdsKeywords,
   getCampaignSettings,
   getMetaAdPreview,
+  getDailyPerformance,
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
@@ -45,6 +46,7 @@ const {
   getRedditAdsKeywords: vi.fn(),
   getCampaignSettings: vi.fn(),
   getMetaAdPreview: vi.fn(),
+  getDailyPerformance: vi.fn(),
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
@@ -76,6 +78,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public getRedditAdsKeywords = getRedditAdsKeywords;
     public getCampaignSettings = getCampaignSettings;
     public getMetaAdPreview = getMetaAdPreview;
+    public getDailyPerformance = getDailyPerformance;
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
@@ -492,6 +495,21 @@ describe('CampaignOptimizeController.getMetaAdPreview (#7966)', () => {
 
     expect(getMetaAdPreview).not.toHaveBeenCalled();
     expectFieldError(next, field);
+  });
+});
+
+describe('CampaignOptimizeController.getDailyPerformance (#7965)', () => {
+  it('reads the campaign named by the route and query, and refuses one without a brief', async () => {
+    const data = { campaign_id: CAMPAIGN, daily: [] };
+    getDailyPerformance.mockResolvedValue(data);
+
+    await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    expect(getDailyPerformance).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(res.json).toHaveBeenCalledWith(data);
+
+    await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf' } }), res, next);
+    expect(getDailyPerformance).toHaveBeenCalledTimes(1);
+    expectFieldError(next, 'briefId');
   });
 });
 

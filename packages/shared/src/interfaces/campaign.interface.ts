@@ -13827,7 +13827,8 @@ export interface ConversionPerformanceTable {
  * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
  */
 export interface PerCampaignPerformanceReadCopy {
-  notServedCode: string;
+  /** The BFF's not-served code; absent on a read every deployment serves (Meta's daily table, #7965). */
+  notServedCode?: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
   fallback: string;

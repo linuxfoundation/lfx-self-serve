@@ -1,0 +1,57 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { CAMPAIGN_META_DAILY_READ_ERRORS } from '@lfx-one/shared/constants/campaign-daily-performance.constants';
+import { CampaignService } from '@services/campaign.service';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
+
+// Wiring only (#5980 rule 2), through the row that hosts the panel: the figures are tested in
+// campaign-daily-performance.utils.spec.ts, the failure wording in campaign-optimize-error.utils.spec.ts.
+describe('CampaignMetaDailyPanelComponent (#7965)', () => {
+  let fixture: ComponentFixture<CampaignLiveMetricsComponent>;
+  const getCampaignDailyPerformance = vi.fn();
+
+  beforeEach(async () => {
+    getCampaignDailyPerformance.mockReset();
+    await TestBed.configureTestingModule({
+      imports: [CampaignLiveMetricsComponent],
+      providers: [{ provide: CampaignService, useValue: { getCampaignDailyPerformance } }],
+    }).compileComponents();
+    fixture = TestBed.createComponent(CampaignLiveMetricsComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('briefId', 'b-1');
+    fixture.componentRef.setInput('campaignId', 'c-1');
+    fixture.componentRef.setInput('platform', 'meta-ads');
+    fixture.detectChanges();
+  });
+
+  const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const click = (): void => {
+    el('optimization-meta-daily-load-c-1')!.click();
+    fixture.detectChanges();
+  };
+
+  it('reads nothing until asked, says why a read failed, then lists each day; on Meta only', () => {
+    expect(getCampaignDailyPerformance).not.toHaveBeenCalled();
+
+    getCampaignDailyPerformance.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    click();
+    expect(getCampaignDailyPerformance).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+    expect(el('optimization-meta-daily-error-c-1')!.textContent).toBe(CAMPAIGN_META_DAILY_READ_ERRORS[503]);
+
+    const daily = [{ date: '2026-11-20', impressions: 1840, clicks: 41, ctr: 2.2, spend: 96.4 }];
+    getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-20', window_end: '2026-12-19', currency: 'USD', daily }));
+    click();
+    expect(el('optimization-meta-daily-row-2026-11-20')!.textContent).toContain('96.40');
+    expect(el('optimization-meta-daily-error-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('platform', 'reddit-ads');
+    fixture.detectChanges();
+    expect(el('optimization-meta-daily-c-1')).toBeNull();
+  });
+});

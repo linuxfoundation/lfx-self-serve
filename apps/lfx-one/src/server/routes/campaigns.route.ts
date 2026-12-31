@@ -428,6 +428,8 @@ router.post('/adopt', blockDuringImpersonation, (req, res, next) => optimizeCont
 // act-from-Monitor dialog, for its levers' If-Match.
 router.get('/:campaignId/record', (req, res, next) => optimizeController.getCampaignRecord(req, res, next));
 router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCampaignSettings(req, res, next));
+// One campaign's results per day (#7965): the Optimize tab's per-row daily table on Meta.
+router.get('/:campaignId/daily-performance', (req, res, next) => optimizeController.getDailyPerformance(req, res, next));
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));

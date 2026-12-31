@@ -36,6 +36,11 @@ import {
   CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
   CAMPAIGN_CREATIVE_PERFORMANCE_UNAVAILABLE_MESSAGE,
 } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
+import {
+  CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_META_DAILY_READ_ERRORS,
+  CAMPAIGN_META_DAILY_READ_FALLBACK,
+} from '@lfx-one/shared/constants/campaign-daily-performance.constants';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -44,6 +49,7 @@ import {
   campaignAdoptFailure,
   campaignConversionPerformanceFailureState,
   campaignCreativePerformanceFailureState,
+  campaignMetaDailyFailureMessage,
   campaignGoogleConversionsByActionFailureState,
   campaignLiveMetricsFailureState,
   campaignSettingsReadErrorMessage,
@@ -257,6 +263,18 @@ describe('campaignAdStrengthReadErrorMessage (#7137)', () => {
     ['a non-HTTP error falls back', new Error('boom'), CAMPAIGN_AD_STRENGTH_READ_FALLBACK],
   ])('%s', (_label, error, expected) => {
     expect(campaignAdStrengthReadErrorMessage(error)).toBe(expected);
+  });
+});
+
+describe('campaignMetaDailyFailureMessage (#7965)', () => {
+  it.each([
+    ["campaign-service's 409 sentence", httpError(409, { error: 'another ad account', code: 'CONFLICT' }), 'another ad account'],
+    ['a 409 with no readable sentence', httpError(409, 'x'), CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK],
+    ['a 404 with no readable sentence', httpError(404, null), CAMPAIGN_META_DAILY_READ_ERRORS[404]],
+    ['a 503', httpError(503, null), CAMPAIGN_META_DAILY_READ_ERRORS[503]],
+    ['an answer of the wrong shape', new Error('no days list'), CAMPAIGN_META_DAILY_READ_FALLBACK],
+  ])('words %s', (_name, error, message) => {
+    expect(campaignMetaDailyFailureMessage(error)).toBe(message);
   });
 });
 
