@@ -17,6 +17,7 @@ import type {
   ProjectClaActivityQuery,
   ProjectClaDownloadLink,
   ProjectClaGroupCreate,
+  ProjectClaGroupUpdate,
   ProjectClaGroupDetail,
   ProjectClaGroupList,
   ProjectClaPreviewRequest,
@@ -214,6 +215,16 @@ function claPreviewRequestFrom(raw: unknown, operation: string): ProjectClaPrevi
     throw ServiceValidationError.forField('templateId', 'Invalid template id', { operation });
   }
   return { templateId, contactEmail };
+}
+
+function claGroupUpdateFrom(raw: unknown, operation: string): ProjectClaGroupUpdate {
+  const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof ProjectClaGroupUpdate, unknown>>;
+  const name = claGroupNameFrom(body.name, operation);
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
+  if (claGroupDescriptionError(description) !== null) {
+    throw ServiceValidationError.forField('description', 'Invalid CLA Group description', { operation });
+  }
+  return { name, description };
 }
 
 function claGroupCreateFrom(raw: unknown, operation: string): ProjectClaGroupCreate {
@@ -966,6 +977,99 @@ export class ProjectClasController {
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json(detail);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async updateClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'update_project_cla_group';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const claGroupId = (res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary).cla_group_id ?? '';
+      const input = claGroupUpdateFrom(req.body, operation);
+
+      await this.projectClaGroupCreateService.updateClaGroup(req, projectSfid, claGroupId, input);
+
+      // The name and the description are never logged.
+      logger.success(req, operation, startTime, { project_uid: req.params['projectUid'], cla_group_id: claGroupId });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async listClaGroupProjects(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_project_cla_group_projects';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const group = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+
+      const projects = await this.projectClaGroupCreateService.getClaGroupProjects(req, projectUid, projectSfid, group);
+
+      logger.success(req, operation, startTime, {
+        project_uid: projectUid,
+        cla_group_id: projects.claGroupId,
+        editable: projects.editable,
+        row_count: projects.rows.length,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(projects);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  public async enrollClaGroupProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    await this.setClaGroupProjectEnrolled(req, res, next, true);
+  }
+
+  public async unenrollClaGroupProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    await this.setClaGroupProjectEnrolled(req, res, next, false);
+  }
+
+  public async updateClaGroupTemplate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'update_project_cla_group_template';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const contactEmail = typeof req.body?.contactEmail === 'string' ? req.body.contactEmail.trim() : '';
+      if (!isValidEmail(contactEmail)) {
+        throw ServiceValidationError.forField('contactEmail', 'Invalid contact email', { operation });
+      }
+      const group = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+
+      await this.projectClaGroupCreateService.updateClaGroupTemplate(req, projectUid, projectSfid, group, contactEmail);
+
+      // The contact email is never logged.
+      logger.success(req, operation, startTime, { project_uid: projectUid, cla_group_id: group.cla_group_id });
+      res.status(204).end();
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  private async setClaGroupProjectEnrolled(req: Request, res: Response, next: NextFunction, enroll: boolean): Promise<void> {
+    const operation = enroll ? 'enroll_project_in_cla_group' : 'unenroll_project_from_cla_group';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      const projectUid = req.params['projectUid'] as string;
+      const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
+      const targetProjectUid = uuidParamFrom(req.params['targetProjectUid'], 'targetProjectUid', operation);
+      const group = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as EasyClaGroupSummary;
+
+      await this.projectClaGroupCreateService.setClaGroupProjectEnrolled(req, projectUid, projectSfid, group, targetProjectUid, enroll);
+
+      logger.success(req, operation, startTime, { project_uid: projectUid, cla_group_id: group.cla_group_id, target_project_uid: targetProjectUid });
+      res.status(204).end();
     } catch (error: unknown) {
       next(error);
     }

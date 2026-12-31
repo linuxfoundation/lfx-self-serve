@@ -1533,6 +1533,54 @@ export interface ProjectClaGroupDetail extends ProjectClaGroup {
   cclaPdfUrl: string | null;
 }
 
+/** The ACS permissions behind the edit actions of a CLA Group (#6717). */
+export type ProjectClaEditPermissionKey = Extract<
+  ProjectClaPermissionKey,
+  'claGroupUpdate' | 'enrollProjectsUpdate' | 'unenrollProjectsUpdate' | 'claGroupTemplateCreate'
+>;
+
+/** What the Edit CLA Group dialog sends. The CLA types cannot change after creation, as in PCC. */
+export interface ProjectClaGroupUpdate {
+  name: string;
+  description: string;
+}
+
+export interface ProjectClaGroupEditDialogData {
+  name: string;
+  description: string;
+}
+
+/** The template and the project name are shown, not changed: they are what the documents are generated from. */
+export interface ProjectClaTemplateEditDialogData {
+  templateName: string;
+  projectName: string;
+}
+
+/** What the Edit Template dialog sends. The template itself stays, as in PCC. */
+export interface ProjectClaGroupTemplateUpdate {
+  contactEmail: string;
+}
+
+export type ProjectClaGroupProjectRowState = 'enrolled' | 'free' | 'taken' | 'unavailable';
+
+/** One project on the Projects tab of a CLA Group whose projects can be changed from this page. */
+export interface ProjectClaGroupProjectRow {
+  projectUid: string;
+  name: string;
+  state: ProjectClaGroupProjectRowState;
+  /** The other CLA Group's name for a taken project, when EasyCLA's list has it. */
+  claGroupName: string | null;
+  /** Only for an enrolled project. */
+  repositoriesCount: number | null;
+}
+
+export interface ProjectClaGroupProjects {
+  claGroupId: string;
+  /** False on the page of a project the CLA Group is not filed under, and for a CLA Group that holds the project itself. */
+  editable: boolean;
+  rows: ProjectClaGroupProjectRow[];
+}
+
 export interface ProjectClaGroupList {
   projectUid: string;
   claGroups: ProjectClaGroup[];
@@ -1920,6 +1968,9 @@ export type ProjectClaPermissionKey =
   | 'foundationEventsCsvView'
   | 'claGroupDelete'
   | 'enrollProjectsUpdate'
+  | 'unenrollProjectsUpdate'
+  | 'claGroupUpdate'
+  | 'claGroupTemplateCreate'
   | 'projectSignaturesView'
   | 'signedSignatureDocumentView'
   | 'githubOrganizationsCreate'
@@ -1962,6 +2013,7 @@ export interface ProjectClaGroupDetailReadyState {
   group: ProjectClaGroupDetail;
   isLfStaff: boolean;
   canViewActivity: boolean;
+  permissions: ProjectClaPermissions;
 }
 
 export type ProjectClaGroupDetailPageState =

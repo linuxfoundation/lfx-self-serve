@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- data-dd-privacy="mask": the dialog mounts outside the page and holds the typed contact e-mail. -->
+<div class="flex flex-col gap-4 pt-5" data-dd-privacy="mask" data-dd-action-name="Edit CLA template dialog" data-testid="project-cla-template-edit-dialog">
+  <h2 [id]="headingId" class="m-0 text-base font-semibold text-gray-900">{{ copy.templateTitle }}</h2>
+
+  <dl class="m-0 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    <div>
+      <dt class="text-gray-500">{{ templateLabel }}</dt>
+      <dd class="m-0 font-semibold text-gray-900" data-testid="project-cla-template-edit-template">{{ data.templateName }}</dd>
+    </div>
+    <div>
+      <dt class="text-gray-500">{{ copy.templateProjectLabel }}</dt>
+      <dd class="m-0 font-semibold text-gray-900" data-testid="project-cla-template-edit-project">{{ data.projectName }}</dd>
+    </div>
+  </dl>
+
+  <div class="flex flex-col gap-1">
+    <label for="project-cla-template-edit-email" class="text-sm font-medium text-gray-900">
+      {{ copy.templateEmailLabel }} <span class="text-red-600" aria-hidden="true">*</span>
+    </label>
+    <lfx-input-text
+      [form]="form"
+      control="contactEmail"
+      inputId="project-cla-template-edit-email"
+      type="email"
+      autocomplete="off"
+      [required]="true"
+      [invalid]="showInvalid()"
+      [describedBy]="showInvalid() ? 'project-cla-template-edit-email-error' : null"
+      data-testid="project-cla-template-edit-email" />
+    @if (showInvalid()) {
+      <p id="project-cla-template-edit-email-error" class="m-0 text-xs text-red-600" role="alert" data-testid="project-cla-template-edit-email-error">
+        {{ emailInvalid }}
+      </p>
+    }
+  </div>
+
+  <div class="flex justify-end gap-2">
+    <lfx-button [label]="copy.cancel" severity="secondary" [outlined]="true" (onClick)="onCancel()" data-testid="project-cla-template-edit-cancel" />
+    <lfx-button [label]="copy.templateSave" [disabled]="update() === null" (onClick)="onSave()" data-testid="project-cla-template-edit-save" />
+  </div>
+</div>

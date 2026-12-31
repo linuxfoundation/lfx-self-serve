@@ -66,6 +66,15 @@ export function projectClaCreateFailure(error: unknown): ProjectClaWizardCreateF
   return { kind: 'failed', message: unconfirmed ? PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed : PROJECT_CLA_WIZARD_ERRORS.createFailed };
 }
 
+/** The server's own wording for a refused edit of a CLA Group, which is never EasyCLA's raw text. Anything else gets the action's message. */
+export function projectClaEditErrorCopy(error: unknown, fallback: string): string {
+  if (error instanceof HttpErrorResponse && error.status !== 400) {
+    const body = error.error as { error?: unknown } | null;
+    if (typeof body?.error === 'string' && body.error !== '') return body.error;
+  }
+  return fallback;
+}
+
 export function githubOrgAddErrorCopy(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const body = error.error as { code?: unknown; error?: unknown } | null;

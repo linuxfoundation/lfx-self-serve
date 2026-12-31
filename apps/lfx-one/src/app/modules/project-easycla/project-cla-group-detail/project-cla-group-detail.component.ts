@@ -3,13 +3,14 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, PLATFORM_ID, Signal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   PROJECT_CLA_DETAIL_COPY,
   PROJECT_CLA_DETAIL_TAB_PARAM,
   PROJECT_CLA_DETAIL_TABS,
+  PROJECT_CLA_EDIT_COPY,
   PROJECT_CLA_ERROR_MESSAGES,
   PROJECT_CLA_GROUP_CARD_COPY,
   PROJECT_CLA_GROUP_DETAIL_LOADING_STATE as LOADING,
@@ -17,32 +18,49 @@ import {
   PROJECT_EASYCLA_LIST_ROUTE,
 } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { Project, ProjectClaDetailTab, ProjectClaGroupDetailPageState, ProjectClaGroupDetailReadyState } from '@lfx-one/shared/interfaces';
+import type {
+  Project,
+  ProjectClaDetailTab,
+  ProjectClaGroupDetailPageState,
+  ProjectClaGroupDetailReadyState,
+  ProjectClaGroupTemplateUpdate,
+  ProjectClaGroupUpdate,
+} from '@lfx-one/shared/interfaces';
 import { BreadcrumbComponent } from '@components/breadcrumb/breadcrumb.component';
+import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { nameDynamicDialog } from '@shared/utils/name-dynamic-dialog';
+import { MessageService } from 'primeng/api';
 import type { MenuItem } from 'primeng/api';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { DialogService } from 'primeng/dynamicdialog';
+import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 import { ProjectClaActivityLogComponent } from '../components/project-cla-activity-log/project-cla-activity-log.component';
+import { ProjectClaGroupEditDialogComponent } from '../components/project-cla-group-edit-dialog/project-cla-group-edit-dialog.component';
+import { ProjectClaGroupProjectsComponent } from '../components/project-cla-group-projects/project-cla-group-projects.component';
 import { ProjectClaGroupSignaturesComponent } from '../components/project-cla-group-signatures/project-cla-group-signatures.component';
 import { ProjectClaGroupTemplateComponent } from '../components/project-cla-group-template/project-cla-group-template.component';
+import { ProjectClaTemplateEditDialogComponent } from '../components/project-cla-template-edit-dialog/project-cla-template-edit-dialog.component';
 import { ProjectRepositoriesComponent } from '../components/project-repositories/project-repositories.component';
-import { projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
+import { projectClaEditErrorCopy, projectClaGroupDetailFailureState, projectNotActiveDetail } from '../project-easycla.utils';
 
 @Component({
   selector: 'lfx-project-cla-group-detail',
   imports: [
     BreadcrumbComponent,
+    ButtonComponent,
     EmptyStateComponent,
     TagComponent,
     ProjectClaActivityLogComponent,
+    ProjectClaGroupProjectsComponent,
     ProjectClaGroupSignaturesComponent,
     ProjectClaGroupTemplateComponent,
     ProjectRepositoriesComponent,
   ],
+  providers: [DialogService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-detail.component.html',
 })
@@ -51,10 +69,14 @@ export class ProjectClaGroupDetailComponent {
   private readonly router = inject(Router);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly dialogService = inject(DialogService);
+  private readonly messageService = inject(MessageService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly attempt = signal(0);
 
   protected readonly copy = PROJECT_CLA_DETAIL_COPY;
+  protected readonly editCopy = PROJECT_CLA_EDIT_COPY;
   protected readonly pageCopy = PROJECT_CLA_PAGE_COPY;
   protected readonly typeCopy = PROJECT_CLA_GROUP_CARD_COPY;
   protected readonly listRoute = PROJECT_EASYCLA_LIST_ROUTE;
@@ -121,6 +143,76 @@ export class ProjectClaGroupDetailComponent {
     this.attempt.update((count) => count + 1);
   }
 
+  /** After an edit the CLA Group is read again; the server reads it fresh, so the change is there. */
+  protected reload(): void {
+    this.attempt.update((count) => count + 1);
+  }
+
+  protected editGroup(view: ProjectClaGroupDetailReadyState): void {
+    const projectUid = this.project()?.uid;
+    if (!projectUid) return;
+    const dialogRef = this.dialogService.open(ProjectClaGroupEditDialogComponent, {
+      // No PrimeNG header: the dialog body renders its own heading and Close.
+      showHeader: false,
+      modal: true,
+      dismissableMask: true,
+      closable: true,
+      width: 'min(32rem, 100%)',
+      data: { name: view.group.claGroupName, description: view.group.claGroupDescription ?? '' },
+    });
+    if (!dialogRef) return;
+    nameDynamicDialog(this.dialogService, dialogRef, ProjectClaGroupEditDialogComponent.headingId);
+
+    // take(1): a closing dialog can emit more than once, and a second emission would send the write again.
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((update: ProjectClaGroupUpdate | null | undefined) => {
+      if (!update) return;
+      this.runEdit(
+        this.projectEasycla.updateClaGroup(projectUid, view.group.claGroupId, update),
+        this.editCopy.editTitle,
+        this.editCopy.updated,
+        this.editCopy.updateFailed
+      );
+    });
+  }
+
+  protected editTemplate(view: ProjectClaGroupDetailReadyState): void {
+    const project = this.project();
+    if (!project?.uid) return;
+    const dialogRef = this.dialogService.open(ProjectClaTemplateEditDialogComponent, {
+      showHeader: false,
+      modal: true,
+      dismissableMask: true,
+      closable: true,
+      width: 'min(32rem, 100%)',
+      data: { templateName: view.group.templateName, projectName: project.name },
+    });
+    if (!dialogRef) return;
+    nameDynamicDialog(this.dialogService, dialogRef, ProjectClaTemplateEditDialogComponent.headingId);
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((update: ProjectClaGroupTemplateUpdate | null | undefined) => {
+      if (!update) return;
+      this.runEdit(
+        this.projectEasycla.updateClaGroupTemplate(project.uid, view.group.claGroupId, update),
+        this.editCopy.templateTitle,
+        this.editCopy.templateUpdated,
+        this.editCopy.templateFailed
+      );
+    });
+  }
+
+  private runEdit(request: Observable<void>, summary: string, done: string, failed: string): void {
+    // No takeUntilDestroyed: a confirmed change reports its result even if the user leaves the page.
+    request.pipe(take(1)).subscribe({
+      next: () => {
+        this.messageService.add({ severity: 'success', summary, detail: done });
+        this.reload();
+      },
+      error: (error: unknown) => {
+        this.messageService.add({ severity: 'error', summary, detail: projectClaEditErrorCopy(error, failed) });
+      },
+    });
+  }
+
   private initProject(): Project | null {
     const project = this.projectContextService.activeProject();
     return project?.uid && project.uid === this.projectContextService.activeContextUid() ? project : null;
@@ -185,6 +277,7 @@ export class ProjectClaGroupDetailComponent {
                     group,
                     isLfStaff: access.isLfStaff,
                     canViewActivity: access.permissions.foundationEventsView === true,
+                    permissions: access.permissions,
                   })
                 )
               )

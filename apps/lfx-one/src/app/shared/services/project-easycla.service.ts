@@ -20,6 +20,9 @@ import type {
   ProjectClaGroupCreate,
   ProjectClaGroupCreated,
   ProjectClaGroupList,
+  ProjectClaGroupProjects,
+  ProjectClaGroupTemplateUpdate,
+  ProjectClaGroupUpdate,
   ProjectClaNameCheck,
   ProjectClaPreviewRequest,
   ProjectClaTemplateType,
@@ -163,6 +166,24 @@ export class ProjectEasyclaService {
 
   public createClaGroup(projectUid: string, body: ProjectClaGroupCreate): Observable<ProjectClaGroupCreated> {
     return this.http.post<ProjectClaGroupCreated>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`, body);
+  }
+
+  public updateClaGroup(projectUid: string, claGroupId: string, body: ProjectClaGroupUpdate): Observable<void> {
+    return this.http.put<void>(this.claGroupUrl(projectUid, claGroupId), body);
+  }
+
+  public listClaGroupProjects(projectUid: string, claGroupId: string): Observable<ProjectClaGroupProjects> {
+    return this.http.get<ProjectClaGroupProjects>(`${this.claGroupUrl(projectUid, claGroupId)}/projects`);
+  }
+
+  public setClaGroupProjectEnrolled(projectUid: string, claGroupId: string, targetProjectUid: string, enroll: boolean): Observable<void> {
+    const url = `${this.claGroupUrl(projectUid, claGroupId)}/projects/${encodeURIComponent(targetProjectUid)}`;
+    return enroll ? this.http.put<void>(url, {}) : this.http.delete<void>(url);
+  }
+
+  /** A `PUT` body, so the contact email stays out of addresses. */
+  public updateClaGroupTemplate(projectUid: string, claGroupId: string, body: ProjectClaGroupTemplateUpdate): Observable<void> {
+    return this.http.put<void>(`${this.claGroupUrl(projectUid, claGroupId)}/template`, body);
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {
@@ -353,6 +374,10 @@ export class ProjectEasyclaService {
 
   public activityCsvUrl(projectUid: string, claGroupId: string | null): string {
     return `${this.activityUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  private claGroupUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`;
   }
 
   private activityUrl(projectUid: string, claGroupId: string | null): string {

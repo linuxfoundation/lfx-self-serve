@@ -1,0 +1,46 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-4 pt-5" data-testid="project-cla-group-edit-dialog">
+  <h2 [id]="headingId" class="m-0 text-base font-semibold text-gray-900">{{ copy.editTitle }}</h2>
+
+  <div class="flex flex-col gap-1">
+    <label for="project-cla-group-edit-name" class="text-sm font-medium text-gray-900">
+      {{ copy.nameLabel }} <span class="text-red-600" aria-hidden="true">*</span>
+    </label>
+    <lfx-input-text
+      [form]="form"
+      control="name"
+      inputId="project-cla-group-edit-name"
+      autocomplete="off"
+      [required]="true"
+      [invalid]="!!nameMessage()"
+      [describedBy]="nameMessage() ? 'project-cla-group-edit-name-error' : null"
+      data-testid="project-cla-group-edit-name" />
+    @if (nameMessage(); as message) {
+      <p id="project-cla-group-edit-name-error" class="m-0 text-xs text-red-600" role="alert" data-testid="project-cla-group-edit-name-error">{{ message }}</p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label for="project-cla-group-edit-description" class="text-sm font-medium text-gray-900">{{ copy.descriptionLabel }}</label>
+    <lfx-input-text
+      [form]="form"
+      control="description"
+      inputId="project-cla-group-edit-description"
+      autocomplete="off"
+      [invalid]="!!descriptionMessage()"
+      [describedBy]="descriptionMessage() ? 'project-cla-group-edit-description-error' : null"
+      data-testid="project-cla-group-edit-description" />
+    @if (descriptionMessage(); as message) {
+      <p id="project-cla-group-edit-description-error" class="m-0 text-xs text-red-600" role="alert" data-testid="project-cla-group-edit-description-error">
+        {{ message }}
+      </p>
+    }
+  </div>
+
+  <div class="flex justify-end gap-2">
+    <lfx-button [label]="copy.close" severity="secondary" [outlined]="true" (onClick)="onClose()" data-testid="project-cla-group-edit-close" />
+    <lfx-button [label]="copy.save" [disabled]="update() === null" (onClick)="onSave()" data-testid="project-cla-group-edit-save" />
+  </div>
+</div>

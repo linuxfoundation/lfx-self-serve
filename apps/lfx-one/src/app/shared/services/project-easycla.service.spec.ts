@@ -590,6 +590,32 @@ describe('ProjectEasyclaService', () => {
       expect(answers).toEqual([{ claGroupId: '11111111-1111-4111-8111-111111111111', missingDocuments: [] }]);
     });
 
+    it('sends the edit actions of a CLA Group to its own addresses (#6717)', () => {
+      const service = setUp();
+      const group = `/api/projects/${PROJECT_UID}/easycla/cla-groups/11111111-1111-4111-8111-111111111111`;
+      const target = '22222222-2222-4222-8222-222222222222';
+
+      service.updateClaGroup(PROJECT_UID, '11111111-1111-4111-8111-111111111111', { name: 'Renamed', description: 'New text' }).subscribe();
+      const update = http.expectOne(group);
+      expect(update.request.method).toBe('PUT');
+      expect(update.request.body).toEqual({ name: 'Renamed', description: 'New text' });
+      update.flush(null, { status: 204, statusText: 'No Content' });
+
+      service.listClaGroupProjects(PROJECT_UID, '11111111-1111-4111-8111-111111111111').subscribe();
+      expect(http.expectOne(`${group}/projects`).request.method).toBe('GET');
+
+      service.setClaGroupProjectEnrolled(PROJECT_UID, '11111111-1111-4111-8111-111111111111', target, true).subscribe();
+      expect(http.expectOne(`${group}/projects/${target}`).request.method).toBe('PUT');
+
+      service.setClaGroupProjectEnrolled(PROJECT_UID, '11111111-1111-4111-8111-111111111111', target, false).subscribe();
+      expect(http.expectOne(`${group}/projects/${target}`).request.method).toBe('DELETE');
+
+      service.updateClaGroupTemplate(PROJECT_UID, '11111111-1111-4111-8111-111111111111', { contactEmail: 'cla@project.example' }).subscribe();
+      const template = http.expectOne(`${group}/template`);
+      expect(template.request.method).toBe('PUT');
+      expect(template.request.body).toEqual({ contactEmail: 'cla@project.example' });
+    });
+
     it('asks for a preview with a POST, so the contact email is not in the address, and reads a blob', () => {
       const service = setUp();
       const body = { templateId: 'synthetic-template', contactEmail: 'cla@project.example' };

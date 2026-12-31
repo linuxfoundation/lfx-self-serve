@@ -1,0 +1,95 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" data-testid="project-cla-group-projects">
+  <p class="text-sm text-gray-500">{{ copy.projectsHint }}</p>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-8" role="status" aria-live="polite" data-testid="project-cla-group-projects-loading">
+        <div class="h-7 w-7 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
+        <span class="sr-only">Loading projects</span>
+      </div>
+    }
+    @case ('editable') {
+      <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <table class="w-full text-left text-sm" data-testid="project-cla-group-projects-editable">
+          <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
+            <tr>
+              <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
+              <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
+              <th scope="col" class="px-4 py-2">{{ editCopy.selectColumn }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.projectUid) {
+              <tr class="border-t border-gray-100" [attr.data-testid]="'project-cla-group-projects-row-' + row.projectUid">
+                <td class="px-4 py-2 text-gray-900">{{ row.name }}</td>
+                <td class="px-4 py-2 text-gray-700">{{ row.repositoriesCount ?? '—' }}</td>
+                <td class="px-4 py-2 text-gray-700">
+                  @switch (row.state) {
+                    @case ('enrolled') {
+                      @if (canUnenroll()) {
+                        <lfx-button
+                          [label]="editCopy.unenrollLabel"
+                          severity="secondary"
+                          [outlined]="true"
+                          size="small"
+                          [disabled]="busy() !== null"
+                          [loading]="busy() === row.projectUid"
+                          [attr.aria-label]="editCopy.unenrollLabel + ' ' + row.name"
+                          (onClick)="unenroll(row)"
+                          [attr.data-testid]="'project-cla-group-projects-unenroll-' + row.projectUid" />
+                      }
+                    }
+                    @case ('free') {
+                      <lfx-button
+                        [label]="editCopy.enrollLabel"
+                        size="small"
+                        [disabled]="busy() !== null"
+                        [loading]="busy() === row.projectUid"
+                        [attr.aria-label]="editCopy.enrollLabel + ' ' + row.name"
+                        (onClick)="enroll(row)"
+                        [attr.data-testid]="'project-cla-group-projects-enroll-' + row.projectUid" />
+                    }
+                    @case ('taken') {
+                      <span class="text-xs text-gray-500">{{ row.claGroupName ? editCopy.takenBy + ' ' + row.claGroupName : editCopy.takenNoName }}</span>
+                    }
+                    @default {
+                      <span class="text-xs text-gray-500">{{ editCopy.unavailable }}</span>
+                    }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p-confirmDialog />
+    }
+    @default {
+      @if (group().projects.length > 0) {
+        <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+          <table class="w-full text-left text-sm" data-testid="project-cla-group-detail-projects">
+            <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
+              <tr>
+                <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
+                <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (project of group().projects; track project.projectSfid) {
+                <tr class="border-t border-gray-100" data-testid="project-cla-group-detail-project">
+                  <td class="px-4 py-2 text-gray-900">{{ project.projectName }}</td>
+                  <td class="px-4 py-2 text-gray-700">{{ project.repositoriesCount }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-no-projects">{{ copy.noProjects }}</p>
+      }
+    }
+  }
+</div>

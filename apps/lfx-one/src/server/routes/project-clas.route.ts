@@ -8,6 +8,7 @@ import {
   blockProjectClaWritesDuringImpersonation,
   requireIclaInvalidationReason,
   requireProjectClaActivityLfStaff,
+  requireFreshProjectClaGroup,
   requireProjectClaFlag,
   requireProjectClaGroup,
   requireProjectClaGroupCreateLfStaff,
@@ -24,8 +25,17 @@ router.use(requireProjectClaScope);
 
 router.get('/access', (req, res, next) => projectClasController.getAccess(req, res, next));
 router.get('/cla-groups', (req, res, next) => projectClasController.listClaGroups(req, res, next));
-router.get('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
+router.get('/cla-groups/:claGroupId', requireFreshProjectClaGroup, (req, res, next) => projectClasController.getClaGroup(req, res, next));
 router.post('/cla-groups', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.createClaGroup(req, res, next));
+router.put('/cla-groups/:claGroupId', requireProjectClaGroup, (req, res, next) => projectClasController.updateClaGroup(req, res, next));
+router.get('/cla-groups/:claGroupId/projects', requireFreshProjectClaGroup, (req, res, next) => projectClasController.listClaGroupProjects(req, res, next));
+router.put('/cla-groups/:claGroupId/projects/:targetProjectUid', requireFreshProjectClaGroup, (req, res, next) =>
+  projectClasController.enrollClaGroupProject(req, res, next)
+);
+router.delete('/cla-groups/:claGroupId/projects/:targetProjectUid', requireFreshProjectClaGroup, (req, res, next) =>
+  projectClasController.unenrollClaGroupProject(req, res, next)
+);
+router.put('/cla-groups/:claGroupId/template', requireFreshProjectClaGroup, (req, res, next) => projectClasController.updateClaGroupTemplate(req, res, next));
 router.get('/cla-group-wizard', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.getClaGroupWizard(req, res, next));
 router.get('/cla-group-wizard/name-check', requireProjectClaGroupCreateLfStaff, (req, res, next) => projectClasController.checkClaGroupName(req, res, next));
 router.post('/cla-group-wizard/previews/:claType', requireProjectClaGroupCreateLfStaff, (req, res, next) =>

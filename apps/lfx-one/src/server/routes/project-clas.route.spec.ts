@@ -46,6 +46,10 @@ const {
   checkName,
   getTemplatePreview,
   createClaGroup,
+  updateClaGroup,
+  getClaGroupProjects,
+  setClaGroupProjectEnrolled,
+  updateClaGroupTemplate,
   isImpersonating,
   getEffectiveUsername,
   getEffectiveEmail,
@@ -89,6 +93,10 @@ const {
   checkName: vi.fn(),
   getTemplatePreview: vi.fn(),
   createClaGroup: vi.fn(),
+  updateClaGroup: vi.fn(),
+  getClaGroupProjects: vi.fn(),
+  setClaGroupProjectEnrolled: vi.fn(),
+  updateClaGroupTemplate: vi.fn(),
   isImpersonating: vi.fn(),
   getEffectiveUsername: vi.fn(),
   getEffectiveEmail: vi.fn(),
@@ -139,6 +147,10 @@ vi.mock('../services/project-cla-group-create.service', () => ({
     public checkName = checkName;
     public getTemplatePreview = getTemplatePreview;
     public createClaGroup = createClaGroup;
+    public updateClaGroup = updateClaGroup;
+    public getClaGroupProjects = getClaGroupProjects;
+    public setClaGroupProjectEnrolled = setClaGroupProjectEnrolled;
+    public updateClaGroupTemplate = updateClaGroupTemplate;
   },
 }));
 vi.mock('../services/project-cla-access.service', () => ({
@@ -234,6 +246,10 @@ const CREATE_BODY = {
   contactEmail: 'cla@example.org',
   projectUids: [PROJECT_UID],
 };
+
+const EDIT_BODY = { name: 'Renamed CLA', description: 'For renamed projects' };
+
+const TARGET_PROJECT_UID = '0b9f4f5e-5a55-4f3e-9d0e-6f1c2b3a4d5e';
 
 const ORGANIZATION: ProjectGithubOrganization = {
   organizationName: 'synthetic-org',
@@ -623,15 +639,22 @@ describe('project lens EasyCLA routes (#6709)', () => {
     it('answers EASYCLA_CLA_GROUP_NOT_IN_PROJECT for a group of another project', async () => {
       const { status, body } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
 
-      expect(findClaGroupSummary).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, OTHER_GROUP_ID);
+      expect(findClaGroupSummary).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, OTHER_GROUP_ID, true);
       expect(getClaGroupDetail).not.toHaveBeenCalled();
 
       expect(status).toBe(404);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
     });
 
-    it('reads once, through the cache, for a CLA Group the project holds', async () => {
+    it('reads the CLA Group page once, fresh, so an edit made a moment ago shows (#6717)', async () => {
       await call(`/cla-groups/${GROUP_ID}`);
+
+      expect(findClaGroupSummary).toHaveBeenCalledTimes(1);
+      expect(findClaGroupSummary).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, true);
+    });
+
+    it('reads once, through the cache, for another route of a CLA Group the project holds', async () => {
+      await call(`/cla-groups/${GROUP_ID}`, 'PUT', PROJECT_UID, EDIT_BODY);
 
       expect(findClaGroupSummary).toHaveBeenCalledTimes(1);
       expect(findClaGroupSummary).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID);
@@ -640,9 +663,9 @@ describe('project lens EasyCLA routes (#6709)', () => {
     it('reads again, fresh, before refusing, so a CLA Group created a moment ago is found', async () => {
       findClaGroupSummary.mockImplementationOnce(holds(SUMMARY)).mockImplementationOnce(holds(SUMMARY, OTHER_SUMMARY));
 
-      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
+      const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}`, 'PUT', PROJECT_UID, EDIT_BODY);
 
-      expect(status).toBe(200);
+      expect(status).toBe(204);
       expect(findClaGroupSummary).toHaveBeenNthCalledWith(1, expect.anything(), PROJECT_SFID, OTHER_GROUP_ID);
       expect(findClaGroupSummary).toHaveBeenNthCalledWith(2, expect.anything(), PROJECT_SFID, OTHER_GROUP_ID, true);
     });
@@ -661,6 +684,80 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(403);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.forbidden);
+    });
+  });
+
+  describe('edit a CLA Group (#6717)', () => {
+    it('updates the name and the description, trimmed, and takes nothing else from the body', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}`, 'PUT', PROJECT_UID, {
+        name: ' Renamed CLA ',
+        description: ' For renamed projects ',
+        iclaEnabled: false,
+      });
+
+      expect(status).toBe(204);
+      expect(updateClaGroup).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, EDIT_BODY);
+    });
+
+    it.each([
+      ['no name', { ...EDIT_BODY, name: ' ' }],
+      ['a description of one character', { ...EDIT_BODY, description: 'x' }],
+    ])('refuses %s without asking EasyCLA', async (_case, payload) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}`, 'PUT', PROJECT_UID, payload);
+
+      expect(status).toBe(400);
+      expect(updateClaGroup).not.toHaveBeenCalled();
+    });
+
+    it('passes a refused name to the error handler', async () => {
+      updateClaGroup.mockRejectedValue(new MicroserviceError('taken', 409, PROJECT_CLA_ERROR_CODES.claGroupNameTaken));
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}`, 'PUT', PROJECT_UID, EDIT_BODY);
+
+      expect(status).toBe(409);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNameTaken);
+    });
+
+    it('lists the projects of the CLA Group from a fresh read', async () => {
+      getClaGroupProjects.mockResolvedValue({ claGroupId: GROUP_ID, editable: true, rows: [] });
+
+      const { status, body } = await call(`/cla-groups/${GROUP_ID}/projects`);
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ claGroupId: GROUP_ID, editable: true, rows: [] });
+      expect(findClaGroupSummary).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, GROUP_ID, true);
+      expect(getClaGroupProjects).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, PROJECT_SFID, SUMMARY);
+    });
+
+    it.each([
+      ['PUT', true],
+      ['DELETE', false],
+    ] as const)('%s on a project of the CLA Group sets it enrolled or not', async (method, enroll) => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/projects/${TARGET_PROJECT_UID}`, method);
+
+      expect(status).toBe(204);
+      expect(setClaGroupProjectEnrolled).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, PROJECT_SFID, SUMMARY, TARGET_PROJECT_UID, enroll);
+    });
+
+    it('refuses a project id that is not a UUID', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/projects/not-a-uuid`, 'PUT');
+
+      expect(status).toBe(400);
+      expect(setClaGroupProjectEnrolled).not.toHaveBeenCalled();
+    });
+
+    it('updates the template with the contact e-mail, trimmed', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/template`, 'PUT', PROJECT_UID, { contactEmail: ' cla@example.org ', templateId: 'forged' });
+
+      expect(status).toBe(204);
+      expect(updateClaGroupTemplate).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, PROJECT_SFID, SUMMARY, 'cla@example.org');
+    });
+
+    it('refuses a contact e-mail that is not valid without asking EasyCLA', async () => {
+      const { status } = await call(`/cla-groups/${GROUP_ID}/template`, 'PUT', PROJECT_UID, { contactEmail: 'not an address' });
+
+      expect(status).toBe(400);
+      expect(updateClaGroupTemplate).not.toHaveBeenCalled();
     });
   });
 

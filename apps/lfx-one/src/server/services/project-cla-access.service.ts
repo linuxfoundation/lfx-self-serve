@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ACS_LF_STAFF_ROLE, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES } from '@lfx-one/shared/constants';
-import type { ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
+import type { ProjectClaAccess, ProjectClaEditPermissionKey, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { buildProjectClaAcsPermissions, toProjectClaPermissions } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 
@@ -67,6 +67,10 @@ export class ProjectClaAccessService {
     projectSfid: string,
     key: 'gitlabRepositoriesUpdate' | 'gitlabOrganizationsConfigure' | 'gitlabOrganizationDelete'
   ): Promise<boolean> {
+    return (await this.checkPermissions(req, projectSfid))[key] === true;
+  }
+
+  public async hasEditPermission(req: Request, projectSfid: string, key: ProjectClaEditPermissionKey): Promise<boolean> {
     return (await this.checkPermissions(req, projectSfid))[key] === true;
   }
 

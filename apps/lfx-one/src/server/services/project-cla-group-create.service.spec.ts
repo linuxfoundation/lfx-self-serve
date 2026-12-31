@@ -14,6 +14,7 @@ const {
   getProjectById,
   listClaGroupSummaries,
   canCreateClaGroups,
+  hasEditPermission,
   proxyRequest,
   resolveRootProjectUid,
   resolveV1MappingBatch,
@@ -28,6 +29,7 @@ const {
   getProjectById: vi.fn(),
   listClaGroupSummaries: vi.fn(),
   canCreateClaGroups: vi.fn(),
+  hasEditPermission: vi.fn(),
   proxyRequest: vi.fn(),
   resolveRootProjectUid: vi.fn(),
   resolveV1MappingBatch: vi.fn(),
@@ -66,6 +68,7 @@ vi.mock('./project-cla.service', async (importOriginal) => {
 vi.mock('./project-cla-access.service', () => ({
   ProjectClaAccessService: class {
     public canCreateClaGroups = canCreateClaGroups;
+    public hasEditPermission = hasEditPermission;
   },
 }));
 vi.mock('./microservice-proxy.service', () => ({
@@ -78,7 +81,14 @@ vi.mock('./logger.service', () => ({
   logger: { info, warning, error: logError, debug },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_WIZARD_ERRORS } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_EDIT_COPY,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_CLA_PAGE_COPY,
+  PROJECT_CLA_TEMPLATE_COPY,
+  PROJECT_CLA_WIZARD_ERRORS,
+} from '@lfx-one/shared/constants';
 import type { Project, ProjectClaGroupCreate } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors';
@@ -220,6 +230,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
     vi.clearAllMocks();
     isImpersonating.mockReturnValue(false);
     canCreateClaGroups.mockResolvedValue(true);
+    hasEditPermission.mockResolvedValue(true);
     resolveRootProjectUid.mockResolvedValue(ROOT_UID);
     gatewayFetchBinary.mockResolvedValue(PDF);
     world();
@@ -836,6 +847,231 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       await expect(service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, INPUT)).rejects.toMatchObject({
         statusCode: 409,
         code: PROJECT_CLA_ERROR_CODES.claGroupNameTaken,
+      });
+    });
+  });
+
+  describe('the edit actions of a CLA Group (#6717)', () => {
+    const CHILD_C_SFID = 'a0900000000ChdCAAA';
+    const GROUP_URL = `${BASE}/v4/cla-group/${CLA_GROUP_ID}`;
+    const TEMPLATE_URL = `${BASE}/v4/clagroup/${CLA_GROUP_ID}/template`;
+    const GROUP: EasyClaGroupSummary = {
+      cla_group_id: CLA_GROUP_ID,
+      cla_group_name: 'Synthetic CLA',
+      template_id: TEMPLATE_ID,
+      foundation_sfid: PROJECT_SFID,
+      project_list: [
+        { project_sfid: CHILD_A_SFID, project_name: 'Child A', repositories_count: 3 },
+        { project_sfid: 'a0900000000OldAAAA', project_name: 'Old Child', repositories_count: 0 },
+      ],
+    };
+    const OTHER_GROUP: EasyClaGroupSummary = {
+      cla_group_id: OTHER_CLA_GROUP_ID,
+      cla_group_name: 'Other CLA',
+      foundation_sfid: PROJECT_SFID,
+      project_list: [{ project_sfid: CHILD_B_SFID }],
+    };
+
+    /** Child A is enrolled here, Child B is in another CLA Group and Child C is free. EasyCLA accepts every edit unless `refusal` says otherwise. */
+    function editWorld(refusal?: Error): void {
+      world({
+        children: [CHILD_A, CHILD_B, CHILD_C],
+        groups: [GROUP, OTHER_GROUP],
+        sfids: { [CHILD_C_UID]: CHILD_C_SFID },
+        upstream: (url) => (url.startsWith(GROUP_URL) || url === TEMPLATE_URL ? (refusal ?? null) : undefined),
+      });
+    }
+
+    function callTo(url: string): { method?: string; body?: unknown; acceptEmptyBody?: boolean } | undefined {
+      return gatewayFetch.mock.calls.find(([, called]) => called === url)?.[2];
+    }
+
+    beforeEach(() => editWorld());
+
+    it.each([
+      ['a new name', 'claGroupUpdate', () => service.updateClaGroup(req(), PROJECT_SFID, CLA_GROUP_ID, { name: 'Renamed', description: '' })],
+      ['the projects list', 'enrollProjectsUpdate', () => service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, GROUP)],
+      ['an enroll', 'enrollProjectsUpdate', () => service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_C_UID, true)],
+      ['an unenroll', 'unenrollProjectsUpdate', () => service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_A_UID, false)],
+      ['a template change', 'claGroupTemplateCreate', () => service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, GROUP, 'cla@example.org')],
+    ])('refuses %s without asking EasyCLA when ACS does not allow it', async (_label, key, run) => {
+      hasEditPermission.mockResolvedValue(false);
+
+      await expect(run()).rejects.toMatchObject({
+        statusCode: 403,
+        code: PROJECT_CLA_ERROR_CODES.forbidden,
+        clientMessage: PROJECT_CLA_ERROR_MESSAGES.forbidden,
+      });
+      expect(hasEditPermission).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, key);
+      expect(getProjectById).not.toHaveBeenCalled();
+      expect(gatewayFetch).not.toHaveBeenCalled();
+    });
+
+    describe('updateClaGroup', () => {
+      it('sends the name and the description', async () => {
+        await service.updateClaGroup(req(), PROJECT_SFID, CLA_GROUP_ID, { name: 'Renamed', description: 'New text' });
+
+        expect(callTo(GROUP_URL)).toMatchObject({ method: 'PUT', body: { cla_group_name: 'Renamed', cla_group_description: 'New text' } });
+      });
+
+      it('leaves an empty description out, because EasyCLA cannot clear one', async () => {
+        await service.updateClaGroup(req(), PROJECT_SFID, CLA_GROUP_ID, { name: 'Renamed', description: '' });
+
+        expect(callTo(GROUP_URL)?.body).toEqual({ cla_group_name: 'Renamed' });
+      });
+
+      it('answers that the name exists when EasyCLA finds another CLA Group with it', async () => {
+        editWorld(upstreamError(409, 'cla group name conflict: Renamed'));
+
+        await expect(service.updateClaGroup(req(), PROJECT_SFID, CLA_GROUP_ID, { name: 'Renamed', description: '' })).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.claGroupNameTaken,
+          clientMessage: PROJECT_CLA_EDIT_COPY.nameTaken,
+        });
+      });
+
+      it('never relays the text of another refusal', async () => {
+        editWorld(upstreamError(400, 'no new values passed for a0900000000TestAAA, nothing to change, aborting.'));
+
+        await expect(service.updateClaGroup(req(), PROJECT_SFID, CLA_GROUP_ID, { name: 'Renamed', description: '' })).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_CLA_EDIT_COPY.updateFailed,
+        });
+      });
+    });
+
+    describe('getClaGroupProjects', () => {
+      it('lists the Active projects of the page: enrolled here with its repositories, taken by another CLA Group, or free', async () => {
+        await expect(service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, GROUP)).resolves.toEqual({
+          claGroupId: CLA_GROUP_ID,
+          editable: true,
+          rows: [
+            { projectUid: CHILD_A_UID, name: 'Child A', state: 'enrolled', claGroupName: null, repositoriesCount: 3 },
+            { projectUid: CHILD_B_UID, name: 'Child B', state: 'taken', claGroupName: 'Other CLA', repositoriesCount: null },
+            { projectUid: CHILD_C_UID, name: 'Child C', state: 'free', claGroupName: null, repositoriesCount: null },
+          ],
+        });
+      });
+
+      it('marks a project EasyCLA cannot match as unavailable', async () => {
+        world({ children: [CHILD_C], groups: [GROUP] });
+
+        const { rows } = await service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, GROUP);
+
+        expect(rows).toEqual([{ projectUid: CHILD_C_UID, name: 'Child C', state: 'unavailable', claGroupName: null, repositoriesCount: null }]);
+      });
+
+      it.each([
+        ['on the page of a project the CLA Group is not filed under', { ...GROUP, foundation_sfid: PARENT_SFID }],
+        ["for a CLA Group that holds the page's project itself", { ...GROUP, project_list: [{ project_sfid: PROJECT_SFID }] }],
+      ])('is not editable %s, and reads no project', async (_label, group) => {
+        await expect(service.getClaGroupProjects(req(), PROJECT_UID, PROJECT_SFID, group)).resolves.toEqual({
+          claGroupId: CLA_GROUP_ID,
+          editable: false,
+          rows: [],
+        });
+        expect(getProjectById).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('setClaGroupProjectEnrolled', () => {
+      it('enrolls a free project by its Salesforce id', async () => {
+        await service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_C_UID, true);
+
+        expect(callTo(`${GROUP_URL}/enroll-projects`)).toMatchObject({ method: 'PUT', body: [CHILD_C_SFID], acceptEmptyBody: true });
+      });
+
+      it('unenrolls an enrolled project by its Salesforce id', async () => {
+        await service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_A_UID, false);
+
+        expect(callTo(`${GROUP_URL}/unenroll-projects`)).toMatchObject({ method: 'PUT', body: [CHILD_A_SFID], acceptEmptyBody: true });
+      });
+
+      it('refuses to enroll a project another CLA Group took in the meantime, without asking EasyCLA to', async () => {
+        await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_B_UID, true)).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.claGroupProjectTaken,
+          clientMessage: PROJECT_CLA_WIZARD_ERRORS.projectTaken,
+        });
+        expect(callTo(`${GROUP_URL}/enroll-projects`)).toBeUndefined();
+      });
+
+      it.each([
+        ['enroll a project that is already enrolled', CHILD_A_UID, true, PROJECT_CLA_EDIT_COPY.enrollFailed],
+        ['unenroll a project that is not enrolled', CHILD_C_UID, false, PROJECT_CLA_EDIT_COPY.unenrollFailed],
+        ['enroll a project that is not on the page', PARENT_UID, true, PROJECT_CLA_EDIT_COPY.enrollFailed],
+      ])('refuses to %s', async (_label, uid, enroll, clientMessage) => {
+        await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, uid, enroll)).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage,
+        });
+        expect(gatewayFetch.mock.calls.some(([, url]) => String(url).includes('enroll-projects'))).toBe(false);
+      });
+
+      it('keeps the last project of a CLA Group, as PCC does', async () => {
+        const single = { ...GROUP, project_list: [{ project_sfid: CHILD_A_SFID }] };
+        world({ children: [CHILD_A], groups: [single] });
+
+        await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, single, CHILD_A_UID, false)).rejects.toMatchObject({
+          statusCode: 409,
+          clientMessage: PROJECT_CLA_EDIT_COPY.lastProject,
+        });
+        expect(callTo(`${GROUP_URL}/unenroll-projects`)).toBeUndefined();
+      });
+
+      it('answers the same when EasyCLA itself keeps the last project', async () => {
+        editWorld(
+          upstreamError(
+            400,
+            'validation failure - must have at least one project enrolled in the CLA group under parent: Synthetic with ID: a0900000000TestAAA'
+          )
+        );
+
+        await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_A_UID, false)).rejects.toMatchObject({
+          statusCode: 409,
+          clientMessage: PROJECT_CLA_EDIT_COPY.lastProject,
+        });
+      });
+
+      it('never relays the text of another refusal, which can print project ids', async () => {
+        editWorld(upstreamError(400, 'bad request: invalid project_sfid: a0900000000ChdCAAA. One or more provided projects are not under the parent'));
+
+        await expect(service.setClaGroupProjectEnrolled(req(), PROJECT_UID, PROJECT_SFID, GROUP, CHILD_C_UID, true)).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_CLA_EDIT_COPY.enrollFailed,
+        });
+      });
+    });
+
+    describe('updateClaGroupTemplate', () => {
+      it("sends the CLA Group's own template, filled with the project, its legal entity and the new contact e-mail", async () => {
+        await service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, GROUP, 'cla@example.org');
+
+        expect(callTo(TEMPLATE_URL)).toMatchObject({ method: 'POST', body: { TemplateID: TEMPLATE_ID, MetaFields: FILLED_FIELDS } });
+      });
+
+      it.each([
+        ['a custom template', { ...GROUP, template_id: '' }, PROJECT_CLA_TEMPLATE_COPY.customLocked],
+        ['a template the lens cannot fill', { ...GROUP, template_id: '00000000-0000-4000-8000-0000000000a2' }, PROJECT_CLA_EDIT_COPY.templateFailed],
+      ])('refuses %s without asking EasyCLA to change it', async (_label, group, clientMessage) => {
+        await expect(service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, group, 'cla@example.org')).rejects.toMatchObject({
+          statusCode: 409,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage,
+        });
+        expect(callTo(TEMPLATE_URL)).toBeUndefined();
+      });
+
+      it('answers its own message when EasyCLA cannot generate the documents', async () => {
+        editWorld(upstreamError(400, 'unable to generate the PDF for a0900000000TestAAA'));
+
+        await expect(service.updateClaGroupTemplate(req(), PROJECT_UID, PROJECT_SFID, GROUP, 'cla@example.org')).rejects.toMatchObject({
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_CLA_EDIT_COPY.templateFailed,
+        });
       });
     });
   });

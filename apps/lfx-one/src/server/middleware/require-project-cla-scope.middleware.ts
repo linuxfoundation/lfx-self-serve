@@ -73,7 +73,7 @@ export async function requireProjectClaScope(req: Request, res: Response, next: 
   }
 }
 
-export async function requireProjectClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+async function guardProjectClaGroup(req: Request, res: Response, next: NextFunction, freshOnly: boolean): Promise<void> {
   try {
     const claGroupId = req.params['claGroupId'];
     if (typeof claGroupId !== 'string' || !CLA_GROUP_ID_PATTERN.test(claGroupId)) {
@@ -82,9 +82,10 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
 
     const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
     // The cached reads first. A CLA Group created a moment ago is only in fresh ones, so a miss is read again.
-    const summary =
-      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId)) ??
-      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId, true));
+    const summary = freshOnly
+      ? await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId, true)
+      : ((await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId)) ??
+        (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId, true)));
     if (!summary) {
       throw new ResourceNotFoundError('CLA Group in this project', claGroupId, {
         operation: 'require_project_cla_group',
@@ -97,6 +98,15 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
   } catch (error) {
     next(error);
   }
+}
+
+export function requireProjectClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return guardProjectClaGroup(req, res, next, false);
+}
+
+/** For the CLA Group page and the edit actions that read its projects or template (#6717): one fresh read, so a change made a moment ago is there. */
+export function requireFreshProjectClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return guardProjectClaGroup(req, res, next, true);
 }
 
 /** Runs ahead of `requireProjectClaGroup`, so a caller without the `lf-staff` role never reaches EasyCLA. */

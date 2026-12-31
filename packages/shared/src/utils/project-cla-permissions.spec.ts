@@ -16,7 +16,7 @@ describe('buildProjectClaAcsPermission', () => {
 });
 
 describe('buildProjectClaAcsPermissions', () => {
-  it('sends the same 24 checks PCC sends', () => {
+  it('sends the 24 checks PCC sends, and three more for the edit actions PCC leaves to EasyCLA to refuse (#6717)', () => {
     expect(buildProjectClaAcsPermissions(PROJECT)).toEqual(
       [
         'cla_group:view',
@@ -26,6 +26,9 @@ describe('buildProjectClaAcsPermissions', () => {
         'foundation_events_csv:view_all',
         'delete_cla_group:remove',
         'enroll_projects:update',
+        'unenroll_projects:update',
+        'cla_group_update:update',
+        'cla_group_template:create',
         'project_signatures:view_all',
         'signed_signature_document:view_all',
         'github_organizations:create',
