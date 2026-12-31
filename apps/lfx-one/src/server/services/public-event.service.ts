@@ -1,7 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_SERVICE_REGISTRATION_SERVICE, PUBLIC_EVENT_TEXT_FIELDS, PUBLIC_EVENT_URL_FIELDS } from '@lfx-one/shared/constants';
+import {
+  EVENT_SERVICE_REGISTRATION_SERVICE,
+  PUBLIC_EVENT_IMAGE_FIELDS,
+  PUBLIC_EVENT_IMAGE_HOST,
+  PUBLIC_EVENT_SLUG_MAX_LENGTH,
+  PUBLIC_EVENT_SLUG_PATTERN,
+  PUBLIC_EVENT_TEXT_FIELDS,
+  PUBLIC_EVENT_URL_FIELDS,
+} from '@lfx-one/shared/constants';
 import { PublicEvent, PublicEventHost } from '@lfx-one/shared/interfaces';
 import { toSafeHttpsUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
@@ -50,6 +58,12 @@ export function toPublicEvent(slug: string, body: unknown): PublicEvent | null {
     const value = httpsUrl(source[field]);
     if (value) event[field] = value;
   }
+  for (const field of PUBLIC_EVENT_IMAGE_FIELDS) {
+    const value = websiteImageUrl(source[field]);
+    if (value) event[field] = value;
+  }
+  const preferred = text(source['preferred_slug']);
+  if (preferred.length <= PUBLIC_EVENT_SLUG_MAX_LENGTH && PUBLIC_EVENT_SLUG_PATTERN.test(preferred)) event.preferred_slug = preferred;
   const price = source['price_from'];
   if (typeof price === 'number' && Number.isFinite(price) && price >= 0) event.price_from = price;
   const host = toHost(source['host']);
@@ -72,4 +86,10 @@ function text(value: unknown): string {
 
 function httpsUrl(value: unknown): string {
   return typeof value === 'string' ? (toSafeHttpsUrl(value)?.toString() ?? '') : '';
+}
+
+/** The page and link previews load these, so only the events website's own https addresses pass. */
+function websiteImageUrl(value: unknown): string {
+  const url = typeof value === 'string' ? toSafeHttpsUrl(value) : null;
+  return url && url.host === PUBLIC_EVENT_IMAGE_HOST && !url.username && !url.password ? url.toString() : '';
 }

@@ -17,7 +17,12 @@
 - **Status.** 404 when the flag is off for the caller, the slug is not served, or the event service has no such endpoint. 503 when the event cannot be read, without the upstream message. The page sends the same status on the server render.
 - **Caching.** The BFF response is `private, no-store` with `Vary: Cookie`, because the flag makes it depend on the caller.
 - **Fields.** The BFF copies only the fields of the `PublicEvent` interface and keeps only https URLs. An absent field renders nothing.
+- **Images.** `cover_url` (the page banner) and `share_image_url` come from the events website, matched by the event service. The BFF keeps them only on `events.linuxfoundation.org`; the browser loads them from there, unproxied. The app sets no Content-Security-Policy.
 - **Rate limit.** `publicApiRateLimiter` skips this read only over loopback, where the server render calls it. Callers from outside keep the limit.
+
+## Website slug
+
+An event the events website also has is served under the website's slug too, for example `/events/{website-slug}`, along with its LFX event ID and Cvent link code. Register and the signed-in reads keep the address visited, which the event service resolves.
 
 ## Events without LFX registration
 
@@ -31,7 +36,7 @@ A share link may carry `?code=`. The page never shows or logs it: it only passes
 
 ## Link previews and Share
 
-A served event's server render writes `description`, the canonical link, Open Graph and Twitter tags and a schema.org `Event` JSON-LD block (#7940). The canonical URL is `environment.urls.home` plus `/events/{slug}`, with no query. Only public facts are written: name, date and city line, dates, location and URL, plus `cover_url` as the image when an event has one, otherwise the default LFX card at `/images/event-card-default.png`, exported from the SVG beside it (#8006; the event service does not send a cover yet, so every preview uses the card). Nothing about a code, a company or a viewer goes in. A page that is not served gets `noindex` and none of these tags.
+A served event's server render writes `description`, the canonical link, Open Graph and Twitter tags and a schema.org `Event` JSON-LD block (#7940). The canonical URL is `environment.urls.home` plus `/events/{slug}`, with no query; `{slug}` is the event's website slug when the event service sends one (`preferred_slug`), however the page was visited (#8000). Only public facts are written: name, date and city line, dates, location and URL, plus `share_image_url` as the image, else `cover_url`, else the default LFX card at `/images/event-card-default.png`, exported from the SVG beside it (#8006). Nothing about a code, a company or a viewer goes in. A page that is not served gets `noindex` and none of these tags.
 
 "Share this event" opens the share sheet on a touch device and copies the canonical URL elsewhere. It never carries `?code=`.
 

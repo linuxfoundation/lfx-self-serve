@@ -76,6 +76,42 @@ describe('PublicEventController.getPublicEvent', () => {
     expect(second.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
   });
 
+  it("passes on the events website's images only when https on its host", async () => {
+    const image = 'https://events.linuxfoundation.org/wp-content/uploads/banner.png';
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: image, share_image_url: image });
+    for (const bad of [
+      'http://events.linuxfoundation.org/a.png',
+      'https://example.com/a.png',
+      'https://events.linuxfoundation.org.example.com/a.png',
+      'https://events.linuxfoundation.org:444/a.png',
+      'https://user@events.linuxfoundation.org/a.png',
+    ]) {
+      proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: bad, share_image_url: bad });
+    }
+
+    const first = buildReqRes();
+    await controller.getPublicEvent(first.req, first.res, first.next);
+    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', cover_url: image, share_image_url: image });
+    for (let i = 0; i < 5; i++) {
+      const next = buildReqRes();
+      await controller.getPublicEvent(next.req, next.res, next.next);
+      expect(next.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
+    }
+  });
+
+  it('passes on a preferred slug only when it is a slug', async () => {
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: 'test-summit-europe' });
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: '../admin' });
+
+    const first = buildReqRes();
+    await controller.getPublicEvent(first.req, first.res, first.next);
+    const second = buildReqRes();
+    await controller.getPublicEvent(second.req, second.res, second.next);
+
+    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', preferred_slug: 'test-summit-europe' });
+    expect(second.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
+  });
+
   it('passes on only the contract fields', async () => {
     proxyRequest.mockResolvedValue({
       name: 'Test Event',
