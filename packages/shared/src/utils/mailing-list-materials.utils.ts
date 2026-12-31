@@ -22,7 +22,7 @@ const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[0
 const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
 const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
 const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
-// A range of days ("2026 October 1-2") names no single date, so it is left unread.
+// A range of days joined by a dash ("2026 October 1-2") names no single date, so it is left unread.
 const YEAR_MONTH_DAY_PATTERN = new RegExp(
   `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–]\\s*\\d{1,2}(?!\\d))`,
   'gi'
@@ -96,7 +96,8 @@ export function latestMailingListSend(artifact: Pick<GroupsIOArtifactQueryResult
 /**
  * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes, holds
  * no full date, or holds different ones, as a revision stamp beside the meeting date gives no way to tell which is which.
- * A numeric date with the year last is read month first unless only day first makes sense.
+ * A link is read by its file name, and by its whole address only when the file name holds no date. A numeric date with the
+ * year last is read month first unless only day first makes sense.
  */
 export function parseMinutesDate(name: string): string | null {
   const text = toReadableName(name);
@@ -104,7 +105,7 @@ export function parseMinutesDate(name: string): string | null {
     return null;
   }
   // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
-  const fileDates = /^https?:/i.test(name) ? findDates(toReadableName(name.replace(/[?#].*$/, '').replace(/^.*\//, ''))) : [];
+  const fileDates = /^https?:/i.test(name) ? findDates(toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, ''))) : [];
   const dates = new Set(fileDates.length ? fileDates : findDates(text));
   return dates.size === 1 ? [...dates][0] : null;
 }
