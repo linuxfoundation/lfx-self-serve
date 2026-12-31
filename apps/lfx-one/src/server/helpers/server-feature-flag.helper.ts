@@ -1248,6 +1248,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCampaignBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET',
 
   /**
+   * Meta Advantage+ sales and leads campaigns on the Implement tab (#7974), sent as `metaConfig.advantagePlus`. A capability
+   * flag like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1233) with its
+   * `META_ADVANTAGE_PLUS_ENABLED` on. A create also needs the campaign budget, Advantage+ placements and audience targeting
+   * flags, here and there. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdvantagePlus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

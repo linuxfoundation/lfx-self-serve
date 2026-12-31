@@ -58,6 +58,21 @@
     </fieldset>
   }
 
+  @if (shown().advantagePlus) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-plus">
+      <lfx-ui-toggle
+        label="Create an Advantage+ sales or leads campaign"
+        [checked]="controls().advantagePlus"
+        (checkedChange)="onAdvantagePlus($event)"
+        data-testid="meta-create-controls-advantage-plus-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default. Meta decides this from the campaign's other settings, so turning it on only checks them before the campaign is created. It needs the
+        Conversions objective, or Leads with a lead form or a conversion event; the budget on the campaign; Advantage+ placements; Advantage+ audience; and no
+        chosen devices or operating systems.
+      </p>
+    </div>
+  }
+
   @if (shown().campaignBudget) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-campaign-budget">
       <lfx-ui-toggle

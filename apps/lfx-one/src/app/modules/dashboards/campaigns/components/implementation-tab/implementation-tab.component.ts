@@ -2782,7 +2782,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
   /**
-   * The Meta spend cap, brand safety, Advantage+ creative and placements, and campaign budget as edited in `lfx-meta-create-controls` (#7418). Not kept in
+   * The Meta spend cap, brand safety, Advantage+ switches and campaign budget as edited in `lfx-meta-create-controls` (#7418). Not kept in
    * the draft: a reload starts them empty, which sends nothing.
    */
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
@@ -2791,7 +2791,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), this.metaDeliveryRequested())
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
+      objective: this.metaObjective(),
+      ...this.metaDeliveryRequested(),
+      ...this.metaTargetingField(),
+      ...this.metaAdOptionsField(),
+      ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
+    })
   );
   /**
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
@@ -11039,7 +11045,7 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The spend cap, brand safety and switches this deployment sends (#7418, #7972, #7973); any other holds Create.
+              // The spend cap, brand safety and switches this deployment sends (#7418, #7972–#7974); any other holds Create.
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),

@@ -5251,6 +5251,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdvantageCreativeEnabled: false,
       metaAdvantagePlacementsEnabled: false,
       metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5545,6 +5546,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
       ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements,
       ServerFeatureFlag.CampaignServiceMetaCampaignBudget,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlus,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5559,7 +5561,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
         result.metaAdvantageCreativeEnabled,
         result.metaAdvantagePlacementsEnabled,
         result.metaCampaignBudgetEnabled,
-      ]).toEqual([expected, expected, expected, expected, expected, expected]);
+        result.metaAdvantagePlusEnabled,
+      ]).toEqual([expected, expected, expected, expected, expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6442,6 +6445,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdvantageCreativeEnabled: false,
       metaAdvantagePlacementsEnabled: false,
       metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
