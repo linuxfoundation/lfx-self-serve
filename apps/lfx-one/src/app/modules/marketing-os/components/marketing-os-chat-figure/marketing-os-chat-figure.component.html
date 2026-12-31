@@ -130,9 +130,10 @@
                   <span class="absolute inset-0 rounded-ui-xs bg-blue-500/5"></span>
                 }
                 @if (d.kind === 'bars') {
+                  <!-- Every measured bar shares a 2px foot below the axis. Only the scaled content rises above it. -->
                   @if (w.height !== null) {
                     <span
-                      class="w-1/3 max-w-[22px] rounded-t-[3px] bg-blue-600 data-[zero]:min-h-[2px] data-[zero]:rounded-none"
+                      class="box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-blue-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
                       [attr.data-zero]="w.height === 0 ? '' : null"
                       [style.height.%]="w.height"></span>
                   } @else {
@@ -140,7 +141,7 @@
                   }
                   @if (w.priorHeight !== null) {
                     <span
-                      class="w-1/3 max-w-[22px] rounded-t-[3px] bg-violet-600 data-[zero]:min-h-[2px] data-[zero]:rounded-none"
+                      class="box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-violet-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
                       [attr.data-zero]="w.priorHeight === 0 ? '' : null"
                       [style.height.%]="w.priorHeight"></span>
                   } @else {

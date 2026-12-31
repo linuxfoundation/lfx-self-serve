@@ -69,8 +69,8 @@ function figureScenes() {
       ready({
         ...bars,
         coverage: 'partial',
-        values: [29, 0, null, 48, 64, 84],
-        previous: { ...before, values: [25, null, 0, 44, 52, 67] },
+        values: [29, 0, null, 1, 0, 84],
+        previous: { ...before, values: [25, null, 0, 0, 1, 67] },
       }),
     ],
     channels: ['Which channels brought in the most registrations?', ready(channels, answers.table)],
@@ -353,6 +353,12 @@ export const ZeroAndMissingBars: Story = {
   ...chat('partialBars'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const current = await canvas.findByRole('button', { name: /Week of Nov 23, 2026 · 1, compared with Oct 12, 2026 · 0/ });
+    const previous = canvas.getByRole('button', { name: /Week of Nov 30, 2026 · 0, compared with Oct 19, 2026 · 1/ });
+    const heights = (week: HTMLElement) => Array.from(week.querySelectorAll('span[style]'), (bar) => bar.getBoundingClientRect().height);
+    const one = current.getBoundingClientRect().height / 84;
+    await expect(heights(current)[0] - heights(current)[1]).toBeCloseTo(one, 1);
+    await expect(heights(previous)[1] - heights(previous)[0]).toBeCloseTo(one, 1);
     for (const name of [
       /Week of Nov 9, 2026 · 0, compared with Sep 28, 2026 · Not reported/,
       /Week of Nov 16, 2026 · Not reported, compared with Oct 5, 2026 · 0/,
