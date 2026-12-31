@@ -2795,7 +2795,6 @@ export class ImplementationTabComponent implements OnInit {
       objective: this.metaObjective(),
       ...this.metaDeliveryRequested(),
       ...this.metaTargetingField(),
-      ...this.metaAdOptionsField(),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
     })
   );

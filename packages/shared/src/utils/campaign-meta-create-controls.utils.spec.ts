@@ -181,19 +181,19 @@ describe('metaCreateControlsRefusal', () => {
 
     it.each<[string, Record<string, unknown>, string | null]>([
       ['every setting Meta asks for', {}, null],
-      ['leads with a lead form', { objective: 'leads', leadFormId: '123' }, null],
-      ['leads with a conversion event', { objective: 'LEADS', conversionEvent: 'LEAD' }, null],
+      ['leads with a lead form', { objective: 'LEADS', leadFormId: '123' }, null],
       ['empty device lists', { targeting: { advantageAudience: true, devicePlatforms: [], userOs: [] } }, null],
       ['off, whatever the rest', { advantagePlus: false, objective: 'traffic' }, null],
       ['another objective', { objective: 'traffic' }, 'the Conversions or Leads objective'],
-      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form or a conversion event for Leads'],
+      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form for Leads'],
       ['the budget on the ad set', { campaignBudget: false }, 'the budget on the campaign'],
       ['chosen placements', { advantagePlacements: undefined }, 'Advantage+ placements'],
       ['a device', { targeting: { advantageAudience: true, devicePlatforms: ['mobile'] } }, 'every device and operating system, so none can be chosen'],
       ['an operating system', { targeting: { advantageAudience: true, userOs: ['iOS'] } }, 'every device and operating system, so none can be chosen'],
       ['no Advantage+ audience', { targeting: undefined }, 'Advantage+ audience'],
     ])('%s', (_name, changes, need) => {
-      const message = need === null ? null : `An Advantage+ sales or leads campaign needs ${need}. Change it, or turn that setting off.`;
+      const message =
+        need === null ? null : `An Advantage+ sales or leads campaign needs ${need}. Change that, or turn off the Advantage+ sales or leads switch.`;
       expect(metaCreateControlsRefusal({ ...counts, ...changes }, ON)?.message ?? null).toBe(message);
     });
 

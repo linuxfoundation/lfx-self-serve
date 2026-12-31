@@ -4827,8 +4827,8 @@ export interface MetaCampaignCreateRequest {
   campaignBudget?: boolean;
   /**
    * An Advantage+ sales or leads campaign (#7974; campaign-service #1233). Meta decides that from the other settings, so `true`
-   * changes nothing it is sent: campaign-service refuses a create that would not count, and reports what Meta decided. Same
-   * gate, on `metaAdvantagePlusEnabled`.
+   * changes nothing it is sent: campaign-service refuses a create that would not count.
+   * Same gate, on `metaAdvantagePlusEnabled`.
    */
   advantagePlus?: boolean;
 }
@@ -6133,9 +6133,7 @@ export interface MetaBrandSafety {
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
 /** The rest of a Meta create that the controls' rules read: what a campaign budget or an Advantage+ campaign depends on. */
-export type MetaCreateControlsContext = Partial<
-  Pick<MetaCampaignCreateRequest, 'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId' | 'conversionEvent'>
->;
+export type MetaCreateControlsContext = Partial<Pick<MetaCampaignCreateRequest, 'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId'>>;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */

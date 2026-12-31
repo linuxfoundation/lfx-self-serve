@@ -170,7 +170,7 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
 
 /**
  * The first setting that keeps Meta from counting `meta` as an Advantage+ sales or leads campaign, or `null`, as
- * campaign-service's `CheckAdvantagePlus` has it.
+ * campaign-service's `CheckAdvantagePlus` has it. For leads that rule also takes a conversion event, which no create here sends.
  */
 function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -181,7 +181,7 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   };
   const objective = text(meta['objective']).toLowerCase();
   if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions or Leads objective';
-  if (objective === 'leads' && text(meta['leadFormId']) === '' && text(meta['conversionEvent']) === '') return 'a lead form or a conversion event for Leads';
+  if (objective === 'leads' && text(meta['leadFormId']) === '') return 'a lead form for Leads';
   if (meta['campaignBudget'] !== true) return 'the budget on the campaign';
   if (meta['advantagePlacements'] !== true) return 'Advantage+ placements';
   if (lists('devicePlatforms') || lists('userOs')) return 'every device and operating system, so none can be chosen';
@@ -231,7 +231,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   if (meta['advantagePlus'] === true) {
     const need = advantagePlusNeed(meta);
     if (need !== null)
-      return { field: 'metaConfig.advantagePlus', message: `An Advantage+ sales or leads campaign needs ${need}. Change it, or turn that setting off.` };
+      return {
+        field: 'metaConfig.advantagePlus',
+        message: `An Advantage+ sales or leads campaign needs ${need}. Change that, or turn off the Advantage+ sales or leads switch.`,
+      };
   }
   return null;
 }
