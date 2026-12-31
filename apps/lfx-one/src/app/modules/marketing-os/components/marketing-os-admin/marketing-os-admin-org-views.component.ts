@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MarketingOsFailure, MarketingOsOrgAccessLogEntry, MarketingOsOrgInvite, MarketingOsOrgRole } from '@lfx-one/shared/interfaces';
@@ -29,11 +29,15 @@ export class MarketingOsAdminInvitesComponent {
   protected readonly activeTab: 'people' | 'invites' | 'roles' | 'access-log' = 'invites';
   protected readonly invites = signal<MarketingOsOrgInvite[] | null>(null);
   protected readonly loading = signal(false);
-  protected readonly busyId = signal<string | null>(null);
+  protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly failure = signal<MarketingOsFailure | null>(null);
 
   public constructor() {
     this.load();
+  }
+
+  protected isBusy(id: string): boolean {
+    return this.busyIds().has(id);
   }
 
   protected load(): void {
@@ -54,37 +58,47 @@ export class MarketingOsAdminInvitesComponent {
   }
 
   protected accept(id: string): void {
-    this.busyId.set(id);
+    if (this.isBusy(id)) return;
+    this.busyIds.update((prev) => new Set(prev).add(id));
     this.marketingOs
       .post(`/admin/org/invites/${id}/accept`, {})
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.busyId.set(null);
+          this.clearBusy(id);
           this.load();
         },
         error: (error: unknown) => {
-          this.busyId.set(null);
+          this.clearBusy(id);
           this.failure.set(this.marketingOs.failure(error, 'Couldn’t activate invite.'));
         },
       });
   }
 
   protected revoke(id: string): void {
-    this.busyId.set(id);
+    if (this.isBusy(id)) return;
+    this.busyIds.update((prev) => new Set(prev).add(id));
     this.marketingOs
       .post(`/admin/org/invites/${id}/revoke`, {})
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.busyId.set(null);
+          this.clearBusy(id);
           this.load();
         },
         error: (error: unknown) => {
-          this.busyId.set(null);
+          this.clearBusy(id);
           this.failure.set(this.marketingOs.failure(error, 'Couldn’t revoke invite.'));
         },
       });
+  }
+
+  private clearBusy(id: string): void {
+    this.busyIds.update((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
   }
 }
 
@@ -135,7 +149,20 @@ export class MarketingOsAdminAccessLogComponent {
 
   protected readonly activeTab: 'people' | 'invites' | 'roles' | 'access-log' = 'access-log';
   protected readonly search = signal('');
-  protected readonly entries = signal<MarketingOsOrgAccessLogEntry[] | null>(null);
+  protected readonly allEntries = signal<MarketingOsOrgAccessLogEntry[] | null>(null);
+  protected readonly entries = computed(() => {
+    const rows = this.allEntries();
+    if (!rows) return null;
+    const term = this.search().trim().toLowerCase();
+    if (!term) return rows;
+    return rows.filter(
+      (r) =>
+        r.action.toLowerCase().includes(term) ||
+        r.target.toLowerCase().includes(term) ||
+        r.summary.toLowerCase().includes(term) ||
+        r.actorId.toLowerCase().includes(term)
+    );
+  });
   protected readonly loading = signal(false);
   protected readonly failure = signal<MarketingOsFailure | null>(null);
 
@@ -145,13 +172,14 @@ export class MarketingOsAdminAccessLogComponent {
 
   protected load(): void {
     this.loading.set(true);
-    const term = this.search().trim();
+    this.failure.set(null);
+    // Filter search client-side so free-text actor/target queries never appear in GET request logs.
     this.marketingOs
-      .get<{ entries: MarketingOsOrgAccessLogEntry[] }>('/admin/org/access-log', term ? { search: term } : {})
+      .get<{ entries: MarketingOsOrgAccessLogEntry[] }>('/admin/org/access-log')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ entries }) => {
-          this.entries.set(entries);
+          this.allEntries.set(entries);
           this.loading.set(false);
         },
         error: (error: unknown) => {

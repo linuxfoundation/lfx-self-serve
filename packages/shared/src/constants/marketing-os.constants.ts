@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type {
+  MarketingOsAdminMenuSection,
   MarketingOsApprovalStatus,
   MarketingOsBrandEditorField,
   MarketingOsBrandEditorList,
@@ -64,6 +65,13 @@ export const MARKETING_OS_MAX_DECISION_BYTES = 16 * 1024;
 export const MARKETING_OS_MAX_MODEL_SETTINGS_BYTES = 4096;
 
 /** Image types a logo may arrive as. The service reads no others. */
+// Official LF artwork bundled with LFX One. Never derive a local path from a remote URL.
+export const MARKETING_OS_LF_LOGOS: ReadonlyMap<string, string> = new Map(
+  ['lf-stacked-color', 'lf-horizontal-color', 'lf-stacked-white', 'lf-horizontal-white'].map((name) => [
+    `https://www.linuxfoundation.org/hubfs/${name}.svg`,
+    `/images/brands/${name}.svg`,
+  ])
+);
 export const MARKETING_OS_LOGO_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 /** The service refuses a logo over 1 MB. */
 export const MARKETING_OS_MAX_LOGO_BYTES = 1024 * 1024;
@@ -132,19 +140,6 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
   { page: 'connections', label: 'Connections', icon: 'fa-light fa-plug' },
   { page: 'admin', label: 'Admin', icon: 'fa-light fa-shield' },
 ];
-
-export interface MarketingOsAdminMenuSection {
-  id: string;
-  title: string;
-  description: string;
-  items: readonly {
-    page: MarketingOsPage;
-    title: string;
-    description: string;
-    icon: string;
-    adminOnly?: boolean;
-  }[];
-}
 
 /** Secondary Admin sidebar & Overview cards matching the v2 Admin hierarchy (excluding Brand, Events, Playground, UI components, Websites, IdP, Enterprise). */
 export const MARKETING_OS_ADMIN_SECTIONS: readonly MarketingOsAdminMenuSection[] = [
@@ -269,7 +264,7 @@ export const MARKETING_OS_CMO_BOT_ID = 'general-assistant';
 export const MARKETING_OS_CMO_BOT_NAME = 'CMO Agent';
 export const MARKETING_OS_CMO_BOT_ROLE = 'CMO and orchestrator';
 export const MARKETING_OS_CMO_BOT_PITCH =
-  'The foundation’s marketing lead. Plans marketing work across the foundation and hands each part to the Bot that owns it.';
+  'The foundation’s marketing lead. Plans marketing work across the foundation and hands each part to the agent that owns it.';
 
 /** Bots with a drawing of their own, by their stable ID. */
 export const MARKETING_OS_BOT_CHARACTERS: Readonly<Record<string, MarketingOsBotCharacter>> = {
@@ -335,7 +330,7 @@ export const MARKETING_OS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   FORBIDDEN: 'You don’t have permission to do this.',
   RATE_LIMITED: 'Too many requests. Wait a minute and try again.',
   THREAD_ALREADY_RUNNING: 'This conversation is already getting a reply.',
-  CHAT_GOES_OUTSIDE: 'Your message wasn’t sent. Replies come from OpenRouter, an outside service. Send it again if that’s OK.',
+  CHAT_GOES_OUTSIDE: 'Your message wasn’t sent. Your message would go to OpenRouter. Send it again if that’s OK.',
   FILES_GO_OUTSIDE: 'Your message wasn’t sent. Files in this chat would go to OpenRouter, an outside service. Send it again if that’s OK.',
   APPROVAL_LIVE_CHANGED: 'The current value changed. Check it, then decide again.',
   APPROVAL_CHANGED: 'This request changed. Check it again.',
@@ -611,7 +606,7 @@ h1, h2, h3, dt { break-after: avoid; }
 
 /** The Brand Book studio's tabs. Together they show every part of a book. */
 export const MARKETING_OS_SECTION_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  identity: 'Who this is, in the words Bots should use.',
+  identity: 'Who this is, in the words agents should use.',
   messaging: 'What it stands for, who it serves and why it matters.',
   voice: 'How writing should sound, with examples to copy.',
   rules: 'What must always hold, and the words to use or avoid.',

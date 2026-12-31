@@ -67,21 +67,32 @@ describe('MarketingOsBrandBookEditorComponent', () => {
     expect(host.querySelectorAll('input,textarea')).toHaveLength(6);
     expect(document.activeElement).toBe(fieldControl('kit.name'));
     expect(find('review')!.querySelector('button')!.disabled).toBe(true);
-    await type('framework.tagline', 'Built together.');
+    await type('framework.tagline', 'Built on transparency.');
     expect(fixture.componentInstance.dirty()).toBe(true);
     await tap('review');
     expect(saved).not.toHaveBeenCalled();
     const diff = find('comparison')!;
     expect(diff.textContent).toContain('Approved version 2 to proposed');
     expect(diff.querySelector('del')?.textContent).toContain('trust');
-    expect(diff.querySelector('ins')?.textContent).toContain('together');
+    expect(diff.querySelector('ins')?.textContent).toContain('transparency');
+    expect(diff.textContent).toContain('1 removed · 1 added');
     expect(diff.querySelectorAll('section')).toHaveLength(1);
     expect(document.activeElement).toBe(diff);
     await tap('cancel');
-    expect(fieldControl('framework.tagline').value).toBe('Built together.');
+    expect(fieldControl('framework.tagline').value).toBe('Built on transparency.');
     await tap('review');
     await tap('save');
-    expect(saved).toHaveBeenCalledExactlyOnceWith({ ...draft, framework: { ...draft.framework, tagline: 'Built together.' } });
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ ...draft, framework: { ...draft.framework, tagline: 'Built on transparency.' } });
+  });
+
+  it('keeps both complete values visible for a short title replacement', async () => {
+    await show('identity');
+    await type('framework.tagline', 'Built together.');
+    await tap('review');
+    const diff = find('comparison')!;
+    expect(diff.querySelector('del,ins')).toBeNull();
+    expect(diff.querySelector('[data-testid="marketing-os-wording-before"] p')?.textContent).toBe('Built on trust.');
+    expect(diff.querySelector('[data-testid="marketing-os-wording-after"] p')?.textContent).toBe('Built together.');
   });
 
   it('disarms Review changes when reverted, and keeps invalid edits beside their field', async () => {

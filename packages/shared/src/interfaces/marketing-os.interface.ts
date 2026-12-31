@@ -47,6 +47,20 @@ export interface MarketingOsNavGroup {
   pages: readonly MarketingOsNavPage[];
 }
 
+/** Grouped navigation section in the two-column Admin shell & Admin Overview. */
+export interface MarketingOsAdminMenuSection {
+  id: string;
+  title: string;
+  description: string;
+  items: readonly {
+    page: MarketingOsPage;
+    title: string;
+    description: string;
+    icon: string;
+    adminOnly?: boolean;
+  }[];
+}
+
 /** One step of the sample playbook on the Spaces preview. */
 export interface MarketingOsPlaybookStep {
   timing: string;
@@ -541,7 +555,10 @@ export interface MarketingOsTranscriptState {
 /** Whose face a Bot has. Every Bot without a drawing of its own is `other`. */
 export type MarketingOsBotCharacter = 'cmo' | 'brand' | 'other';
 
-/** How the page presents a Bot. */
+/** MOS-105 expressions for the active agent. */
+export type MarketingOsAgentExpression = 'idle' | 'welcome' | 'working' | 'waiting' | 'done';
+
+/** How the page presents an agent. */
 export interface MarketingOsBotIdentity {
   id: string;
   character: MarketingOsBotCharacter;
@@ -939,9 +956,12 @@ export interface MarketingOsBrandBookChanges {
 export interface MarketingOsBrandFieldChange {
   /** The part of the book and the field, such as `Messaging framework · Tagline`. */
   label: string;
-  parts: MarketingOsWordingPart[];
-  /** Such as `1 removed · 2 added`. */
-  counts: string;
+  /** Keep full rows for rewrites and added, removed or reordered lists. */
+  before: string[];
+  after: string[];
+  list: boolean;
+  /** Only edits that can be matched unambiguously are marked inline. */
+  passages: { parts: MarketingOsWordingPart[]; counts: string; factNote: string | null }[];
 }
 
 /** The part of the Brand Book studio a tab opens. */

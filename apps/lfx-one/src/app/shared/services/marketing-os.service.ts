@@ -47,7 +47,7 @@ import {
   MarketingOsSession,
   MarketingOsSessionStatus,
 } from '@lfx-one/shared/interfaces';
-import { marketingOsCanAccessAdmin, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { marketingOsCanAccessAdmin, marketingOsHasModelSettings, marketingOsHasModelUsage } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, from, map, Observable, of, Subject, Subscription, switchMap, takeUntil, tap, throwError } from 'rxjs';
 
 /**
@@ -279,10 +279,12 @@ export class MarketingOsService {
     );
   }
 
-  /** The approved book as Markdown text. */
-  public getBrief(approvedId: string): Observable<string> {
-    const { url, headers } = this.address('/brand-book/brief');
-    return this.http.get(url, { headers, params: { approvedId }, responseType: 'text' }).pipe(this.watch<string>());
+  public downloadBrandBook(approvedId: string, format: 'html' | 'pdf'): Observable<Blob> {
+    const { url, headers } = this.address('/brand-book/export');
+    return this.http.get(url, { headers, params: { approvedId, format }, responseType: 'blob' }).pipe(
+      catchError((error: unknown) => this.readBlobError(error)),
+      this.watch<Blob>()
+    );
   }
 
   // ── Requests ────────────────────────────────────────────────────────────────
@@ -348,9 +350,13 @@ export class MarketingOsService {
     const { url, headers } = this.address('/session');
     this.accessCheck = this.http.get<MarketingOsSession>(url, { headers, observe: 'response' }).subscribe({
       next: (response) => {
+        const current = this.session();
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
-          marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
+          response.body?.role !== current?.role ||
+          marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(current) ||
+          marketingOsHasModelUsage(response.body) !== marketingOsHasModelUsage(current) ||
+          marketingOsCanAccessAdmin(response.body) !== marketingOsCanAccessAdmin(current)
         ) {
           this.reopen();
         }

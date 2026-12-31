@@ -41,9 +41,22 @@ export class MarketingOsAdminPeopleComponent {
 
   protected readonly search = signal('');
   protected readonly statusFilter = signal<'all' | 'active' | 'none' | 'removed'>('all');
-  protected readonly people = signal<MarketingOsOrgPerson[] | null>(null);
+  private readonly allPeople = signal<MarketingOsOrgPerson[] | null>(null);
+  protected readonly people = computed(() => {
+    const list = this.allPeople();
+    if (!list) return null;
+    const status = this.statusFilter();
+    const term = this.search().trim().toLowerCase();
+    return list.filter((p) => {
+      if (status !== 'all' && p.status !== status) return false;
+      if (!term) return true;
+      return p.displayName.toLowerCase().includes(term) || p.id.toLowerCase().includes(term) || (p.email?.toLowerCase().includes(term) ?? false);
+    });
+  });
   protected readonly roles = signal<MarketingOsOrgRole[]>([]);
   protected readonly sites = signal<MarketingOsOrgSite[]>([]);
+  protected readonly rolesLoaded = signal(false);
+  protected readonly rolesFailure = signal<MarketingOsFailure | null>(null);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   protected readonly failure = signal<MarketingOsFailure | null>(null);
@@ -76,7 +89,7 @@ export class MarketingOsAdminPeopleComponent {
 
   public constructor() {
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => {
-      this.people.set(null);
+      this.allPeople.set(null);
       this.editingPerson.set(null);
       this.inviteOpen.set(false);
     });
@@ -85,18 +98,16 @@ export class MarketingOsAdminPeopleComponent {
   }
 
   protected load(): void {
-    if (this.loading()) return;
     this.loading.set(true);
     this.failure.set(null);
-    const params: Record<string, string> = { status: this.statusFilter() };
-    const term = this.search().trim();
-    if (term) params['search'] = term;
+    // Load the foundation roster without free-text query params so person names/emails never enter GET request logs;
+    // search and status filters run reactively in memory.
     this.marketingOs
-      .get<{ people: MarketingOsOrgPerson[] }>('/admin/org/people', params)
+      .get<{ people: MarketingOsOrgPerson[] }>('/admin/org/people', { status: 'all' })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ people }) => {
-          this.people.set(people);
+          this.allPeople.set(people);
           this.loading.set(false);
         },
         error: (error: unknown) => {
@@ -108,7 +119,6 @@ export class MarketingOsAdminPeopleComponent {
 
   protected setStatus(status: 'all' | 'active' | 'none' | 'removed'): void {
     this.statusFilter.set(status);
-    this.load();
   }
 
   protected openEditRoles(person: MarketingOsOrgPerson): void {
@@ -294,11 +304,14 @@ export class MarketingOsAdminPeopleComponent {
     return 'neutral';
   }
 
-  private assignmentKey(a: MarketingOsOrgAssignment): string {
-    return a.scope.type === 'org' ? `${a.roleId}:org` : `${a.roleId}:site:${a.scope.id}`;
+  protected statusLabel(status: MarketingOsOrgPerson['status']): string {
+    if (status === 'active') return 'Active';
+    if (status === 'removed') return 'Removed';
+    return 'No role';
   }
 
-  private loadRolesAndSites(): void {
+  protected loadRolesAndSites(): void {
+    this.rolesFailure.set(null);
     this.marketingOs
       .get<{ roles: MarketingOsOrgRole[]; sites: MarketingOsOrgSite[] }>('/admin/org/roles')
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -306,8 +319,16 @@ export class MarketingOsAdminPeopleComponent {
         next: ({ roles, sites }) => {
           this.roles.set(roles);
           this.sites.set(sites);
+          this.rolesLoaded.set(true);
         },
-        error: () => undefined,
+        error: (error: unknown) => {
+          this.rolesLoaded.set(false);
+          this.rolesFailure.set(this.marketingOs.failure(error, 'Role definitions couldn’t be loaded.'));
+        },
       });
+  }
+
+  private assignmentKey(a: MarketingOsOrgAssignment): string {
+    return a.scope.type === 'org' ? `${a.roleId}:org` : `${a.roleId}:site:${a.scope.id}`;
   }
 }

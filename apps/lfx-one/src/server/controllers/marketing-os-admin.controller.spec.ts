@@ -6,8 +6,9 @@ import '@angular/compiler';
 import type { NextFunction, Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ServiceValidationError } from '../errors';
+import { MicroserviceError, ServiceValidationError } from '../errors';
 import { MarketingOsService } from '../services/marketing-os.service';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 import { MarketingOsController } from './marketing-os.controller';
 
 const PROJECT_UID = 'fc540b3f-94cb-4609-a8cd-4e43b20fea31';
@@ -117,5 +118,69 @@ describe('MarketingOsController (Admin endpoints)', () => {
     const badSummaryNext = vi.fn();
     await controller.getBotAdminSummary(makeReq({ days: '14' }), badSummary.res, badSummaryNext as unknown as NextFunction);
     expect(badSummaryNext).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+
+  it('rejects malformed ids, non-object bodies, and oversized bodies across Packet 02 admin and connections routes', async () => {
+    const controller = new MarketingOsController({ adminJson: vi.fn() } as unknown as MarketingOsService);
+    const badIdCases: { name: string; fn: (req: Request, res: Response, next: NextFunction) => void; params: Record<string, string> }[] = [
+      { name: 'revokeCredential', fn: controller.revokeCredential, params: { projectUid: PROJECT_UID, id: '../evil' } },
+      { name: 'removeBoundaryRule', fn: controller.removeBoundaryRule, params: { projectUid: PROJECT_UID, id: 'bad/id' } },
+      { name: 'patchApprovalRule', fn: controller.patchApprovalRule, params: { projectUid: PROJECT_UID, id: 'a..b' } },
+      { name: 'probeComputer', fn: controller.probeComputer, params: { projectUid: PROJECT_UID, id: 'bad id' } },
+      { name: 'probePlugin', fn: controller.probePlugin, params: { projectUid: PROJECT_UID, key: 'x/y' } },
+      { name: 'patchSkill', fn: controller.patchSkill, params: { projectUid: PROJECT_UID, id: '../s' } },
+      { name: 'saveOrgAssignments', fn: controller.saveOrgAssignments, params: { projectUid: PROJECT_UID, personId: 'a/b' } },
+      { name: 'acceptOrgInvite', fn: controller.acceptOrgInvite, params: { projectUid: PROJECT_UID, id: 'a/b' } },
+      { name: 'testConnection', fn: controller.testConnection, params: { projectUid: PROJECT_UID, key: '../p' } },
+    ];
+    for (const tc of badIdCases) {
+      const { res } = makeRes();
+      const next = vi.fn();
+      const req = {
+        params: tc.params,
+        query: {},
+        body: {},
+        headers: {},
+        log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        get: () => undefined,
+      } as unknown as Request;
+      await tc.fn(req, res, next as unknown as NextFunction);
+      expect(next, tc.name).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    }
+
+    const bodyHandlers: { name: string; fn: (req: Request, res: Response, next: NextFunction) => void }[] = [
+      { name: 'addCredential', fn: controller.addCredential },
+      { name: 'addBoundaryRule', fn: controller.addBoundaryRule },
+      { name: 'saveEmailSettings', fn: controller.saveEmailSettings },
+      { name: 'addPlugin', fn: controller.addPlugin },
+      { name: 'addSkill', fn: controller.addSkill },
+      { name: 'createOrgInvite', fn: controller.createOrgInvite },
+    ];
+    const huge = { pad: 'x'.repeat(40_000) };
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    for (const tc of bodyHandlers) {
+      const nonObjNext = vi.fn();
+      await tc.fn(
+        { params: { projectUid: PROJECT_UID }, query: {}, body: ['not-an-object'], headers: {}, log, get: () => undefined } as unknown as Request,
+        makeRes().res,
+        nonObjNext as unknown as NextFunction
+      );
+      expect(nonObjNext, `${tc.name} non-object`).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+
+      const hugeNext = vi.fn();
+      await tc.fn(
+        { params: { projectUid: PROJECT_UID }, query: {}, body: huge, headers: {}, log, get: () => undefined } as unknown as Request,
+        makeRes().res,
+        hugeNext as unknown as NextFunction
+      );
+      expect(hugeNext, `${tc.name} oversized`).toHaveBeenCalledWith(expect.any(MicroserviceError));
+    }
+  });
+
+  it('redacts Marketing OS admin person path segments and search queries in request logs', () => {
+    expect(redactPersonPath('/api/marketing-os/projects/p1/admin/org/people/jane.doe')).toBe('/api/marketing-os/projects/p1/admin/org/people/[redacted]');
+    expect(redactPersonPath('/api/marketing-os/projects/p1/admin/audit-events?limit=50&search=jane%40example.org&from=2026-01-01')).toBe(
+      '/api/marketing-os/projects/p1/admin/audit-events?limit=50&search=[redacted]&from=2026-01-01'
+    );
   });
 });

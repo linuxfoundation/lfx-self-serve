@@ -11,7 +11,7 @@
       routerLink="../people"
       queryParamsHandling="preserve"
       class="copy-14 -mb-px border-b-2 pb-[10px]"
-      [class.border-blue-600]="activeTab === 'people'"
+      [class.border-blue-700]="activeTab === 'people'"
       [class.font-medium]="activeTab === 'people'"
       [class.text-ui-neutral-900]="activeTab === 'people'"
       [class.border-transparent]="activeTab !== 'people'"
@@ -22,7 +22,7 @@
       routerLink="../invites"
       queryParamsHandling="preserve"
       class="copy-14 -mb-px border-b-2 pb-[10px]"
-      [class.border-blue-600]="activeTab === 'invites'"
+      [class.border-blue-700]="activeTab === 'invites'"
       [class.font-medium]="activeTab === 'invites'"
       [class.text-ui-neutral-900]="activeTab === 'invites'"
       [class.border-transparent]="activeTab !== 'invites'"
@@ -33,7 +33,7 @@
       routerLink="../roles"
       queryParamsHandling="preserve"
       class="copy-14 -mb-px border-b-2 pb-[10px]"
-      [class.border-blue-600]="activeTab === 'roles'"
+      [class.border-blue-700]="activeTab === 'roles'"
       [class.font-medium]="activeTab === 'roles'"
       [class.text-ui-neutral-900]="activeTab === 'roles'"
       [class.border-transparent]="activeTab !== 'roles'"
@@ -44,7 +44,7 @@
       routerLink="../access-log"
       queryParamsHandling="preserve"
       class="copy-14 -mb-px border-b-2 pb-[10px]"
-      [class.border-blue-600]="activeTab === 'access-log'"
+      [class.border-blue-700]="activeTab === 'access-log'"
       [class.font-medium]="activeTab === 'access-log'"
       [class.text-ui-neutral-900]="activeTab === 'access-log'"
       [class.border-transparent]="activeTab !== 'access-log'"
@@ -74,10 +74,10 @@
               </p>
             </div>
             <div class="flex gap-[8px]">
-              <lfx-ui-button size="small" [disabled]="busyId() === invite.id" (click)="accept(invite.id)" data-testid="marketing-os-invite-accept"
+              <lfx-ui-button size="small" [disabled]="isBusy(invite.id)" (click)="accept(invite.id)" data-testid="marketing-os-invite-accept"
                 >Activate</lfx-ui-button
               >
-              <lfx-ui-button size="small" variant="secondary" [disabled]="busyId() === invite.id" (click)="revoke(invite.id)">Revoke</lfx-ui-button>
+              <lfx-ui-button size="small" variant="secondary" [disabled]="isBusy(invite.id)" (click)="revoke(invite.id)">Revoke</lfx-ui-button>
             </div>
           </div>
         }

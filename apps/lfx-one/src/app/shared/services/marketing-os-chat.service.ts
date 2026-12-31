@@ -65,7 +65,7 @@ export class MarketingOsChatService {
   public readonly conversations = signal<MarketingOsConversation[]>([]);
   public readonly status = signal<MarketingOsRunStatus>('idle');
   public readonly failure = signal<MarketingOsFailure | null>(null);
-  /** Whether messages go to an outside service. `null` until the service has said. The page shows a note while it is `true`. */
+  /** Whether messages go to an outside service. `null` until the service has said. The composer names the destination when ready to send. */
   public readonly outside = signal<boolean | null>(null);
   /** Whether files already in this conversation go there too, which the same note then says. */
   public readonly filesOutside = signal(false);

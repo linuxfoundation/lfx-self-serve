@@ -15,7 +15,7 @@
   @if (loaded()) {
     <form class="flex flex-col gap-[16px] rounded-[12px] border border-ui-neutral-200 bg-white p-[20px]" (submit)="$event.preventDefault(); save()">
       <label class="flex cursor-pointer items-center gap-[10px]">
-        <input type="checkbox" class="size-[16px] accent-blue-600" [checked]="enabled()" (change)="enabled.set(!enabled())" />
+        <input type="checkbox" class="size-[16px] accent-blue-700" [checked]="enabled()" (change)="enabled.set(!enabled())" />
         <span class="label-14 font-medium text-ui-neutral-900">Enable outgoing email notifications</span>
       </label>
       <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-3">
@@ -27,7 +27,7 @@
       <lfx-ui-input label="From address" placeholder="marketing-os@linuxfoundation.org" [value]="fromAddress()" (valueChange)="fromAddress.set($event)" />
       <lfx-ui-input label="SMTP credential key ID" placeholder="SMTP_RELAY_PASSWORD" [value]="credentialKeyId()" (valueChange)="credentialKeyId.set($event)" />
       <label class="flex cursor-pointer items-center gap-[10px]">
-        <input type="checkbox" class="size-[16px] accent-blue-600" [checked]="notifyApprovals()" (change)="notifyApprovals.set(!notifyApprovals())" />
+        <input type="checkbox" class="size-[16px] accent-blue-700" [checked]="notifyApprovals()" (change)="notifyApprovals.set(!notifyApprovals())" />
         <span class="copy-14 text-ui-neutral-800">Send an email when an approval waits in Inbox</span>
       </label>
       <div class="flex justify-end gap-[8px]">

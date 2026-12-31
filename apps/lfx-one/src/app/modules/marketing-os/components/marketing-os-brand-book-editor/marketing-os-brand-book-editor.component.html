@@ -17,13 +17,7 @@
       @for (change of changes(); track change.label) {
         <section class="flex min-w-0 flex-col gap-[8px]">
           <h3 class="heading-14 text-ui-neutral-900">{{ change.label.split(' · ').at(-1) }}</h3>
-          <div class="edge flex min-w-0 flex-col gap-[8px] rounded-ui-sm p-[12px]">
-            <div class="copy-13 text-ui-neutral-600">{{ beforeLabel() }} to proposed</div>
-            <div class="flex flex-wrap items-baseline gap-[8px]">
-              <lfx-marketing-os-wording class="min-w-0" [parts]="change.parts" />
-              <span class="copy-13 text-ui-neutral-600">{{ change.counts }}</span>
-            </div>
-          </div>
+          <lfx-marketing-os-wording [change]="change" [beforeLabel]="beforeLabel()" afterLabel="Proposed" />
         </section>
       }
     </div>

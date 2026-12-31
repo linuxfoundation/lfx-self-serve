@@ -48,9 +48,7 @@ describe('MARKETING_OS_ROUTES', () => {
     const paths = (MARKETING_OS_ROUTES[0].children ?? []).flatMap((route) => {
       if (!route.loadComponent) return [];
       const own = route.path ? [route.path] : [];
-      const nested = (route.children ?? [])
-        .filter((child) => child.loadComponent && child.path)
-        .map((child) => `${route.path}/${child.path}`);
+      const nested = (route.children ?? []).filter((child) => child.loadComponent && child.path).map((child) => `${route.path}/${child.path}`);
       return [...own, ...nested];
     });
     expect(paths.sort()).toEqual(MARKETING_OS_PAGES.map(({ page }) => page).sort());

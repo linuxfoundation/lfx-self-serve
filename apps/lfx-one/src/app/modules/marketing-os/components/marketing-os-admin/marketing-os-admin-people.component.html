@@ -7,7 +7,9 @@
       <h1 id="admin-people-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">People</h1>
       <p class="copy-14 text-ui-neutral-600">Manage members of this org, their roles and website scopes, and access status.</p>
     </div>
-    <lfx-ui-button icon="fa-light fa-user-plus" (click)="openInvite()" data-testid="marketing-os-people-invite">Invite person</lfx-ui-button>
+    <lfx-ui-button icon="fa-light fa-user-plus" [disabled]="!rolesLoaded()" (click)="openInvite()" data-testid="marketing-os-people-invite"
+      >Invite person</lfx-ui-button
+    >
   </header>
 
   <nav aria-label="People and access sections" class="flex flex-wrap items-center gap-[20px] border-b border-ui-neutral-200">
@@ -15,7 +17,7 @@
       routerLink="../people"
       queryParamsHandling="preserve"
       aria-current="page"
-      class="copy-14 -mb-px border-b-2 border-blue-600 pb-[10px] font-medium text-ui-neutral-900"
+      class="copy-14 -mb-px border-b-2 border-blue-700 pb-[10px] font-medium text-ui-neutral-900"
       data-testid="marketing-os-people-tab-people"
       >People</a
     >
@@ -79,6 +81,13 @@
     </div>
   </form>
 
+  @if (rolesFailure(); as err) {
+    <lfx-ui-note variant="warning" label="Role catalog unavailable." data-testid="marketing-os-people-roles-error">
+      {{ err.message }}
+      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="loadRolesAndSites()">Retry</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="people() ? 'Out of date.' : 'Couldn’t load people.'" data-testid="marketing-os-people-error">
       {{ err.message }}
@@ -105,9 +114,7 @@
                 @if (person.isSelf) {
                   <lfx-ui-badge tone="neutral" variant="outline">You</lfx-ui-badge>
                 }
-                <lfx-ui-badge [tone]="statusTone(person.status)">{{
-                  person.status === 'active' ? 'Active' : person.status === 'removed' ? 'Removed' : 'No role'
-                }}</lfx-ui-badge>
+                <lfx-ui-badge [tone]="statusTone(person.status)">{{ statusLabel(person.status) }}</lfx-ui-badge>
               </div>
               <p class="copy-13 mt-[3px] text-ui-neutral-600">
                 LFID: <span class="font-mono text-ui-neutral-800">{{ person.id }}</span>
@@ -134,7 +141,7 @@
                 <lfx-ui-button
                   size="small"
                   variant="secondary"
-                  [disabled]="!person.actions.editRoles.allowed"
+                  [disabled]="!rolesLoaded() || !person.actions.editRoles.allowed"
                   (click)="openEditRoles(person)"
                   [attr.data-testid]="'marketing-os-people-edit-' + person.id"
                   >Edit roles</lfx-ui-button
@@ -197,7 +204,7 @@
               [attr.data-testid]="'marketing-os-role-option-' + role.id">
               <input
                 type="checkbox"
-                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
                 [checked]="hasOrgRole(draftAssignments(), role.id)"
                 [disabled]="isRoleLocked(role, person) || saving()"
                 (change)="toggleOrgRole('edit', role)" />
@@ -241,7 +248,7 @@
                 <label class="flex cursor-pointer items-start gap-[10px]" data-testid="marketing-os-role-all-sites">
                   <input
                     type="checkbox"
-                    class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                    class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
                     [checked]="hasAllSites(draftAssignments(), role.id)"
                     [disabled]="saving()"
                     (change)="toggleAllSites('edit', role.id)" />
@@ -255,7 +262,7 @@
                   <label class="flex cursor-pointer items-start gap-[10px]" [class.opacity-50]="hasAllSites(draftAssignments(), role.id)">
                     <input
                       type="checkbox"
-                      class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                      class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
                       [checked]="hasAllSites(draftAssignments(), role.id) || hasSpecificSite(draftAssignments(), role.id, site.id)"
                       [disabled]="hasAllSites(draftAssignments(), role.id) || saving()"
                       (change)="toggleSpecificSite('edit', role.id, site.id)" />
@@ -333,7 +340,7 @@
             <label class="flex cursor-pointer items-start gap-[10px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
               <input
                 type="checkbox"
-                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-600"
+                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
                 [checked]="hasOrgRole(inviteAssignments(), role.id)"
                 [disabled]="!role.assignable.allowed || saving()"
                 (change)="toggleOrgRole('invite', role)" />

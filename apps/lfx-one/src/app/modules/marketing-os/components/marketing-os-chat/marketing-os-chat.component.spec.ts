@@ -176,18 +176,41 @@ describe('MarketingOsChatComponent', () => {
     expect(chat.send).not.toHaveBeenCalled();
   });
 
-  it('says that messages go to an outside service only once the service has said so', async () => {
-    expect(find('marketing-os-outside-note')?.textContent?.trim()).toBe('');
-    outside.set(false);
-    await fixture.whenStable();
-    expect(find('marketing-os-outside-note')?.textContent?.trim()).toBe('');
+  it('keeps the provider paragraph out of welcome and history and names the destination at send time', async () => {
     outside.set(true);
     await fixture.whenStable();
-    expect(find('marketing-os-outside-note')?.textContent).toContain('an outside service');
-    expect(find('marketing-os-outside-note')?.textContent).not.toContain('files');
+    expect(find('marketing-os-outside-note')).toBeNull();
+    expect(find('marketing-os-send-destination')).toBeNull();
+    await conversation();
+    expect(find('marketing-os-outside-note')).toBeNull();
+    await type('Hello');
+    expect(find('marketing-os-send-destination')?.textContent).toContain('Send via OpenRouter');
     filesOutside.set(true);
     await fixture.whenStable();
-    expect(find('marketing-os-outside-note')?.textContent).toContain('and the files in this chat');
+    expect(find('marketing-os-send-destination')?.textContent).toContain('chat files');
+    outside.set(false);
+    await fixture.whenStable();
+    expect(find('marketing-os-send-destination')).toBeNull();
+  });
+
+  it('uses MOS-105 motion only on the welcome and live agent, never on compact marks or replayed replies', async () => {
+    const face = () => find('marketing-os-reply')?.querySelector('svg[data-expression]');
+    expect(find('marketing-os-welcome')?.querySelector('svg')?.getAttribute('data-motion')).toBe('welcome');
+    expect(find('marketing-os-bot-identity')?.querySelector('[data-motion]')).toBeNull();
+    await conversation();
+    expect(face()?.getAttribute('data-expression')).toBe('idle');
+    status.set('running');
+    await fixture.whenStable();
+    expect(face()?.getAttribute('data-motion')).toBe('working');
+    transcript.update((state) => ({ ...state, settled: true }));
+    status.set('idle');
+    await fixture.whenStable();
+    expect(face()?.getAttribute('data-motion')).toBe('done');
+    pendingApprovals.set([
+      { id: 'a', title: 'Review copy', digest: 'd', status: 'pending', details: [], note: null, result: null, createdAt: '', expiresAt: '', decidedAt: null },
+    ]);
+    await fixture.whenStable();
+    expect(face()?.getAttribute('data-expression')).toBe('waiting');
   });
 
   it('puts a message that was not sent back, before words typed since', async () => {
@@ -377,13 +400,13 @@ describe('MarketingOsChatComponent', () => {
     const icons = () =>
       [...(find('marketing-os-chat-actions')?.querySelectorAll('button') ?? [])].map((button) => [button.getAttribute('aria-label'), button.disabled]);
     const expected = [
-      ['Bot Computer — coming soon', true],
+      ['Agent Computer — coming soon', true],
       ['Properties', false],
       ['History', false],
       ['Library', false],
     ];
     expect(icons()).toEqual(expected);
-    expect(find('marketing-os-properties-button')?.querySelector('i')?.classList).toContain('fa-book-open');
+    expect(find('marketing-os-properties-button')?.querySelector('svg path:last-child')?.getAttribute('d')).toBe('M8 9h8M8 12h8M8 15h8');
     expect(find('marketing-os-new-chat')).toBeNull();
     expect(find('marketing-os-chat')?.textContent).not.toContain('Brand tools');
 
@@ -394,7 +417,7 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-chat')?.textContent).not.toContain('Brand tools');
   });
 
-  it('says why the Bot Computer is off to a keyboard, which cannot reach the button itself', async () => {
+  it('says why the Agent Computer is off to a keyboard, which cannot reach the button itself', async () => {
     const wrapper = find('marketing-os-computer') as HTMLElement;
     expect(wrapper.tabIndex).toBe(0);
     const described = wrapper.getAttribute('aria-describedby');

@@ -191,6 +191,8 @@ describe('/api/marketing-os', () => {
       () => post('/chat/agent/cmo/run', { threadId: 't', runId: 'r', messages: [{ id: 'm', role: 'assistant', content: 'Hi' }] }),
     ],
     ['a connect without a thread', () => post('/chat/agent/cmo/connect')],
+    ['an unsupported export', () => get('/brand-book/export?approvedId=now&format=md')],
+    ['an export without a version', () => get('/brand-book/export?format=pdf')],
     ['a brief without a version', () => get('/brand-book/brief')],
   ])('refuses %s', async (_name, call) => {
     const response = await call();
@@ -221,6 +223,41 @@ describe('/api/marketing-os', () => {
     expect(proxyRawRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects an export after the selected edition was replaced', async () => {
+    proxyRawRequest.mockResolvedValue(answer({ current: { id: 'new' } }));
+    expect((await get('/brand-book/export?approvedId=old&format=pdf')).status).toBe(409);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['html', 'pdf'])('exports the approved %s file for a reader', async (format) => {
+    const current = {
+      id: 'now',
+      version: 2,
+      approvedAt: '2026-12-01',
+      guidance: {
+        summary: 'One <script>alert(1)</script>',
+        kit: { rules: ['One rule'], colors: [{ name: 'Blue', value: '#112233' }], links: [{ label: 'Unsafe', url: 'javascript:alert(1)' }] },
+      },
+    };
+    proxyRawRequest
+      .mockResolvedValueOnce(answer({ current, privateDraft: { draft: 'Unpublished' }, botKit: [{ label: 'Private', text: 'For editors' }] }))
+      .mockResolvedValueOnce(answer({ foundation: { id: 'example', name: 'Example' } }));
+    const response = await get('/brand-book/export?format=' + format + '&approvedId=now');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="brand-book.' + format + '"');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    const contents = await response.text();
+    if (format === 'pdf') {
+      expect(contents.startsWith('%PDF-')).toBe(true);
+    } else {
+      expect(contents).toContain('One &lt;script&gt;');
+      expect(contents).toContain('One rule');
+      expect(contents).toContain('background:#112233');
+      expect(contents).toContain("default-src 'none'");
+      expect(contents).not.toMatch(/<script|href="javascript:|Unpublished|For editors/i);
+    }
+  });
+
   it('refuses a Brand Book body over the service’s limit', async () => {
     expect((await post('/brand-book/draft', { text: 'x'.repeat(130 * 1024) })).status).toBe(413);
     expect(proxyRawRequest).not.toHaveBeenCalled();
@@ -231,6 +268,7 @@ describe('/api/marketing-os', () => {
     ['GET', '/chat/info'],
     ['GET', '/approvals'],
     ['GET', '/brand-book'],
+    ['GET', '/brand-book/export?approvedId=now&format=html'],
     ['GET', '/brand-book/brief?approvedId=book-1'],
     ['POST', '/chat/threads'],
     ['POST', '/chat/agent/cmo/run'],

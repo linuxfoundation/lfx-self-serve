@@ -103,7 +103,7 @@ describe('MarketingOsService', () => {
     service.ended$.subscribe(ended);
     service.loadApprovals();
     service.getBrandBook().subscribe(next);
-    const notSentYet = service.getBrief('book-1');
+    const notSentYet = service.downloadBrandBook('book-1', 'html');
     const waiting = [http.expectOne(`${base}/approvals`), http.expectOne(`${base}/brand-book`)];
     const generation = service.generation();
 

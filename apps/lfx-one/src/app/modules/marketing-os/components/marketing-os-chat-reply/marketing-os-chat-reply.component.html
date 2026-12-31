@@ -7,7 +7,7 @@
   [attr.aria-busy]="!!activity()"
   data-testid="marketing-os-reply">
   <p class="label-14 flex items-center gap-[8px] font-medium text-ui-neutral-900">
-    <lfx-marketing-os-bot-mark [character]="bot().character" [size]="24" />{{ bot().name }}
+    <lfx-marketing-os-bot-mark [character]="bot().character" [size]="expression() ? 44 : 24" [expression]="expression() ?? 'idle'" />{{ bot().name }}
   </p>
 
   @for (item of turn().items; track item.kind + item.id) {

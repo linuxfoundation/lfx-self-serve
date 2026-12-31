@@ -8,8 +8,10 @@ import { MarketingOsService } from '@services/marketing-os.service';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MarketingOsAdminComputersComponent, MarketingOsAdminEmailComponent } from './marketing-os-admin-controls.component';
 import { MarketingOsAdminHubComponent } from './marketing-os-admin-hub.component';
 import { MarketingOsAdminPeopleComponent } from './marketing-os-admin-people.component';
+import { MarketingOsAdminShellComponent } from './marketing-os-admin-shell.component';
 import { MarketingOsAuditLogComponent } from './marketing-os-audit-log.component';
 import { MarketingOsConnectionsComponent } from './marketing-os-connections.component';
 import { MarketingOsModelUsageComponent } from './marketing-os-model-usage.component';
@@ -232,5 +234,168 @@ describe('Packet 02 Full Admin & Connections components', () => {
     connFix.detectChanges();
     expect(connFix.nativeElement.textContent).toContain('LFX Data (MCP)');
     expect(connFix.nativeElement.textContent).toContain('Uses your LFX permissions');
+  });
+
+  it('hides Models and Model usage in Admin shell & hub when those feature flags are disabled', () => {
+    const service = mockMarketingOs({
+      session: signal({
+        role: 'admin',
+        features: { brand: true, approvals: true, modelSettings: false, usage: false },
+      }),
+    });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminShellComponent, MarketingOsAdminHubComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const shellFix = TestBed.createComponent(MarketingOsAdminShellComponent);
+    shellFix.detectChanges();
+    expect(shellFix.nativeElement.querySelector('[data-testid="marketing-os-admin-nav-models"]')).toBeNull();
+    expect(shellFix.nativeElement.querySelector('[data-testid="marketing-os-admin-nav-model-usage"]')).toBeNull();
+    expect(shellFix.nativeElement.querySelector('[data-testid="marketing-os-admin-nav-credentials"]')).toBeTruthy();
+
+    const hubFix = TestBed.createComponent(MarketingOsAdminHubComponent);
+    hubFix.detectChanges();
+    expect(hubFix.nativeElement.querySelector('[data-testid="marketing-os-admin-card-models"]')).toBeNull();
+    expect(hubFix.nativeElement.querySelector('[data-testid="marketing-os-admin-card-model-usage"]')).toBeNull();
+  });
+
+  it('surfaces computer health probe failures as warnings rather than success notices', () => {
+    const service = mockMarketingOs({
+      get: vi.fn(() =>
+        of({
+          computers: [
+            {
+              id: 'comp-1',
+              name: 'Build Runner',
+              endpointUrl: 'https://runner.example.com',
+              status: 'unknown',
+              lastCheckedAt: null,
+              lastLatencyMs: null,
+              lastError: null,
+            },
+          ],
+        })
+      ),
+      post: vi.fn(() => of({ probe: { ok: false, status: 'offline', detail: 'Connection refused', latencyMs: 42 } })),
+    });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminComputersComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminComputersComponent);
+    fixture.detectChanges();
+    const checkBtn = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button')).find((b) => b.textContent?.includes('Check health'));
+    checkBtn?.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Connection refused');
+    expect(fixture.nativeElement.querySelector('lfx-ui-note[variant="warning"]')).toBeTruthy();
+  });
+
+  it('rejects invalid SMTP ports instead of falling back to 587', () => {
+    const putSpy = vi.fn(() => of({}));
+    const service = mockMarketingOs({
+      get: vi.fn((path: string) =>
+        path.includes('/email')
+          ? of({
+              email: {
+                enabled: false,
+                smtpHost: 'smtp.example.com',
+                smtpPort: 587,
+                fromAddress: 'bot@example.com',
+                credentialKeyId: null,
+                notifyApprovals: true,
+                notifyDigest: false,
+              },
+            })
+          : of({ credentials: [] })
+      ),
+      put: putSpy,
+    });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminEmailComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminEmailComponent);
+    fixture.detectChanges();
+    (fixture.componentInstance as unknown as { smtpPort: { set: (v: string) => void }; save: () => void }).smtpPort.set('99999');
+    (fixture.componentInstance as unknown as { save: () => void }).save();
+    fixture.detectChanges();
+    expect(putSpy).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('1 and 65535');
+  });
+
+  it('surfaces role catalog errors on People screen and disables Edit roles until loaded', () => {
+    const service = mockMarketingOs({
+      get: vi.fn((path: string) => {
+        if (path === '/admin/org/roles') return throwError(() => new Error('catalog failed'));
+        return of({
+          people: [
+            {
+              id: 'madhukar2026',
+              displayName: 'Madhukar Kumar',
+              email: 'madhukar@linuxfoundation.org',
+              status: 'active',
+              lastActiveAt: '2026-12-30T10:00:00Z',
+              isSelf: true,
+              lockLastOrgSuperAdmin: false,
+              assignments: [{ roleId: 'org_super_admin', scope: { type: 'org' } }],
+              actions: { editRoles: { allowed: true }, remove: { allowed: false }, reactivate: { allowed: false } },
+            },
+          ],
+        });
+      }),
+    });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminPeopleComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="marketing-os-people-roles-error"]')).toBeTruthy();
+    const editBtn = fixture.nativeElement.querySelector('[data-testid="marketing-os-people-edit-madhukar2026"] button') as HTMLButtonElement;
+    expect(editBtn.disabled).toBe(true);
+  });
+
+  it('pins audit window across loadMore and ignores stale loadMore responses after a filter change', () => {
+    const loadMoreSubject = new Subject<{
+      auditEvents: { id: string; createdAt: string; eventType: string; targetType: string; targetId: string | null }[];
+      nextCursor: string | null;
+    }>();
+    const getAuditEvents = vi
+      .fn()
+      .mockReturnValueOnce(
+        of({
+          auditEvents: [{ id: 'e1', createdAt: '2026-12-30T12:00:00Z', eventType: 'a1', targetType: 'model', targetId: 'm' }],
+          nextCursor: 'c1',
+        })
+      )
+      .mockReturnValueOnce(loadMoreSubject.asObservable())
+      .mockReturnValueOnce(
+        of({
+          auditEvents: [{ id: 'e2', createdAt: '2026-12-30T13:00:00Z', eventType: 'a2', targetType: 'audit', targetId: 'a' }],
+          nextCursor: null,
+        })
+      );
+    const service = mockMarketingOs({ getAuditEvents });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAuditLogComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAuditLogComponent);
+    fixture.detectChanges();
+    const cmp = fixture.componentInstance as unknown as {
+      loadMore: () => void;
+      onWindowChange: (w: string) => void;
+    };
+    cmp.loadMore();
+    expect(getAuditEvents.mock.calls[1][0].from).toBe(getAuditEvents.mock.calls[0][0].from);
+    cmp.onWindowChange('7d');
+    loadMoreSubject.next({
+      auditEvents: [{ id: 'stale', createdAt: '2026-12-29T00:00:00Z', eventType: 'stale.evt', targetType: 'model', targetId: 'x' }],
+      nextCursor: null,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('a2');
+    expect(fixture.nativeElement.textContent).not.toContain('stale.evt');
   });
 });

@@ -35,7 +35,7 @@ import type {
   MarketingOsBrandVersionOption,
   MarketingOsSession,
 } from '../interfaces/marketing-os.interface';
-import { marketingOsWording } from './marketing-os-wording.utils';
+import { marketingOsMatchedPassages } from './marketing-os-wording.utils';
 
 /** Best WCAG contrast of black or white text on a `#RRGGBB` color, or `null` when the value is not one. */
 export function marketingOsSwatch(name: string, value: string): MarketingOsBrandSwatch | null {
@@ -162,22 +162,30 @@ export function marketingOsBookChanges(before: MarketingOsBrandBookDraft, after:
 export function marketingOsUnchangedFields(before: MarketingOsBrandBookDraft, after: MarketingOsBrandBookDraft): { label: string; value: string }[] {
   const original = bookTexts(before);
   return Array.from(bookTexts(after))
-    .filter(([label, value]) => !!value && original.get(label) === value)
-    .map(([label, value]) => ({ label, value }));
+    .filter(([label, field]) => sameRows(original.get(label)?.rows ?? [], field.rows))
+    .map(([label, field]) => ({ label, value: field.rows.join('\n\n') }));
 }
 
-/** Every field whose wording differs, with the words that were taken out and put in. */
+function sameRows(before: string[], after: string[]): boolean {
+  return before.length === after.length && before.every((row, i) => row === after[i]);
+}
+
+/** Preserve complete values when a rewrite cannot be read as edits to matching lines. */
 export function marketingOsFieldChanges(before: MarketingOsBrandBookDraft, after: MarketingOsBrandBookDraft): MarketingOsBrandFieldChange[] {
   const old = bookTexts(before);
   const next = bookTexts(after);
-  return [...new Set([...next.keys(), ...old.keys()])]
-    .filter((label) => (old.get(label) ?? '') !== (next.get(label) ?? ''))
-    .map((label) => {
-      const parts = marketingOsWording(old.get(label) ?? '', next.get(label) ?? '');
-      const count = (kind: 'removed' | 'added') => parts.filter((part) => part.kind === kind).length;
-      const counts = (['removed', 'added'] as const).filter((kind) => count(kind)).map((kind) => `${count(kind)} ${kind}`);
-      return { label, parts, counts: counts.join(' · ') };
-    });
+  const changes: MarketingOsBrandFieldChange[] = [];
+  for (const label of new Set([...next.keys(), ...old.keys()])) {
+    const previous = old.get(label);
+    const proposed = next.get(label);
+    const left = previous?.rows ?? [];
+    const right = proposed?.rows ?? [];
+    if (sameRows(left, right)) continue;
+    const kind = proposed?.kind ?? previous?.kind;
+    const passages = kind === 'text' || kind === 'list' ? marketingOsMatchedPassages(left, right) : [];
+    changes.push({ label, before: left, after: right, list: kind !== 'text', passages });
+  }
+  return changes;
 }
 
 // ── Draft editor ────────────────────────────────────────────────────────────────
@@ -283,21 +291,22 @@ export function marketingOsVisibleFields(list: MarketingOsBrandEditorList, row: 
 }
 
 /** The book as text by field, with a line for each row of a list. */
-function bookTexts(draft: MarketingOsBrandBookDraft): Map<string, string> {
-  const texts = new Map<string, string>();
+function bookTexts(draft: MarketingOsBrandBookDraft) {
+  const texts = new Map<string, { kind: MarketingOsBrandBookSection['kind']; rows: string[] }>();
   for (const section of marketingOsBookSections(draft)) {
+    const { kind, label } = section;
     switch (section.kind) {
       case 'text':
-        for (const entry of section.entries) texts.set(`${section.label} · ${entry.label}`, entry.value);
+        for (const entry of section.entries) texts.set(`${label} · ${entry.label}`, { kind, rows: [entry.value] });
         break;
       case 'list':
-        texts.set(section.label, section.items.join('\n'));
+        texts.set(label, { kind, rows: section.items });
         break;
       case 'colors':
-        texts.set(section.label, section.swatches.map(({ name, value }) => `${name}: ${value}`).join('\n'));
+        texts.set(label, { kind, rows: section.swatches.map(({ name, value }) => `${name}: ${value}`) });
         break;
       case 'records':
-        texts.set(section.label, section.records.map((record) => record.map(({ label, value }) => `${label}: ${value}`).join('\n')).join('\n\n'));
+        texts.set(label, { kind, rows: section.records.map((record) => record.map(({ label, value }) => `${label}: ${value}`).join('\n')) });
         break;
     }
   }
@@ -527,4 +536,53 @@ export function marketingOsHasModelUsage(session: Partial<MarketingOsSession> | 
 /** Whether the caller holds an administrative Marketing OS role (`admin` or `marketing_admin`). */
 export function marketingOsCanAccessAdmin(session: Partial<MarketingOsSession> | null): boolean {
   return session?.role === 'admin' || session?.role === 'marketing_admin';
+}
+
+/** A positive list, as in v2 approved-materials. Never search private input, source excerpts or discouraged wording. */
+export function marketingOsApprovedMaterials(book: MarketingOsBrandBookDraft, today: string) {
+  const { kit, framework } = book;
+  const copy: { label: string; text: string }[] = [];
+  const add = (label: string, text?: string) => {
+    if (text?.trim()) copy.push({ label, text });
+  };
+  const claims = kit?.claims?.filter((c) => c.verifiedOn <= today && today <= c.expiresOn) ?? [];
+  add('Tagline', framework?.tagline);
+  add('Short introduction', book.summary.text);
+  add('Boilerplate', kit?.boilerplate);
+  kit?.audiences?.forEach((a) => add('Audience · ' + a.name, a.description));
+  kit?.copy?.forEach((a) => add('Audience · ' + a.audience + ' · ' + a.purpose, a.text));
+  claims.forEach((c) => add('Proof · ' + c.source + ' · ' + c.verifiedOn + ' – ' + c.expiresOn, c.text));
+  add('Vision', framework?.vision);
+  add('Mission', framework?.mission);
+  add('Positioning', framework?.positioning);
+  add('Products', kit?.products);
+  kit?.features?.forEach((a) => add('Feature · ' + a.name, a.description));
+  framework?.pillars.forEach((p) => {
+    add('Key message · ' + p.title, p.message);
+    add('Value proposition · ' + p.title, p.value);
+    [p.proof, ...(p.proofPoints ?? [])].forEach((text) => add('Proof point · ' + p.title, text));
+    [p.soundBites, ...(p.quotes ?? [])].forEach((text) => add('Sound bite · ' + p.title, text));
+  });
+  kit?.examples?.forEach((a) => add('Writing example', a.after));
+  kit?.vocabulary?.forEach((a) => add('Preferred wording', a.use));
+  kit?.colors?.forEach((a) => add('Color · ' + a.name, a.value));
+  kit?.fonts?.forEach((a) => add('Font · ' + a.name, a.family));
+  [...(kit?.rules ?? []), ...(kit?.lookupRules ?? [])].forEach((rule) => add('Rule', rule));
+
+  // A managed address follows its own terms even if it is also listed as an ordinary logo.
+  const managed = new Set(kit?.assets?.map((a) => a.url));
+  const replaced = new Set(kit?.assets?.map((a) => a.replaces));
+  const assets = (kit?.assets ?? []).filter((a) => !replaced.has(a.id) && (!a.expiresOn || a.expiresOn >= today));
+  const links = (kit?.links ?? []).filter((a) => !managed.has(a.url) && marketingOsSafeUrl(a.url) && /\btemplates?\b/i.test(a.label));
+  const logos = (kit?.logos ?? []).filter((a) => !managed.has(a.url) && marketingOsSafeUrl(a.url));
+  const sharedLogos = [...logos];
+  for (const asset of assets) {
+    const { url, label, usage, kind } = asset;
+    if (!url || !marketingOsSafeUrl(url)) continue;
+    if ((usage === 'unrestricted' || usage === 'media-kit') && (kind === 'logo' || kind === 'lockup')) sharedLogos.push({ url, label });
+    if (usage !== 'unrestricted') continue;
+    if (kind === 'template') links.push({ url, label });
+    if (kind === 'logo') logos.push({ url, label });
+  }
+  return { copy, logos, links, assets, claims, sharedLogos };
 }

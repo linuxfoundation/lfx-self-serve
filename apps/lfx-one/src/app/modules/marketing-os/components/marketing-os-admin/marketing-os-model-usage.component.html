@@ -87,7 +87,7 @@
             class="h-full rounded-full transition-all"
             [class.bg-red-600]="spend.next === 'refused'"
             [class.bg-amber-500]="spend.next === 'tight' || spend.close"
-            [class.bg-blue-600]="spend.next === 'sent' && !spend.close"
+            [class.bg-blue-700]="spend.next === 'sent' && !spend.close"
             [style.width.%]="spendingPercent()"></div>
         </div>
         @if (spend.shared) {

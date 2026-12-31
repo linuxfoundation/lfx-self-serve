@@ -4,6 +4,7 @@
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { MARKETING_OS_AUDIT_LIMIT_DEFAULT } from '@lfx-one/shared/constants';
 import { MarketingOsAuditEvent, MarketingOsAuditQuery, MarketingOsFailure } from '@lfx-one/shared/interfaces';
@@ -42,6 +43,10 @@ export class MarketingOsAuditLogComponent {
   private readonly marketingOs = inject(MarketingOsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private loadSub: Subscription | null = null;
+  private loadMoreSub: Subscription | null = null;
+  private requestSeq = 0;
+  private activeFilters: Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> = {};
 
   protected readonly search = signal('');
   protected readonly window = signal<AuditWindow>('30d');
@@ -75,20 +80,26 @@ export class MarketingOsAuditLogComponent {
   }
 
   protected load(): void {
-    if (this.loading()) return;
+    this.loadSub?.unsubscribe();
+    this.loadMoreSub?.unsubscribe();
+    this.loadingMore.set(false);
+    const seq = ++this.requestSeq;
+    this.activeFilters = this.buildFilters();
     this.loading.set(true);
     this.failure.set(null);
     this.exportNotice.set('');
-    this.marketingOs
-      .getAuditEvents({ ...this.baseFilters(), limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT })
+    this.loadSub = this.marketingOs
+      .getAuditEvents({ ...this.activeFilters, limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (seq !== this.requestSeq) return;
           this.events.set(response.auditEvents);
           this.nextCursor.set(response.nextCursor);
           this.loading.set(false);
         },
         error: (error: unknown) => {
+          if (seq !== this.requestSeq) return;
           this.loading.set(false);
           this.failure.set(this.marketingOs.failure(error, 'Audit events couldn’t be loaded.'));
         },
@@ -98,18 +109,21 @@ export class MarketingOsAuditLogComponent {
   protected loadMore(): void {
     const cursor = this.nextCursor();
     if (!cursor || this.loadingMore() || this.loading()) return;
+    const seq = this.requestSeq;
     this.loadingMore.set(true);
     this.failure.set(null);
-    this.marketingOs
-      .getAuditEvents({ ...this.baseFilters(), limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT, cursor })
+    this.loadMoreSub = this.marketingOs
+      .getAuditEvents({ ...this.activeFilters, limit: MARKETING_OS_AUDIT_LIMIT_DEFAULT, cursor })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (seq !== this.requestSeq) return;
           this.events.update((current) => [...(current ?? []), ...response.auditEvents]);
           this.nextCursor.set(response.nextCursor);
           this.loadingMore.set(false);
         },
         error: (error: unknown) => {
+          if (seq !== this.requestSeq) return;
           this.loadingMore.set(false);
           this.failure.set(this.marketingOs.failure(error, 'More audit events couldn’t be loaded.'));
         },
@@ -122,7 +136,7 @@ export class MarketingOsAuditLogComponent {
     this.failure.set(null);
     this.exportNotice.set('');
     this.marketingOs
-      .exportAuditCsv(this.baseFilters())
+      .exportAuditCsv(this.activeFilters)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ csv, filename, truncatedCount }) => {
@@ -154,7 +168,7 @@ export class MarketingOsAuditLogComponent {
     return 'neutral';
   }
 
-  private baseFilters(): Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> {
+  private buildFilters(): Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> {
     const query: Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> = {};
     const searchText = this.search().trim();
     if (searchText) query.search = searchText;

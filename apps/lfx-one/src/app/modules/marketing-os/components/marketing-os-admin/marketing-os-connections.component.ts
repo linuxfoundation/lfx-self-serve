@@ -4,7 +4,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MarketingOsFailure, MarketingOsUserConnection } from '@lfx-one/shared/interfaces';
-import { marketingOsCanAccessAdmin } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
@@ -30,7 +29,7 @@ export class MarketingOsConnectionsComponent {
   protected readonly failure = signal<MarketingOsFailure | null>(null);
   protected readonly notice = signal('');
 
-  protected readonly isAdmin = computed(() => marketingOsCanAccessAdmin(this.marketingOs.session()));
+  protected readonly isAdmin = computed(() => this.marketingOs.session()?.role === 'admin');
   protected readonly connectedList = computed(() => (this.connections() ?? []).filter((c) => c.connected));
   protected readonly availableList = computed(() => (this.connections() ?? []).filter((c) => !c.connected));
 

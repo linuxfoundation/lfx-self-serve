@@ -254,7 +254,7 @@ export class MarketingOsAdminBoundariesComponent {
 /** Admin -> Approvals (what members' Bots must ask before they act). */
 @Component({
   selector: 'lfx-marketing-os-admin-approvals',
-  imports: [UiBadgeComponent, UiButtonComponent, UiNoteComponent, UiSpinnerComponent],
+  imports: [UiBadgeComponent, UiButtonComponent, UiEmptyStateComponent, UiNoteComponent, UiSpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './marketing-os-admin-approvals.component.html',
 })
@@ -263,11 +263,15 @@ export class MarketingOsAdminApprovalsComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly rules = signal<MarketingOsApprovalRule[] | null>(null);
-  protected readonly busyId = signal<string | null>(null);
+  protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly failure = signal<MarketingOsFailure | null>(null);
 
   public constructor() {
     this.load();
+  }
+
+  protected isBusy(id: string): boolean {
+    return this.busyIds().has(id);
   }
 
   protected load(): void {
@@ -281,20 +285,29 @@ export class MarketingOsAdminApprovalsComponent {
   }
 
   protected toggle(rule: MarketingOsApprovalRule): void {
-    this.busyId.set(rule.id);
+    if (this.isBusy(rule.id)) return;
+    this.busyIds.update((prev) => new Set(prev).add(rule.id));
     this.marketingOs
       .patch<{ rule: MarketingOsApprovalRule }>(`/admin/controls/approvals/${rule.id}`, { enabled: !rule.enabled })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ rule: updated }) => {
           this.rules.update((list) => (list ?? []).map((r) => (r.id === updated.id ? updated : r)));
-          this.busyId.set(null);
+          this.clearBusy(rule.id);
         },
         error: (e: unknown) => {
-          this.busyId.set(null);
+          this.clearBusy(rule.id);
           this.failure.set(this.marketingOs.failure(e, 'Couldn’t update approval rule.'));
         },
       });
+  }
+
+  private clearBusy(id: string): void {
+    this.busyIds.update((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
   }
 }
 
@@ -342,6 +355,13 @@ export class MarketingOsAdminEmailComponent {
   }
 
   protected save(): void {
+    const portText = this.smtpPort().trim();
+    const port = Number(portText);
+    if (!/^\d{1,5}$/.test(portText) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      this.notice.set('');
+      this.failure.set({ code: 'INVALID_SMTP_PORT', message: 'Enter a valid SMTP port between 1 and 65535.', status: 400 });
+      return;
+    }
     this.saving.set(true);
     this.notice.set('');
     this.failure.set(null);
@@ -349,7 +369,7 @@ export class MarketingOsAdminEmailComponent {
       .put('/admin/controls/email', {
         enabled: this.enabled(),
         smtpHost: this.smtpHost().trim(),
-        smtpPort: Number(this.smtpPort()) || 587,
+        smtpPort: port,
         fromAddress: this.fromAddress().trim(),
         credentialKeyId: this.credentialKeyId().trim() || null,
         notifyApprovals: this.notifyApprovals(),
@@ -475,7 +495,15 @@ export class MarketingOsAdminComputersComponent {
       .subscribe({
         next: ({ probe }) => {
           this.busy.set(false);
-          this.probeNotice.set(`${comp.name}: ${probe.status} (${probe.detail}, ${probe.latencyMs}ms).`);
+          if (probe.ok) {
+            this.probeNotice.set(`${comp.name}: ${probe.status} (${probe.detail}, ${probe.latencyMs}ms).`);
+          } else {
+            this.failure.set({
+              code: 'COMPUTER_PROBE_FAILED',
+              message: `${comp.name}: ${probe.status} (${probe.detail}).`,
+              status: 400,
+            });
+          }
           this.load();
         },
         error: (e: unknown) => {

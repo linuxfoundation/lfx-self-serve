@@ -11,19 +11,27 @@
       rows="1"
       class="copy-14 max-h-[240px] min-h-[24px] w-full resize-none border-0 bg-transparent px-[4px] py-[2px] text-ui-neutral-900 outline-none placeholder:text-ui-neutral-500 focus:outline-none focus:ring-0"
       [attr.aria-label]="'Message ' + botName()"
-      aria-describedby="marketing-os-composer-help marketing-os-composer-disclosure"
+      [attr.aria-describedby]="disclosure() ? 'marketing-os-composer-help marketing-os-composer-disclosure' : 'marketing-os-composer-help'"
       [placeholder]="placeholder()"
       [attr.maxlength]="maxLength"
       [value]="draft()"
       (input)="draft.set(box.value)"
       (keydown)="onKeydown($event)"></textarea>
     <div class="flex items-center justify-between gap-[12px]">
-      <span class="label-12 min-w-0 px-[4px] text-ui-neutral-500" id="marketing-os-composer-help" data-testid="marketing-os-composer-help">
+      <span
+        class="label-12 flex min-w-0 flex-1 items-center justify-between gap-[12px] px-[4px] text-ui-neutral-500"
+        id="marketing-os-composer-help"
+        data-testid="marketing-os-composer-help">
         @if (offers()) {
           <span class="sr-only">Suggested: {{ suggestion() }}</span>
           Tab to insert · Esc to dismiss
         } @else {
-          Enter to send · Shift+Enter for a new line
+          <span [class]="outside() && canSend() ? 'max-sm:sr-only' : ''">Enter to send · Shift+Enter for a new line</span>
+        }
+        @if (outside() && canSend()) {
+          <span class="text-ui-neutral-600" data-testid="marketing-os-send-destination">{{
+            filesOutside() ? 'Message and chat files go to OpenRouter' : 'Send via OpenRouter'
+          }}</span>
         }
       </span>
       @if (running()) {
@@ -42,9 +50,11 @@
     </div>
   </div>
 
-  <p class="copy-13 px-[4px] text-ui-neutral-600 empty:hidden" id="marketing-os-composer-disclosure" data-testid="marketing-os-outside-note">
-    {{ disclosure() }}
-  </p>
+  @if (disclosure()) {
+    <p class="copy-13 px-[4px] text-ui-neutral-600" id="marketing-os-composer-disclosure" data-testid="marketing-os-outside-note">
+      {{ disclosure() }}
+    </p>
+  }
 
   @if (starter() && suggestion() && !dismissed()) {
     <button

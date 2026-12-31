@@ -3,7 +3,9 @@
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { MARKETING_OS_ADMIN_SECTIONS, MarketingOsAdminMenuSection } from '@lfx-one/shared/constants';
+import { MARKETING_OS_ADMIN_SECTIONS } from '@lfx-one/shared/constants';
+import { MarketingOsAdminMenuSection } from '@lfx-one/shared/interfaces';
+import { marketingOsHasModelSettings, marketingOsHasModelUsage } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -21,10 +23,15 @@ export class MarketingOsAdminShellComponent {
   protected readonly menuOpen = signal(true);
 
   protected readonly sections = computed<MarketingOsAdminMenuSection[]>(() => {
-    const isAdmin = this.marketingOs.session()?.role === 'admin';
+    const session = this.marketingOs.session();
+    const isAdmin = session?.role === 'admin';
     return MARKETING_OS_ADMIN_SECTIONS.map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.adminOnly || isAdmin),
+      items: section.items.filter((item) => {
+        if (item.page === 'admin/models') return marketingOsHasModelSettings(session);
+        if (item.page === 'admin/model-usage') return marketingOsHasModelUsage(session);
+        return !item.adminOnly || isAdmin;
+      }),
     })).filter((section) => section.items.length > 0);
   });
 

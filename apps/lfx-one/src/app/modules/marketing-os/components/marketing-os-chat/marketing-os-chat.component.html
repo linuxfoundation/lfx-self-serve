@@ -16,7 +16,7 @@
               size="small"
               class="-ml-[8px]"
               trailingIcon="fa-light fa-chevron-down"
-              [ariaLabel]="current.name + '. Choose another Bot'"
+              [ariaLabel]="current.name + '. Choose another agent'"
               [menu]="botMenu"
               data-testid="marketing-os-bot-switcher">
               <ng-container [ngTemplateOutlet]="identity" />
@@ -43,22 +43,21 @@
             class="inline-flex rounded-ui-full focus-visible:shadow-focus focus-visible:outline-none"
             tabindex="0"
             role="group"
-            aria-label="Bot Computer"
-            lfxUiTooltip="Bot Computer — coming soon"
+            aria-label="Agent Computer"
+            lfxUiTooltip="Agent Computer — coming soon"
             lfxUiTooltipSide="bottom"
             data-testid="marketing-os-computer">
             <lfx-ui-button
               variant="tertiary"
               iconOnly
               icon="fa-light fa-desktop"
-              ariaLabel="Bot Computer — coming soon"
+              ariaLabel="Agent Computer — coming soon"
               [disabled]="true"
               data-testid="marketing-os-computer-button" />
           </span>
           <lfx-ui-button
             variant="tertiary"
             iconOnly
-            icon="fa-light fa-book-open"
             ariaLabel="Properties"
             lfxUiTooltip="Properties"
             lfxUiTooltipSide="bottom"
@@ -67,7 +66,21 @@
             popoverPadding="none"
             [popoverWidth]="336"
             [popover]="properties"
-            data-testid="marketing-os-properties-button" />
+            data-testid="marketing-os-properties-button">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M4 7a3 3 0 0 1 3 -3h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3z" />
+              <path d="M8 9h8M8 12h8M8 15h8" />
+            </svg>
+          </lfx-ui-button>
           <lfx-ui-button
             variant="tertiary"
             iconOnly
@@ -92,7 +105,7 @@
       <div class="flex min-h-0 flex-1 flex-col" [class.overflow-y-auto]="welcome()">
         @if (welcome()) {
           <div class="mx-auto mt-auto flex w-full max-w-[640px] flex-col items-start gap-[12px] pb-[24px]" data-testid="marketing-os-welcome">
-            <lfx-marketing-os-bot-mark [character]="current.character" [size]="54" />
+            <lfx-marketing-os-bot-mark [character]="current.character" [size]="54" expression="welcome" />
             <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight break-words text-ui-neutral-900" data-testid="marketing-os-greeting">
               {{ greeting() }}
             </h1>
@@ -127,6 +140,7 @@
                     <lfx-marketing-os-chat-reply
                       [turn]="turn"
                       [bot]="current"
+                      [expression]="last ? expression() : null"
                       [activity]="last ? activity() : ''"
                       [detailsOpen]="detailsDocked() && detailsTurn()?.id === turn.id"
                       (detailsRequested)="showDetails(turn.id)" />
@@ -191,6 +205,8 @@
             [turnKey]="turnKey()"
             [starter]="welcome()"
             [disclosure]="disclosure()"
+            [outside]="!preparingBuild() && chatOutside() === true"
+            [filesOutside]="filesOutside()"
             (sent)="send()"
             (stopped)="stop()" />
         </div>
@@ -236,8 +252,8 @@
 } @else if (bots()) {
   <lfx-ui-empty-state
     icon="fa-light fa-robot"
-    heading="No Bots yet"
-    description="A Marketing OS administrator can add Bots for this project."
+    heading="No agents yet"
+    description="A Marketing OS administrator can add agents for this project."
     [headingLevel]="1"
     data-testid="marketing-os-no-bots" />
 } @else if (failure(); as problem) {
@@ -254,7 +270,7 @@
 }
 
 <ng-template #botMenu>
-  <lfx-ui-menu ariaLabel="Bots" data-testid="marketing-os-bot-menu">
+  <lfx-ui-menu ariaLabel="Agents" data-testid="marketing-os-bot-menu">
     @for (item of identities(); track item.id) {
       <lfx-ui-menu-item
         [trailingIcon]="item.id === bot()?.id ? 'fa-light fa-check' : ''"

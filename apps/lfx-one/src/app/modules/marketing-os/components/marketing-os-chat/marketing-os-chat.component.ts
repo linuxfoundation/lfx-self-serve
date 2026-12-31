@@ -10,6 +10,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  linkedSignal,
   PLATFORM_ID,
   signal,
   Signal,
@@ -20,7 +21,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MARKETING_OS_CMO_BOT_ID, MARKETING_OS_DETAILS_DOCK_QUERY } from '@lfx-one/shared/constants';
-import { MarketingOsBotIdentity, MarketingOsTurn } from '@lfx-one/shared/interfaces';
+import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import {
   marketingOsBotIdentity,
   marketingOsConversationTitle,
@@ -104,15 +105,26 @@ export class MarketingOsChatComponent {
   protected readonly title: Signal<string> = this.initTitle();
   protected readonly greeting: Signal<string> = this.initGreeting();
   protected readonly activity: Signal<string> = this.initActivity();
+  protected readonly chatOutside = this.chat.outside;
+  protected readonly filesOutside = this.chat.filesOutside;
+  // A saved conversation opens at rest. Only a live reply that just finished gets a completion animation.
+  protected readonly expression = linkedSignal({
+    source: () => ({ id: this.turns().at(-1)?.id, status: this.status(), pending: this.pendingApprovals().length > 0, transcript: this.transcript() }),
+    computation: ({ id, status, pending, transcript }, previous): MarketingOsAgentExpression => {
+      if (status === 'running' || status === 'sending') return 'working';
+      if (status !== 'idle' || transcript.error || transcript.notice) return 'idle';
+      if (pending) return 'waiting';
+      if (previous?.source.id === id && previous?.value === 'working' && transcript.settled && this.turns().at(-1)?.items.length) return 'done';
+      return 'idle';
+    },
+  });
   protected readonly disclosure: Signal<string> = computed(() => {
     const build = this.chat.brandBuild();
     if (build) {
       const provider = build.provider === 'openrouter' ? 'OpenRouter' : build.provider;
       return 'When you send, website text and any notes go to ' + build.model + ' at ' + provider + ' and its model provider.';
     }
-    if (!this.chat.outside()) return '';
-    const files = this.chat.filesOutside() ? ' and the files in this chat' : '';
-    return `Replies come from OpenRouter, an outside service. Your messages${files} are sent there.`;
+    return '';
   });
   /** Only the CMO Agent suggests a prompt. Its prompts are about work the other Bots don't do. */
   protected readonly suggestion: Signal<string> = computed(() => (this.chat.botId() === MARKETING_OS_CMO_BOT_ID ? marketingOsNextPrompt(this.turns()) : ''));
