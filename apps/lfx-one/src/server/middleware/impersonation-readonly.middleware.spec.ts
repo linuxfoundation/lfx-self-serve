@@ -7,14 +7,15 @@ import express, { Router } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { logger } = vi.hoisted(() => ({
-  logger: { warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) },
+const { logger, isImpersonating } = vi.hoisted(() => ({
+  logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) },
+  isImpersonating: vi.fn(() => true),
 }));
 
-vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => true }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating() }));
 vi.mock('../services/logger.service', () => ({ logger }));
 
-const { blockDuringImpersonation } = await import('./impersonation-readonly.middleware');
+const { auditImpersonatedWrite, blockDuringImpersonation } = await import('./impersonation-readonly.middleware');
 const { apiErrorHandler } = await import('./error-handler.middleware');
 
 let server: Server;
@@ -25,6 +26,11 @@ beforeAll(async () => {
   const projects = Router();
   projects.put('/:uid/permissions/:username', blockDuringImpersonation);
   projects.delete('/:uid/permissions/:username', blockDuringImpersonation);
+  projects.patch('/:uid/permissions/:username', auditImpersonatedWrite, (_req, res) => res.json({}));
+  app.use((req, _res, next) => {
+    Object.assign(req, { appSession: { impersonator: { sub: 'auth0|staff' }, impersonationUser: { sub: 'auth0|target' } } });
+    next();
+  });
   app.use('/api/projects', projects);
 
   const meetings = Router();
@@ -91,5 +97,33 @@ describe('blockDuringImpersonation logging (#7901)', () => {
 
     expect(blockLog()).toMatchObject({ route: '/api/projects/project-1/easycla', project_uid: 'project-1', action: 'easycla' });
     expect(JSON.stringify(blockLog())).not.toContain('jane');
+  });
+});
+
+describe('auditImpersonatedWrite', () => {
+  const patch = () => fetch(`${baseUrl}/api/projects/project-1/permissions/jane.doe`, { method: 'PATCH' });
+
+  it('lets the write through and logs both people against the route pattern', async () => {
+    expect((await patch()).status).toBe(200);
+
+    expect(logger.info).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: '/api/projects/:uid/permissions/:username',
+      project_uid: 'project-1',
+      method: 'PATCH',
+      action: 'permissions',
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
+    expect(JSON.stringify(logger.info.mock.calls[0].slice(1))).not.toContain('jane');
+  });
+
+  it('does nothing when not impersonating', async () => {
+    isImpersonating.mockReturnValueOnce(false);
+
+    expect((await patch()).status).toBe(200);
+
+    expect(logger.info).not.toHaveBeenCalled();
+    expect(logger.warning).not.toHaveBeenCalled();
   });
 });

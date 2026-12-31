@@ -8,7 +8,8 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { isImpersonating, generateBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
+const { isImpersonating, info, generateBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
+  info: vi.fn(),
   isImpersonating: vi.fn(() => false),
   generateBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
   shareBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
@@ -17,7 +18,7 @@ const { isImpersonating, generateBrief, shareBrief, shareToSlack, rateBrief } = 
 }));
 
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating() }));
-vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) } }));
+vi.mock('../services/logger.service', () => ({ logger: { info, warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) } }));
 vi.mock('../controllers/weekly-brief.controller', () => ({
   WeeklyBriefController: class {
     public generateBrief = generateBrief;
@@ -35,6 +36,10 @@ let baseUrl: string;
 
 beforeAll(async () => {
   const app = express();
+  app.use((req, _res, next) => {
+    Object.assign(req, { appSession: { impersonator: { sub: 'auth0|staff' }, impersonationUser: { sub: 'auth0|target' } } });
+    next();
+  });
   app.use('/api/committees', router);
   app.use((error: Error, req: Request, res: Response, next: NextFunction) => apiErrorHandler(error, req, res, next));
   await new Promise<void>((resolve) => {
@@ -57,11 +62,19 @@ describe('weekly brief router — impersonation', () => {
   it.each([
     ['generate', generateBrief],
     ['share', shareBrief],
-  ] as const)('POST %s reaches the controller while impersonating', async (action, handler) => {
+  ] as const)('POST %s reaches the controller while impersonating and logs both people', async (action, handler) => {
     isImpersonating.mockReturnValue(true);
 
     expect((await post(action)).status).toBe(200);
     expect(handler).toHaveBeenCalledOnce();
+    expect(info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: `/api/committees/:committeeId/weekly-briefs/${action}`,
+      method: 'POST',
+      action,
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
   });
 
   it.each([

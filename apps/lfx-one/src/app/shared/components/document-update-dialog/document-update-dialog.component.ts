@@ -21,7 +21,6 @@ import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { CommitteeService } from '@services/committee.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { ProjectService } from '@services/project.service';
-import { UserService } from '@services/user.service';
 import { Observable } from 'rxjs';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 
@@ -39,8 +38,6 @@ export class DocumentUpdateDialogComponent {
   private readonly mailingListService = inject(MailingListService);
 
   public readonly data: DocumentUpdateDialogData = this.config.data;
-  /** Project and mailing list document writes are refused while impersonating (#7869); group documents are not. */
-  public readonly blocked = inject(UserService).impersonating() && (this.data.entityType === 'project' || this.data.entityType === 'mailing_list');
   public readonly isRename = this.data.mode === 'rename';
   public readonly nameMaxLength = this.resolveNameMaxLength();
   public readonly folderOptions = [{ label: DOCUMENT_ROOT_FOLDER_LABEL, value: DOCUMENT_ROOT_FOLDER_VALUE }, ...this.data.folders];
@@ -74,7 +71,7 @@ export class DocumentUpdateDialogComponent {
   }
 
   public onSubmit(): void {
-    if (this.blocked || this.submitting() || this.form.invalid || this.unchanged()) {
+    if (this.submitting() || this.form.invalid || this.unchanged()) {
       return;
     }
 

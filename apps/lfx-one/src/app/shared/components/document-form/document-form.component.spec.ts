@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormComponent } from './document-form.component';
 
-describe('DocumentFormComponent while viewing as someone else (#7869)', () => {
+describe('DocumentFormComponent while viewing as someone else', () => {
   const createProjectDocument = vi.fn(() => of({}));
   const createCommitteeDocument = vi.fn(() => of({}));
 
@@ -39,33 +39,22 @@ describe('DocumentFormComponent while viewing as someone else (#7869)', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const el: HTMLElement = fixture.nativeElement;
-    return {
-      note: el.querySelector('[data-testid="document-form-impersonating"]'),
-      submitButton: el.querySelector<HTMLButtonElement>('button[type="submit"]'),
-    };
+    return { el, submitButton: el.querySelector<HTMLButtonElement>('button[type="submit"]') };
   }
 
   beforeEach(() => vi.clearAllMocks());
 
-  it('says editing is unavailable, disables submit and writes no project document', async () => {
-    const { note, submitButton } = await submit('project');
+  it('writes a project document and keeps submit enabled', async () => {
+    const { el, submitButton } = await submit('project');
 
-    expect(note?.textContent).toContain('Editing is not available while viewing as someone else');
-    expect(submitButton?.disabled).toBe(true);
-    expect(createProjectDocument).not.toHaveBeenCalled();
-  });
-
-  it('leaves group documents as they are', async () => {
-    const { note } = await submit('committee');
-
-    expect(note).toBeNull();
-    expect(createCommitteeDocument).toHaveBeenCalledOnce();
-  });
-
-  it('shows no note when not viewing as someone else', async () => {
-    const { note } = await submit('project', false);
-
-    expect(note).toBeNull();
+    expect(el.textContent).not.toContain('Editing is not available');
+    expect(submitButton?.disabled).toBe(false);
     expect(createProjectDocument).toHaveBeenCalledOnce();
+  });
+
+  it('writes a group document', async () => {
+    await submit('committee');
+
+    expect(createCommitteeDocument).toHaveBeenCalledOnce();
   });
 });

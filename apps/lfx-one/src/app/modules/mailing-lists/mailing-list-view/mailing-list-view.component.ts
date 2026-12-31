@@ -30,7 +30,6 @@ import { StripHtmlPipe } from '@pipes/strip-html.pipe';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { TooltipModule } from 'primeng/tooltip';
 import { BehaviorSubject, catchError, combineLatest, of, switchMap, tap } from 'rxjs';
@@ -70,9 +69,6 @@ export class MailingListViewComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly lensService = inject(LensService);
   private readonly destroyRef = inject(DestroyRef);
-
-  /** Member, document and sync apply writes are refused while impersonating, so the page says why they are disabled (#7900). */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   // Back-navigation label injected from router state at navigation time
   private readonly navBackLabel: string | null = this.router.getCurrentNavigation()?.extras?.state?.['backLabel'] ?? null;

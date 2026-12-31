@@ -352,25 +352,8 @@ describe('MailingListSyncPreviewDialogComponent direction selector', () => {
 });
 
 describe('MailingListSyncPreviewDialogComponent impersonation', () => {
-  it('disables Apply and shows a notice while impersonating', async () => {
-    const { fixture } = await setup({ impersonating: true });
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.querySelector('[data-testid="sync-preview-impersonating-notice"]')).not.toBeNull();
-    const applyBtn = fixture.nativeElement.querySelector('[data-testid="sync-preview-apply-btn"] button') as HTMLButtonElement;
-    expect(applyBtn.disabled).toBe(true);
-  });
-
-  it('does not apply when impersonating even if apply() is called directly', async () => {
+  it('applies while impersonating', async () => {
     const { fixture, startSyncApply } = await setup({ impersonating: true });
-
-    fixture.componentInstance.apply();
-
-    expect(startSyncApply).not.toHaveBeenCalled();
-  });
-
-  it('allows apply when not impersonating', async () => {
-    const { fixture, startSyncApply } = await setup({ impersonating: false });
 
     fixture.componentInstance.apply();
 
