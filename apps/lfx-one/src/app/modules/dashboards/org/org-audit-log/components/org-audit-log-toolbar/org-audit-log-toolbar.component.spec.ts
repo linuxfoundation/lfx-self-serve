@@ -169,7 +169,13 @@ describe('OrgAuditLogToolbarComponent', () => {
   it('lists Boards and Committees first, then the coming-soon categories dimmed and unavailable with a reason', async () => {
     const rows = await openTypes();
 
-    expect(rows.map((row) => row.textContent?.replace('Only', '').trim())).toEqual(['Boards', 'Committees', 'Key Contacts', 'Profile', 'Access & Admins']);
+    expect(rows.map((row) => row.querySelector('[data-testid="ui-option-content"]')?.textContent?.trim())).toEqual([
+      'Boards',
+      'Committees',
+      'Key Contacts',
+      'Profile',
+      'Access & Admins',
+    ]);
     for (const row of rows.slice(0, 2)) {
       expect(row.getAttribute('aria-disabled')).toBeNull();
       expect(row.querySelector('[data-testid="ui-option-icon"]')).not.toBeNull();
@@ -292,6 +298,17 @@ describe('OrgAuditLogToolbarComponent', () => {
           await setQuery({ search: 'alpha beta' });
         },
         field: 'alpha beta gamma',
+      },
+      {
+        name: 'writes an erased search while the earlier one is still on its way to the URL',
+        run: async () => {
+          await type('alpha');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: 'alpha' }));
+          await type('');
+          await vi.waitFor(() => expect(host.changes.at(-1)).toEqual({ search: null }));
+        },
+        field: '',
+        lastChange: { search: null },
       },
       {
         name: 'replaces the text with a search restored from history',
@@ -423,6 +440,18 @@ describe('OrgAuditLogToolbarComponent', () => {
         },
         range: 'Custom',
         pickers: true,
+      },
+      {
+        name: 'a preset chosen while a picked window is pending is not undone when that window lands',
+        run: async () => {
+          await pick('org-audit-log-toolbar-date-range', 'Custom');
+          toolbar().onFromDate(new Date(2026, 11, 3));
+          await pick('org-audit-log-toolbar-date-range', 'Past 7 days');
+          await setQuery({ from: '2026-12-03', to: '2026-12-29' });
+          await setQuery({ from: '2026-12-22', to: '2026-12-29' });
+        },
+        range: 'Past 7 days',
+        pickers: false,
       },
       {
         name: 'Custom stays chosen when a picked window matches a preset',

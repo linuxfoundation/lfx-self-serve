@@ -108,6 +108,7 @@ export class OrgAuditLogToolbarComponent {
     const preset = ORG_AUDIT_LOG_PRESET_DATE_RANGES.find((range) => range === value);
     if (!preset) return;
     this.customWindow.set(null);
+    this.sentWindows.length = 0;
     this.changes$.next(orgAuditLogDateRangeParams(preset, this.today()));
   }
 
@@ -173,7 +174,7 @@ export class OrgAuditLogToolbarComponent {
     return toObservable(this.searchText).pipe(
       debounceTime(ORG_AUDIT_LOG_SEARCH_DEBOUNCE_MS),
       map((text) => text.trim()),
-      filter((text) => text !== this.query().search),
+      filter((text) => text !== (this.sentSearches.at(-1) ?? this.query().search)),
       tap((text) => this.sentSearches.push(text)),
       map((text): OrgAuditLogFilterPatch => ({ [ORG_AUDIT_LOG_QUERY_PARAMS.search]: text || null }))
     );
