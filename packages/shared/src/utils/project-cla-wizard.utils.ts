@@ -64,7 +64,7 @@ export function claTypeWarning(iclaEnabled: boolean, cclaEnabled: boolean): Proj
 export function claWizardBlockReason(rows: readonly ProjectClaWizardProjectRow[]): ProjectClaWizardBlockReason | null {
   if (rows.some((row) => row.state === 'free')) return null;
   if (rows.some((row) => row.level === 0 && row.state === 'taken')) return 'project-in-cla-group';
-  return rows.some((row) => row.state === 'children-covered') ? 'projects-in-cla-groups' : 'no-active-projects';
+  return rows.every((row) => row.state === 'taken' || row.state === 'children-covered') ? 'projects-in-cla-groups' : 'no-active-projects';
 }
 
 /**
