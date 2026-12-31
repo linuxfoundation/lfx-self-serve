@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta, reddit]
-last_updated: 2026-12-29
+last_updated: 2026-12-31
 intercom_collection: Dashboards
 ---
 
@@ -129,6 +129,8 @@ In the Meta campaign table on **Monitor**, an active campaign whose ads Meta's r
 - **Delivery issues** (amber): Meta reports delivery issues on some of the campaign's ads, with Meta's description, or on the campaign itself.
 
 A campaign with none of these has no badge, and neither does one whose ad review LFX did not read. The same issues appear as action items on **Optimize**.
+
+Meta's audience breakdown on **Monitor** has four views above the table. **Age, gender, placement** is the default. **Country, region** shows where the people who saw the ads were. **Device** shows whether they were in a mobile app, a mobile browser or on a desktop. **Hour of day** shows results by the hour, in the ad account's time zone; an hour with no delivery in the period is left out rather than shown as 0.
 
 Reddit's audience breakdown on **Monitor** has four views above the table. **Gender, country, community** is the default. **Placement, region, DMA** shows where the ads ran: in the feed or on comment pages, and by US state or UK country and US designated market area. **Interests** shows Reddit's interest categories. **Daily trend** shows one row per UTC day with delivery in the period, oldest first; a day with no delivery is left out rather than shown as 0. If a view is not turned on for your environment, the panel says Reddit audience insights aren't available instead.
 
