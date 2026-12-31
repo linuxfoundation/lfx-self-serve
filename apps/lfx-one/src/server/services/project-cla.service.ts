@@ -110,6 +110,22 @@ const LEFT_OUT_CLA_GROUP_BATCH_SIZE = 5;
 /** How many of its projects are tried for one such CLA Group before it is given up. */
 const LEFT_OUT_CLA_GROUP_PROJECT_TRIES = 3;
 
+/** How long all reads of such CLA Groups may take together, so they never hold a page EasyCLA's list already answered for long. */
+const LEFT_OUT_CLA_GROUPS_TIME_LIMIT_MS = 10_000;
+
+/** `work`, or `null` when it is not done by `deadline`. The work is not aborted; its late answer is dropped. */
+async function byDeadline<T>(work: Promise<T>, deadline: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function toProjectClaError(error: unknown, operation: string): unknown {
   if (!(error instanceof MicroserviceError)) return error;
 
@@ -613,10 +629,15 @@ export class ProjectClaService {
     ]);
 
     const leftOut = filed.filter((group) => group.cla_group_id && !listed.some((known) => isSameClaGroup(known.cla_group_id, group.cla_group_id)));
+    const deadline = Date.now() + LEFT_OUT_CLA_GROUPS_TIME_LIMIT_MS;
     const found: EasyClaGroupSummary[] = [];
     for (let start = 0; start < leftOut.length; start += LEFT_OUT_CLA_GROUP_BATCH_SIZE) {
+      if (Date.now() >= deadline) {
+        logger.warning(req, operation, 'Time limit reached; some CLA Groups the list leaves out were not read', { not_read: leftOut.length - start });
+        break;
+      }
       const batch = leftOut.slice(start, start + LEFT_OUT_CLA_GROUP_BATCH_SIZE);
-      const summaries = await Promise.all(batch.map((group) => this.findClaGroupThroughItsProjects(req, group, fresh, operation)));
+      const summaries = await Promise.all(batch.map((group) => this.findClaGroupThroughItsProjects(req, group, fresh, operation, deadline)));
       found.push(...summaries.filter((summary): summary is EasyClaGroupSummary => summary !== null));
     }
     return [...listed, ...found];
@@ -635,7 +656,7 @@ export class ProjectClaService {
     const filed = (await this.listClaGroupsFiledUnderOrNone(req, projectSfid, fresh, operation)).find((group) =>
       isSameClaGroup(group.cla_group_id, claGroupId)
     );
-    return filed ? this.findClaGroupThroughItsProjects(req, filed, fresh, operation) : null;
+    return filed ? this.findClaGroupThroughItsProjects(req, filed, fresh, operation, Date.now() + LEFT_OUT_CLA_GROUPS_TIME_LIMIT_MS) : null;
   }
 
   /**
@@ -1640,13 +1661,15 @@ export class ProjectClaService {
 
   /**
    * EasyCLA has no read of one CLA Group by its id, so the CLA Group is taken from the list of a project enrolled in it.
-   * The next project is tried when one cannot be read or its list lacks the CLA Group. One warning is logged for a CLA Group that stays unread.
+   * The next project is tried when one cannot be read or its list lacks the CLA Group, until `deadline`. One warning is logged for a CLA Group
+   * that stays unread.
    */
   private async findClaGroupThroughItsProjects(
     req: Request,
     group: EasyClaGroupProjects,
     fresh: boolean,
-    operation: string
+    operation: string,
+    deadline: number
   ): Promise<EasyClaGroupSummary | null> {
     const projectSfids = [...new Set(group.project_sfid_list ?? [])]
       .filter((sfid) => SALESFORCE_ID_PATTERN.test(sfid))
@@ -1654,7 +1677,11 @@ export class ProjectClaService {
     let reason = 'no usable project id';
     for (const projectSfid of projectSfids) {
       try {
-        const summaries = await this.listClaGroupSummaries(req, projectSfid, fresh);
+        const summaries = Date.now() < deadline ? await byDeadline(this.listClaGroupSummaries(req, projectSfid, fresh), deadline) : null;
+        if (summaries === null) {
+          reason = 'time limit reached';
+          break;
+        }
         const found = summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id, group.cla_group_id));
         if (found) return found;
         reason = 'not in the list of its project';

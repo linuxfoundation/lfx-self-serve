@@ -3,7 +3,7 @@
 
 import '@angular/compiler';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
@@ -451,6 +451,70 @@ describe('ProjectClaService', () => {
           expect.any(String),
           expect.objectContaining({ cla_group_id: CHILD_CLA_GROUP_ID, projects_tried: 3 })
         );
+      });
+    });
+
+    describe('the time limit of the extra reads', () => {
+      const SLOW_SFID = 'a0900000000SlowAAA';
+      const SLOW_SECOND_SFID = 'a0900000000Slo2AAA';
+      const SLOW_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c3';
+      const never = new Promise<never>(() => undefined);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('answers with what it has read when a CLA Group the list leaves out takes too long, and tries no further project', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED, { cla_group_id: SLOW_CLA_GROUP_ID, project_sfid_list: [SLOW_SFID, SLOW_SECOND_SFID] }),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+          [listUrl(SLOW_SFID)]: never,
+        });
+
+        const answer = service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toEqual([SUMMARY, CHILD_SUMMARY]);
+        expect(calledUrls()).not.toContain(listUrl(SLOW_SECOND_SFID));
+        expect(logger.warning).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({ cla_group_id: SLOW_CLA_GROUP_ID, reason: 'time limit reached' })
+        );
+      });
+
+      it('starts no further batch once the time limit has passed', async () => {
+        const slow = Array.from({ length: 6 }, (_unused, index) => ({
+          cla_group_id: `00000000-0000-4000-8000-0000000000d${index}`,
+          project_sfid_list: [`a0900000000Slo${index}AAA`],
+        }));
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, ...slow),
+          ...Object.fromEntries(slow.map((group) => [listUrl(group.project_sfid_list[0]), never])),
+        });
+
+        const answer = service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toEqual([SUMMARY]);
+        expect(calledUrls()).not.toContain(listUrl(slow[5].project_sfid_list[0]));
+        expect(logger.warning).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.any(String), expect.objectContaining({ not_read: 1 }));
+      });
+
+      it('answers null from the single CLA Group lookup when the CLA Group cannot be read in time', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED), [listUrl(CHILD_SFID)]: never });
+
+        const answer = service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toBeNull();
       });
     });
 
