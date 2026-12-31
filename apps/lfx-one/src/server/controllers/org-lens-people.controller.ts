@@ -375,7 +375,7 @@ export class OrgLensPeopleController {
    * GET /api/orgs/:orgUid/lens/people/:personKey/key-contacts — the key contact roles one person holds,
    * for the drawer's Key Contacts tab. A person key is not a key-contact key, so identity is assembled
    * server-side ({@link OrgLensPeopleService.getPersonKeyContactsIdentity}) — a username passed in by the
-   * client would travel in the URL, which the request logger records.
+   * client would travel in the URL, where log redaction covers only known path patterns.
    */
   public async getPersonKeyContacts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];

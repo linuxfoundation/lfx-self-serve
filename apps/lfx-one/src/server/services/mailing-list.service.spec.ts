@@ -228,6 +228,18 @@ describe('MailingListService member authorization', () => {
       expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
 
+    it('gives no self-service path while impersonating', async () => {
+      getEffectiveEmail.mockReturnValue('self@example.com');
+      checkSingleAccessStrict.mockResolvedValue(false);
+      const impersonatingReq = {
+        ...req,
+        appSession: { impersonationToken: 'target-token', impersonationUser: { sub: 'auth0|target' }, impersonationExpiresAt: Date.now() + 60_000 },
+      } as unknown as Request;
+
+      await expect(service.createMember(impersonatingReq, 'list-1', { email: 'self@example.com' })).rejects.toMatchObject({ statusCode: 403 });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
     it('rejects a self-service caller joining a non-public list without writer access', async () => {
       getEffectiveEmail.mockReturnValue('self@example.com');
       checkSingleAccessStrict.mockResolvedValue(false);

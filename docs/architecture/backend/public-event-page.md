@@ -27,6 +27,12 @@ The event service also answers for every other open, public Cvent event, under i
 
 A share link may carry `?code=`. The page never shows or logs it: it only passes it to the register and sign-in links. The code is removed from the address bar before analytics load, redacted from telemetry (`credential-redaction.utils.ts`, mirrored in `otel.mjs`) and a page request that carries it is answered with `Referrer-Policy: strict-origin`. Links that carry it are masked from session replay.
 
+## Link previews and Share
+
+A served event's server render writes `description`, the canonical link, Open Graph and Twitter tags and a schema.org `Event` JSON-LD block (#7940). The canonical URL is `environment.urls.home` plus `/events/{slug}`, with no query. Only public facts are written: name, date and city line, dates, location and URL, plus `cover_url` as the image when an event has one (the event service does not send one yet, so previews have no image). Nothing about a code, a company or a viewer goes in. A page that is not served gets `noindex` and none of these tags.
+
+"Share this event" opens the share sheet on a touch device and copies the canonical URL elsewhere. It never carries `?code=`.
+
 ## Signed-in states
 
 For a signed-in visitor who is not impersonating, the browser adds (#7939):

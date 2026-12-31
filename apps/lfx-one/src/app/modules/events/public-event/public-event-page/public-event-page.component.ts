@@ -6,9 +6,18 @@ import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQ
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
-import { EVENT_REGISTER_DISCOUNT_CODE_PARAM } from '@lfx-one/shared/constants';
-import { PublicEventDateRow, PublicEventPageState, PublicEventViewer, WalletPassDrawerData, ServerRequestContext } from '@lfx-one/shared/interfaces';
-import { formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
+import { environment } from '@environments/environment';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, PUBLIC_EVENT_PREVIEW_TAG_SELECTORS } from '@lfx-one/shared/constants';
+import {
+  PublicEvent,
+  PublicEventDateRow,
+  PublicEventPageState,
+  PublicEventViewer,
+  ServerRequestContext,
+  WalletPassDrawerData,
+} from '@lfx-one/shared/interfaces';
+import { buildPublicEventJsonLd, buildPublicEventSummary, formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -37,6 +46,7 @@ export class PublicEventPageComponent {
   private readonly userService = inject(UserService);
   private readonly overlayState = inject(OverlayStateService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly clipboardShare = inject(ClipboardShareService);
   private readonly title = inject(Title);
   private readonly meta = inject(Meta);
   private readonly location = inject(Location);
@@ -68,8 +78,8 @@ export class PublicEventPageComponent {
     return event ? formatPublicEventPrice(event) : '';
   });
   /** An event without LFX registration goes to its Cvent page, which takes no code, so the share link's is left off. */
-  protected readonly registerUrl = computed(() => this.event()?.registration_url ?? `${this.pagePath()}/register${this.codeQuery()}`);
-  protected readonly signInUrl = computed(() => `/login?returnTo=${encodeURIComponent(`${this.pagePath()}${this.codeQuery()}`)}`);
+  protected readonly registerUrl = computed(() => this.event()?.registration_url ?? `${this.eventPagePath()}/register${this.codeQuery()}`);
+  protected readonly signInUrl = computed(() => `/login?returnTo=${encodeURIComponent(`${this.eventPagePath()}${this.codeQuery()}`)}`);
 
   /** The visitor's own ticket or company code; empty while signed out, impersonating, or on the server render. */
   protected readonly viewer: Signal<PublicEventViewer> = this.initViewer();
@@ -91,7 +101,27 @@ export class PublicEventPageComponent {
         // The support launcher steps aside for the phone's Register bar.
         if (this.isBrowser) this.overlayState.stickyBarVisible.set(!!state.event);
       });
-    this.destroyRef.onDestroy(() => this.overlayState.stickyBarVisible.set(false));
+    this.destroyRef.onDestroy(() => {
+      this.overlayState.stickyBarVisible.set(false);
+      // The next page must not carry this event's preview. The server's render keeps it: that document is the response.
+      if (this.isBrowser) this.removePreviewTags();
+    });
+  }
+
+  /** The phone's share sheet where there is one, a copied link elsewhere. Either way the public URL, never a code. */
+  protected share(): void {
+    const event = this.event();
+    if (!event) return;
+    const url = this.canonicalUrl();
+    const view = this.document.defaultView;
+    if (view?.navigator.share && view.matchMedia('(pointer: coarse)').matches) {
+      view.navigator.share({ title: event.name, url }).catch((error: unknown) => {
+        // The visitor closing the sheet is not a failure.
+        if ((error as DOMException | null)?.name !== 'AbortError') this.clipboardShare.copyLink(url);
+      });
+      return;
+    }
+    this.clipboardShare.copyLink(url);
   }
 
   protected openPass(): void {
@@ -114,6 +144,11 @@ export class PublicEventPageComponent {
     if (path && this.isBrowser) this.navigate(path);
   }
 
+  /** The address of this event without any query, on the environment's own site. */
+  private canonicalUrl(): string {
+    return `${environment.urls.home}${this.eventPagePath()}`;
+  }
+
   private navigate(path: string): void {
     this.document.location.assign(path);
   }
@@ -124,10 +159,6 @@ export class PublicEventPageComponent {
     return toSignal(toObservable(readable).pipe(switchMap((event) => (event ? this.viewerService.load(event).pipe(startWith(empty)) : of(empty)))), {
       initialValue: empty,
     });
-  }
-
-  private pagePath(): string {
-    return `/events/${encodeURIComponent(this.state().slug ?? '')}`;
   }
 
   private codeQuery(): string {
@@ -201,10 +232,56 @@ export class PublicEventPageComponent {
     this.title.setTitle(formatLfxDocumentTitle(name));
     if (event) {
       this.meta.removeTag('name="robots"');
-      this.meta.updateTag({ property: 'og:title', content: event.name });
+      this.setPreviewTags(event);
     } else {
-      this.document.querySelector('meta[property="og:title"]')?.remove();
+      this.removePreviewTags();
       this.meta.updateTag({ name: 'robots', content: 'noindex' });
+    }
+  }
+
+  /** Link previews and search data (#7940): the event's public facts only, never a code or anything about a viewer. */
+  private setPreviewTags(event: PublicEvent): void {
+    this.removePreviewTags();
+    const url = this.canonicalUrl();
+    const description = buildPublicEventSummary(event);
+    const image = event.cover_url;
+
+    this.meta.addTags([
+      { property: 'og:title', content: event.name },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:site_name', content: 'LFX' },
+      { property: 'og:url', content: url },
+      { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' },
+      { name: 'twitter:title', content: event.name },
+    ]);
+    if (description) {
+      this.meta.addTags([
+        { name: 'description', content: description },
+        { property: 'og:description', content: description },
+        { name: 'twitter:description', content: description },
+      ]);
+    }
+    if (image) {
+      this.meta.addTags([
+        { property: 'og:image', content: image },
+        { name: 'twitter:image', content: image },
+      ]);
+    }
+
+    const canonical = this.document.createElement('link');
+    canonical.setAttribute('rel', 'canonical');
+    canonical.setAttribute('href', url);
+    const jsonLd = this.document.createElement('script');
+    jsonLd.setAttribute('type', 'application/ld+json');
+    jsonLd.textContent = buildPublicEventJsonLd(event, url);
+    // `appendChild`, not `append`: the server's DOM does not have the latter.
+    this.document.head.appendChild(canonical);
+    this.document.head.appendChild(jsonLd);
+  }
+
+  private removePreviewTags(): void {
+    for (const selector of PUBLIC_EVENT_PREVIEW_TAG_SELECTORS) {
+      Array.from(this.document.head.querySelectorAll(selector)).forEach((element) => element.remove());
     }
   }
 }

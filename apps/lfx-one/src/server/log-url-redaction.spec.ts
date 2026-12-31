@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * The invite pages carry a signed credential in `?token=` and meeting join links a passcode in
  * `?password=`, and reqSerializer only redacts the request line pino-http writes. A raw `req.url` /
  * `req.originalUrl` passed as log metadata bypasses it, so every such field must go through
- * redactLoggedUrl, which covers both. The SSR render-error log in server.ts is the motivating case;
+ * redactLoggedUrl, which covers both, and then through redactPersonPath, since some paths name a person. The SSR render-error log in server.ts is the motivating case;
  * it sits behind the full Angular server, which no unit spec loads.
  */
 describe('server log metadata never carries a raw request URL', () => {
@@ -29,8 +29,15 @@ describe('server log metadata never carries a raw request URL', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('replaces the person in the path of every logged url / originalUrl with redactPersonPath', () => {
+    const personPathField = /\b(?:url|originalUrl)\s*:\s*redactLoggedUrl\(/;
+    const offenders = sources.filter(({ source }) => personPathField.test(source)).map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+
   it('cuts every redacted url / originalUrl field at LOGGED_URL_MAX_LENGTH, as the request serializer does', () => {
-    const uncappedField = /\b(?:url|originalUrl)\s*:\s*redactLoggedUrl\([^)]*\)(?!\.slice\(0, LOGGED_URL_MAX_LENGTH\))/;
+    const uncappedField = /\b(?:url|originalUrl)\s*:\s*redactPersonPath\(redactLoggedUrl\([^)]*\)\)(?!\.slice\(0, LOGGED_URL_MAX_LENGTH\))/;
     const offenders = sources.filter(({ source }) => uncappedField.test(source)).map(({ file }) => file);
 
     expect(offenders).toEqual([]);

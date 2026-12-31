@@ -4,7 +4,7 @@ description: How to browse, upload, rename, move, delete, and organize project d
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, manage, browse, upload, rename, move, delete, folders, links]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Documents
 ---
 
@@ -77,8 +77,6 @@ Each row has an action icon on the right. Hover over it to see what it does:
 You can also select a document's name to open, download, or preview it.
 
 ## Upload files, create folders, and add links
-
-While you are viewing as someone else (impersonating), the project's own documents cannot be uploaded, added, renamed, moved, or deleted, and mailing-list documents cannot be renamed or deleted. A note says editing is not available, and the save and **Delete** actions are disabled. On a mailing list's own page, **Rename** is disabled too.
 
 The **Upload Files**, **New Folder**, and **Add Link** buttons appear above the list only if you have write access to the active project or foundation. If you don't see them, ask a project administrator for access.
 

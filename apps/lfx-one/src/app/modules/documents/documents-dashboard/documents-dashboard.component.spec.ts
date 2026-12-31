@@ -118,42 +118,12 @@ describe('DocumentsDashboardComponent', () => {
     expect(toolbar()).toBeFalsy();
   });
 
-  it('says editing is unavailable and blocks delete while viewing as someone else (#7869)', async () => {
+  it('keeps the upload toolbar and shows no read-only note while viewing as someone else', async () => {
     impersonating.set(true);
     await render();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')?.textContent).toContain(
-      'Editing is not available while viewing as someone else'
-    );
-    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(true);
-  });
-
-  it('explains the disabled Delete to a mailing list writer without project write access (#7869)', async () => {
-    impersonating.set(true);
-    canWrite.set(false);
-    activeProject.set({ uid: 'project-1', writer: false } as Project);
-    projectDocuments = [document('art', '2026-01-01', { document_source: 'mailing_list', mailing_list_uid: 'ml-1', mailing_list_writable: true })];
-    await render();
-
-    expect(toolbar()).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeTruthy();
-  });
-
-  it('shows no note to a viewer who has nothing to edit (#7869)', async () => {
-    impersonating.set(true);
-    canWrite.set(false);
-    activeProject.set({ uid: 'project-1', writer: false } as Project);
-    projectDocuments = [document('read-only', '2026-01-01')];
-    await render();
-
-    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
-  });
-
-  it('shows no impersonation note otherwise', async () => {
-    await render();
-
-    expect(fixture.nativeElement.querySelector('[data-testid="documents-dashboard-impersonating"]')).toBeNull();
-    expect(fixture.debugElement.query(By.directive(DocumentsTableComponent)).componentInstance.blockDelete()).toBe(false);
+    expect(toolbar()).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
   });
 
   function document(uid: string, date: string, overrides: Partial<ProjectDocument> = {}): ProjectDocument {

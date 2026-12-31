@@ -1,18 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Location } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, TransferState } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ɵDominoAdapter as DominoAdapter } from '@angular/platform-server';
 import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
+import { environment } from '@environments/environment';
 import { PublicEvent, PublicEventPageState, PublicEventViewer } from '@lfx-one/shared/interfaces';
 import { OverlayStateService } from '@services/overlay-state.service';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { UserService } from '@services/user.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { captureRegisterLinkCode } from '@shared/utils/register-link-code.util';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NotFoundComponent } from '../../../not-found/not-found.component';
 import { PublicEventViewerService } from '../services/public-event-viewer.service';
@@ -46,6 +49,7 @@ describe('PublicEventPageComponent', () => {
   let getPublicEvent: ReturnType<typeof vi.fn>;
   let load: ReturnType<typeof vi.fn>;
   let openDrawer: ReturnType<typeof vi.fn>;
+  let copyLink: ReturnType<typeof vi.fn>;
   let replaceState: ReturnType<typeof vi.spyOn>;
   let paramMap: BehaviorSubject<ParamMap>;
   let queryParamMap: BehaviorSubject<ParamMap>;
@@ -59,9 +63,11 @@ describe('PublicEventPageComponent', () => {
       viewer?: PublicEventViewer;
       transferred?: PublicEventPageState;
       server?: object;
+      serverDocument?: Document;
     } = {}
   ) {
     getPublicEvent = vi.fn(() => options.response ?? of(full));
+    copyLink = vi.fn(() => true);
     load = vi.fn(() => of(options.viewer ?? { ticket: null, offer: null }));
     openDrawer = vi.fn();
     paramMap = new BehaviorSubject(convertToParamMap({ slug: 'test-summit' }));
@@ -75,6 +81,7 @@ describe('PublicEventPageComponent', () => {
           useValue: { paramMap, queryParamMap },
         },
         { provide: PublicEventService, useValue: { getPublicEvent } },
+        { provide: ClipboardShareService, useValue: { copyLink } },
         ...(options.server
           ? [
               { provide: PLATFORM_ID, useValue: 'server' },
@@ -93,7 +100,11 @@ describe('PublicEventPageComponent', () => {
         },
       ],
     })
-      .overrideComponent(PublicEventPageComponent, { remove: { imports: [NotFoundComponent] }, add: { imports: [NotFoundStubComponent] } })
+      .overrideComponent(PublicEventPageComponent, {
+        remove: { imports: [NotFoundComponent] },
+        // The component's own DOM calls go to this document; Angular keeps rendering into the test's.
+        add: { imports: [NotFoundStubComponent], providers: options.serverDocument ? [{ provide: DOCUMENT, useValue: options.serverDocument }] : [] },
+      })
       .compileComponents();
     if (options.transferred) {
       TestBed.inject(TransferState).set(makeStateKey<PublicEventPageState>('publicEventState'), options.transferred);
@@ -328,6 +339,145 @@ describe('PublicEventPageComponent', () => {
       expect(find('public-event-register')).toBeNull();
       expect(find('public-event-register-bar')).toBeNull();
       expect(registerHrefs()).toEqual([]);
+    });
+  });
+
+  describe('link previews', () => {
+    const canonicalUrl = `${environment.urls.home}/events/test-summit`;
+    const meta = (selector: string) => document.head.querySelector(`meta[${selector}]`)?.getAttribute('content') ?? null;
+    const canonical = () => document.head.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null;
+    const jsonLd = () => document.head.querySelector('script[type="application/ld+json"]')?.textContent ?? null;
+
+    it('sets the title, description, canonical URL, Open Graph, Twitter tags and Event data', async () => {
+      await setup({ code: 'SAVE1' });
+      const summary = 'Tuesday, February 2, 2027 · Oslo, Norway';
+
+      expect(meta('name="description"')).toBe(summary);
+      expect(canonical()).toBe(canonicalUrl);
+      expect(meta('property="og:title"')).toBe('Test Summit');
+      expect(meta('property="og:description"')).toBe(summary);
+      expect(meta('property="og:url"')).toBe(canonicalUrl);
+      expect(meta('property="og:type"')).toBe('website');
+      expect(meta('property="og:image"')).toBe('https://example.com/cover.png');
+      expect(meta('name="twitter:card"')).toBe('summary_large_image');
+      expect(meta('name="twitter:title"')).toBe('Test Summit');
+      expect(meta('name="twitter:description"')).toBe(summary);
+      expect(meta('name="twitter:image"')).toBe('https://example.com/cover.png');
+      expect(JSON.parse(jsonLd()!).url).toBe(canonicalUrl);
+      expect(document.head.innerHTML).not.toContain('SAVE1');
+    });
+
+    it('names no image for an event without a cover', async () => {
+      await setup({ response: of({ slug: 'test-summit', name: 'Test Summit' }) });
+
+      expect(meta('property="og:image"')).toBeNull();
+      expect(meta('name="twitter:image"')).toBeNull();
+      expect(meta('name="twitter:card"')).toBe('summary');
+    });
+
+    it('emits none of it for an event that is not served', async () => {
+      await setup({ response: throwError(() => new HttpErrorResponse({ status: 404 })) });
+
+      for (const selector of ['property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:title"', 'name="description"']) {
+        expect(meta(selector), selector).toBeNull();
+      }
+      expect(canonical()).toBeNull();
+      expect(jsonLd()).toBeNull();
+    });
+
+    it("takes the event's tags away when the visitor leaves the page", async () => {
+      await setup();
+      fixture.destroy();
+
+      expect(meta('property="og:title"')).toBeNull();
+      expect(canonical()).toBeNull();
+      expect(jsonLd()).toBeNull();
+    });
+  });
+
+  // Crawlers read the server's HTML, and the server's DOM lacks members the browser's has, so the page's own DOM calls run against it.
+  describe('link previews in the server DOM', () => {
+    const serverDocument = () => new DominoAdapter().createHtmlDocument();
+    const written = 'link[rel="canonical"], script[type="application/ld+json"]';
+    // A server render leaves its meta tags behind, and these land in the test's own document.
+    afterEach(() => document.head.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]').forEach((tag) => tag.remove()));
+
+    it('writes the canonical link and event data, and keeps them when the render is torn down', async () => {
+      const server = serverDocument();
+      await setup({ server: {}, serverDocument: server });
+      fixture.destroy();
+
+      expect(server.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`${environment.urls.home}/events/test-summit`);
+      expect(JSON.parse(server.head.querySelector('script[type="application/ld+json"]')!.textContent!).name).toBe('Test Summit');
+      expect(document.head.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe('Test Summit');
+    });
+
+    it('writes none for an event that is not served', async () => {
+      const server = serverDocument();
+      await setup({ server: {}, serverDocument: server, response: throwError(() => new HttpErrorResponse({ status: 404 })) });
+
+      expect(server.head.querySelector(written)).toBeFalsy();
+      expect(document.head.querySelector('meta[property="og:title"]')).toBeNull();
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
+    });
+  });
+
+  describe('share', () => {
+    const canonicalUrl = `${environment.urls.home}/events/test-summit`;
+    const share = () => find('public-event-share')!.querySelector('button')!.click();
+
+    function phone(coarse: boolean, nativeShare?: ReturnType<typeof vi.fn>): void {
+      vi.stubGlobal('matchMedia', () => ({ matches: coarse }));
+      Object.defineProperty(window.navigator, 'share', { configurable: true, value: nativeShare });
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window.navigator, 'share');
+    });
+
+    it('copies the public URL, without the code, where there is no phone share sheet', async () => {
+      const nativeShare = vi.fn();
+      phone(false, nativeShare);
+      await setup({ code: 'SAVE1' });
+      share();
+
+      expect(copyLink).toHaveBeenCalledWith(canonicalUrl);
+      expect(nativeShare).not.toHaveBeenCalled();
+    });
+
+    it('opens the share sheet on a phone', async () => {
+      const nativeShare = vi.fn(() => Promise.resolve());
+      phone(true, nativeShare);
+      await setup({ code: 'SAVE1' });
+      share();
+
+      expect(nativeShare).toHaveBeenCalledWith({ title: 'Test Summit', url: canonicalUrl });
+      expect(copyLink).not.toHaveBeenCalled();
+    });
+
+    it('does nothing more when the visitor closes the share sheet', async () => {
+      phone(
+        true,
+        vi.fn(() => Promise.reject(new DOMException('closed', 'AbortError')))
+      );
+      await setup();
+      share();
+      await fixture.whenStable();
+
+      expect(copyLink).not.toHaveBeenCalled();
+    });
+
+    it('copies the link when the share sheet fails', async () => {
+      phone(
+        true,
+        vi.fn(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+      );
+      await setup();
+      share();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(copyLink).toHaveBeenCalledWith(canonicalUrl);
     });
   });
 });

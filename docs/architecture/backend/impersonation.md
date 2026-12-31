@@ -252,49 +252,41 @@ These restrictions apply only while actively impersonating another user, not to 
 
 Creating, updating, deleting, sending, scheduling and test-sending a newsletter, cancelling a schedule, and deleting an opt-out all use `blockDuringImpersonation`, and return **403 `IMPERSONATION_READ_ONLY`** (#4358).
 
-### Formation writes (#7827, #7864)
+### Allowed while impersonating (LF staff)
 
-Both writes behind **Edit formation details** use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+Impersonation is limited to LF staff (in production, members of the Auth0 group named under eligibility in this document), and these formation admin writes are allowed so they can do that work while viewing as someone else. Each route uses `auditImpersonatedWrite` in place of `blockDuringImpersonation`.
 
-- `PUT /api/formations/:projectUid/sources` (Formation Lead, formation committee and formation mailing list). The `GET` on the same path stays open.
-- `PUT /api/projects/:uid/formation-record` (stage and legal entity).
+| Area                     | Routes                                                                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Formation lead and lists | `PUT /api/formations/:projectUid/sources`                                                                                                                                         |
+| Formation record         | `PUT /api/projects/:uid/formation-record`                                                                                                                                         |
+| Permissions and staff    | `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username`, `PUT /api/projects/:uid/staff`                                                |
+| Project documents        | `POST /api/projects/:uid/documents`, `POST .../documents/upload`, `PATCH` and `DELETE .../documents/:documentId`                                                                  |
+| Checklist items          | `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status`, `PATCH /api/formations/:projectUid/items/:itemKey`                                               |
+| Mailing lists            | `POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`, `PUT` and `DELETE .../artifacts/:artifactId`, `POST .../sync-apply`, `POST .../sync-apply/start` |
+| Weekly brief             | `POST /api/committees/:committeeId/weekly-briefs/generate`, `POST .../share`                                                                                                      |
 
-The drawer says editing is not available and disables **Save** while `userService.impersonating()` is true, so neither write is sent.
+**Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief's generate and email additionally run upstream as the staff member; see [Weekly brief](#weekly-brief).
 
-### Project writes (#7869)
+Mailing list member writes always need list writer access while impersonating: the self-service path (join, leave or change your own subscription) is closed, because the row would be the viewed person's own.
 
-These also use `blockDuringImpersonation` and return **403 `IMPERSONATION_READ_ONLY`**:
+Some writes on these routers have no impersonation guard and write no `impersonation_write` line: creating, editing or deleting a mailing list or service (`POST /api/mailing-lists`, `PUT` and `DELETE /api/mailing-lists/:id`, and the `/services` routes), and saving a brief edit (`PUT .../weekly-briefs/current`).
 
-- `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username` (adding, changing and removing a person, including the formation invite).
-- `PUT /api/projects/:uid/staff`.
-- `POST /api/projects/:uid/documents`, `POST /api/projects/:uid/documents/upload`, `PATCH` and `DELETE /api/projects/:uid/documents/:documentId`.
-- `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status` and `PATCH /api/formations/:projectUid/items/:itemKey` (checklist items; no screen calls them). On a formation that is not live, the lifecycle gate runs first and answers **409 `CHECKLIST_READ_ONLY`**.
+**Still refused, and why.** `blockDuringImpersonation` covers three cases:
 
-The user form, permissions table, formation invite dialog, staff dialog, document dialogs and Documents page say editing is not available and disable the action while `userService.impersonating()` is true. Mailing-list document rename and delete were already refused at their routes, so the rename dialog and the Documents page disable them too. Committee documents are not project writes and are unchanged.
+1. Profile and account settings writes use the impersonator's own Auth0 management token, so they would change the staff member's account.
+2. Writes that resolve identity through `getEffectiveUsername`/`getEffectiveSub` (brief rating, CLA signing, votes, payments and rewards) land in the target's account with no trace of the staff member.
+3. External posts that carry no caller identity (Share to Slack) cannot be traced.
 
-### Every project and formation write
-
-| Writes                                                                        | Refused by |
-| ----------------------------------------------------------------------------- | ---------- |
-| Permissions, staff, documents, checklist items (above)                        | Route      |
-| Formation settings and formation record                                       | Route      |
-| `/api/project-applications`: create, revise, withdraw, accept, deny, delete   | Route      |
-| `/api/projects/:projectUid/newsletters` and `newsletter-publications` writes  | Route      |
-| `/api/projects/:projectUid/easycla`, every request other than `GET` or `HEAD` | Router     |
-
-Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open. No project or formation write is allowed during impersonation on purpose.
+Also refused: `/api/project-applications` writes, newsletter and `newsletter-publications` writes, and every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla`. Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open.
 
 ### Weekly brief
 
 `POST /api/committees/:committeeId/weekly-briefs/generate` and `share` are **allowed** while impersonating (owner decision, 31 December 2026: impersonation is LF staff only), so the group page and the Dashboard's Formation status card keep **Generate**, **Regenerate** and **Email** enabled. Both run as the real staff member (LFXV2-3093): the writer check and the upstream writes use `resolveRealAccessToken`, the email's reply-to is `getRealEmail`, and a staff member without the access is refused even if the impersonated user has it. Which buttons are shown or enabled still follows the impersonated user's access, so the action needs both. Brief reads stay on the impersonated user.
 
-The controller writes an INFO line for each impersonated generate and email (`Weekly brief generation requested during impersonation`, `Weekly brief email accepted during impersonation`) with `committee_id` and no identities (a `sub` embeds a username); `impersonation_granted` records who impersonated whom. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
+Both routes use `auditImpersonatedWrite` (see [Allowed while impersonating](#allowed-while-impersonating-lf-staff)). The controller also writes an INFO line for each impersonated generate and email (`Weekly brief generation requested during impersonation`, `Weekly brief email accepted during impersonation`) with `committee_id` and no identities (a `sub` embeds a username); the `impersonation_write` line on the same request records who acted. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
 
 `share-slack` and the rating routes use `blockDuringImpersonation`. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
-
-### Mailing list page (#7900)
-
-The routes for member writes (`POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`), document rename and delete (`PUT` and `DELETE .../artifacts/:artifactId`) and sync apply (`POST .../sync-apply` and `.../sync-apply/start`) use `blockDuringImpersonation`. While `userService.impersonating()` is true, the list's page says editing is not available and disables **Add**, edit, remove, delivery mode and role for subscribers, and **Rename** and **Delete** for documents. **Sync Now** still opens the preview, and its dialog disables **Apply Changes**. Editing the list itself (`PUT /api/mailing-lists/:id`, including the automatic sync toggle) is not guarded and stays enabled.
 
 ### Project Lens EasyCLA writes
 
@@ -372,9 +364,24 @@ When the impersonation token expires, the auth middleware clears the session and
 
 ## Audit Trail
 
+An allowed write (see [Allowed while impersonating](#allowed-while-impersonating-lf-staff)) is logged at INFO:
+
+```text
+impersonation_write: Write allowed during impersonation
+  route: /api/projects/:uid/staff
+  project_uid: <project uid>
+  method: PUT
+  action: staff
+  outcome: allowed
+  impersonator_sub: auth0|jsmith
+  target_sub: auth0|jdoe
+```
+
+`route` is the matched route pattern, never the request path, and `project_uid` is present on project routes only. The line is written before the handler runs, so it records the attempt, not the result.
+
 A write refused by `blockDuringImpersonation` is logged at WARN as `impersonation_readonly` with `route` (the matched route pattern, such as `/api/projects/:uid/permissions/:username`, or only the router's mount path for a `router.use` guard), `project_uid` on project routes, `method`, `action`, `outcome` and both `sub` values. These fields never hold the request path.
 
-Three guarded route families name a person in the path, by username or email: project permissions, company CLA managers and `PUT /api/profile/emails/:emailId/primary`. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[redacted]` in the auth middleware's log lines and in the request logger's `req.url`, on every request log line. Other routes that carry a username or email in the path are not covered.
+Some routes name a person in the path, by username or email: project permissions, company CLA managers, company access users, company people by username, user search by username, `PUT /api/profile/emails/:emailId/primary`, the public profile API, the public profile page (`/u/:username`) and the old `/profile/:username` link. `redactPersonPath` (`utils/redact-person-path.util.ts`) replaces that segment with `[person]` in every logged `url` and `originalUrl` (the request logger's `req.url` on every request log line, the SSR render error and the auth logout line) and in the auth middleware's `path`. A new route that names a person needs a pattern there (see [Logging and Monitoring](logging-monitoring.md)). Other log fields, such as the `path` on error lines, are not passed through it, and neither is a person path percent-encoded inside a query value (such as `returnTo`).
 
 Every request made under impersonation is logged at DEBUG level with opaque identifiers:
 
