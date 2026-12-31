@@ -1670,7 +1670,7 @@ export const META_MAX_GEO_LOCATIONS = 25;
 export const META_LOCATION_TYPES = ['region', 'city'] as const;
 /**
  * The Meta creative formats `metaConfig.format` takes (#6331; campaign-service#550 gap 10, `meta.NormalizeFormat`): `single`
- * (one ad per variant, the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
+ * (one ad per variant, or one mixed from them all with `dynamicCreative`; the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
  */
 export const META_AD_FORMATS = ['single', 'carousel'] as const;
 /** A Meta carousel's card count, one card per variant (Meta `child_attachments`; campaign-service `MinCarouselCards`/`MaxCarouselCards`). */

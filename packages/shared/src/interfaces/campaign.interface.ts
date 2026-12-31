@@ -4515,7 +4515,7 @@ export interface RedditCampaignCreateResult {
 // Meta Ads — Campaign Creation
 // ---------------------------------------------------------------------------
 
-/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant, or one carousel ad whose cards are the variants. */
+/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. */
 export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
@@ -4725,7 +4725,7 @@ export interface MetaCampaignCreateRequest {
   geoTargets: string[];
   variants: MetaAdVariant[];
   /**
-   * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant;
+   * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant, or one mixed from them all with `dynamicCreative`;
    * `carousel` is ONE ad whose 2 to 10 cards are `variants`, in order, each with an image (`imageUrl` or
    * `imageAssetId`) and no video, with variant 1's `primaryText` as the one message, never with `leadFormId`. Sent as
    * anything but single ONLY when `CampaignListResult.metaCarouselEnabled` is a yes; the create route refuses it with a
