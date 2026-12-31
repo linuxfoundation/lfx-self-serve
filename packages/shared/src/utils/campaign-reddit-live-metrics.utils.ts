@@ -18,11 +18,11 @@ const REDDIT_COUNT_FIELDS = [
 ] as const satisfies readonly (readonly [keyof typeof REDDIT_LIVE_COUNTER_LABELS, keyof CampaignServiceCampaignMetrics])[];
 
 /** A value campaign-service may send as a measurement: a finite number that is not negative. */
-function measured(value: unknown): value is number {
+export function isMeasuredLiveCounter(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function twoDecimals(value: number): string {
+export function liveCounterTwoDecimals(value: number): string {
   return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -45,28 +45,32 @@ export function redditLiveCounterExtras(metrics: CampaignServiceCampaignMetrics,
     return [];
   }
   const extras: CampaignLiveCounterExtra[] = [];
-  const cpa = redditCpa(metrics);
+  const cpa = liveCostPerConversion(metrics);
   if (cpa !== null) {
     extras.push({ key: 'cpa', label: REDDIT_LIVE_COUNTER_LABELS.cpa, value: cpa });
   }
   for (const [key, field] of REDDIT_COUNT_FIELDS) {
     const value = metrics[field];
-    if (measured(value)) {
+    if (isMeasuredLiveCounter(value)) {
       extras.push({ key, label: REDDIT_LIVE_COUNTER_LABELS[key], value: Math.round(value).toLocaleString('en-US') });
     }
     // Frequency sits right after reach, the figure it qualifies.
-    if (key === 'reach' && measured(metrics.frequency)) {
-      extras.push({ key: 'frequency', label: REDDIT_LIVE_COUNTER_LABELS.frequency, value: twoDecimals(metrics.frequency) });
+    if (key === 'reach' && isMeasuredLiveCounter(metrics.frequency)) {
+      extras.push({ key: 'frequency', label: REDDIT_LIVE_COUNTER_LABELS.frequency, value: liveCounterTwoDecimals(metrics.frequency) });
     }
   }
   return extras;
 }
 
-/** Cost per reported conversion, to two decimals, or `null` when there is no measured total above 0 to divide by. */
-function redditCpa(metrics: CampaignServiceCampaignMetrics): string | null {
-  const { conversions, cost_micros: costMicros } = metrics;
-  if (metrics.conversions_status !== 'reported' || !measured(conversions) || conversions === 0 || !measured(costMicros)) {
+/** Cost per result, to two decimals, or `null` when there is no measured count above 0, or no measured cost, to divide. */
+export function liveCostPerResult(costMicros: number, results: number | undefined): string | null {
+  if (!isMeasuredLiveCounter(results) || results === 0 || !isMeasuredLiveCounter(costMicros)) {
     return null;
   }
-  return twoDecimals(costMicros / 1_000_000 / conversions);
+  return liveCounterTwoDecimals(costMicros / 1_000_000 / results);
+}
+
+/** Cost per conversion, or `null` unless campaign-service reported a complete conversion total above 0. */
+export function liveCostPerConversion(metrics: CampaignServiceCampaignMetrics): string | null {
+  return metrics.conversions_status === 'reported' ? liveCostPerResult(metrics.cost_micros, metrics.conversions) : null;
 }

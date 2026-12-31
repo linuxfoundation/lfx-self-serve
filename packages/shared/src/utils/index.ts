@@ -228,6 +228,7 @@ export * from './campaign-reddit-draft.utils';
 export * from './campaign-reddit-form.utils';
 export * from './campaign-reddit-image.utils';
 export * from './campaign-reddit-live-metrics.utils';
+export * from './campaign-meta-live-metrics.utils';
 export * from './campaign-linkedin-config.utils';
 export * from './campaign-linkedin-geo.utils';
 export * from './campaign-linkedin-form.utils';
