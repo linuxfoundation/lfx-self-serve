@@ -55,7 +55,7 @@ interface PendingRow {
  *
  * Sections follow `PLATFORM_AUDIENCE_SECTION_TITLES` order; a breakdown the platform returned no
  * bucket for is omitted rather than shown empty. Rows keep upstream's own order (impressions
- * descending within a dimension).
+ * descending within a dimension), except Meta's hours, which are put in clock order.
  */
 export function toPlatformAudienceView<P extends PlatformAudiencePanelPlatform>(
   platform: P,

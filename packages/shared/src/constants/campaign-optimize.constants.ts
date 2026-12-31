@@ -68,7 +68,7 @@ export const REDDIT_AUDIENCE_DIMENSIONS: readonly RedditAudienceDimension[] = [
  */
 export const REDDIT_AUDIENCE_AD_DIMENSIONS: ReadonlySet<RedditAudienceDimension> = new Set<RedditAudienceDimension>(['ad_group', 'ad']);
 
-/** How many breakdowns one Reddit audience read may name (campaign-service's `MaxLength(3)`). */
+/** How many breakdowns one Reddit or Meta (#7962) audience read may name (campaign-service's `MaxLength(3)` on both). */
 export const REDDIT_AUDIENCE_MAX_DIMENSIONS = 3;
 
 /**
