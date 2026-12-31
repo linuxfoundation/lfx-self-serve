@@ -61,7 +61,8 @@
         <!--
           (unavailable) and (unmatched) are deliberately not bound here. The Plan tab uses them to
           switch to its URL field; this tab's URL field is always shown under the picker, and the
-          picker shows its own "could not be loaded" line, so there is nothing to switch.
+          picker renders nothing when the listing is empty or could not be read, so the field is
+          already the way in and there is nothing to switch to.
         -->
         <lfx-campaign-event-picker
           [projectSlug]="projectSlug()"

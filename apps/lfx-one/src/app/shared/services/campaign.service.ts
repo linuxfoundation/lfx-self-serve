@@ -31,6 +31,7 @@ import {
   MONITOR_ACCOUNT_SOURCE_PARAM,
   MONITOR_ACCOUNT_WIDE_PARAM,
   CAMPAIGN_NEWSLETTER_CACHE_TTL_MS,
+  CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import {
   AudienceAttachExistingRequest,
@@ -245,8 +246,8 @@ export class CampaignService {
   private readonly http = inject(HttpClient);
   /** Brand-newsletter reads, keyed project|brand|limit. See getAudienceBrandNewsletters. */
   private readonly brandNewsletterCache = new Map<string, { read: Observable<AudienceLastSentEmail[]>; at: number }>();
-  /** The upcoming-events listing, shared by every caller. See getUpcomingEvents. */
-  private upcomingEventsRead: Observable<CampaignUpcomingEventsResult> | null = null;
+  /** The upcoming-events listing, shared by every caller for CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS. See getUpcomingEvents. */
+  private upcomingEventsRead: { read: Observable<CampaignUpcomingEventsResult>; at: number } | null = null;
   /** Newsletter-brand listings, keyed by project. See getAudienceNewsletterBrands. */
   private readonly newsletterBrandsCache = new Map<string, { read: Observable<AudienceNewsletterBrand[]>; at: number }>();
   /** Each owner's latest creative-asset upload, kept until its answer is taken up or it is cancelled: see `uploadCreativeAsset`. */
@@ -1659,12 +1660,13 @@ export class CampaignService {
 
   /**
    * The Linux Foundation's upcoming events, soonest first, for the event picker. The listing is
-   * the same for every project, so one read is shared for the page's life; a failed read is not
-   * kept, so the next caller tries again.
+   * the same for every project, so one read is shared by every caller for
+   * CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS (campaign-service holds it for an hour too); a failed
+   * read is not kept, so the next caller tries again.
    */
   public getUpcomingEvents(projectSlug: string): Observable<CampaignUpcomingEventsResult> {
-    if (this.upcomingEventsRead) {
-      return this.upcomingEventsRead;
+    if (this.upcomingEventsRead && Date.now() - this.upcomingEventsRead.at < CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS) {
+      return this.upcomingEventsRead.read;
     }
     const params = new HttpParams().set('project', projectSlug);
     const read = this.http.get<CampaignUpcomingEventsResult>('/api/campaigns/audience-builder/events', { params }).pipe(
@@ -1682,7 +1684,7 @@ export class CampaignService {
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    this.upcomingEventsRead = read;
+    this.upcomingEventsRead = { read, at: Date.now() };
     return read;
   }
 

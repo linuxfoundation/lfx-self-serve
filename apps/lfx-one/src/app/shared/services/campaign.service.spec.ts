@@ -6,7 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CAMPAIGN_NEWSLETTER_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { CAMPAIGN_NEWSLETTER_CACHE_TTL_MS, CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 
 import { CampaignService } from './campaign.service';
 import { SseService } from './sse.service';
@@ -111,6 +111,23 @@ describe('CampaignService', () => {
       service.getUpcomingEvents('tlf').subscribe((result) => seen.push(result.events.length));
       http.expectNone((r) => r.url === url);
       expect(seen).toEqual([1, 1, 1]);
+    });
+
+    it('reads the listing again once the shared read is an hour old', () => {
+      const start = 1_700_000_000_000;
+      const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+      service.getUpcomingEvents('tlf').subscribe();
+      http.expectOne((r) => r.url === url).flush({ events: [EVENT], stale: false });
+
+      now.mockReturnValue(start + CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS - 1);
+      service.getUpcomingEvents('tlf').subscribe();
+      http.expectNone((r) => r.url === url);
+
+      // An event the site added during a long sitting must reach the picker without a reload.
+      now.mockReturnValue(start + CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS);
+      service.getUpcomingEvents('tlf').subscribe();
+      http.expectOne((r) => r.url === url, 'an hour-old listing was served from the cache').flush({ events: [EVENT], stale: false });
+      now.mockRestore();
     });
 
     it('does not keep an empty or stale listing, so Try again reaches the server', () => {

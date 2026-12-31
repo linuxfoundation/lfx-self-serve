@@ -6776,6 +6776,13 @@ export const CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS: Readonly<Record<Campaig
  */
 export const CAMPAIGN_NEWSLETTER_CACHE_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * How long one read of the upcoming-events listing serves the event pickers. campaign-service holds the listing for an
+ * hour itself, so a shorter window only repeats its answer; held for the page's life, as it was, an event the site added
+ * or moved during a long sitting never reached the picker.
+ */
+export const CAMPAIGN_UPCOMING_EVENTS_CACHE_TTL_MS = 60 * 60 * 1000;
+
 /** The suggestion kinds a newsletter suggestion may carry, derived from the labels so the two cannot drift; anything else is dropped. */
 export const CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS: ReadonlySet<CampaignNewsletterSuggestionKind> = new Set(
   Object.keys(CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS) as CampaignNewsletterSuggestionKind[]
