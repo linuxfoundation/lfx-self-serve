@@ -212,7 +212,10 @@
                       [eligibility]="eligibility()"
                       [pending]="pending()"
                       [locked]="locked()"
-                      (toggleAd)="toggleAd(row, $event)" />
+                      [adAdd]="adAdd()"
+                      [outcome]="outcome()"
+                      (toggleAd)="toggleAd(row, $event)"
+                      (addAd)="requestAdd(row, $event)" />
                   </td>
                 </tr>
               }

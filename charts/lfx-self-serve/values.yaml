@@ -1377,8 +1377,9 @@ environment:
   #
   # REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on: otherwise every add is
   # answered with campaign-service's 400 naming that flag. Replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off
-  # (the default), the route answers 404. A write lever only, so turning it off strands nothing. Order: set
-  # campaign-service's flags and pass a paused probe, THEN this. Same accepted values as the flags above.
+  # (the default), the route answers 404 and the Optimize tab hides **Add ad**. A write lever only, so turning it off
+  # strands nothing. Order: set campaign-service's flags and pass a paused probe, THEN this. Same accepted values as the
+  # flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD:
     value:
 

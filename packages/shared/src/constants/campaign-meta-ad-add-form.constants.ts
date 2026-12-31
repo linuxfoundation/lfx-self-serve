@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MetaAdAddDraft } from '../interfaces/campaign-meta-ad-add-form.interface';
+import type { MetaAdAddAccess, MetaAdAddDraft } from '../interfaces/campaign-meta-ad-add-form.interface';
 
 /** An empty **Add ad** form (#7960): text only, and the ad left paused. */
 export const EMPTY_META_AD_ADD_DRAFT: Readonly<MetaAdAddDraft> = {
@@ -26,3 +26,9 @@ export const META_AD_ADD_CONFLICT_MESSAGE = 'This campaign changed since it was 
 
 /** What the panel says for a refusal that carried no readable message. */
 export const META_AD_ADD_FAILURE_FALLBACK = 'The ad could not be added.';
+
+/** No **Add ad** offered: the default, so a caller that forgets the access offers nothing (#7961). */
+export const NO_META_AD_ADD_ACCESS: Readonly<MetaAdAddAccess> = { enabled: false, video: false };
+
+/** What the panel says while an add is out. */
+export const META_AD_ADD_PENDING_NOTE = 'Adding the ad. This can take up to two minutes while its image or video is sent to Meta.';

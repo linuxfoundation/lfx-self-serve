@@ -830,7 +830,8 @@ export interface CampaignValidatorHold {
 /** The ad-set change in flight on a campaign, so the panel can mark the button that is running. */
 export interface MetaAdSetPendingChange {
   adSetId: string;
-  kind: MetaAdSetActionKind;
+  /** `add`: a new ad is being added to the ad set (#7961). */
+  kind: MetaAdSetActionKind | 'add';
   /** The ad whose change is in flight, when it is a per-ad change. */
   adId?: string;
 }
@@ -867,6 +868,8 @@ export interface MetaAdSetToggleOutcome {
   requestedStatus: MetaAdSetStatus;
   /** The ad the change was to, when it was a per-ad change. */
   adId?: string;
+  /** Set when a new ad was asked for (#7961), not a status change: `unconfirmed` then means it exists or may exist. */
+  added?: true;
 }
 
 /** One ad set as the panel renders it. */

@@ -10,9 +10,13 @@ import {
   META_AD_SET_DELIBERATE_PAUSE_ADVICE,
   META_AD_SET_DELIBERATE_RESUME_ADVICE,
   META_AD_SET_RECORD_PAUSE_LABEL,
+  NO_META_AD_ADD_ACCESS,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceMetaAdSets,
+  MetaAdAddAccess,
+  MetaAdAddContent,
+  MetaAdAddPanelRequest,
   MetaAdSetActionKind,
   MetaAdSetCampaignEligibility,
   MetaAdSetDisplayRow,
@@ -49,7 +53,8 @@ import { MetaAdSetAdsComponent } from '../meta-ad-set-ads/meta-ad-set-ads.compon
  *
  * Each ad set also expands into an Ads section (`lfx-meta-ad-set-ads`), mounted only while expanded
  * so its ads are read lazily, and re-read on the same `reloadToken`. Its per-ad Pause/Resume comes
- * up through `toggleAd` and goes to the parent as a `toggleAdSet` request carrying the ad.
+ * up through `toggleAd` and goes to the parent as a `toggleAdSet` request carrying the ad. A new ad
+ * (#7961) comes up the same way and goes to the parent as `addAd`.
  */
 @Component({
   selector: 'lfx-meta-ad-sets-panel',
@@ -78,7 +83,11 @@ export class MetaAdSetsPanelComponent {
    */
   public readonly eligibility = input<MetaAdSetCampaignEligibility>(metaAdSetCampaignEligibility(undefined));
 
+  /** Whether the created ad set offers **Add ad**, and whether it may carry a video. */
+  public readonly adAdd = input<MetaAdAddAccess>(NO_META_AD_ADD_ACCESS);
+
   public readonly toggleAdSet = output<MetaAdSetToggleRequest>();
+  public readonly addAd = output<MetaAdAddPanelRequest>();
   public readonly closePanel = output<void>();
 
   protected readonly state = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
@@ -157,6 +166,13 @@ export class MetaAdSetsPanelComponent {
       return;
     }
     this.toggleAdSet.emit({ adSetId: row.adSet.id, adSetName: row.name, status: change.status, kind: change.kind, ad: change.ad });
+  }
+
+  /** A new ad from the ad set's Ads section, asked of the parent like an ad-set change. */
+  protected requestAdd(row: MetaAdSetPanelRow, ad: MetaAdAddContent): void {
+    if (!this.locked()) {
+      this.addAd.emit({ adSetId: row.adSet.id, adSetName: row.name, ad });
+    }
   }
 
   /** Expands or collapses one ad set's Ads section; expanding mounts it, which reads its ads. */
@@ -248,8 +264,8 @@ export class MetaAdSetsPanelComponent {
   private initRecordCheck(): Signal<MetaAdSetRecordCheck | null> {
     return computed(() => {
       const outcome = this.outcome();
-      // An ad's record is checked on its own row ("Deliberately paused" in the re-read Ads section).
-      if (outcome === null || outcome.state !== 'unconfirmed' || outcome.adId !== undefined) {
+      // An ad's record is checked on its own row ("Deliberately paused" in the re-read Ads section), and a new ad has none.
+      if (outcome === null || outcome.state !== 'unconfirmed' || outcome.adId !== undefined || outcome.added) {
         return null;
       }
       const direction = outcome.requestedStatus;

@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { META_AD_ADD_INCOMPLETE_MESSAGE, META_AD_ADD_UNCONFIRMED_OUTCOME } from '../constants/campaign-meta-ad-add.constants';
 import { META_CHAR_LIMITS } from '../constants/campaign.constants';
-import type { MetaAdAddDraft, MetaAdAddFieldErrors, MetaAdAddOption } from '../interfaces/campaign-meta-ad-add-form.interface';
-import type { MetaAdAddContent } from '../interfaces/campaign-meta-ad-add.interface';
+import type { MetaAdAddAnswer, MetaAdAddDraft, MetaAdAddFieldErrors, MetaAdAddOption } from '../interfaces/campaign-meta-ad-add-form.interface';
+import type { CampaignServiceMetaAdAdd, MetaAdAddContent } from '../interfaces/campaign-meta-ad-add.interface';
 import type { MetaAdDisplayRow } from '../interfaces/campaign-optimize.interface';
 import type { CreativeAssetLibrary } from '../interfaces/campaign.interface';
 import { redditAdCreativeAssetOptions } from './campaign-reddit-ad-creative.utils';
@@ -77,4 +78,18 @@ export function metaAdAddConfirmation(ad: MetaAdAddContent, adSetName: string, a
   if (ad.replacesAdId === undefined) return added;
   const replaced = ads.find(({ id }) => id === ad.replacesAdId)?.name ?? ad.replacesAdId;
   return `${added} Then ${replaced} is paused.`;
+}
+
+/**
+ * What a 2xx answer to an add proves (#7961). It counts as added only when it names an ad in the ad set asked for, on when
+ * that was asked, with the replaced ad named. An answer that names the ad but not the rest is `incomplete`; any other is
+ * `unconfirmed`. Neither may be repeated.
+ */
+export function metaAdAddAnswer(ad: MetaAdAddContent, adSetName: string, result: Partial<CampaignServiceMetaAdAdd> | null | undefined): MetaAdAddAnswer {
+  if (!result?.ad_id || result.ad_set_id !== ad.adSetId) return { state: 'unconfirmed', message: META_AD_ADD_UNCONFIRMED_OUTCOME.message };
+  const turnedOn = !ad.activate || result.status === 'ACTIVE';
+  const replaced = ad.replacesAdId === undefined || result.replaced_ad_id === ad.replacesAdId;
+  if (!turnedOn || !replaced) return { state: 'incomplete', message: META_AD_ADD_INCOMPLETE_MESSAGE };
+  const added = result.status === 'ACTIVE' ? `Added an ad to ${adSetName} and turned it on.` : `Added a paused ad to ${adSetName}.`;
+  return { state: 'added', message: ad.replacesAdId === undefined ? added : `${added} The ad it replaces is paused.` };
 }

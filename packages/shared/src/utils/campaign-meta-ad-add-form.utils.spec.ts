@@ -7,6 +7,7 @@ import { EMPTY_META_AD_ADD_DRAFT } from '../constants/campaign-meta-ad-add-form.
 import type { MetaAdAddDraft } from '../interfaces/campaign-meta-ad-add-form.interface';
 import type { StoredCreativeAsset } from '../interfaces/campaign.interface';
 import {
+  metaAdAddAnswer,
   metaAdAddConfirmation,
   metaAdAddContentFromDraft,
   metaAdAddDraftErrors,
@@ -94,5 +95,26 @@ describe('the form lists and confirm step (#7960)', () => {
     [{ activate: true, replacesAdId: '1' }, 'Then Ad one is paused.'],
   ])('says what %o does', (change, text) => {
     expect(metaAdAddConfirmation({ primaryText: 'a', headline: 'b', ...change }, 'Set A', ADS)).toContain(text);
+  });
+});
+
+describe('metaAdAddAnswer (#7961)', () => {
+  const paused = { primaryText: 'a', headline: 'b', activate: false, adSetId: '12' };
+  const on = { ...paused, activate: true };
+  const swap = { ...on, replacesAdId: '1' };
+
+  it.each([
+    ['a paused ad', paused, { ad_id: '9', ad_set_id: '12', status: 'PAUSED' }, 'added', 'Added a paused ad to Set A.'],
+    ['an ad turned on', on, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE' }, 'added', 'turned it on'],
+    ['a replaced ad', swap, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE', replaced_ad_id: '1' }, 'added', 'The ad it replaces is paused.'],
+    ['an ad left off', on, { ad_id: '9', ad_set_id: '12', status: 'PAUSED' }, 'incomplete', 'Do not add it again'],
+    ['no word on the replaced ad', swap, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE' }, 'incomplete', 'Do not add it again'],
+    ['another ad set', on, { ad_id: '9', ad_set_id: '13', status: 'ACTIVE' }, 'unconfirmed', 'could not be confirmed'],
+    ['no ad', on, { ad_set_id: '12', status: 'ACTIVE' }, 'unconfirmed', 'could not be confirmed'],
+    ['an empty body', on, null, 'unconfirmed', 'could not be confirmed'],
+  ] as const)('reads %s', (_name, ad, result, state, text) => {
+    const answer = metaAdAddAnswer(ad, 'Set A', result);
+    expect(answer.state).toBe(state);
+    expect(answer.message).toContain(text);
   });
 });

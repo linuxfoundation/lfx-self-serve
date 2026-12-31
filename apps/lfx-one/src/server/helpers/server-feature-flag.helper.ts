@@ -1123,7 +1123,8 @@ export enum ServerFeatureFlag {
    *
    * REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on, since campaign-service
    * answers every add with a 400 otherwise; replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off (the default), the
-   * route answers 404. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   * route answers 404 and the Optimize tab hides **Add ad**. A write lever only, so turning it off strands nothing. Same
+   * accepted values as the flags above.
    */
   CampaignServiceMetaAdAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD',
 

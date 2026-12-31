@@ -2588,6 +2588,7 @@
               [redditAssetUploadEnabled]="briefCampaignsRedditAssetUploadEnabled() === true"
               [redditKeywordAddEnabled]="briefCampaignsRedditKeywordAddEnabled() === true"
               [googleKeywordAddEnabled]="briefCampaignsGoogleKeywordAddEnabled() === true"
+              [metaAdAdd]="{ enabled: briefCampaignsMetaAdAddEnabled() === true, video: briefCampaignsMetaVideoEnabled() === true }"
               [googleBidStrategyUpdateEnabled]="briefCampaignsGoogleBidStrategyUpdateEnabled() === true"
               [googleNegativeKeywordRemoveEnabled]="briefCampaignsGoogleNegativeKeywordRemoveEnabled() === true"
               (retryCampaigns)="retryBriefCampaigns()"

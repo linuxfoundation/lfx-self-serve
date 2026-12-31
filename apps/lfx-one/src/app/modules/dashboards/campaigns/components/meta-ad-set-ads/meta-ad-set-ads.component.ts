@@ -2,21 +2,26 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, input, linkedSignal, output, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   CAMPAIGN_METRICS_WINDOW_LABELS,
   LIVE_REGION_MOUNT_DELAY_MS,
+  META_AD_ADD_PENDING_NOTE,
   META_AD_UNLISTED_NOTE,
   META_ADS_READ_FAILED_MESSAGE,
   META_ADS_TRUNCATED_NOTE,
+  NO_META_AD_ADD_ACCESS,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServiceMetaAds,
+  MetaAdAddAccess,
+  MetaAdAddContent,
   MetaAdListRow,
   MetaAdRankingTone,
   MetaAdSetCampaignEligibility,
   MetaAdSetPendingChange,
+  MetaAdSetToggleOutcome,
   MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility } from '@lfx-one/shared/utils';
@@ -27,13 +32,14 @@ import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
 
+import { MetaAdAddFormComponent } from '../meta-ad-add-form/meta-ad-add-form.component';
 import { MetaAdPreviewComponent } from '../meta-ad-preview/meta-ad-preview.component';
 
 /**
  * The ads under ONE Meta ad set, inside the Optimize tab's ad-set panel: each ad's name, status,
  * creative and delivery, with a Pause/Resume per ad (`toMetaAdDisplayRow` decides which).
  *
- * It only ASKS for a change (`toggleAd`); the panel forwards it to the Optimize tab, which sends it
+ * It only ASKS for a change (`toggleAd`, or `addAd` for a new ad, #7961); the panel forwards it to the Optimize tab, which sends it
  * with the campaign row's validator, exactly as for an ad set, and bumps `reloadToken` afterwards.
  *
  * The panel mounts it only when its ad set is expanded, so the read (`GET
@@ -42,12 +48,13 @@ import { MetaAdPreviewComponent } from '../meta-ad-preview/meta-ad-preview.compo
  */
 @Component({
   selector: 'lfx-meta-ad-set-ads',
-  imports: [ButtonComponent, DatePipe, DecimalPipe, MetaAdPreviewComponent, PercentPipe, TagComponent],
+  imports: [ButtonComponent, DatePipe, DecimalPipe, MetaAdAddFormComponent, MetaAdPreviewComponent, PercentPipe, TagComponent],
   templateUrl: './meta-ad-set-ads.component.html',
   styleUrl: './meta-ad-set-ads.component.scss',
 })
 export class MetaAdSetAdsComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('addButton');
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -65,10 +72,17 @@ export class MetaAdSetAdsComponent {
   /** Whether no action may be pressed right now (the panel's lock). */
   public readonly locked = input(true);
 
+  /** Whether **Add ad** is offered here, and whether it may carry a video. */
+  public readonly adAdd = input<MetaAdAddAccess>(NO_META_AD_ADD_ACCESS);
+  /** How the campaign's last ad-set or ad change ended: an add that took, or may have, closes the form. */
+  public readonly outcome = input<MetaAdSetToggleOutcome | null>(null);
+
   public readonly toggleAd = output<MetaAdToggleChange>();
+  public readonly addAd = output<MetaAdAddContent>();
 
   protected readonly truncatedNote = META_ADS_TRUNCATED_NOTE;
   protected readonly unlistedNote = META_AD_UNLISTED_NOTE;
+  protected readonly addingNote = META_AD_ADD_PENDING_NOTE;
 
   protected readonly state = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   protected readonly data = signal<CampaignServiceMetaAds | null>(null);
@@ -94,6 +108,19 @@ export class MetaAdSetAdsComponent {
    * rows on screen may predate the last change, so no action is offered on them.
    */
   protected readonly actionsLocked: Signal<boolean> = computed(() => this.locked() || this.state() !== 'loaded');
+  /** Only the ad set this service created takes new ads here. */
+  protected readonly addOffered: Signal<boolean> = computed(() => this.adAdd().enabled && this.adSetRecorded());
+  /** Also refused while the campaign's state refuses a resume: campaign-service adds under the same states. */
+  protected readonly addLocked: Signal<boolean> = computed(() => this.actionsLocked() || !this.eligibility().resume);
+  protected readonly adding: Signal<boolean> = computed(() => this.pending()?.kind === 'add' && this.pending()?.adSetId === this.adSetId());
+  /** Closed by an add that took or may have, so it is not sent twice; a refused one keeps the text. */
+  protected readonly addFormOpen = linkedSignal<MetaAdSetToggleOutcome | null, boolean>({
+    source: this.outcome,
+    computation: (outcome, previous) => {
+      const mayExist = outcome?.added === true && outcome.adSetId === this.adSetId() && (outcome.state === 'applied' || outcome.state === 'unconfirmed');
+      return previous?.value === true && !mayExist;
+    },
+  });
   protected readonly loadingAnnouncement: Signal<string> = computed(() => (this.liveRegionMounted() && this.state() === 'loading' ? 'Loading ads' : ''));
 
   public constructor() {
@@ -115,6 +142,18 @@ export class MetaAdSetAdsComponent {
     if (!this.actionsLocked() && row.recordAction !== null && row.recordActionBlockedReason === '') {
       this.toggleAd.emit({ ad: { id: row.id, name: row.name }, status: row.recordAction, kind: 'record' });
     }
+  }
+
+  protected submitAdd(ad: MetaAdAddContent): void {
+    if (!this.addLocked()) {
+      this.addAd.emit(ad);
+    }
+  }
+
+  /** The form takes its Cancel button with it, so focus goes back to the button that opened it. */
+  protected cancelAdd(): void {
+    this.addFormOpen.set(false);
+    this.addButton()?.nativeElement.focus();
   }
 
   protected retry(): void {

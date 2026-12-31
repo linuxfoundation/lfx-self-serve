@@ -10,7 +10,38 @@
         <span class="text-xs text-gray-500" [attr.data-testid]="'meta-ad-set-ads-window-' + adSetId()">Counters: {{ windowLabel() }}</span>
       }
     }
+    @if (addOffered()) {
+      <button
+        #addButton
+        type="button"
+        (click)="addFormOpen.set(!addFormOpen())"
+        [disabled]="addLocked()"
+        [attr.aria-expanded]="addFormOpen()"
+        [attr.aria-label]="'Add ad to ' + adSetName()"
+        [attr.aria-describedby]="eligibility().resume ? null : 'meta-ad-sets-campaign-state-' + campaignId()"
+        class="rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        [attr.data-testid]="'meta-ad-add-open-' + adSetId()">
+        Add ad
+      </button>
+    }
   </div>
+
+  <!-- Outside the list's own states, so a re-read or a failed one keeps what was typed. -->
+  @if (addOffered() && addFormOpen()) {
+    <lfx-meta-ad-add-form
+      [projectSlug]="projectSlug()"
+      [briefId]="briefId()"
+      [adSetId]="adSetId()"
+      [adSetName]="adSetName()"
+      [ads]="rows()"
+      [videoEnabled]="adAdd().video"
+      [disabled]="addLocked()"
+      (submitted)="submitAdd($event)"
+      (cancelled)="cancelAdd()" />
+  }
+  @if (addOffered()) {
+    <p class="text-xs text-gray-500" role="status" [attr.data-testid]="'meta-ad-adding-' + adSetId()">{{ adding() ? addingNote : '' }}</p>
+  }
 
   <!-- Persistent and empty until a read starts: only its text changes (see liveRegionMounted). -->
   <div role="status" aria-live="polite" class="sr-only" [attr.data-testid]="'meta-ad-set-ads-live-' + adSetId()">{{ loadingAnnouncement() }}</div>

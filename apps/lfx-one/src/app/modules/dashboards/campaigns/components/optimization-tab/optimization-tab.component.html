@@ -882,7 +882,9 @@
                   [outcome]="adSetOutcome()[row.campaign.id] ?? null"
                   [reloadToken]="adSetsReload()[row.campaign.id] ?? 0"
                   [eligibility]="row.adSetEligibility"
+                  [adAdd]="metaAdAdd()"
                   (toggleAdSet)="changeMetaAdSetStatus(row, $event)"
+                  (addAd)="addMetaAd(row, $event)"
                   (closePanel)="cancelAdSetsPanel(row.campaign.id)" />
               }
               @if (redditEntitiesPanelOpen()[row.campaign.id]) {
