@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
-import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, signal, Signal } from '@angular/core';
 import { UiOption, UiOptionLabelParts } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
@@ -59,6 +59,7 @@ export class UiOptionComponent {
   protected readonly isActive: Signal<boolean> = computed(() => this.host.isActive(this.item));
   protected readonly isVisible: Signal<boolean> = computed(() => this.host.isVisible?.(this.item) ?? true);
   protected readonly isLocked: Signal<boolean> = computed(() => this.host.isLocked?.(this.item) ?? false);
+  protected readonly boxFocused = signal(false);
   protected readonly isExplained: Signal<boolean> = computed(() => !!this.host.multiple && this.disabled() && this.disabledReason().trim() !== '');
   /** The plain label split around the part the list emphasises (the typed text of a combobox). */
   protected readonly labelParts: Signal<UiOptionLabelParts> = this.initLabelParts();

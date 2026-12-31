@@ -13,7 +13,7 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * a form control writing a value leaves it alone, so a select-all parent keeps its mixed state.
  *
  * A disabled checkbox takes no focus. With a `disabledReason` it stays focusable instead: the native input carries `aria-disabled="true"`,
- * refuses to toggle, and shows the reason in a tooltip on hover and keyboard focus, also read as its description.
+ * refuses to toggle, and shows the reason in a tooltip on hover of the box and on keyboard focus, also read as its description.
  */
 @Component({
   selector: 'lfx-ui-checkbox',

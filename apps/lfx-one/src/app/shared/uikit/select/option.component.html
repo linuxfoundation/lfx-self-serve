@@ -2,7 +2,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (isExplained()) {
-  <span class="absolute inset-0 rounded-[10px]" aria-hidden="true" [lfxUiTooltip]="disabledReason()" data-testid="ui-option-reason-area"></span>
+  <span
+    class="absolute inset-0 rounded-[10px]"
+    aria-hidden="true"
+    [lfxUiTooltip]="disabledReason()"
+    [lfxUiTooltipDisabled]="boxFocused()"
+    data-testid="ui-option-reason-area"></span>
 }
 @if (host.multiple) {
   <lfx-ui-checkbox
@@ -11,6 +16,8 @@
     [checked]="isSelected()"
     [disabled]="disabled() || isLocked()"
     [disabledReason]="disabled() ? disabledReason() : ''"
+    (focusin)="boxFocused.set(true)"
+    (focusout)="boxFocused.set(false)"
     (checkedChange)="pick()" />
 }
 @if (icon()) {

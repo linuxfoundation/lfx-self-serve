@@ -247,6 +247,20 @@ describe('UiMultiSelectComponent', () => {
       await vi.waitFor(() => expect(tooltipText()).toBeUndefined());
     });
 
+    it('leaves the reason to the focused checkbox while the pointer is on the row', async () => {
+      await open();
+      const area = rows()[3].querySelector('[data-testid="ui-option-reason-area"]') as HTMLElement;
+      box(3).focus();
+      box(3).dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      await fixture.whenStable();
+
+      area.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'mouse' }));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(document.querySelector('[data-testid="ui-tooltip"]')).toBeNull();
+      expect(descriptionOf(box(3))).toBe('Coming soon');
+    });
+
     it('describes the row only while it is disabled', async () => {
       await set('options', [{ ...COMING_SOON[3], disabled: false }]);
       await open();
