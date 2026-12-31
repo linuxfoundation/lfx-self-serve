@@ -17,7 +17,13 @@ import type {
   ProjectClaCachedAccess,
   ProjectClaDownloadLink,
   ProjectClaGroupDetail,
+  ProjectClaGroupCreate,
+  ProjectClaGroupCreated,
   ProjectClaGroupList,
+  ProjectClaNameCheck,
+  ProjectClaPreviewRequest,
+  ProjectClaTemplateType,
+  ProjectClaWizardContext,
   ProjectGerritInstanceList,
   ProjectGithubOrganization,
   ProjectGithubOrganizationCreate,
@@ -135,6 +141,28 @@ export class ProjectEasyclaService {
 
   public getClaGroup(projectUid: string, claGroupId: string): Observable<ProjectClaGroupDetail> {
     return this.http.get<ProjectClaGroupDetail>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`);
+  }
+
+  public getClaGroupWizard(projectUid: string): Observable<ProjectClaWizardContext> {
+    return this.http.get<ProjectClaWizardContext>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard`);
+  }
+
+  /** A CLA Group name may hold `+`, which the default encoder would send as a space. */
+  public checkClaGroupName(projectUid: string, name: string): Observable<ProjectClaNameCheck> {
+    return this.http.get<ProjectClaNameCheck>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/name-check`, {
+      params: strictHttpParams().set('name', name),
+    });
+  }
+
+  /** A `POST`, so the contact email stays out of addresses. */
+  public getClaGroupTemplatePreview(projectUid: string, claType: ProjectClaTemplateType, body: ProjectClaPreviewRequest): Observable<Blob> {
+    return this.http.post(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/previews/${encodeURIComponent(claType)}`, body, {
+      responseType: 'blob',
+    });
+  }
+
+  public createClaGroup(projectUid: string, body: ProjectClaGroupCreate): Observable<ProjectClaGroupCreated> {
+    return this.http.post<ProjectClaGroupCreated>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`, body);
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {

@@ -150,15 +150,11 @@
                     data-dd-action-name="Generate formation brief"
                     data-testid="formation-brief-generate-empty" />
                 }
-                @if (impersonating()) {
-                  <p class="m-0 text-xs text-gray-500" role="status" data-testid="formation-brief-impersonating">{{ impersonationNote }}</p>
-                } @else {
-                  @if (generateReason()) {
-                    <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-generate-reason">{{ generateReason() }}</p>
-                  }
-                  @if (v.text && emailReason()) {
-                    <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-email-reason">{{ emailReason() }}</p>
-                  }
+                @if (generateReason()) {
+                  <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-generate-reason">{{ generateReason() }}</p>
+                }
+                @if (v.text && emailReason()) {
+                  <p class="m-0 text-xs text-gray-500" data-testid="formation-brief-email-reason">{{ emailReason() }}</p>
                 }
               }
 

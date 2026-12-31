@@ -85,9 +85,9 @@ export function isUpstreamPeopleSearch(url) {
   );
 }
 
-// The register page's `?code=` pre-fills a discount code (#6555). Mirrors REGISTER_PAGE_PATH_PATTERN in
-// packages/shared/src/utils/credential-redaction.utils.ts.
-const REGISTER_PAGE_PATH_PATTERN = /^\/events\/[^/]+\/register\/?$/i;
+// The `?code=` of the register page (#6555) and the public event page (#7936) is a discount code. Mirrors REGISTER_PAGE_PATH_PATTERN and
+// PUBLIC_EVENT_PAGE_PATH_PATTERN in packages/shared/src/utils/credential-redaction.utils.ts.
+const DISCOUNT_CODE_PAGE_PATH_PATTERN = /^\/events\/[^/]+(?:\/register)?\/?$/i;
 
 // The sign-in callback's `state` carries the page to return to, discount code included (#7722). Mirrors SIGN_IN_CALLBACK_PATH_PATTERN there.
 const SIGN_IN_CALLBACK_PATH_PATTERN = /^\/callback\/?$/i;
@@ -132,7 +132,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (ORG_AUDIT_LOG_SEARCH_PATH.test(path) && key === 'search') ||
-        (REGISTER_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;
@@ -153,7 +153,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
     url.search = new URLSearchParams(entries).toString();
     return `${url.pathname}${url.search}`;
   } catch {
-    return rawUrl.includes('token') || rawUrl.includes('/register') ? rawUrl.split('?')[0] : rawUrl;
+    return rawUrl.includes('token') || rawUrl.includes('/register') || rawUrl.includes('/events/') ? rawUrl.split('?')[0] : rawUrl;
   }
 }
 

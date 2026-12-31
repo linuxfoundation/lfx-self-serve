@@ -2024,3 +2024,138 @@ export interface ProjectClaActivityFirstPage {
   entries: ProjectClaActivityEntry[];
   nextKey: string | null;
 }
+
+/** The legal entity printed on a new CLA Group's documents, or why it cannot be named. */
+export type ProjectClaWizardEntity = { status: 'ok'; name: string } | { status: 'missing-name'; legalProjectName: string } | { status: 'not-found' };
+
+export interface ProjectClaWizardTemplate {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** `children-covered` is for a top-level project the wizard was opened on: a project under it already has a CLA Group. */
+export type ProjectClaWizardRowState = 'free' | 'taken' | 'unavailable' | 'children-covered';
+
+export interface ProjectClaWizardProjectRow {
+  projectUid: string;
+  name: string;
+  /** 0 is the project the wizard was opened on, 1 a project directly under it. */
+  level: 0 | 1;
+  /** Active projects directly under the row. Counted for level 0 only. */
+  activeChildren: number | null;
+  state: ProjectClaWizardRowState;
+  /** The CLA Group a `taken` row belongs to. */
+  claGroupName: string | null;
+}
+
+export type ProjectClaWizardBlockReason = 'project-in-cla-group' | 'projects-in-cla-groups' | 'no-active-projects';
+
+export interface ProjectClaWizardContext {
+  projectUid: string;
+  projectName: string;
+  /** The project has no parent, or its parent is The Linux Foundation: a CLA Group that holds it is at Project Group level. */
+  topLevel: boolean;
+  entity: ProjectClaWizardEntity;
+  templates: ProjectClaWizardTemplate[];
+  rows: ProjectClaWizardProjectRow[];
+  blocked: ProjectClaWizardBlockReason | null;
+}
+
+export type ProjectClaGroupTextError = 'required' | 'first-character' | 'length' | 'characters';
+
+export type ProjectClaWizardSelectionError = 'empty' | 'unknown-project' | 'not-free' | 'siblings' | 'both-levels';
+
+/** The project a new CLA Group is filed under: the project the wizard was opened on, or its parent. */
+export type ProjectClaWizardFilingParent = 'project' | 'parent';
+
+export interface ProjectClaNameCheck {
+  status: 'available' | 'taken';
+  message: string | null;
+}
+
+export interface ProjectClaPreviewRequest {
+  templateId: string;
+  contactEmail: string;
+}
+
+export interface ProjectClaGroupCreate {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+  projectUids: string[];
+}
+
+export interface ProjectClaGroupCreated {
+  claGroupId: string;
+  /** Chosen CLA types EasyCLA returned no document for. Empty in the normal case. */
+  missingDocuments: ProjectClaTemplateType[];
+}
+
+export type ProjectClaWizardStep = 'details' | 'template' | 'projects';
+
+export type ProjectClaWizardPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'blocked'; reason: ProjectClaWizardBlockReason }
+  /** The server refused this project for good and says why; trying again gets the same answer. */
+  | { kind: 'refused'; detail: string }
+  | { kind: 'ready'; context: ProjectClaWizardContext };
+
+/** The wizard's entries. Nothing is stored: they live in the page's form until Finish. */
+export interface ProjectClaWizardFormValue {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+  /** One entry per listed project, by uid: ticked or not. */
+  projects: Record<string, boolean>;
+}
+
+/** Step 1 reads the form as one snapshot. `nameDirty` tells a name that was removed from one never typed. */
+export interface ProjectClaWizardDetailsSnapshot {
+  value: ProjectClaWizardFormValue;
+  nameDirty: boolean;
+}
+
+/** `refused`: the name passes the lens's rules but not EasyCLA's own; asking again gets the same answer. */
+export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'refused' | 'unavailable';
+
+/** `name` is the name the answer is for, so an answer is never read for a newer name. `message` is EasyCLA's sentence for `taken`. */
+export interface ProjectClaNameLookup {
+  status: ProjectClaNameLookupStatus;
+  name: string;
+  message: string | null;
+}
+
+/** `url` is a blob address the page made from the PDF bytes; it is released when replaced. */
+export type ProjectClaPreviewState = { kind: 'loading' } | { kind: 'ready'; url: string } | { kind: 'failed' };
+
+export interface ProjectClaWizardPreview {
+  claType: ProjectClaTemplateType;
+  state: ProjectClaPreviewState;
+}
+
+export type ProjectClaTypeWarning = 'none' | 'ccla-only' | 'icla-only';
+
+/** Why a row of step 3 cannot be ticked now. The first three are the row's own state; the last two lift when the other row is unticked. */
+export type ProjectClaWizardRowLock = Exclude<ProjectClaWizardRowState, 'free'> | 'sibling-ticked' | 'other-level-ticked';
+
+export type ProjectClaWizardSubmitPhase = 'idle' | 'submitting' | 'done';
+
+/**
+ * What the page does with a refused or failed create. `projects-changed`: the projects on the screen are out of date, so they are
+ * read again. Both it and `failed` carry the text shown above the project table.
+ */
+export type ProjectClaWizardCreateFailure =
+  | { kind: 'name-taken' }
+  | { kind: 'projects-changed'; message: string }
+  | { kind: 'no-access' }
+  | { kind: 'failed'; message: string };

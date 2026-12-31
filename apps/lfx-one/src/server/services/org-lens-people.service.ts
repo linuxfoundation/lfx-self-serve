@@ -710,8 +710,8 @@ export class OrgLensPeopleService {
   /**
    * The LF username a person key carries, for callers that need the stronger identity key but only hold a
    * key — which is every person-key drawer opener. Resolved here rather than taken from the client so the
-   * username never travels in a URL, where the request logger would record it (`reqSerializer` logs the
-   * path, and `redactLoggedUrl` redacts credentials, not identities).
+   * username never travels in a URL: `redactPersonPath` covers only the path patterns it lists, not query
+   * values or the `path` on error lines.
    */
   public async resolveUsernameByPersonKey(req: Request, accountId: string, personKey: string): Promise<string | null> {
     if (personKey.startsWith('live-')) {

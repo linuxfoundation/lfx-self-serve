@@ -1,21 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { of, ReplaySubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MailingListDocumentsComponent } from '../components/mailing-list-documents/mailing-list-documents.component';
-import { MailingListMembersComponent } from '../components/mailing-list-members/mailing-list-members.component';
-import { MailingListSyncSettingsComponent } from '../components/mailing-list-sync-settings/mailing-list-sync-settings.component';
 import { MailingListViewComponent } from './mailing-list-view.component';
 
 describe('MailingListViewComponent indexed address', () => {
@@ -31,7 +26,6 @@ describe('MailingListViewComponent indexed address', () => {
         { provide: ProjectContextService, useValue: {} },
         { provide: LensService, useValue: { setLens } },
         { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(false) } },
       ],
     });
 
@@ -157,7 +151,6 @@ describe('MailingListViewComponent indexed address', () => {
         { provide: ProjectContextService, useValue: {} },
         { provide: LensService, useValue: { setLens: vi.fn() } },
         { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(false) } },
       ],
     });
     TestBed.overrideProvider(ActivatedRoute, { useValue: { paramMap: paramMap$ } });
@@ -172,43 +165,5 @@ describe('MailingListViewComponent indexed address', () => {
     // ml-2's fetch now lands — it must win, not the stale ml-1 override.
     ml2Response$.next({ uid: 'ml-2', group_name: 'other' } as GroupsIOMailingList);
     expect(component.mailingList()?.uid).toBe('ml-2');
-  });
-});
-
-describe('MailingListViewComponent impersonation (#7900)', () => {
-  async function render(impersonating: boolean): Promise<HTMLElement> {
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        { provide: MailingListService, useValue: { getMailingList: vi.fn(() => of({ uid: 'ml-1', group_name: 'main' } as GroupsIOMailingList)) } },
-        { provide: ProjectContextService, useValue: {} },
-        { provide: LensService, useValue: { setLens: vi.fn() } },
-        { provide: MessageService, useValue: { add: vi.fn() } },
-        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
-      ],
-    });
-    TestBed.overrideProvider(ActivatedRoute, { useValue: { paramMap: of(convertToParamMap({ id: 'ml-1' })) } });
-    // The child cards have their own specs; here only the page's own content matters.
-    TestBed.overrideComponent(MailingListViewComponent, {
-      remove: { imports: [MailingListDocumentsComponent, MailingListMembersComponent, MailingListSyncSettingsComponent] },
-      add: { schemas: [NO_ERRORS_SCHEMA] },
-    });
-    const fixture = TestBed.createComponent(MailingListViewComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    return fixture.nativeElement as HTMLElement;
-  }
-
-  const note = (element: HTMLElement): Element | null => element.querySelector('[data-testid="mailing-list-view-impersonating"]');
-
-  it('says editing is not available while viewing as someone else', async () => {
-    const element = await render(true);
-
-    expect(note(element)?.getAttribute('role')).toBe('status');
-    expect(note(element)?.textContent?.trim()).toBe('Editing is not available while viewing as someone else');
-  });
-
-  it('shows no note otherwise', async () => {
-    expect(note(await render(false))).toBeNull();
   });
 });

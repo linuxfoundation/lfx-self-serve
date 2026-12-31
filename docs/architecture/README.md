@@ -33,7 +33,6 @@ LFX One is a modern Angular 20 SSR application built with stable zoneless change
 
 - **[Backend Overview](./backend/README.md)** - Express.js with Controller-Service pattern
 - **[SSR Server](./backend/ssr-server.md)** - Angular Universal and Express.js configuration
-- **[Marketing OS embedding](./backend/mktg-os-embed.md)** - Project origins, membership checks, sign-in and logout
 - **[SSR Cold-Start Timeline](./backend/ssr-startup.md)** - Measured pod cold-start phase breakdown and probe budget rationale
 - **[Authentication](./backend/authentication.md)** - Auth0 integration and JWT handling
 - **[Impersonation](./backend/impersonation.md)** - Auth0 CTE flow and effective-identity helpers
@@ -46,6 +45,7 @@ LFX One is a modern Angular 20 SSR application built with stable zoneless change
 - **[NATS Integration](./backend/nats-integration.md)** - Inter-service messaging and project resolution
 - **[Snowflake Integration](./backend/snowflake-integration.md)** - Singleton pool, query deduplication
 - **[Public Meetings](./backend/public-meetings.md)** - Unauthenticated meeting access, M2M tokens
+- **[Public Event Page](./backend/public-event-page.md)** - Signed-out event page and its public read
 - **[Meeting Messages](./backend/meeting-messages.md)** - Organizer messages to guests and bulk invite resend, authorization, send outcomes
 - **[Mentorship Mentee Registration](./backend/mentorship-mentee-registration.md)** - Register BFF, existing-profile pre-check, error mapping
 - **[Mentorship Mentor BFF](./backend/mentorship-mentor.md)** - Mentor route map, sub-router, controller and services, data source

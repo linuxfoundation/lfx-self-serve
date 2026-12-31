@@ -361,8 +361,8 @@ describe('MeetingController', () => {
       expect(aiSvc.generateMeetingAgenda).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxCharacters: 1200 }));
     });
 
-    // maxCharacters reaches the model twice — as the response schema's maxLength and inside the
-    // prompt — so an unvalidated body value would surface as an opaque upstream failure.
+    // maxCharacters reaches the model twice — in the response schema's description and inside the
+    // prompt — so an unvalidated body value would ask the model for a nonsense cap.
     it.each([
       ['a non-numeric value', 'abc', MEETING_AGENDA_MAX_LENGTH],
       ['an absent value', undefined, MEETING_AGENDA_MAX_LENGTH],

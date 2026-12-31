@@ -47,6 +47,11 @@ describe('menteeStipendGuard', () => {
     expect((await run(list())).result).toBe(overview);
   });
 
+  it('sends a graduated mentee whose term ended long ago to Overview', async () => {
+    const term = { id: 'term-1', name: 'Spring 2020', endDate: '2020-05-31T23:59:59.999Z' };
+    expect((await run(list(menteeTestApplication({ upstreamStatus: 'graduated', programIsPaid: true, term })))).result).toBe(overview);
+  });
+
   it('sends the mentee to Overview when the applications read fails', async () => {
     expect((await run(throwError(() => new HttpErrorResponse({ status: 503 })))).result).toBe(overview);
   });

@@ -499,6 +499,7 @@ export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
 export * from './my-formations.interface';
 export * from './share-kit.interface';
+export * from './public-event.interface';
 
 // Company Lens — CDP companies (lfx-self-serve#2092)
 export * from './cdp-company.interface';
@@ -514,4 +515,3 @@ export * from './meeting-export-document.interface';
 export * from './formation-sources.interface';
 export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
-export * from './mktg-os-embed.interface';

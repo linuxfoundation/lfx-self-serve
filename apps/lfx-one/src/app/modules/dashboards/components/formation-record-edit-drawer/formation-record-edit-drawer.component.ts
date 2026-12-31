@@ -15,7 +15,6 @@ import {
   FORMATION_RECORD_SELECTABLE_STAGES,
   FORMATION_SOURCES_ERROR_MESSAGES,
   FORMATION_TEAM_REQUIRED_CODE,
-  IMPERSONATION_READ_ONLY_ERROR_CODE,
   INVALID_FORMATION_SOURCE_CODE,
   PROJECT_FORMATION_STAGE_LABELS,
   PROJECT_LEGAL_ENTITY_TYPES,
@@ -37,7 +36,6 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
-import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
@@ -72,9 +70,6 @@ export class FormationRecordEditDrawerComponent {
   private readonly formationService = inject(FormationService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
-
-  /** Both writes are refused while impersonating (#7864), so Save is off and nothing is sent. */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   protected readonly stage = signal<string | null>(null);
   protected readonly legalEntityType = signal<string | null>(null);
@@ -159,7 +154,7 @@ export class FormationRecordEditDrawerComponent {
   }
 
   protected onSave(): void {
-    if (this.saving() || this.loading() || this.impersonating()) return;
+    if (this.saving() || this.loading()) return;
     this.errorMessage.set(null);
     this.dissolutionDateError.set(null);
     this.leadError.set(null);
@@ -431,9 +426,6 @@ export class FormationRecordEditDrawerComponent {
     const code = (error.error as { code?: string } | null)?.code;
     if (error.status === 403 && part && code === FORMATION_TEAM_REQUIRED_CODE) {
       return FORMATION_SOURCES_ERROR_MESSAGES.notFormationTeam[part];
-    }
-    if (error.status === 403 && code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
-      return FORMATION_SOURCES_ERROR_MESSAGES.impersonating;
     }
     if (error.status === 403) {
       return code === FORMATION_TEAM_REQUIRED_CODE ? FORMATION_RECORD_ERROR_MESSAGES.notFormationTeam : FORMATION_RECORD_ERROR_MESSAGES.notWriter;

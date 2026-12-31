@@ -12,7 +12,6 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { DocumentUpdateDialogData, GroupsIOArtifact, GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
 import { compareDocumentsByRecency, getArtifactId } from '@lfx-one/shared/utils';
 import { MailingListService } from '@services/mailing-list.service';
-import { UserService } from '@services/user.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -37,9 +36,6 @@ export class MailingListDocumentsComponent {
   private readonly messageService = inject(MessageService);
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
-
-  /** Document rename and delete are refused while impersonating (#7900). */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   // === Inputs ===
   public readonly mailingList = input<GroupsIOMailingList | null>(null);
@@ -66,8 +62,6 @@ export class MailingListDocumentsComponent {
   // === Protected Methods ===
   /** Removes a document from LFX after the user confirmed it in the table. The Groups.io message is untouched. */
   protected onDocumentDelete(doc: MyDocumentItem): void {
-    if (this.impersonating()) return;
-
     // Row ids are `groupsio_artifact:<artifact id>`.
     this.mailingListService
       .deleteArtifact(doc.mailingListUid ?? '', getArtifactId(doc.id))
@@ -88,8 +82,6 @@ export class MailingListDocumentsComponent {
   }
 
   protected onDocumentRename(doc: MyDocumentItem): void {
-    if (this.impersonating()) return;
-
     const type = doc.manageableType;
     if (!type) return;
 

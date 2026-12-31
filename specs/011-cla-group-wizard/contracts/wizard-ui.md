@@ -27,14 +27,14 @@ What the page shows and does, for the component specs and the end-to-end test. T
 
 ## Step 1, details
 
-| Element        | Behaviour                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLA Group Name | required; info tip; rule message under the field; "Valid CLA Group Name" when the name check answers `available`                                                     |
-| Name check     | starts 300 ms after the last keystroke for a name that passes the rules; "checking" state; `taken` shows EasyCLA's message; `unavailable` shows a message with Retry |
-| Description    | optional; info tip; rule message under the field                                                                                                                     |
-| CLA types      | two checkboxes, none ticked at start; warning for exactly one; error for none                                                                                        |
-| Go Back        | leaves the wizard (the leave guard asks)                                                                                                                             |
-| Next           | enabled when the name passes the rules and is `available`, the description passes, and at least one type is ticked                                                   |
+| Element        | Behaviour                                                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLA Group Name | required; info tip; rule message under the field; "Valid CLA Group Name" when the name check answers `available`                                                                                                                          |
+| Name check     | starts 300 ms after the last keystroke for a name that passes the rules; "checking" state; `taken` shows EasyCLA's message; `unavailable` shows a message with Retry; a `400` (EasyCLA refuses the name) shows a name error without Retry |
+| Description    | optional; info tip; rule message under the field                                                                                                                                                                                          |
+| CLA types      | two checkboxes, none ticked at start; warning for exactly one; error for none                                                                                                                                                             |
+| Go Back        | leaves the wizard (the leave guard asks)                                                                                                                                                                                                  |
+| Next           | enabled when the name passes the rules and is `available`, the description passes, and at least one type is ticked                                                                                                                        |
 
 A name refused on Finish as already used returns the user to this step with the message under the field; it clears on the next keystroke.
 
@@ -62,7 +62,7 @@ Changing the CLA types in step 1 discards previews that no longer apply. Blob ad
 | Intro                          | the step's sentence; for a project with no projects under it: "This CLA Group will cover <project>."                                                                                                       |
 | Table                          | columns Name, Total Projects, Select; the project first, marked "Project Group" when it has rows under it. The Select column is an `lfx-checkbox` per row, bound to a form record with one control per row |
 | Single row                     | ticked and fixed when it is the only row                                                                                                                                                                   |
-| `taken` row                    | cannot be ticked; "Already in <CLA Group name>"                                                                                                                                                            |
+| `taken` row                    | cannot be ticked; "Already in <CLA Group name>", or "Already in a CLA Group" when the name is not known                                                                                                    |
 | `unavailable` row              | cannot be ticked; "Not available in EasyCLA"                                                                                                                                                               |
 | Sibling of a ticked row        | cannot be ticked; "Only one of these projects can be in a new CLA Group."; freed when the other is unticked                                                                                                |
 | `children-covered` project row | cannot be ticked; the "Project Group level CLA Group isn't available" note under the table                                                                                                                 |

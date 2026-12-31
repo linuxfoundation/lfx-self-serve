@@ -541,6 +541,24 @@ describe('publicApiRateLimiter skip (#5964)', () => {
     }
   });
 
+  it('does not count the server render reading a public event over loopback', async () => {
+    for (let attempt = 0; attempt <= PUBLIC_API_LIMIT; attempt++) {
+      expect(
+        (await request({ ip: '127.0.0.1', path: '/events/example-summit-2027', method: 'GET' }, publicApiRateLimiter)).allowed,
+        `event read ${attempt}`
+      ).toBe(true);
+    }
+  });
+
+  it('still counts public event reads from outside', async () => {
+    const ip = `${testIpv6Prefix()}:0001:0:0:0:1`;
+    const path = '/events/example-summit-2027';
+    for (let attempt = 0; attempt < PUBLIC_API_LIMIT; attempt++) {
+      expect((await request({ ip, path, method: 'GET' }, publicApiRateLimiter)).allowed, `event read ${attempt}`).toBe(true);
+    }
+    expect((await request({ ip, path, method: 'GET' }, publicApiRateLimiter)).allowed).toBe(false);
+  });
+
   it.each([
     ['POST', '/events/example-summit-2027/share-kit'],
     ['GET', '/events/example-summit-2027/share-kit/extra'],

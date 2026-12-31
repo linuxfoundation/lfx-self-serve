@@ -11,6 +11,9 @@ import {
   MAILING_LIST_MATERIALS_LOOKBACK_MS,
   matchMailingListArtifact,
   toHttpUrl,
+  latestMailingListSend,
+  parseMinutesDate,
+  toMeetingDate,
 } from './mailing-list-materials.utils';
 
 const at = (iso: string): number => Date.parse(iso);
@@ -145,5 +148,51 @@ describe('capMailingListMaterials', () => {
     expect(capMailingListMaterials(entries, 3)).toEqual([entry('file', 1), entry('file', 2), entry('file', 3)]);
     expect(capMailingListMaterials(entries, 4)).toEqual([entry('file', 1), entry('file', 2), entry('file', 3), entry('link', 20)]);
     expect(capMailingListMaterials(entries, 2)).toEqual([entry('file', 2), entry('file', 3)]);
+  });
+});
+
+describe('parseMinutesDate', () => {
+  it.each([
+    ['Acme Board Minutes 2026-11-18.pdf', '2026-11-18'],
+    ['Governing Board Meeting Minutes_20250318.pdf', '2025-03-18'],
+    ['Acme_ Governing Board Meeting Minutes - November 18, 2026.pdf', '2026-11-18'],
+    ['Exhibit A - 18 Oct. 2023 - Fund Board Minutes.pdf', '2023-10-18'],
+    ['Vendor & Co Board Minutes 11-05-2026.pdf', '2026-11-05'],
+    ['Board minutes 25.03.2026.docx', '2026-03-25'],
+  ])('reads the meeting date from %s', (name, date) => {
+    expect(parseMinutesDate(name)).toBe(date);
+  });
+
+  it('reads a date the name gives twice', () => {
+    expect(parseMinutesDate('Board Minutes 2026-11-18 (18 November 2026).pdf')).toBe('2026-11-18');
+  });
+
+  it.each(['Board Minutes November 18, 2026 revised 2026-12-16.pdf', 'Board Minutes 2026-11-18 and 2026-12-16.pdf'])(
+    'does not choose between the dates in %s',
+    (name) => {
+      expect(parseMinutesDate(name)).toBeNull();
+    }
+  );
+
+  it.each(['Board Deck 2026-11-18.pdf', 'Board Minutes.pdf', 'Board Minutes February 2026.pdf', 'Board Minutes 2026-02-30.pdf'])(
+    'finds no date in %s',
+    (name) => {
+      expect(parseMinutesDate(name)).toBeNull();
+    }
+  );
+});
+
+describe('toMeetingDate', () => {
+  it('uses the date where the meeting is held, or UTC when its zone is unknown', () => {
+    expect(toMeetingDate('2026-11-19T02:00:00Z', 'America/Los_Angeles')).toBe('2026-11-18');
+    expect(toMeetingDate('2026-11-19T02:00:00Z', 'Not/AZone')).toBe('2026-11-19');
+    expect(toMeetingDate('nonsense')).toBeNull();
+  });
+});
+
+describe('latestMailingListSend', () => {
+  it('gives no date for an imported artifact with no recorded send', () => {
+    expect(latestMailingListSend({ created_at: '2026-04-10T00:00:00Z' })).toBeNull();
+    expect(latestMailingListSend({ created_at: '2026-05-01T00:00:00Z' })).toEqual({ received_at: '2026-05-01T00:00:00Z', latest_send: false });
   });
 });

@@ -61,6 +61,7 @@ Each subtopic owns one file under `docs/architecture/`. Start there for patterns
 | [NATS Integration](architecture/backend/nats-integration.md)           | Request/reply pattern, lazy connections                           |
 | [Snowflake Integration](architecture/backend/snowflake-integration.md) | Singleton pool, query deduplication, read-only validation         |
 | [Public Meetings](architecture/backend/public-meetings.md)             | Unauthenticated meeting access, M2M tokens                        |
+| [Public Event Page](architecture/backend/public-event-page.md)         | Signed-out event page, public read, discount-code handling        |
 
 ### Shared & Testing
 

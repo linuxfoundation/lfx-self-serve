@@ -11,7 +11,6 @@ import { AddUserToProjectRequest, ProjectPermissionUser, UpdateUserRoleRequest }
 import { PROJECT_PERMISSION_ROLE_OPTIONS, PROJECT_USER_ALREADY_ON_PROJECT_CODE, PROJECT_USER_ALREADY_ON_PROJECT_MESSAGE } from '@lfx-one/shared/constants';
 import { PermissionsService } from '@services/permissions.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { UserService } from '@services/user.service';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -31,9 +30,6 @@ export class UserFormComponent {
   private readonly messageService = inject(MessageService);
   private readonly permissionsService = inject(PermissionsService);
   private readonly confirmationService = inject(ConfirmationService);
-
-  /** Permission writes are refused while impersonating (#7869). */
-  protected readonly impersonating = inject(UserService).impersonating;
 
   // Loading state for form submissions
   public submitting = signal<boolean>(false);
@@ -58,10 +54,6 @@ export class UserFormComponent {
 
   // Public methods
   public onSubmit(): void {
-    if (this.impersonating()) {
-      return;
-    }
-
     // Mark all form controls as touched and dirty to show validation errors
     Object.keys(this.form().controls).forEach((key) => {
       const control = this.form().get(key);

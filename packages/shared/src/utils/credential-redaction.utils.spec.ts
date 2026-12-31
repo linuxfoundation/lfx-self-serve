@@ -428,7 +428,13 @@ describe('redactDiscountCode', () => {
     expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
   });
 
-  it('redacts the code on the register page only, returnTo included', () => {
+  it('redacts the code on the public event page, returnTo included (#7936)', () => {
+    expect(redactDiscountCode('/events/test-summit?code=SECRET&utm_source=x', 'http://localhost')).toBe('/events/test-summit?code=redacted&utm_source=x');
+    expect(redactLoggedUrl(nested('/events/test-summit?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/events/test-summit/share-kit?code=keep', 'http://localhost')).toBe('/events/test-summit/share-kit?code=keep');
+  });
+
+  it('redacts the code on the register page, returnTo included', () => {
     expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
       '/events/test-summit/register?code=redacted&utm_source=x'
     );

@@ -418,9 +418,6 @@
           [disabled]="!canGenerate()"
           (onClick)="onGenerate()"
           data-testid="weekly-brief-card-generate-button" />
-        @if (impersonating()) {
-          <span class="text-xs text-gray-500" role="status" data-testid="weekly-brief-card-generate-impersonating-hint">{{ generateDisabledReason() }}</span>
-        }
         @if (throttle(); as t) {
           <span class="text-xs text-gray-500"> {{ t.generates_used }}/{{ t.generates_limit }} generates used this week </span>
         }

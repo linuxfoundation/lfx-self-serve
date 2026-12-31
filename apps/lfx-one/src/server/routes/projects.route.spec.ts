@@ -84,6 +84,10 @@ let server: Server;
 let baseUrl: string;
 beforeAll(async () => {
   const app = express();
+  app.use((req, _res, next) => {
+    Object.assign(req, { appSession: { impersonator: { sub: 'auth0|staff' }, impersonationUser: { sub: 'auth0|target' } } });
+    next();
+  });
   app.use('/api/projects', router);
   // Mounted as `server.ts` does, which leaves the handler a `req.path` of `/`.
   app.use('/api/*', apiErrorHandler);
@@ -156,14 +160,22 @@ describe('formation record write while impersonating (#7864)', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
-  it('refuses with 403 before the controller is called', async () => {
+  it('reaches the controller and logs the write while impersonating', async () => {
     isImpersonating.mockReturnValueOnce(true);
 
     const response = await put();
 
-    expect(response.status).toBe(403);
-    expect((await response.json()).code).toBe('IMPERSONATION_READ_ONLY');
-    expect(updateFormationRecord).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(updateFormationRecord).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: '/api/projects/:uid/formation-record',
+      project_uid: 'synthetic-uid',
+      method: 'PUT',
+      action: 'formation-record',
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
   });
 
   it('reaches the controller otherwise', async () => {
@@ -172,7 +184,7 @@ describe('formation record write while impersonating (#7864)', () => {
   });
 });
 
-describe('project writes while impersonating (#7869)', () => {
+describe('project writes while impersonating', () => {
   const WRITES = [
     ['POST', '/permissions', 'addUserToProjectPermissions'],
     ['PUT', '/permissions/synthetic-user', 'updateUserPermissionRole'],
@@ -192,14 +204,18 @@ describe('project writes while impersonating (#7869)', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
-  it.each(WRITES)('%s %s refuses with 403 before the controller is called', async (method, path, handler) => {
+  it.each(WRITES)('%s %s reaches the controller and logs the write while impersonating', async (method, path, handler) => {
     isImpersonating.mockReturnValueOnce(true);
 
-    const response = await send(method, path);
+    expect((await send(method, path)).status).toBe(200);
 
-    expect(response.status).toBe(403);
-    expect((await response.json()).code).toBe('IMPERSONATION_READ_ONLY');
-    expect(writes[handler]).not.toHaveBeenCalled();
+    expect(writes[handler]).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.anything(),
+      'impersonation_write',
+      expect.any(String),
+      expect.objectContaining({ method, outcome: 'allowed', impersonator_sub: 'auth0|staff', target_sub: 'auth0|target' })
+    );
   });
 
   it.each(WRITES)('%s %s reaches the controller otherwise', async (method, path, handler) => {
@@ -215,7 +231,7 @@ describe('project writes while impersonating (#7869)', () => {
   ])('%s /permissions/%s logs the route pattern and no username or email', async (method, person) => {
     isImpersonating.mockReturnValueOnce(true);
 
-    expect((await send(method, `/permissions/${person}`)).status).toBe(403);
+    expect((await send(method, `/permissions/${person}`)).status).toBe(200);
 
     // Everything each logger call was given, apart from the request itself; `req.url` is `reqSerializer`'s to redact.
     const logged = JSON.stringify(Object.values(logger).flatMap((log) => vi.mocked(log).mock.calls.map((call: unknown[]) => call.slice(1))));

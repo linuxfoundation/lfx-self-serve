@@ -19,8 +19,6 @@ import {
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
-  MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
-  MKTG_OS_EMBED_RATE_LIMIT_MAX,
   MEETING_EXPORT_RATE_LIMIT_MAX,
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
@@ -37,6 +35,7 @@ import {
   SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
   VOTE_LINK_RATE_LIMIT_MAX,
   VOTE_LINK_RATE_LIMIT_WINDOW_MS,
+  PUBLIC_EVENT_READ_PATTERN,
   SHARE_KIT_PUBLIC_READ_PATTERN,
   VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
@@ -65,6 +64,11 @@ export const apiRateLimiter = rateLimit({
   message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
 });
 
+// The server render's own reads. With `trust proxy` set, a request through the ingress carries the client's address instead.
+function isLoopback(ip: string | undefined): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 /**
  * Rate limiter for public API routes (unauthenticated access).
  *
@@ -77,6 +81,9 @@ export const apiRateLimiter = rateLimit({
  * Also skips the share kit read (`GET /events/:eventSlug/share-kit`): the page's SSR fetch arrives over loopback, so
  * every visitor would share one 127.0.0.1 budget and a busy launch would render the kit unavailable for everyone.
  * The read is an in-memory lookup of repo-owned content.
+ *
+ * Skips the public event read (`GET /events/:eventSlug`, #7936) for the same reason, but only over loopback: it calls the event
+ * service, so callers from outside keep the limit.
  */
 export const publicApiRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
@@ -85,7 +92,8 @@ export const publicApiRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) =>
     VOTE_LINK_RATE_LIMITED_REQUESTS.some((request) => request === `${req.method} ${req.path}`) ||
-    ((req.method === 'GET' || req.method === 'HEAD') && SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path)),
+    ((req.method === 'GET' || req.method === 'HEAD') &&
+      (SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path) || (PUBLIC_EVENT_READ_PATTERN.test(req.path) && isLoopback(req.ip)))),
 });
 
 /**
@@ -547,19 +555,3 @@ export const companyCodeShareRateLimiter = rateLimit({
   message: { error: 'Too many tries. Wait a minute and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
-
-// Separate stores keep repeated ticket renewals from blocking membership checks.
-function createMktgOsEmbedRateLimiter() {
-  return rateLimit({
-    windowMs: MKTG_OS_EMBED_RATE_LIMIT_WINDOW_MS,
-    max: MKTG_OS_EMBED_RATE_LIMIT_MAX,
-    standardHeaders: true,
-    legacyHeaders: false,
-    statusCode: 429,
-    message: { error: 'Too many Marketing OS requests. Please wait a moment and try again.', code: 'RATE_LIMITED' },
-    keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
-  });
-}
-
-export const mktgOsEmbedAccessRateLimiter = createMktgOsEmbedRateLimiter();
-export const mktgOsEmbedTicketRateLimiter = createMktgOsEmbedRateLimiter();

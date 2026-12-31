@@ -16,6 +16,7 @@ interface TestOption {
   value: string;
   label: string;
   disabled?: boolean;
+  reason?: string;
 }
 
 const OPTIONS: TestOption[] = [
@@ -23,6 +24,13 @@ const OPTIONS: TestOption[] = [
   { value: 'preview', label: 'Preview' },
   { value: 'staging', label: 'Staging', disabled: true },
   { value: 'dev', label: 'Development' },
+];
+
+const COMING_SOON: TestOption[] = [
+  { value: 'edge', label: 'Edge', disabled: true, reason: 'Coming soon' },
+  { value: 'prod', label: 'Production' },
+  { value: 'preview', label: 'Preview' },
+  { value: 'lab', label: 'Lab', disabled: true, reason: 'Coming soon' },
 ];
 
 @Component({
@@ -165,6 +173,121 @@ describe('UiMultiSelectComponent', () => {
     expect(box(2).disabled).toBe(true);
     expect(only(2)).toBeNull();
     expect(values()).toEqual([]);
+  });
+
+  describe('a disabled row with a reason', () => {
+    const descriptionOf = (el: HTMLElement): string =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' ');
+
+    beforeEach(async () => {
+      await set('options', COMING_SOON);
+    });
+
+    it('keeps a focusable checkbox announced as unavailable and described by the reason', async () => {
+      await open();
+
+      expect(box(3).disabled).toBe(false);
+      expect(box(3).getAttribute('aria-disabled')).toBe('true');
+      expect(descriptionOf(box(3))).toBe('Coming soon');
+      expect(box(1).getAttribute('aria-disabled')).toBeNull();
+      expect(box(1).getAttribute('aria-describedby')).toBeNull();
+      expect(only(3)).toBeNull();
+    });
+
+    it('cannot be picked from its checkbox, its row or Enter', async () => {
+      await open();
+      box(3).click();
+      rows()[3].click();
+      box(3).focus();
+      await press('Enter');
+
+      expect(box(3).checked).toBe(false);
+      expect(values()).toEqual([]);
+    });
+
+    it('stays in the arrow-key order, while opening the list lands on the first row that can be picked', async () => {
+      await open();
+      expect(document.activeElement).toBe(box(1));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('End');
+      expect(document.activeElement).toBe(box(3));
+    });
+
+    it('opening the list skips a checked row that cannot be picked', async () => {
+      await set('values', ['edge']);
+      await open();
+
+      expect(box(0).checked).toBe(true);
+      expect(document.activeElement).toBe(box(1));
+    });
+
+    describe('one reason tooltip, on the row', () => {
+      const tooltips = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-tooltip"]'));
+      const hover = (target: Element): void => {
+        target.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'mouse' }));
+      };
+      const settleTooltip = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 400));
+
+      beforeEach(async () => {
+        await open();
+      });
+
+      it('keyboard focus on the checkbox shows exactly one, and hovering the row then adds none', async () => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        box(3).focus();
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
+
+        hover(rows()[3]);
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(1);
+      });
+
+      it('hovering anywhere on the row shows exactly one', async () => {
+        hover(rows()[3]);
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
+        hover(box(3));
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(1);
+      });
+
+      it('still shows after the checkbox was clicked, when the row is hovered', async () => {
+        box(3).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        box(3).focus();
+        box(3).click();
+        hover(rows()[3]);
+        await vi.waitFor(() => expect(tooltips().map((tip) => tip.textContent?.trim())).toEqual(['Coming soon']));
+      });
+
+      it('reads the reason as the focused checkbox description, and drops the row native title', () => {
+        box(3).focus();
+        expect(descriptionOf(box(3))).toBe('Coming soon');
+        expect(rows()[3].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBeNull();
+        expect(rows()[1].querySelector('[data-testid="ui-option-content"]')?.getAttribute('title')).toBe('Production');
+      });
+
+      it('gives ordinary rows no tooltip and no description', async () => {
+        hover(rows()[1]);
+        await settleTooltip();
+        expect(tooltips()).toHaveLength(0);
+        expect(rows()[1].getAttribute('aria-describedby')).toBeNull();
+        expect(box(1).getAttribute('aria-describedby')).toBeNull();
+      });
+    });
+
+    it('describes the row only while it is disabled', async () => {
+      await set('options', [{ ...COMING_SOON[3], disabled: false }]);
+      await open();
+
+      expect(box(0).getAttribute('aria-disabled')).toBeNull();
+      expect(box(0).getAttribute('aria-describedby')).toBeNull();
+    });
   });
 
   it('picks only one value with the Only button, without toggling the row', async () => {
@@ -629,6 +752,13 @@ describe('UiMultiSelectComponent', () => {
       await fixture.whenStable();
       await open();
       expect(document.querySelector('[data-testid="ui-multi-select-all"]')).toBeNull();
+    });
+
+    it('leaves a disabled row with a reason out of select all', async () => {
+      await set('options', COMING_SOON);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview']);
     });
 
     it('picks every enabled option, then drops them all', async () => {

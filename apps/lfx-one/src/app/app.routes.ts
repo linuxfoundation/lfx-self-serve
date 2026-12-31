@@ -49,6 +49,7 @@ import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { profileRedesignEnabledGuard, profileRedesignOnlyGuard } from './shared/guards/profile-redesign.guard';
+import { projectClaCreateGuard } from './shared/guards/project-cla-create.guard';
 import { projectLensClaEnabledGuard } from './shared/guards/project-lens-cla-enabled.guard';
 import { projectQueryParamGuard } from './shared/guards/project-query-param.guard';
 import { settingsLensRedirectGuard } from './shared/guards/settings-lens-redirect.guard';
@@ -364,6 +365,14 @@ export const routes: Routes = [
     title: 'Share kit',
     loadComponent: () => import('./modules/events/share-kit/share-kit-page/share-kit-page.component').then((m) => m.ShareKitPageComponent),
   },
+  // Public event page (#7936): chrome-less and open to any visitor, ahead of the shell for the same reason as the share kit. A full match
+  // on one segment, so `/events`, `/events/:slug/register` and the share kit keep their own routes.
+  {
+    path: 'events/:slug',
+    pathMatch: 'full',
+    title: 'Event',
+    loadComponent: () => import('./modules/events/public-event/public-event-page/public-event-page.component').then((m) => m.PublicEventPageComponent),
+  },
   {
     path: '',
     canActivate: [authGuard],
@@ -522,6 +531,17 @@ export const routes: Routes = [
         canMatch: [projectLensClaEnabledGuard],
         canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/project-easycla/project-easycla.component').then((m) => m.ProjectEasyclaComponent),
+      },
+      {
+        path: 'project/easycla/cla-groups/new',
+        title: 'Add new CLA Group',
+        data: { lens: 'project' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canMatch: [projectLensClaEnabledGuard],
+        canActivate: [projectClaCreateGuard, projectQueryParamGuard],
+        canDeactivate: [(component: { canLeave(): boolean | Promise<boolean> }) => component.canLeave()],
+        loadComponent: () =>
+          import('./modules/project-easycla/project-cla-group-create/project-cla-group-create.component').then((m) => m.ProjectClaGroupCreateComponent),
       },
       {
         path: 'project/easycla/cla-groups/:claGroupId',

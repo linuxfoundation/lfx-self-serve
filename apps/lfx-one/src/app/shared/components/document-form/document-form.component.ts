@@ -22,7 +22,6 @@ import {
 import { generateAcceptString, getAcceptedFileTypesDisplay, getMimeTypeDisplayName, isFileTypeAllowed } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { ProjectService } from '@services/project.service';
-import { UserService } from '@services/user.service';
 import { catchError, from, map, mergeMap, Observable, of, tap, toArray } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -40,8 +39,6 @@ export class DocumentFormComponent {
   private readonly committeeService = inject(CommitteeService);
   private readonly projectService = inject(ProjectService);
   private readonly messageService = inject(MessageService);
-  private readonly impersonating = inject(UserService).impersonating;
-
   // === Constants ===
   public readonly acceptString = generateAcceptString();
   public readonly MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_BYTES;
@@ -74,9 +71,6 @@ export class DocumentFormComponent {
 
   public form: FormGroup;
 
-  /** Project document writes are refused while impersonating (#7869); group documents are not. */
-  public readonly blocked: boolean;
-
   // Derived signals
   public isLink: Signal<boolean> = this.initIsLink();
   public isFolder: Signal<boolean> = this.initIsFolder();
@@ -93,7 +87,6 @@ export class DocumentFormComponent {
     this.mode = data.mode || 'link';
     this.folderOptions = data.folders || [];
     this.defaultParentUid = data.defaultParentUid ?? null;
-    this.blocked = this.entityType === 'project' && this.impersonating();
 
     this.form = this.createForm();
   }
@@ -104,7 +97,7 @@ export class DocumentFormComponent {
   }
 
   public onSubmit(): void {
-    if (this.submitting() || this.blocked) return;
+    if (this.submitting()) return;
     if (!this.form.valid) {
       this.form.markAllAsTouched();
       return;

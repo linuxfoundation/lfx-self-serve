@@ -2,26 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { Routes } from '@angular/router';
-import { MKTG_OS_EMBED_ROUTE_DATA_KEY } from '@lfx-one/shared/constants';
 import type { MktgKitTabPath } from '@lfx-one/shared/interfaces';
 import { authGuard } from '@shared/guards/auth.guard';
-import { mktgOsEmbedEnabledGuard } from '@shared/guards/mktg-os-embed-enabled.guard';
 
 export const MKTG_OS_AGENTS_ROUTES: Routes = [
-  {
-    // Marketing OS from an embedded app, for a project that has an instance of its own
-    // (`MKTG_OS_EMBED_INSTANCES`). It replaces every built-in route below; for a project without
-    // one this does not match and they render as before. A wildcard, because each address below
-    // Marketing OS mirrors the embedded app's own address and one route keeps one page (and its
-    // frame) alive across all of them.
-    path: '**',
-    title: 'Marketing OS',
-    // Read by `MktgOsEmbedAccessService` to know the framed app's page is the one on screen.
-    data: { [MKTG_OS_EMBED_ROUTE_DATA_KEY]: true },
-    loadComponent: () => import('./mktg-os-embed/mktg-os-embed.component').then((m) => m.MktgOsEmbedComponent),
-    canMatch: [mktgOsEmbedEnabledGuard],
-    canActivate: [authGuard],
-  },
   {
     path: '',
     pathMatch: 'full',

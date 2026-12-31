@@ -1730,15 +1730,10 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(shareWeeklyBrief).not.toHaveBeenCalled();
   });
 
-  it('hides the verification error while retrying or impersonating', async () => {
+  it('hides the verification error while retrying', async () => {
     await render({ canShare: false, failed: true, loading: true });
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
     expect(accessHint()).toBeNull();
-    expect(shareButton()?.disabled).toBe(true);
-
-    impersonating.set(true);
-    await render({ canShare: false, failed: true });
-    expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
     expect(shareButton()?.disabled).toBe(true);
   });
 
@@ -1750,15 +1745,12 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-disabled-hint"]')).not.toBeNull();
   });
 
-  it('disables Email and Regenerate while impersonating, saying why (#7927)', async () => {
+  it('keeps Email and Regenerate enabled while impersonating', async () => {
     impersonating.set(true);
     await render({ canShare: true });
 
-    expect(shareButton()?.disabled).toBe(true);
-    expect(accessHint()).toBeNull();
+    expect(shareButton()?.disabled).toBe(false);
     const regenerate = fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-regenerate-button"] button') as HTMLButtonElement;
-    expect(regenerate.disabled).toBe(true);
-    const hint = fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-regenerate-disabled-hint"]') as HTMLElement;
-    expect(hint.textContent).toContain('viewing as someone else');
+    expect(regenerate.disabled).toBe(false);
   });
 });
