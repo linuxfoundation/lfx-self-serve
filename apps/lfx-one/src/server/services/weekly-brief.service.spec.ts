@@ -729,10 +729,15 @@ describe('WeeklyBriefService', () => {
       });
     });
 
-    it('generateBrief records the real staff username when requested while impersonating', async () => {
+    it('generateBrief records the real staff sub when requested while impersonating', async () => {
       proxyRequestWithResponse.mockResolvedValueOnce({ status: 202, data: { brief: null, throttle: {} }, statusText: 'Accepted', headers: {} });
       const impersonating = {
-        appSession: { impersonationToken: 'imp-token', impersonationExpiresAt: Date.now() + 60_000, impersonationUser: { username: 'target-user' } },
+        appSession: {
+          impersonationToken: 'imp-token',
+          impersonationExpiresAt: Date.now() + 60_000,
+          impersonationUser: { username: 'target-user' },
+          impersonator: { sub: 'auth0|staff' },
+        },
         oidc: { user: { 'https://sso.linuxfoundation.org/claims/username': 'staff-user' } },
         bearerToken: 'imp-token',
       } as unknown as Request;
@@ -741,7 +746,7 @@ describe('WeeklyBriefService', () => {
 
       expect(logger.info).toHaveBeenCalledWith(impersonating, 'generate_weekly_brief_impersonated', expect.any(String), {
         committee_id: 'committee-1',
-        generated_by: 'staff-user',
+        generated_by: 'auth0|staff',
       });
     });
 
@@ -2636,14 +2641,14 @@ describe('WeeklyBriefService', () => {
       expect(req.bearerToken).toBe('imp-token');
     });
 
-    it('impersonating: records the real staff username as the sharer', async () => {
+    it('impersonating: records the real staff sub as the sharer', async () => {
       mockShareableBrief();
       const req = buildImpersonatingReq();
-      (req.oidc.user as Record<string, unknown>)['https://sso.linuxfoundation.org/claims/username'] = 'staff-user';
+      (req.appSession as Record<string, unknown>)['impersonator'] = { sub: 'auth0|staff' };
 
       await service.shareBrief(req, 'committee-1', 1);
 
-      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief_queued', expect.any(String), expect.objectContaining({ shared_by: 'staff-user' }));
+      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief_queued', expect.any(String), expect.objectContaining({ shared_by: 'auth0|staff' }));
     });
 
     it('impersonating: refreshes an expired real access token and sends under the refreshed token', async () => {

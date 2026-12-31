@@ -266,10 +266,10 @@ Impersonation is limited to LF staff (in production, members of the Auth0 group 
 | Mailing lists            | `POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`, `PUT` and `DELETE .../artifacts/:artifactId`, `POST .../sync-apply`, `POST .../sync-apply/start` |
 | Weekly brief             | `POST /api/committees/:committeeId/weekly-briefs/generate`, `POST .../share`                                                                                                      |
 
-**Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief also names the staff member:
+**Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief also identifies the staff member, by `sub` since logs hold no usernames:
 
-- **Email** (`share`) is authorized, sent and replied to as the real caller (`resolveRealAccessToken`/`getRealEmail`), so the caller needs their own project writer access. The queued log line carries `shared_by`.
-- **Generate** logs `generate_weekly_brief_impersonated` with `generated_by`. committee-service stores no generator. The group's weekly limits apply as usual.
+- **Email** (`share`) is authorized, sent and replied to as the real caller (`resolveRealAccessToken`/`getRealEmail`), so the caller needs their own project writer access. The queued log line carries `shared_by`, the caller's `sub`.
+- **Generate** logs `generate_weekly_brief_impersonated` with `generated_by`, the caller's `sub`. committee-service stores no generator. The group's weekly limits apply as usual.
 
 Mailing list member writes always need list writer access while impersonating: the self-service path (join, leave or change your own subscription) is closed, because the row would be the viewed person's own.
 

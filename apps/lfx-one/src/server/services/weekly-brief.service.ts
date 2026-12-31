@@ -43,7 +43,7 @@ import { Request } from 'express';
 import { WEEKLY_BRIEF_MOCK_QUIET_WEEK_COMMITTEE_UID, WEEKLY_BRIEF_STALENESS_FETCH_TIMEOUT_MS } from '../constants';
 import { AuthenticationError, AuthorizationError, ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
-import { getEffectiveSub, getEffectiveUsername, getRealEmail, getRealUsername, isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
+import { getEffectiveSub, getEffectiveUsername, getRealEmail, isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
 
 import { AccessCheckService } from './access-check.service';
 import { AiService } from './ai.service';
@@ -763,7 +763,7 @@ export class WeeklyBriefService {
       if (isImpersonating(req)) {
         logger.info(req, 'generate_weekly_brief_impersonated', 'Weekly brief generation requested while impersonating', {
           committee_id: committeeId,
-          generated_by: getRealUsername(req),
+          generated_by: req.appSession?.['impersonator']?.sub,
         });
       }
       return { status: response.status, data: response.data };
@@ -1043,7 +1043,7 @@ export class WeeklyBriefService {
         committee_id: committeeId,
         newsletter_id: newsletter.id,
         total_recipients: sendResult.total_recipients,
-        ...(isImpersonating(req) && { shared_by: getRealUsername(req) }),
+        ...(isImpersonating(req) && { shared_by: req.appSession?.['impersonator']?.sub }),
       });
 
       return {
