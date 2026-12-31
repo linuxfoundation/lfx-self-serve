@@ -1,0 +1,15 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Source of event-card-default.png, the public event page's link preview for an event without a cover (#8006). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#FFFFFF"/>
+  <rect y="598" width="800" height="32" fill="#003764"/>
+  <rect x="800" y="598" width="400" height="32" fill="#1D9ADD"/>
+  <g transform="translate(320 230.3) scale(4.9037)">
+    <path fill="#1D9ADD" d="M5.6,22.4V11.3H0V28h16.7v-5.6H5.6z"/>
+    <path fill="#003764" d="M27.9,0.1H0v8.4h5.6V5.7h16.7v16.7h-2.8V28h8.3V0.1z"/>
+    <path fill="#003764" d="M33.5,0h8.6v20.8h12.4V28h-21V0z"/>
+    <path fill="#003764" d="M60,0h21.6v7.2h-13v3.5h11.2v6.7H68.6V28H60L60,0L60,0z"/>
+    <path fill="#1D9ADD" d="M94.3,13.1l-9.2-13h10.1l4.2,7.6l4.1-7.6h9.5l-8.9,13.1l9.9,14.7h-10.3L99,19.7L94.1,28h-9.8L94.3,13.1 L94.3,13.1z"/>
+  </g>
+</svg>

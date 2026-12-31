@@ -257,18 +257,27 @@ describe('PublicEventPageComponent', () => {
       expect(document.head.innerHTML).not.toContain('SAVE1');
     });
 
-    it('names no image for an event without a cover', async () => {
+    it('uses the LFX card for an event without a cover', async () => {
       await setup({ response: of({ slug: 'test-summit', name: 'Test Summit' }) });
+      const card = `${environment.urls.home}/images/event-card-default.png`;
 
-      expect(meta('property="og:image"')).toBeNull();
-      expect(meta('name="twitter:image"')).toBeNull();
-      expect(meta('name="twitter:card"')).toBe('summary');
+      expect(meta('property="og:image"')).toBe(card);
+      expect(meta('name="twitter:image"')).toBe(card);
+      expect(meta('name="twitter:card"')).toBe('summary_large_image');
     });
 
     it('emits none of it for an event that is not served', async () => {
       await setup({ response: throwError(() => new HttpErrorResponse({ status: 404 })) });
 
-      for (const selector of ['property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:title"', 'name="description"']) {
+      for (const selector of [
+        'property="og:title"',
+        'property="og:description"',
+        'property="og:url"',
+        'property="og:image"',
+        'name="twitter:title"',
+        'name="twitter:image"',
+        'name="description"',
+      ]) {
         expect(meta(selector), selector).toBeNull();
       }
       expect(canonical()).toBeNull();
