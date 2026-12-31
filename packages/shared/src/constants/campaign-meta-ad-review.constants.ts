@@ -13,8 +13,8 @@ import type { TagSeverity } from '../interfaces/components.interface';
 export const META_AD_REVIEW_MAX_REASONS = 2;
 
 /**
- * How many review reasons and delivery issues one ad's row in the Optimize Meta ads list names before it says how
- * many more there are (#919). Each takes its own line there, so it names more than the Monitor badge's one line.
+ * How many review reasons and delivery issues one ad's row in the Optimize Meta ads list, or one ad set's row (#7964),
+ * names before it says how many more there are (#919). Each takes its own line there, so it names more than the Monitor badge's one line.
  */
 export const META_AD_ROW_MAX_REASONS = 3;
 

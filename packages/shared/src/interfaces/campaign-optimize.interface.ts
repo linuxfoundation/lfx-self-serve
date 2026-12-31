@@ -991,8 +991,8 @@ export interface MetaAdSetHealthView {
 }
 
 /**
- * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's Ads section is expanded.
+ * A display row as the ad-set panel binds it: what Meta reports about the ad set's delivery (`health`), the ids each
+ * action's `aria-describedby` points at, or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
   health: MetaAdSetHealthView;

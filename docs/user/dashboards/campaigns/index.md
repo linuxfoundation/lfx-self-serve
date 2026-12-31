@@ -91,7 +91,9 @@ With **Microsoft Advertising** selected, **Create Campaign** waits while the pag
 
 On **Optimize**, select **Ad sets** on a Meta campaign to list its ad sets, and **Show ads** on an ad set to list its ads. Each ad has its own **Pause** or **Resume**, beside the ad set's. Any ad can be paused here, but only the ads of the ad set created from LFX Self Serve can be resumed here; resume any other ad in Meta Ads Manager. In that ad set, an ad you pause here is tagged **Deliberately paused**. If LFX can't confirm a change, it reads the ads again. Before you try again, check the ad's status and its **Deliberately paused** tag. If the tag is wrong, use **Pause again (record)** or **Resume again (clear record)**. While the ads are being read again, their buttons are unavailable.
 
-Under an ad set's status, LFX shows what Meta reports about its delivery:
+Each ad in that list also shows how Meta treats it. An ad Meta's review disapproved is tagged **Disapproved**, with the reasons Meta gives and what to do: edit the ad to meet Meta's advertising standards and resubmit it, or request another review, in Meta Ads Manager. An ad still in review is tagged **In review**. An ad Meta reports with delivery issues is tagged **Delivery issues**, with Meta's description of the issue. The **Rankings** column shows Meta's **Quality**, **Engagement** and **Conversion** rankings, which compare the ad with ads competing for the same audience: **Above average**, **Average**, or **Below average** with the bottom 35%, 20% or 10%. Meta ranks an ad only once it has enough impressions, so a new or small ad reads **Not ranked**, or **Not ranked yet** when Meta says it has not ranked the ad.
+
+In the list of ad sets, under each ad set's status, LFX shows what Meta reports about its delivery:
 
 - **Learning**: Meta is still working out how best to deliver the ad set, so results may change. A significant edit starts this again. When Meta reports it, the line also says how many conversions the ad set has had since the last one.
 - **Learning complete**: the ad set has finished learning.
@@ -99,8 +101,6 @@ Under an ad set's status, LFX shows what Meta reports about its delivery:
 - **Delivery issues**: Meta reports a problem with delivery, with Meta's description. Resolve it in Meta Ads Manager.
 
 Meta reports a learning phase only for some active ad sets, so an ad set without one is not a sign of a problem.
-
-Each ad in that list also shows how Meta treats it. An ad Meta's review disapproved is tagged **Disapproved**, with the reasons Meta gives and what to do: edit the ad to meet Meta's advertising standards and resubmit it, or request another review, in Meta Ads Manager. An ad still in review is tagged **In review**. An ad Meta reports with delivery issues is tagged **Delivery issues**, with Meta's description of the issue. The **Rankings** column shows Meta's **Quality**, **Engagement** and **Conversion** rankings, which compare the ad with ads competing for the same audience: **Above average**, **Average**, or **Below average** with the bottom 35%, 20% or 10%. Meta ranks an ad only once it has enough impressions, so a new or small ad reads **Not ranked**, or **Not ranked yet** when Meta says it has not ranked the ad.
 
 On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused here; to resume it, use X Ads Manager.
 
