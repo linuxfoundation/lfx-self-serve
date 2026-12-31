@@ -106,6 +106,7 @@ import type {
   CampaignIndexDoc,
   CampaignJobOutcome,
   CampaignListResult,
+  CampaignPlatformResult,
   CampaignPaidTab,
   CampaignProgramType,
   CampaignSavedBriefOffer,
@@ -2783,6 +2784,14 @@ export class CampaignsComponent {
   protected readonly emailStagingDraftUrl = signal<string>('');
   /** Notes about best-effort steps of the staged draft that did not apply (e.g. a hero image that could not be added). */
   protected readonly emailStagingWarnings = signal<readonly string[]>([]);
+  /**
+   * What became of the A/B test the draft was staged with: the variant B HubSpot created, or that it reported none.
+   * `null` when no test was asked for. Shown under the staged-draft message, so a draft that lost its test on the way
+   * is not taken for a test (the newsletter A/B gap, G13 of the email handover).
+   */
+  protected readonly emailStagingAbTestNote = signal<{ kind: 'created' | 'missing'; text: string } | null>(null);
+  /** Whether the staging request in flight asked for an A/B test; read when its job settles, for `emailStagingAbTestNote`. */
+  private stagingAskedForAbTest = false;
 
   /**
    * The hero image the operator uploaded for a survey or report email: the HubSpot-hosted copy campaign-service returned, or
@@ -6109,6 +6118,7 @@ export class CampaignsComponent {
     this.emailStagingMessage.set('');
     this.emailStagingDraftUrl.set('');
     this.emailStagingWarnings.set([]);
+    this.emailStagingAbTestNote.set(null);
 
     // Bumped BEFORE the await below; the reset bumps the same counter to invalidate it.
     const generation = ++this.emailStagingGeneration;
@@ -6163,6 +6173,9 @@ export class CampaignsComponent {
       // `hubspotConfig`; the paid-only fields are sent empty because the contract requires them
       // present, not because HubSpot consults them.
       const details = brief.eventDetails;
+      // Decided once, here, and remembered for the job's answer: the same narrowing the A/B spread
+      // below applies, so the note under the staged draft speaks of the test that was really sent.
+      this.stagingAskedForAbTest = abTestWasStageable && this.abTestDiscardGeneration === abTestDiscardAtSnapshot;
       const request: CampaignCreateRequest = {
         eventName: details.name,
         eventSlug: details.slug,
@@ -6261,7 +6274,7 @@ export class CampaignsComponent {
           // true again after an off->ON cycle during the await, while the controls this
           // snapshotted were emptied by the toggle-off -- so the flag check shipped a variant
           // the operator had discarded. The counter cannot be un-bumped.
-          ...(abTestWasStageable && this.abTestDiscardGeneration === abTestDiscardAtSnapshot
+          ...(this.stagingAskedForAbTest
             ? {
                 abTestEnabled: true,
                 subjectB: abTestSubjectB,
@@ -7071,6 +7084,7 @@ export class CampaignsComponent {
     this.emailStagingMessage.set('');
     this.emailStagingDraftUrl.set('');
     this.emailStagingWarnings.set([]);
+    this.emailStagingAbTestNote.set(null);
   }
 
   /**
@@ -8266,6 +8280,7 @@ export class CampaignsComponent {
           this.emailStagingDraftUrl.set(this.hubspotDraftUrl(hubspotResult?.hubspotUrl));
           // The draft exists, so this stays a success; a warning says part of it did not apply (today: no hero).
           this.emailStagingWarnings.set(hubspotResult?.warnings ?? []);
+          this.emailStagingAbTestNote.set(this.stagedAbTestNote(hubspotResult));
           this.emailStagingMessage.set(this.stagedDraftMessage(draftId, hubspotResult?.reused === true));
         },
         error: () => {
@@ -11042,6 +11057,25 @@ export class CampaignsComponent {
     return draftId === ''
       ? 'Draft created in HubSpot. Review and send it from there.'
       : `Draft created in HubSpot (id ${draftId}). Review and send it from there.`;
+  }
+
+  /**
+   * What became of the A/B test the draft was staged with: `null` when none was asked for, or when the draft was reused
+   * (its test was settled when it was first staged). A created variant is named by id so the operator can find it in
+   * HubSpot's A/B panel; a missing one is said plainly, because the draft then sends as one email and only a warning
+   * above, when there is one, says why.
+   */
+  private stagedAbTestNote(result: CampaignPlatformResult | undefined): { kind: 'created' | 'missing'; text: string } | null {
+    if (!this.stagingAskedForAbTest || result?.reused === true) {
+      return null;
+    }
+    const variantId = sanitizeDisplayText(result?.abTestVariantId ?? '');
+    return variantId === ''
+      ? {
+          kind: 'missing',
+          text: 'HubSpot reported no variant B for this draft, so it has no A/B test. Check its A/B panel before sending, or stage again with the test on.',
+        }
+      : { kind: 'created', text: `Variant B was created beside it (id ${variantId}). HubSpot's A/B panel shows both subjects.` };
   }
 
   /** Pick the survey template from the list already loaded, when the selection is empty. */

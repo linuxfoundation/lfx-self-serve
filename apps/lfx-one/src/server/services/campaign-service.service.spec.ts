@@ -170,6 +170,22 @@ describe('adaptJobPollResponse', () => {
     expect(adapted.platformResults?.[0].hubspotUrl).toBe('https://app.hubspot.com/email/1/edit/c1/settings');
   });
 
+  it('passes the A/B variant id through to the platform result, and omits it when none was sent', () => {
+    const adapted = adaptJobPollResponse({
+      job_id: 'j1',
+      status: 'succeeded',
+      result: [
+        { platform: 'hubspot', ok: true, campaign_id: 'c1', ab_test_variant_id: 'c2' },
+        { platform: 'hubspot', ok: true, campaign_id: 'c3', ab_test_variant_id: '' },
+        { platform: 'hubspot', ok: true, campaign_id: 'c4' },
+      ],
+    });
+
+    expect(adapted.platformResults?.[0].abTestVariantId).toBe('c2');
+    expect(adapted.platformResults?.[1]).not.toHaveProperty('abTestVariantId');
+    expect(adapted.platformResults?.[2]).not.toHaveProperty('abTestVariantId');
+  });
+
   it('passes the platform warnings through, dropping blank and non-string entries', () => {
     const adapted = adaptJobPollResponse({
       job_id: 'j1',

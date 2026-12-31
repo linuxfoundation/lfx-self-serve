@@ -1750,6 +1750,23 @@
                         }
                       </ul>
                     }
+                    <!-- Whether the A/B test the draft was staged with exists: a lost variant must not pass for a test. -->
+                    @if (emailStaging() === 'done' && emailStagingAbTestNote(); as abTestNote) {
+                      <p
+                        class="flex items-start gap-2 text-sm"
+                        [class.text-amber-800]="abTestNote.kind === 'missing'"
+                        [class.text-gray-700]="abTestNote.kind === 'created'"
+                        role="status"
+                        [attr.data-kind]="abTestNote.kind"
+                        data-testid="campaigns-email-stage-abtest">
+                        @if (abTestNote.kind === 'missing') {
+                          <i class="fa-light fa-triangle-exclamation mt-0.5" aria-hidden="true"></i>
+                        } @else {
+                          <i class="fa-light fa-split mt-0.5" aria-hidden="true"></i>
+                        }
+                        <span>{{ abTestNote.text }}</span>
+                      </p>
+                    }
                   }
                   <!-- The stage ended without an answer, so a draft may still appear. Everything that could
                      race it stays locked until the operator says they checked. -->

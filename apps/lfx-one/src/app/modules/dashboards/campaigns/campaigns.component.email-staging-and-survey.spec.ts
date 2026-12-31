@@ -100,6 +100,7 @@ describe('CampaignsComponent — email delivery channel', () => {
     emailStagingMessage: WritableSignal<string>;
     emailStagingDraftUrl: Signal<string>;
     emailStagingWarnings: Signal<readonly string[]>;
+    emailStagingAbTestNote: Signal<{ kind: 'created' | 'missing'; text: string } | null>;
     canStageEmail: Signal<boolean>;
     onStageEmailSend(): Promise<void>;
     // Read-only now: the form is the source of truth and these derive from it, so a test
@@ -1208,6 +1209,36 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       expect(internals().emailStaging()).toBe('done');
       expect(internals().emailStagingMessage()).toBe('Draft created in HubSpot. Review and send it from there.');
+      // No test was asked for, so nothing is said about a variant.
+      expect(internals().emailStagingAbTestNote()).toBeNull();
+    });
+
+    it.each([
+      ['names the variant B HubSpot created', { platform: 'hubspot', ok: true, campaignId: 'em-1', abTestVariantId: 'em-2' }, 'created', 'id em-2'],
+      ['says HubSpot reported no variant B', { platform: 'hubspot', ok: true, campaignId: 'em-1' }, 'missing', 'no variant B'],
+    ])('%s when the draft was staged with an A/B test', STATE_ONLY, async (_label, hubspotResult, kind, text) => {
+      selectEmail();
+      internals().emailBriefOutput.set(emailBrief);
+      internals().selectedEmailTemplateId.set('hs-123');
+      internals().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      internals().emailBriefId.set('brief-77');
+      internals().abTestForm.controls.enabled.setValue(true);
+      internals().abTestForm.controls.subjectB.setValue('Variant B subject');
+      internals().abTestForm.controls.bodyHtmlB.setValue('<p>Variant B body</p>');
+      fixture.detectChanges();
+      const create = vi
+        .spyOn(TestBed.inject(CampaignService), 'createCampaign')
+        .mockReturnValue(of({ jobId: 'job-1', result: undefined, error: undefined }) as never);
+      vi.spyOn(TestBed.inject(CampaignService), 'getCreateResult').mockReturnValue(
+        of({ campaigns: [], errors: [], platformResults: [hubspotResult] }) as never
+      );
+
+      await internals().onStageEmailSend();
+
+      // The request really carried the test, so the note speaks of one that was sent.
+      expect(create.mock.calls[0][0].hubspotConfig?.abTestEnabled).toBe(true);
+      expect(internals().emailStaging()).toBe('done');
+      expect(internals().emailStagingAbTestNote()).toEqual({ kind, text: expect.stringContaining(text) });
     });
 
     it('says a reused draft was staged before, not created now', async () => {

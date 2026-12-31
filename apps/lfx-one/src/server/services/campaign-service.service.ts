@@ -247,6 +247,8 @@ interface CampaignServiceJobPollResponse {
     campaign_id?: string;
     /** HubSpot app URL of the created draft; campaign-service builds it from the connection's portal id. */
     hubspot_url?: string;
+    /** HubSpot id of the A/B test's variant B, when the email dispatch created one beside the draft. */
+    ab_test_variant_id?: string;
     /** Best-effort steps of a successful create that did not apply (email channel: a hero that could not be added). */
     warnings?: string[];
     error?: string;
@@ -7483,6 +7485,8 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
       ok: r.ok,
       campaignId: r.campaign_id,
       hubspotUrl: r.hubspot_url,
+      // Copied only when sent, so a draft staged without a test, or by an older service, never names a variant.
+      ...(typeof r.ab_test_variant_id === 'string' && r.ab_test_variant_id !== '' ? { abTestVariantId: r.ab_test_variant_id } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
       error: r.error,
       // lfx-v2-campaign-service#453. Copied only when sent, so an older service's result is unchanged.

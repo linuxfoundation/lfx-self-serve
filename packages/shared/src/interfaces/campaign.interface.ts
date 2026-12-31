@@ -8982,6 +8982,11 @@ export interface CampaignPlatformResult {
    * channel this reports a hero image that could not be re-hosted: the draft exists but has no hero banner.
    */
   warnings?: string[];
+  /**
+   * HubSpot id of the A/B test's variant B, when the email dispatch created one beside the draft. Absent when no test was
+   * asked for, when the variant was not created or confirmed (a warning says so), and from an older campaign-service.
+   */
+  abTestVariantId?: string;
   error?: string;
 }
 
