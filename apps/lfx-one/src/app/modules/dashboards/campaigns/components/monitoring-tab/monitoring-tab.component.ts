@@ -28,6 +28,7 @@ import {
 import {
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
+  campaignMonitorBudgetText,
   campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
@@ -1505,8 +1506,8 @@ export class MonitoringTabComponent implements OnInit {
             : 'inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600',
         fetchFailed: camp.fetchFailed === true,
         flight: camp.startDate ? `${camp.startDate} → ${camp.endDate || 'Ongoing'}` : '—',
-        // A failed row's budget was not read either (it arrives as 0), so it is a dash, not 0.00.
-        budget: camp.fetchFailed ? '—' : formats.currency(camp.totalBudget || camp.dailyBudget),
+        // A failed row's budget was not read, and a 0 is one nobody can state (#7921): both are a dash, not 0.00.
+        budget: camp.fetchFailed ? '—' : campaignMonitorBudgetText(camp.totalBudget, camp.dailyBudget, formats.currency),
         creatives: null,
         leads: null,
         costPerLead: null,

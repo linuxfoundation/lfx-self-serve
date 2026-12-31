@@ -1708,6 +1708,14 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(el('meta-currency-note')).toBeNull();
     });
 
+    it('shows a dash, not $0.00, for a campaign whose budget is on its ad sets (#7921)', async () => {
+      await setup(allConnected);
+      service['getMetaMonitorData'].mockReturnValue(of({ ...euroAccount, currency: 'USD', campaigns: [{ ...euroAccount.campaigns[0], totalBudget: 0 }] }));
+      select('meta');
+
+      expect(text('meta-campaign-budget')).toBe('—');
+    });
+
     it.each([
       ['legacy dollars', { viaCampaignService: false, platforms: {} }, ['$1.11', '$11.11']],
       ["a connection's unnamed currency", allConnected, ['—', '—']],
