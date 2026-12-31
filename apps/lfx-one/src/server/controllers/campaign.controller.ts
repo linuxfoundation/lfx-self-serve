@@ -12635,7 +12635,8 @@ export class CampaignController {
    * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
    * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
-   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post with the `boost` format and no variants (#7981).
+   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post (#7981) or Instagram post (#7988) with the
+   * `boost` format and no variants.
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
