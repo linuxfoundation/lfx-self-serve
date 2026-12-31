@@ -27,6 +27,18 @@ describe('MarketingOsChatFigureComponent', () => {
     fixture = TestBed.createComponent(MarketingOsChatFigureComponent);
     host = fixture.nativeElement;
   });
+  it('keeps a tapped week selected until the mouse actually moves', () => {
+    render({ ...trend, values: [...trend.values] });
+    const [first, second] = host.querySelectorAll('button');
+    first.click();
+    second.dispatchEvent(new MouseEvent('mouseenter'));
+    second.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'touch' }));
+    fixture.detectChanges();
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    second.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }));
+    fixture.detectChanges();
+    expect(second.getAttribute('aria-pressed')).toBe('true');
+  });
   it('breaks the line at a missing week and resets the selected point for a new result', () => {
     render({ ...trend, values: [...trend.values] });
     const path = host.querySelectorAll('path')[1].getAttribute('d');
