@@ -288,7 +288,7 @@ Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are 
 
 `POST /api/committees/:committeeId/weekly-briefs/generate` and `share` are **allowed** while impersonating (owner decision, 31 December 2026: impersonation is LF staff only), so the group page and the Dashboard's Formation status card keep **Generate**, **Regenerate** and **Email** enabled. Both run as the real staff member (LFXV2-3093): the writer check and the upstream writes use `resolveRealAccessToken`, the email's reply-to is `getRealEmail`, and a staff member without the access is refused even if the impersonated user has it. Which buttons are shown or enabled still follows the impersonated user's access, so the action needs both. Brief reads stay on the impersonated user.
 
-The controller writes an INFO line for each impersonated generate and email (`Weekly brief generated during impersonation`, `Weekly brief emailed during impersonation`) with `committee_id`, `impersonator_sub` and `target_sub`. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
+The controller writes an INFO line for each impersonated generate and email (`Weekly brief generated during impersonation`, `Weekly brief emailed during impersonation`) with `committee_id` and no identities (a `sub` embeds a username); `impersonation_granted` records who impersonated whom. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
 
 `share-slack` and the rating routes use `blockDuringImpersonation`. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
 

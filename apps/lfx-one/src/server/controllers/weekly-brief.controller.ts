@@ -13,15 +13,6 @@ import { logger } from '../services/logger.service';
 import { WeeklyBriefService } from '../services/weekly-brief.service';
 import { isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
 
-/** Per-request impersonation logs are DEBUG; keep an INFO trail of who acted, and as whom they were viewing. */
-function logImpersonatedAction(req: Request, operation: string, message: string, data: Record<string, unknown>): void {
-  logger.info(req, operation, message, {
-    ...data,
-    impersonator_sub: req.appSession?.['impersonator']?.sub,
-    target_sub: req.appSession?.['impersonationUser']?.sub,
-  });
-}
-
 /**
  * Narrow `req.body` to a SaveWeeklyBriefRequest, returning a ServiceValidationError
  * with a per-field reason when anything is missing or has the wrong type.
@@ -372,7 +363,8 @@ export class WeeklyBriefController {
       await assertCommitteeWrite(req, committeeId, 'generate_weekly_brief', asRealUser);
       const { status, data } = await this.weeklyBriefService.generateBrief(req, committeeId, body, asRealUser);
       if (isImpersonating(req)) {
-        logImpersonatedAction(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', { committee_id: committeeId });
+        // Per-request impersonation logs are DEBUG; keep an INFO trail. No identities: `impersonation_granted` records them.
+        logger.info(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', { committee_id: committeeId });
       }
 
       // Upstream marks no attribute of the generate result Required — guard every
@@ -490,7 +482,7 @@ export class WeeklyBriefController {
 
       const result = await this.weeklyBriefService.shareBrief(req, committeeId, validation.value.revision);
       if (isImpersonating(req)) {
-        logImpersonatedAction(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', { committee_id: committeeId });
+        logger.info(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', { committee_id: committeeId });
       }
 
       logger.success(req, 'share_weekly_brief', startTime, {

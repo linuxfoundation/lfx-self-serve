@@ -179,18 +179,26 @@ describe('WeeklyBriefController', () => {
       expect(weeklyBriefSvc.generateBrief).not.toHaveBeenCalled();
     });
 
-    it('leaves an INFO trail naming the staff member and the viewed user', async () => {
+    it('leaves an INFO trail for a generate, without either identity', async () => {
       const req = impersonatingReq({ access_token: 'staff-token', isExpired: () => false });
       Object.assign(req, { impersonationActive: true });
-      Object.assign(req.appSession, { impersonator: { sub: 'staff-sub' }, impersonationUser: { sub: 'target-sub' } });
       weeklyBriefSvc.generateBrief.mockResolvedValueOnce({ status: 202, data: {} });
 
       await controller.generateBrief(req, buildRes(), vi.fn());
 
       expect(logger.info).toHaveBeenCalledWith(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', {
         committee_id: COMMITTEE_ID,
-        impersonator_sub: 'staff-sub',
-        target_sub: 'target-sub',
+      });
+    });
+
+    it('leaves an INFO trail for an email, without either identity', async () => {
+      const req = { ...impersonatingReq(undefined), body: { revision: 1 }, impersonationActive: true };
+      weeklyBriefSvc.shareBrief.mockResolvedValueOnce({ committee_name: 'Group', total_recipients: 2 });
+
+      await controller.shareBrief(req, buildRes(), vi.fn());
+
+      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', {
+        committee_id: COMMITTEE_ID,
       });
     });
 
