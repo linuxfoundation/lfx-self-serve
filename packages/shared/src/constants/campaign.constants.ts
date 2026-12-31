@@ -2022,6 +2022,11 @@ export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
 /** The placement Meta removed that campaign-service still reads in `metaConfig.placements`: never offered, and refused when sent (#7990). */
 export const META_REMOVED_PLACEMENT = 'instagramExplore';
 
+/** How many ad sets one Meta campaign may have when it has several (#7996), and how long a name may be: campaign-service's `MinAdSets`, `MaxAdSets` and `MaxAdSetNameChars`. */
+export const META_MIN_AD_SETS = 2;
+export const META_MAX_AD_SETS = 5;
+export const META_AD_SET_NAME_MAX_LENGTH = 100;
+
 /** The more placements Meta can't give an image of their own (#7991), so none runs beside a separate Stories image: campaign-service's `storyRulePositions` lacks them. */
 export const META_PLACEMENTS_WITHOUT_OWN_IMAGE: readonly MetaMorePlacement[] = [
   'facebookInstreamVideo',
@@ -2063,6 +2068,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   morePlacements: 'More Meta placements are not available on this deployment. Clear them to create the campaign.',
   storyImageUrl: 'A separate Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
   storyImageAssetId: 'A stored Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
+  adSets: 'Several Meta ad sets are not available on this deployment. Remove the extra ad sets to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2086,6 +2092,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   morePlacements: 'Checking whether more Meta placements can be sent.',
   storyImageUrl: 'Checking whether a separate Meta Stories image can be sent.',
   storyImageAssetId: 'Checking whether a stored Meta Stories image can be sent.',
+  adSets: 'Checking whether several Meta ad sets can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2109,6 +2116,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   morePlacements: "More Meta placements can't be checked until this brief is saved. Save the brief, or clear them.",
   storyImageUrl: "A separate Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
   storyImageAssetId: "A stored Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
+  adSets: "Several Meta ad sets can't be checked until this brief is saved. Save the brief, or remove the extra ad sets.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2132,6 +2140,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   morePlacements: 'Could not confirm that more Meta placements can be sent. Retry the check, or clear them.',
   storyImageUrl: 'Could not confirm that a separate Meta Stories image can be sent. Retry the check, or clear it.',
   storyImageAssetId: 'Could not confirm that a stored Meta Stories image can be sent. Retry the check, or clear it.',
+  adSets: 'Could not confirm that several Meta ad sets can be sent. Retry the check, or remove the extra ad sets.',
 };
 
 /**
@@ -2854,6 +2863,11 @@ export const META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE =
 /** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
 export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE';
 export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Meta custom audiences could not be verified. Try again in a few minutes.';
+/** The two together, as the create route's access check takes them. */
+export const META_CUSTOM_AUDIENCES_ACCESS_ERRORS = {
+  restricted: { code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE, message: META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE },
+  unavailable: { code: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, message: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
 /** The 400 a create gets for `metaConfig.leadFormId` while Meta lead forms are off on this deployment (#5940). */
 export const META_LEAD_FORMS_OFF_MESSAGE = 'Meta lead forms are not available on this deployment. Reload the page, then create again without one.';
 /** The 400 a create gets for Meta interests while interest targeting is off on this deployment (#5904 row 4). */

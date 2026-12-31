@@ -1362,6 +1362,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaStoryImage = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE',
 
   /**
+   * Accept several ad sets in one Meta campaign (#7996), `metaConfig.adSets`. A capability flag like the ones above: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1161) with its `META_AD_SETS_ENABLED` on. Off (the
+   * default), the create route refuses the field.
+   */
+  CampaignServiceMetaAdSets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SETS',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

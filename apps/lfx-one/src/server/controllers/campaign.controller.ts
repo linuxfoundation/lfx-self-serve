@@ -138,11 +138,8 @@ import {
   googleCampaignAudienceSegmentsRefusal,
   googleSearchExcludedUserListsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
-import {
-  compactMetaAudienceTargeting,
-  metaAudienceTargetingRefusal,
-  metaTargetingNamesCustomAudiences,
-} from '@lfx-one/shared/utils/campaign-meta-audience-targeting.utils';
+import { compactMetaTargeting, metaAdSetsRuleRefusal } from '@lfx-one/shared/utils/campaign-meta-ad-sets.utils';
+import { metaAudienceTargetingRefusal, metaTargetingNamesCustomAudiences } from '@lfx-one/shared/utils/campaign-meta-audience-targeting.utils';
 import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
@@ -175,7 +172,6 @@ import {
   metaFrequencyCapRefusal,
 } from '@lfx-one/shared/utils/campaign-meta-delivery.utils';
 import {
-  compactMetaDetailedTargeting,
   isMetaTargetingSearchType,
   metaDetailedTargetingRefusal,
   metaDeviceOsRefusal,
@@ -284,7 +280,7 @@ import type {
   MetaAdFormat,
   MetaAdOptions,
   MetaDeliveryOptions,
-  MetaAudienceTargeting,
+  MetaConfigRefusal,
   MetaTargeting,
   LinkedInGeoSearchResult,
   LinkedInAudiencesResult,
@@ -515,6 +511,7 @@ import {
   isMicrosoftMatchType,
   sniffCreativeAssetUploadMimeType,
   META_CUSTOM_AUDIENCE_ID_PATTERN,
+  META_CUSTOM_AUDIENCES_ACCESS_ERRORS,
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -661,6 +658,7 @@ import {
   canSetMetaCostCap,
   canSetMetaMorePlacements,
   canSetMetaStoryImage,
+  canSetMetaAdSets,
   canSetMetaStoredStoryImage,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
@@ -12643,7 +12641,8 @@ export class CampaignController {
    * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
    * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post (#7981) or Instagram post (#7988) with the
    * `boost` format and no variants, and more placements turned on in `placements` (`metaPlacementsWithMore`, #7990),
-   * and a Stories image on each image variant (`metaVariantsWithStoryImage`, #7991, #7992).
+   * a Stories image on each image variant (`metaVariantsWithStoryImage`, #7991, #7992), and several ad sets (#7996) in place of the
+   * campaign's own budget, which stays only with a campaign budget.
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -12682,12 +12681,15 @@ export class CampaignController {
     delete rest.morePlacements;
     delete rest.storyImageUrl;
     delete rest.storyImageAssetId;
+    delete rest.adSets;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsWithStoryImage(metaVariantsToSend(requestedVariants, canSetMetaVideo()), createControls);
     const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
+    // Several ad sets each hold their own budget, unless the campaign holds one for all of them.
+    const budgetOnAdSets = createControls.adSets !== undefined && createControls.campaignBudget !== true;
     return {
       ...rest,
-      budget: budgetUsd,
+      ...(budgetOnAdSets ? {} : { budget: budgetUsd }),
       ...(targeting ? { targeting } : {}),
       ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
@@ -12783,15 +12785,16 @@ export class CampaignController {
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
    * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981), `boostInstagramMedia` (#7988),
    * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985), `costCap` (#7989),
-   * `morePlacements` (#7990) and `storyImageUrl` (#7991) or `storyImageAssetId` (#7992) a create sends:
+   * `morePlacements` (#7990), `storyImageUrl` (#7991) or `storyImageAssetId` (#7992), and `adSets` (#7996) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
-   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`, `canSetMetaStoredStoryImage`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`, `canSetMetaStoredStoryImage`,
+   *   `canSetMetaAdSets`), or a targeting field of an ad set that a single ad set could not send either: 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists, a custom conversion, an Instagram post or a partner from a caller without `global_marketing_ops` on the
+   * - excluded block lists, a custom conversion, an Instagram post, a partner or an ad set's custom audiences from a caller without `global_marketing_ops` on the
    *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
    *   partner for permission, and campaign-service checks the same relation (lfx-v2-campaign-service#848, #1139, #1202, #1224);
    * - a phone number from such a caller, with the same answers, and 400 while lead forms are off (`canSetMetaLeadForm`): its Leads
@@ -12825,6 +12828,7 @@ export class CampaignController {
       morePlacements: canSetMetaMorePlacements(),
       storyImageUrl: canSetMetaStoryImage(),
       storyImageAssetId: canSetMetaStoredStoryImage(),
+      adSets: canSetMetaAdSets(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12833,6 +12837,14 @@ export class CampaignController {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block lists', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
     }
     const controls = compactMetaCreateControls(meta);
+    // Each ad set's targeting (#7996) is held to the flags and the custom audience access of a single one's.
+    const flagRefusal = metaAdSetsRuleRefusal(meta, ({ targeting }) => this.metaTargetingOffRefusal(targeting));
+    if (flagRefusal !== null) {
+      throw ServiceValidationError.forField(flagRefusal.field, flagRefusal.message, { operation, service: 'campaign_controller' });
+    }
+    if (controls.adSets?.some(({ targeting }) => metaTargetingNamesCustomAudiences(targeting ?? null))) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences', META_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+    }
     if (controls.customConversionId !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
     }
@@ -12923,15 +12935,7 @@ export class CampaignController {
     const operation = 'campaign_create';
     const raw: unknown = body?.metaConfig?.targeting;
     if (raw === undefined || raw === null) return null;
-    const flagRefusal = metaTargetingFlagRefusal(raw, {
-      audience: canSetMetaAudienceTargeting(),
-      interest: canSetMetaInterestTargeting(),
-      behavior: canSetMetaBehaviorTargeting(),
-      locale: canSetMetaLocaleTargeting(),
-      region: canSetMetaRegionTargeting(),
-      device: canSetMetaDeviceTargeting(),
-      os: canSetMetaOsTargeting(),
-    });
+    const flagRefusal = this.metaTargetingOffRefusal(raw);
     if (flagRefusal !== null) {
       throw ServiceValidationError.forField(flagRefusal.field, flagRefusal.message, { operation, service: 'campaign_controller' });
     }
@@ -12942,27 +12946,25 @@ export class CampaignController {
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }
-    const audience = compactMetaAudienceTargeting(raw as MetaAudienceTargeting);
-    const detailed = compactMetaDetailedTargeting(raw);
-    const targeting: MetaTargeting | null = audience === null && detailed === null ? null : { ...audience, ...detailed };
-    if (!metaTargetingNamesCustomAudiences(audience)) return targeting;
-    const access = await this.googleMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences');
-    if (access === 'denied') {
-      throw new AuthorizationError(META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE, {
-        operation,
-        service: 'campaign_controller',
-        path: req.path,
-        code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
-      });
-    }
-    if (access === 'unverified') {
-      throw new MicroserviceError(META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE, 503, META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, {
-        operation,
-        service: 'campaign_controller',
-        clientMessage: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
-      });
+    const targeting = compactMetaTargeting(raw);
+    if (metaTargetingNamesCustomAudiences(targeting)) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences', META_CUSTOM_AUDIENCES_ACCESS_ERRORS);
     }
     return targeting;
+  }
+
+  /** The first field of a targeting block this deployment does not send, as `metaTargetingFlagRefusal` has it, or `null`. No block is none. */
+  private metaTargetingOffRefusal(raw: unknown): MetaConfigRefusal | null {
+    if (raw === undefined || raw === null) return null;
+    return metaTargetingFlagRefusal(raw, {
+      audience: canSetMetaAudienceTargeting(),
+      interest: canSetMetaInterestTargeting(),
+      behavior: canSetMetaBehaviorTargeting(),
+      locale: canSetMetaLocaleTargeting(),
+      region: canSetMetaRegionTargeting(),
+      device: canSetMetaDeviceTargeting(),
+      os: canSetMetaOsTargeting(),
+    });
   }
 
   /**

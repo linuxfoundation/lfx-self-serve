@@ -89,6 +89,7 @@ const META_CONFIG_EXACT_KEYS = [
   'morePlacements',
   'storyImageUrl',
   'storyImageAssetId',
+  'adSets',
   'geoTargets',
   'instagramUserId',
 ] as const;
@@ -155,9 +156,14 @@ export function metaConfigKeyVariant(raw: unknown): string | null {
   const placements = metaConfigRecord(record['placements']);
   const placement = placements ? keyVariantIn(placements, META_PLACEMENT_KEYS) : null;
   if (placement !== null) return `metaConfig.placements.${placement}`;
-  const targeting = metaConfigRecord(record['targeting']);
-  const target = targeting ? keyVariantIn(targeting, META_TARGETING_KEYS) : null;
-  return target === null ? null : `metaConfig.targeting.${target}`;
+  // Each ad set's own targeting (#7996) is read the same way. Its other keys are held to their exact spelling by `metaAdSetsRefusal`.
+  const adSets = Array.isArray(record['adSets']) ? (record['adSets'] as unknown[]).map((entry) => metaConfigRecord(entry)?.['targeting']) : [];
+  for (const [index, block] of [record['targeting'], ...adSets].entries()) {
+    const targeting = metaConfigRecord(block);
+    const target = targeting ? keyVariantIn(targeting, META_TARGETING_KEYS) : null;
+    if (target !== null) return `metaConfig.${index === 0 ? '' : `adSets[${index - 1}].`}targeting.${target}`;
+  }
+  return null;
 }
 
 /**

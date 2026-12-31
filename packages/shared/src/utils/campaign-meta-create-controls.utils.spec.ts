@@ -60,6 +60,7 @@ const ON = {
   morePlacements: true,
   storyImageUrl: true,
   storyImageAssetId: true,
+  adSets: true,
 };
 const OFF = {
   spendCap: false,
@@ -82,6 +83,7 @@ const OFF = {
   morePlacements: false,
   storyImageUrl: false,
   storyImageAssetId: false,
+  adSets: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -104,6 +106,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   morePlacements: true,
   storyImageUrl: true,
   storyImageAssetId: true,
+  adSets: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -126,6 +129,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   morePlacements: null,
   storyImageUrl: null,
   storyImageAssetId: null,
+  adSets: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -601,6 +605,35 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateCapabilities({ metaStoryImageEnabled: true }).storyImageAssetId).toBeNull();
   });
 
+  it('takes several ad sets on their own yes, and holds each to the rules a single one follows (#7996)', () => {
+    const [us, eu] = [
+      { name: 'US', budgetUsd: 20, geoTargets: ['US'] },
+      { name: 'EU', budgetUsd: 10, geoTargets: ['DE'] },
+    ];
+    const adSets = [us, eu];
+    expect(metaCreateControlsRefusal({ adSets }, { ...ON, adSets: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.adSets);
+    expect(metaCreateControlsRefusal({ adSets, costCap: 10 }, ON)?.message).toContain('Ad set 2: The cost per result goal must be below the budget');
+    const narrow = [us, { ...eu, targeting: { interests: ['6003'] } }];
+    expect(metaCreateControlsRefusal({ adSets: narrow, specialAdCategories: ['HOUSING'] }, ON)?.message).toContain('Ad set 2: Meta limits who');
+    expect(metaCreateControlsRefusal({ adSets, specialAdCategories: ['HOUSING'] }, ON)).toBeNull();
+    expect(metaConfigKeyVariant({ AdSets: adSets })).toBe('metaConfig.adSets');
+    expect(metaConfigKeyVariant({ adSets: [us, { ...eu, targeting: { Regions: ['1'] } }] })).toBe('metaConfig.adSets[1].targeting.regions');
+    expect(compactMetaCreateControls({ adSets })).toEqual({ adSets });
+    expect(metaCreateControlsToSend({ adSets: [us] })).toEqual({ adSets: [{ name: 'US', budget: 20, geoTargets: ['US'] }] });
+    expect(metaCreateCapabilities({ metaAdSetsEnabled: true }).adSets).toBe(true);
+  });
+
+  it('asks one of several ad sets for Advantage+ audience, and none for a device (#7996)', () => {
+    const place = (name: string, targeting: Record<string, unknown>) => ({ name, geoTargets: ['US'], targeting });
+    const refusal = (...adSets: unknown[]) =>
+      metaCreateControlsRefusal({ objective: 'conversions', campaignBudget: true, budgetUsd: 50, advantagePlacements: true, advantagePlus: true, adSets }, ON)
+        ?.message ?? null;
+    const open = place('Open', { advantageAudience: true });
+    expect(refusal(open, place('Young', { ageMax: 30 }))).toBeNull();
+    expect(refusal(place('Older', { ageMin: 40 }), place('Young', { ageMax: 30 }))).toContain('needs Advantage+ audience');
+    expect(refusal(open, place('Phones', { devicePlatforms: ['mobile'] }))).toContain('needs every device');
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -673,6 +706,7 @@ describe('the Implement tab draft', () => {
         morePlacements: null,
         storyImageUrl: null,
         storyImageAssetId: null,
+        adSets: null,
       },
       { spendCap: 500 },
     ],
@@ -756,6 +790,7 @@ describe('the Implement tab draft', () => {
         morePlacements: false,
         storyImageUrl: false,
         storyImageAssetId: false,
+        adSets: false,
       },
     ],
     [
@@ -783,6 +818,7 @@ describe('the Implement tab draft', () => {
         morePlacements: true,
         storyImageUrl: true,
         storyImageAssetId: true,
+        adSets: true,
       },
     ],
     [
@@ -810,6 +846,7 @@ describe('the Implement tab draft', () => {
         morePlacements: false,
         storyImageUrl: false,
         storyImageAssetId: false,
+        adSets: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -839,6 +876,7 @@ describe('the Implement tab draft', () => {
       morePlacements: null,
       storyImageUrl: null,
       storyImageAssetId: null,
+      adSets: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -862,6 +900,7 @@ describe('the Implement tab draft', () => {
       morePlacements: null,
       storyImageUrl: null,
       storyImageAssetId: null,
+      adSets: null,
     });
   });
 });

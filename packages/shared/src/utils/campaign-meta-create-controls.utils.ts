@@ -42,6 +42,7 @@ import type {
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
 import { metaConfigText } from './campaign-meta-ad-options.utils';
+import { compactMetaAdSets, metaAdSetsRefusal, metaAdSetsRuleRefusal, metaAdSetsToSend, metaAdSetViews } from './campaign-meta-ad-sets.utils';
 import { metaBoostInstagramRefusal, metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
 import { metaCostCapFromText, metaCostCapRefusal } from './campaign-meta-cost-cap.utils';
@@ -55,7 +56,7 @@ import { metaStoryImageRefusal, metaStoryImageVariantRefusal } from './campaign-
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989); more placements (#7990); a separate Stories image (#7991, #7992). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989); more placements (#7990); a separate Stories image (#7991, #7992); several ad sets (#7996). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -138,6 +139,7 @@ export function metaCreateCapabilities(
       | 'metaStoryImageEnabled'
       | 'metaAssetUploadEnabled'
       | 'metaLeadFormsEnabled'
+      | 'metaAdSetsEnabled'
     >
   > | null
 ): MetaCreateCapabilities {
@@ -165,6 +167,7 @@ export function metaCreateCapabilities(
     storyImageUrl: result?.metaStoryImageEnabled ?? null,
     // A stored image also needs the deployment to take stored Meta images, as an ad's own does.
     storyImageAssetId: bothCapabilities(result?.metaStoryImageEnabled, result?.metaAssetUploadEnabled),
+    adSets: result?.metaAdSetsEnabled ?? null,
   };
 }
 
@@ -245,15 +248,17 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
 
 /**
  * The first setting that keeps Meta from counting `meta` as an Advantage+ sales or leads campaign, or `null`, as
- * campaign-service's `CheckAdvantagePlus` has it. For leads that rule also takes a conversion event, which no Leads create here sends.
+ * campaign-service's `CheckAdvantagePlus` has it: of several ad sets, none may choose a device and one needs Advantage+ audience. For leads that rule also takes a conversion event, which no Leads create here sends.
  */
 function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-  const targeting = plainRecord(meta['targeting']);
-  const lists = (key: string): boolean => {
-    const value = targeting?.[key];
-    return Array.isArray(value) && value.length > 0;
-  };
+  const adSets = metaAdSetViews(meta);
+  const audiences = (adSets.length > 0 ? adSets : [meta]).map((adSet) => plainRecord(adSet['targeting']));
+  const lists = (key: string): boolean =>
+    audiences.some((targeting) => {
+      const value = targeting?.[key];
+      return Array.isArray(value) && value.length > 0;
+    });
   const objective = text(meta['objective']).toLowerCase();
   if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions or Leads objective';
   if (objective === 'leads' && text(meta['leadFormId']) === '' && text(meta['customConversionId']) === '') {
@@ -263,7 +268,7 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   if (meta['campaignBudget'] !== true) return 'the budget on the campaign';
   if (meta['advantagePlacements'] !== true) return 'Advantage+ placements';
   if (lists('devicePlatforms') || lists('userOs')) return 'every device and operating system, so none can be chosen';
-  if (targeting?.['advantageAudience'] !== true) return 'Advantage+ audience';
+  if (!audiences.some((targeting) => targeting?.['advantageAudience'] === true)) return 'Advantage+ audience';
   return null;
 }
 
@@ -354,6 +359,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   }
   const storyRefusal = metaStoryImageRefusal(meta);
   if (storyRefusal !== null) return storyRefusal;
+  if (meta['adSets'] !== undefined && meta['adSets'] !== null) {
+    const refusal = metaAdSetsRefusal(meta['adSets'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
     const message = spendCapRefusal(meta['spendCap']);
     if (message !== null) return { field: 'metaConfig.spendCap', message };
@@ -363,7 +372,9 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     if (refusal !== null) return refusal;
   }
   if (meta['specialAdCategories'] !== undefined && meta['specialAdCategories'] !== null) {
-    const refusal = specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(meta['targeting']));
+    const ruleFor = (adSet: Record<string, unknown>): MetaConfigRefusal | null =>
+      specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(adSet['targeting']));
+    const refusal = ruleFor(meta) ?? metaAdSetsRuleRefusal(meta, ruleFor);
     if (refusal !== null) return refusal;
   }
   if (meta['boostPost'] !== undefined && meta['boostPost'] !== null) {
@@ -389,7 +400,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     if (refusal !== null) return refusal;
   }
   if (meta['costCap'] !== undefined && meta['costCap'] !== null) {
-    const refusal = metaCostCapRefusal(meta['costCap'], meta);
+    const refusal = metaCostCapRefusal(meta['costCap'], meta) ?? metaAdSetsRuleRefusal(meta, (adSet) => metaCostCapRefusal(meta['costCap'], adSet));
     if (refusal !== null) return refusal;
   }
   if (meta['valueBidding'] !== undefined && meta['valueBidding'] !== null) {
@@ -431,7 +442,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap and the cost per result goal as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, and more placements each once, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion, the promoted post, the phone number, the partner's ids and the Stories image trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion, the promoted post, the phone number, the partner's ids and the Stories image trimmed, a blank one left out; several ad sets as `compactMetaAdSets` has them; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -456,6 +467,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
     const image = typeof meta[key] === 'string' ? (meta[key] as string).trim() : '';
     if (image !== '') out[key] = image;
   }
+  const adSets = compactMetaAdSets(meta);
+  if (adSets.length > 0) out.adSets = adSets;
   const valueBidding = plainRecord(meta['valueBidding']);
   if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
   const customConversionId = typeof meta['customConversionId'] === 'string' ? meta['customConversionId'].trim() : '';
@@ -479,7 +492,7 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
 /**
  * The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a
  * minimum ROAS; dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`); more placements,
- * which it turns on in `placements` (`metaPlacementsWithMore`); a Stories image, which it sets on the variants (`metaVariantsWithStoryImage`); and a
+ * which it turns on in `placements` (`metaPlacementsWithMore`); a Stories image, which it sets on the variants (`metaVariantsWithStoryImage`); several ad sets, whose budgets it renames; and a
  * promoted post, which also takes the `boost` format.
  */
 export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
@@ -489,10 +502,12 @@ export function metaCreateControlsToSend(controls: MetaCreateControls): Record<s
     morePlacements: _inPlacements,
     storyImageUrl: _onVariants,
     storyImageAssetId: _alsoOnVariants,
+    adSets,
     ...rest
   } = controls;
   return {
     ...rest,
+    ...(adSets === undefined ? {} : { adSets: metaAdSetsToSend(adSets) }),
     ...(valueBidding === undefined ? {} : { optimizationGoal: 'VALUE', ...valueBidding }),
     ...(rest.boostPost === undefined && rest.boostInstagramMedia === undefined ? {} : { format: 'boost' }),
   };
@@ -616,6 +631,7 @@ export function metaCreateControlsDraftRefusal(
     morePlacements: enabled.morePlacements === true,
     storyImageUrl: enabled.storyImageUrl === true,
     storyImageAssetId: enabled.storyImageAssetId === true,
+    adSets: enabled.adSets === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -651,6 +667,7 @@ export function metaCreateControlsShown(
     morePlacements: enabled.morePlacements === true || requested.morePlacements !== undefined,
     storyImageUrl: enabled.storyImageUrl === true || requested.storyImageUrl !== undefined,
     storyImageAssetId: enabled.storyImageAssetId === true || requested.storyImageAssetId !== undefined,
+    adSets: enabled.adSets === true || requested.adSets !== undefined,
   };
 }
 

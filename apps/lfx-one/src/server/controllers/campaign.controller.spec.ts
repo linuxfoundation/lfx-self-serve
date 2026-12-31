@@ -57,6 +57,7 @@ import {
   META_CALL_ADS_ACCESS_ERRORS,
   META_PARTNER_ADS_ACCESS_ERRORS,
   META_BOOST_INSTAGRAM_ACCESS_ERRORS,
+  META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3152,6 +3153,33 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith(meta)).not.toBeNull();
       const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
       expect(fields).toEqual(['metaConfig.storyImageUrl', 'metaConfig.variants[0]', 'metaConfig.storyImageAssetId', 'metaConfig.storyImageAssetId']);
+    });
+
+    it('sends several ad sets in place of one, only on their own flag and with the access each audience needs (#7996)', async () => {
+      const fields = () => vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors']?.[0]?.field ?? null);
+      const us = { name: 'US', budgetUsd: 20, geoTargets: ['US'] };
+      const de = { name: 'DE', budgetUsd: 10, geoTargets: ['DE'], targeting: { ageMin: 25 } };
+      const meta = { budgetUsd: 0, geoTargets: [], adSets: [us, de] };
+      const sent = await sendWith(meta);
+      expect(sent?.['adSets']).toEqual([
+        { name: 'US', budget: 20, geoTargets: ['US'] },
+        { name: 'DE', budget: 10, geoTargets: ['DE'], targeting: { ageMin: 25 } },
+      ]);
+      expect(sent).not.toHaveProperty('budget');
+      const bare = [us, de].map(({ name, geoTargets }) => ({ name, geoTargets }));
+      createCampaigns.mockClear();
+      expect(await sendWith({ ...meta, budgetUsd: 50, campaignBudget: true, adSets: bare })).toMatchObject({ budget: 50, adSets: bare });
+
+      createCampaigns.mockClear();
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith({ ...meta, adSets: [us, { ...de, targeting: { customAudiences: ['123'] } }] })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
+      expect(await sendWith(meta)).toBeNull();
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAdSets);
+      expect(await sendWith(meta)).toBeNull();
+      expect(fields().slice(1)).toEqual(['metaConfig.adSets[1].targeting', 'metaConfig.adSets']);
     });
 
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
