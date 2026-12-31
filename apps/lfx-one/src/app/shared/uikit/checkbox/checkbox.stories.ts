@@ -21,6 +21,7 @@ export const Checked: Story = { args: { checked: true } };
 export const Indeterminate: Story = { args: { indeterminate: true, label: 'Select all' } };
 export const Disabled: Story = { args: { disabled: true } };
 export const DisabledChecked: Story = { args: { disabled: true, checked: true } };
+export const DisabledWithReason: Story = { args: { disabled: true, disabledReason: 'Coming soon' } };
 export const WithoutLabel: Story = { args: { label: '', ariaLabel: 'Select row' } };
 
 export const ReactiveForm: Story = {

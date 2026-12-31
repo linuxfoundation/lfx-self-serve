@@ -62,6 +62,10 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * Home, End, Arrow Left and Arrow Right keep editing the text. The text clears when the list closes. `maxValues` caps how many values can be
  * picked: once reached, the other rows' checkboxes are disabled until one is dropped, and a status line says so. If no shown checkbox can
  * take focus, Arrow Down from search enters the first shown Only action instead.
+ *
+ * A disabled option is skipped by the arrow keys and has no Only action. Give it a `disabledReason` (for a choice that is not available yet,
+ * "Coming soon") and its checkbox stays in the arrow-key order instead, `aria-disabled` and unable to toggle, with the reason in a tooltip on
+ * hover and keyboard focus. Opening the list never lands on such a row while another can be picked.
  */
 @Component({
   selector: 'lfx-ui-multi-select',
@@ -412,7 +416,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   // The first picked row, or the first row that can be picked; the panel itself when no row can.
   private focusFirst(): void {
     const boxes = this.controls(this.boxSelector());
-    (boxes.find((box) => (box as HTMLInputElement).checked) ?? boxes[0] ?? this.panel())?.focus();
+    const pickable = boxes.filter((box) => box.getAttribute('aria-disabled') !== 'true');
+    (pickable.find((box) => (box as HTMLInputElement).checked) ?? pickable[0] ?? boxes[0] ?? this.panel())?.focus();
   }
 
   /**
