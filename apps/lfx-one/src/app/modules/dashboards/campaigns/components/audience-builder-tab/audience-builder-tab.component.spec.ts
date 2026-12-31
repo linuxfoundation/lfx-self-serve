@@ -4219,16 +4219,26 @@ describe('AudienceBuilderTabComponent', () => {
       completeDiscovery();
     }
 
-    it('opens on the Event step, with only that step reachable, until the event is settled', async () => {
+    it('opens on the Event step, with Who to reach open to a hand-built audience, until the event is settled', async () => {
       await render();
 
       expect(railSteps().map((step) => step.key)).toEqual(['event', 'reach', 'exclude', 'review', 'qa']);
       expect(railSteps().map((step) => step.current)).toEqual([true, false, false, false, false]);
+      // The event only feeds the draft: the custom builder and the existing lists must stay
+      // reachable without one, as they were before the steps. The steps after need a list first.
       expect(
         railSteps().map((step) => step.disabled),
-        'a step with nothing to show yet was reachable'
-      ).toEqual([false, true, true, true, true]);
+        'a step with nothing to show yet was reachable, or the audience was locked behind the event'
+      ).toEqual([false, false, true, true, true]);
       expect(host().querySelector('[data-testid="campaigns-audience-modes"]')?.classList.contains('hidden'), 'two steps were open at once').toBe(true);
+
+      const next = host().querySelector<HTMLButtonElement>('[data-testid="campaigns-audience-summary-bar-next"]');
+      expect(next?.disabled, 'Next was locked behind the event').toBe(false);
+      expect(host().querySelector('[data-testid="campaigns-audience-summary-bar-hint"]')?.textContent).toContain('build the audience by hand');
+      click('campaigns-audience-summary-bar-next');
+      expect(railSteps().find((step) => step.key === 'reach')?.current).toBe(true);
+      expect(host().querySelector('[data-testid="campaigns-audience-modes"]')?.classList.contains('hidden'), 'the builder did not open').toBe(false);
+      expect(host().querySelector('[data-testid="campaigns-audience-custom"]')?.classList.contains('hidden'), 'the custom builder did not open').toBe(false);
     });
 
     it('opens on Who to reach when the brief names the event, and moves to Exclusions once a list is reused', async () => {

@@ -8,7 +8,7 @@ import { Component, input, output } from '@angular/core';
  * the operator on from the current step -- Back, and Next or the step's own primary action.
  *
  * Presentational: the tab decides the labels, whether the action is enabled and what it does, and
- * says why it is disabled through `nextHint`.
+ * says through `nextHint` why it is disabled, or what going on without the step's input means.
  */
 @Component({
   selector: 'lfx-audience-summary-bar',

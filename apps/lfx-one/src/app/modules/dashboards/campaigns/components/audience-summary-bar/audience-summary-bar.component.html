@@ -43,7 +43,7 @@
     }
   </div>
   <div class="flex flex-wrap items-center justify-end gap-2">
-    @if (nextDisabled() && nextHint()) {
+    @if (nextHint()) {
       <span class="max-w-md text-xs text-gray-500" data-testid="campaigns-audience-summary-bar-hint">{{ nextHint() }}</span>
     }
     <button

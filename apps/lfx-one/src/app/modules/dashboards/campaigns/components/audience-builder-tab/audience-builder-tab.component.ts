@@ -1900,14 +1900,16 @@ export class AudienceBuilderTabComponent {
     const keys = this.guidedStepKeys();
     const done = this.stepDone();
     const current = this.currentStep();
-    const firstIndex = keys.indexOf(this.firstIncompleteStep());
+    // The event is wanted, not required: without one, Who to reach drafts nothing from its page,
+    // but the audience can still be built by hand or reused, so an unpicked event blocks nothing.
+    // Every other unfinished step blocks the ones after it, which have nothing to show yet.
+    const firstBlocking = keys.findIndex((key) => key !== 'event' && !done[key]);
+    const lastReachable = firstBlocking === -1 ? keys.length : firstBlocking;
     return AUDIENCE_GUIDED_STEPS.filter((step) => keys.includes(step.key)).map((step, index) => ({
       ...step,
       status: this.stepStatus(step.key, current, done[step.key]),
       summary: this.stepSummary(step.key),
-      // Every finished step, and everything up to the first unfinished one: a step beyond that has
-      // nothing to show yet.
-      reachable: done[step.key] || index <= firstIndex,
+      reachable: done[step.key] || index <= lastReachable,
     }));
   });
   /** The sticky footer's one action for the step on screen. */
@@ -1915,7 +1917,13 @@ export class AudienceBuilderTabComponent {
     const done = this.stepDone();
     switch (this.currentStep()) {
       case 'event':
-        return { kind: 'next', label: 'Next: who to reach', disabled: !done.event, hint: 'Pick the event, or paste its page, to continue.' };
+        // Never disabled: the event only feeds the draft, so the step may be left for later.
+        return {
+          kind: 'next',
+          label: 'Next: who to reach',
+          disabled: false,
+          hint: done.event ? '' : 'Without an event nothing is drafted from its page; you can still build the audience by hand or reuse lists.',
+        };
       case 'reach':
         return { kind: 'next', label: 'Next: exclusions', disabled: !done.reach, hint: 'Create a list, or pick at least one existing list, to continue.' };
       case 'exclude':
