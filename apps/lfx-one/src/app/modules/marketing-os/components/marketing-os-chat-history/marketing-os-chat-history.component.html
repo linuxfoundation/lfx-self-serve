@@ -1,0 +1,57 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-drawer heading="Chat History" [subtitle]="'Your chats with ' + botName()" data-testid="marketing-os-history">
+  <lfx-ui-search-input
+    drawerToolbar
+    class="w-full"
+    placeholder="Search chats"
+    ariaLabel="Search chats"
+    [(value)]="query"
+    data-testid="marketing-os-history-search" />
+
+  <div class="flex flex-col gap-[20px]">
+    @for (group of groups(); track group.key) {
+      <section class="flex flex-col gap-[8px]" [attr.aria-label]="group.label" [attr.data-testid]="'marketing-os-history-' + group.key">
+        <h3 class="label-12 font-medium text-ui-neutral-600">{{ group.label }}</h3>
+        <ul class="edge flex flex-col divide-y divide-ui-neutral-alpha-200 rounded-ui-sm px-[8px]">
+          @for (item of group.items; track item.threadId) {
+            <li class="py-[4px]">
+              <button
+                type="button"
+                class="flex w-full min-w-0 items-center gap-[12px] rounded-ui-xs px-[8px] py-[8px] text-left hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none"
+                [attr.aria-current]="item.threadId === openId() ? 'true' : null"
+                (click)="chosen.emit(item.threadId)"
+                data-testid="marketing-os-history-item">
+                <span class="grid h-[32px] w-[32px] shrink-0 place-items-center rounded-ui-xs bg-ui-neutral-100 text-ui-neutral-900" aria-hidden="true">
+                  <i class="ui-icon fa-light fa-message"></i>
+                </span>
+                <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                  <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ titleOf(item) }}</span>
+                  <span class="copy-13 text-ui-neutral-600">{{ timeOf(item) }}</span>
+                </span>
+                @if (item.threadId === openId()) {
+                  <lfx-ui-badge tone="accent" data-testid="marketing-os-history-open">Open</lfx-ui-badge>
+                } @else {
+                  <i class="ui-icon fa-light fa-chevron-right text-[12px] text-ui-neutral-500" aria-hidden="true"></i>
+                }
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    } @empty {
+      <lfx-ui-empty-state
+        size="small"
+        icon="fa-light fa-comments"
+        [heading]="query().trim() ? 'No chats found' : 'No chats yet'"
+        [description]="query().trim() ? 'Try a different word, or start a new chat.' : 'What you start here is just yours.'"
+        data-testid="marketing-os-history-empty" />
+    }
+  </div>
+
+  <ng-container drawerFooter>
+    <lfx-ui-button variant="secondary" (click)="closed.emit()" data-testid="marketing-os-history-close">Close</lfx-ui-button>
+    <lfx-ui-button icon="fa-light fa-pen-to-square" (click)="newChat.emit()" data-testid="marketing-os-history-new">New Chat</lfx-ui-button>
+  </ng-container>
+</lfx-ui-drawer>

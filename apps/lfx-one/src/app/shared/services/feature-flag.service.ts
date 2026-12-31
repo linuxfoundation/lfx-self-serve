@@ -1,15 +1,16 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { computed, inject, Injectable, Signal, signal, TransferState } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { environment } from '@environments/environment';
-import { FEATURE_FLAG_OVERRIDE_STORAGE_KEY, FEATURE_FLAG_READY_TIMEOUT_MS, User } from '@lfx-one/shared';
+import { FEATURE_FLAG_OVERRIDE_STORAGE_KEY, FEATURE_FLAG_READY_TIMEOUT_MS, MARKETING_OS_NATIVE_FLAG, MKTG_OS_AGENTS_ENABLED_FLAG, User } from '@lfx-one/shared';
 import { FeatureFlagGuardContext } from '@lfx-one/shared/interfaces';
 import { LaunchDarklyClientProvider } from '@openfeature/launchdarkly-client-provider';
 import { Client, EvaluationContext, GeneralError, JsonValue, OpenFeature, ProviderEvents, ProviderStatus } from '@openfeature/web-sdk';
 import { catchError, filter, firstValueFrom, of, timeout } from 'rxjs';
 
+import { getRuntimeConfig } from '../providers/runtime-config.provider';
 import { DataDogRumService } from './datadog-rum.service';
 
 /**
@@ -44,6 +45,7 @@ function readFlagOverride(key: string): boolean | undefined {
 })
 export class FeatureFlagService {
   private readonly dataDogRumService = inject(DataDogRumService);
+  private readonly transferState = inject(TransferState);
 
   private client: Client | null = null;
   private readonly isInitialized = signal<boolean>(false);
@@ -228,7 +230,16 @@ export class FeatureFlagService {
    * `false`, which is the case that must never be overridden.
    */
   public getFlagOverride(key: string): boolean | undefined {
-    return readFlagOverride(key);
+    const pinned = readFlagOverride(key);
+    if (pinned !== undefined || environment.production || (key !== MARKETING_OS_NATIVE_FLAG && key !== MKTG_OS_AGENTS_ENABLED_FLAG)) {
+      return pinned;
+    }
+
+    // A forwarded localhost browser has its own storage. Keep its sidebar and route guard on the same preview as Express.
+    if (getRuntimeConfig(this.transferState).marketingOsLocalPreview === true && readFlagOverride(MARKETING_OS_NATIVE_FLAG) !== false) {
+      return key === MARKETING_OS_NATIVE_FLAG;
+    }
+    return undefined;
   }
 
   /**
@@ -240,7 +251,7 @@ export class FeatureFlagService {
       // Reactive dependency on context signal
       this.context();
 
-      const override = readFlagOverride(key);
+      const override = this.getFlagOverride(key);
       if (override !== undefined) {
         return override;
       }

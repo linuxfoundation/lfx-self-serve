@@ -489,6 +489,8 @@ export interface SidebarMenuItem {
   external?: boolean;
   /** Badge content for notifications */
   badge?: string | number;
+  /** What the badge counts, added to the item's accessible name, such as "2 waiting for your review" */
+  badgeLabel?: string;
   /** Badge severity for styling */
   badgeSeverity?: BadgeSeverityOptions['severity'];
   /** Whether item is disabled */

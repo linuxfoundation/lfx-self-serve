@@ -1,0 +1,64 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form class="flex flex-col gap-[8px]" (submit)="$event.preventDefault(); submit()">
+  <div
+    class="flex cursor-text flex-col gap-[8px] rounded-ui-md border border-ui-neutral-alpha-300 bg-ui-background-100 p-[12px] shadow-small transition-shadow duration-ui-fast focus-within:border-ui-accent-500 focus-within:shadow-[0_0_0_4px_var(--ui-accent-100)] motion-reduce:transition-none"
+    (click)="focus()"
+    data-testid="marketing-os-composer">
+    <textarea
+      #box
+      rows="1"
+      class="copy-14 max-h-[240px] min-h-[24px] w-full resize-none border-0 bg-transparent px-[4px] py-[2px] text-ui-neutral-900 outline-none placeholder:text-ui-neutral-500 focus:outline-none focus:ring-0"
+      [attr.aria-label]="'Message ' + botName()"
+      aria-describedby="marketing-os-composer-help marketing-os-composer-disclosure"
+      [placeholder]="placeholder()"
+      [attr.maxlength]="maxLength"
+      [value]="draft()"
+      (input)="draft.set(box.value)"
+      (keydown)="onKeydown($event)"></textarea>
+    <div class="flex items-center justify-between gap-[12px]">
+      <span class="label-12 min-w-0 px-[4px] text-ui-neutral-500" id="marketing-os-composer-help" data-testid="marketing-os-composer-help">
+        @if (offers()) {
+          <span class="sr-only">Suggested: {{ suggestion() }}</span>
+          Tab to insert · Esc to dismiss
+        } @else {
+          Enter to send · Shift+Enter for a new line
+        }
+      </span>
+      @if (running()) {
+        <lfx-ui-button
+          iconOnly
+          icon="fa-solid fa-square"
+          class="[&_i]:!text-[10px]"
+          ariaLabel="Stop"
+          lfxUiTooltip="Stop"
+          [loading]="stopping()"
+          (click)="stopped.emit()"
+          data-testid="marketing-os-stop" />
+      } @else {
+        <lfx-ui-button iconOnly type="submit" icon="fa-light fa-arrow-up" ariaLabel="Send" [disabled]="!canSend()" data-testid="marketing-os-send" />
+      }
+    </div>
+  </div>
+
+  <p class="copy-13 px-[4px] text-ui-neutral-600 empty:hidden" id="marketing-os-composer-disclosure" data-testid="marketing-os-outside-note">
+    {{ disclosure() }}
+  </p>
+
+  @if (starter() && suggestion() && !dismissed()) {
+    <button
+      type="button"
+      class="label-14 mt-[8px] inline-flex max-w-full items-center gap-[8px] self-start rounded-ui-full border border-ui-neutral-alpha-300 bg-ui-background-100 px-[14px] py-[8px] text-left font-medium text-ui-neutral-900 transition-colors duration-ui-fast enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45 motion-reduce:transition-none"
+      [disabled]="!!draft() || !ready()"
+      (click)="useSuggestion()"
+      data-testid="marketing-os-starter">
+      <i class="ui-icon fa-light fa-lightbulb text-ui-neutral-600" aria-hidden="true"></i>
+      <span class="min-w-0">{{ suggestion() }}</span>
+      @if (offers()) {
+        <span class="h-[16px] w-px shrink-0 bg-ui-neutral-alpha-300" aria-hidden="true"></span>
+        <lfx-ui-keyboard-input class="shrink-0" size="sm" [keys]="['Tab']" />
+      }
+    </button>
+  }
+</form>

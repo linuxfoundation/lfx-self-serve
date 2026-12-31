@@ -1,0 +1,104 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full max-w-[760px] flex-col gap-[20px]" aria-label="Agntcon Event" data-testid="marketing-os-space-preview">
+  <header class="flex flex-col gap-[12px]">
+    <p class="label-13 text-ui-neutral-600" data-testid="marketing-os-space-eyebrow">Spaces · Initiative</p>
+    <div class="flex flex-wrap items-center gap-[12px]">
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Agntcon Event</h1>
+      <lfx-ui-badge tone="accent" data-testid="marketing-os-space-status">Preview · Playbooks coming next</lfx-ui-badge>
+    </div>
+    <p class="copy-14 text-ui-neutral-600">
+      Spaces organize marketing initiatives, such as events, campaigns and launches, around Playbooks your team can reuse.
+    </p>
+    <div class="flex flex-wrap gap-[8px]">
+      @if (brandBook()) {
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-palette"
+          link="../brand-manager"
+          linkQueryParamsHandling="preserve"
+          data-testid="marketing-os-space-brand-manager"
+          >Open Brand Manager</lfx-ui-button
+        >
+      }
+      <lfx-ui-button variant="secondary" icon="fa-light fa-bullhorn" link="../../chat" linkQueryParamsHandling="preserve" data-testid="marketing-os-space-chat"
+        >Ask CMO Agent</lfx-ui-button
+      >
+    </div>
+  </header>
+
+  <lfx-ui-tabs ariaLabel="Parts of this Space" idPrefix="marketing-os-space" [tabs]="tabs" [(value)]="tab" data-testid="marketing-os-space-tabs" />
+
+  <div
+    class="flex flex-col gap-[16px]"
+    role="tabpanel"
+    [attr.id]="'marketing-os-space-panel-' + tab()"
+    [attr.aria-labelledby]="'marketing-os-space-tab-' + tab()"
+    [attr.data-testid]="'marketing-os-space-' + tab()">
+    @switch (tab()) {
+      @case ('overview') {
+        <lfx-ui-note variant="secondary" label="Placeholder preview." data-testid="marketing-os-space-note">
+          Spaces and Playbooks arrive in Phase 3. This page shows a sample, and nothing here is saved or sent.
+        </lfx-ui-note>
+        <div class="grid grid-cols-1 gap-[16px] md:grid-cols-2">
+          <lfx-marketing-os-brand-panel heading="Attached playbook" data-testid="marketing-os-space-playbook-card">
+            <div class="flex flex-col gap-[4px]">
+              <p class="label-14 font-medium text-ui-neutral-900">{{ playbookName }}</p>
+              <p class="copy-13 text-ui-neutral-600">{{ steps.length }} checkpoints, timed from the early-bird cutoff.</p>
+            </div>
+          </lfx-marketing-os-brand-panel>
+          <lfx-marketing-os-brand-panel heading="Brand guidance" data-testid="marketing-os-space-brand-card">
+            <div class="flex flex-col gap-[4px]">
+              <p class="label-14 font-medium text-ui-neutral-900">Brand Manager</p>
+              <p class="copy-13 text-ui-neutral-600">Work in this Space will follow the approved Brand Book.</p>
+            </div>
+          </lfx-marketing-os-brand-panel>
+        </div>
+        <lfx-marketing-os-brand-panel heading="Milestones">
+          <ol class="flex flex-col gap-[12px]">
+            @for (step of steps; track step.title) {
+              <li class="flex flex-wrap items-center gap-x-[12px] gap-y-[4px]" data-testid="marketing-os-space-milestone">
+                <i class="ui-icon fa-light fa-circle text-ui-neutral-500" aria-hidden="true"></i>
+                <span class="label-14 text-ui-neutral-900">{{ step.title }}</span>
+                <span class="copy-13 ml-auto text-ui-neutral-600">{{ step.timing }}</span>
+              </li>
+            }
+          </ol>
+        </lfx-marketing-os-brand-panel>
+      }
+      @case ('playbook') {
+        <p class="copy-14 text-ui-neutral-600">
+          A Playbook saves the method: its name, timing, steps and templates. Dates, counts, notes and other private event data stay with the event and are
+          never carried over.
+        </p>
+        <lfx-marketing-os-brand-panel [heading]="playbookName">
+          <ol class="flex flex-col gap-[20px]">
+            @for (step of steps; track step.title; let index = $index) {
+              <li class="flex gap-[12px]" data-testid="marketing-os-space-step">
+                <span
+                  class="label-13 grid h-[24px] w-[24px] shrink-0 place-items-center rounded-ui-full bg-ui-neutral-100 font-medium text-ui-neutral-900"
+                  aria-hidden="true"
+                  >{{ index + 1 }}</span
+                >
+                <div class="flex min-w-0 flex-col gap-[4px]">
+                  <p class="label-13 text-ui-neutral-600">{{ step.timing }}</p>
+                  <h3 class="label-14 font-medium text-ui-neutral-900">{{ step.title }}</h3>
+                  <p class="copy-14 text-ui-neutral-600">{{ step.description }}</p>
+                </div>
+              </li>
+            }
+          </ol>
+        </lfx-marketing-os-brand-panel>
+      }
+      @case ('work') {
+        <lfx-ui-empty-state
+          icon="fa-light fa-files"
+          heading="No work here yet"
+          description="Event briefs, Brand Manager wording checks, shared copies and slide decks for this initiative will appear here."
+          [headingLevel]="2"
+          data-testid="marketing-os-space-work-empty" />
+      }
+    }
+  </div>
+</section>

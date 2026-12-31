@@ -19,7 +19,7 @@ import {
   TemplateRef,
   viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { QueryParamsHandling, RouterLink } from '@angular/router';
 import { UiButtonSize, UiButtonVariant, UiMenuAlign, UiPopoverAlign, UiPopoverContext, UiPopoverPadding, UiTooltipSide } from '@lfx-one/shared/interfaces';
 
 import { UiPopoverDirective } from '../popover/popover.directive';
@@ -105,6 +105,8 @@ export class UiButtonComponent {
   public readonly popoverAlign = input<UiPopoverAlign>('start');
   /** When set, renders a router link instead of a button. Accepts a path or a commands array. */
   public readonly link = input<string | unknown[] | null>(null);
+  /** What a `link` does with the query of the current address: `preserve` keeps it, such as the selected project. By default it is dropped. */
+  public readonly linkQueryParamsHandling = input<QueryParamsHandling | null>(null);
   /** External URL, such as a Zoom link: renders an `<a>` that opens it in a new tab. Wins over `link`. */
   public readonly href = input<string | null>(null);
   /** Where an `href` opens: a new tab by default, or `_self` for a `mailto:` or app URL. */

@@ -19,6 +19,9 @@ import {
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MARKETING_OS_RATE_LIMIT_WINDOW_MS,
+  MARKETING_OS_READ_RATE_LIMIT_MAX,
+  MARKETING_OS_WRITE_RATE_LIMIT_MAX,
   MEETING_EXPORT_RATE_LIMIT_MAX,
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
@@ -555,3 +558,19 @@ export const companyCodeShareRateLimiter = rateLimit({
   message: { error: 'Too many tries. Wait a minute and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
+
+/** Reads include the pending count the page refreshes while it is open, so they have the larger allowance. */
+function createMarketingOsRateLimiter(max: number) {
+  return rateLimit({
+    windowMs: MARKETING_OS_RATE_LIMIT_WINDOW_MS,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    statusCode: 429,
+    message: { error: 'Too many Marketing OS requests. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+    keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+  });
+}
+
+export const marketingOsReadRateLimiter = createMarketingOsRateLimiter(MARKETING_OS_READ_RATE_LIMIT_MAX);
+export const marketingOsWriteRateLimiter = createMarketingOsRateLimiter(MARKETING_OS_WRITE_RATE_LIMIT_MAX);

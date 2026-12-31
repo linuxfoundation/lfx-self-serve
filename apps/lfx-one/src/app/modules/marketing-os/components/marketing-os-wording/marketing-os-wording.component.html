@@ -1,0 +1,6 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- On one line: the passage keeps its own spaces, and any added here would show as part of it. -->
+<!-- prettier-ignore -->
+@for (part of parts(); track $index) {@switch (part.kind) {@case ('removed') {<del class="rounded-ui-xs bg-ui-danger-100 px-[2px] text-ui-danger-900 [box-decoration-break:clone]" data-testid="marketing-os-wording-removed"><span class="sr-only">Removed: </span>{{ part.text }}<span class="sr-only"> </span></del>}@case ('added') {<ins class="rounded-ui-xs bg-ui-success-100 px-[2px] text-ui-success-900 no-underline [box-decoration-break:clone]" data-testid="marketing-os-wording-added"><span class="sr-only">Added: </span>{{ part.text }}<span class="sr-only"> </span></ins>}@default {<span>{{ part.text }}</span>}}}

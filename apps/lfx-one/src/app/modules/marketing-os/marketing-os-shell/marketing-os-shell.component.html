@@ -1,0 +1,66 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex min-w-0 flex-col" data-testid="marketing-os">
+  @switch (view()) {
+    @case ('impersonating') {
+      <lfx-ui-empty-state
+        icon="fa-light fa-user-lock"
+        heading="Marketing OS isn’t available while you view as someone else"
+        description="Stop viewing as this person to open it with your own access."
+        [headingLevel]="1"
+        data-testid="marketing-os-impersonating" />
+    }
+    @case ('ready') {
+      @if (pageAvailable()) {
+        <!-- A new session draws the page again, so nothing on it can outlive the access it was read with. -->
+        @for (session of [{ generation: generation() }]; track session.generation) {
+          <router-outlet />
+        }
+      } @else if (pageIsAdmin()) {
+        <lfx-ui-empty-state
+          icon="fa-light fa-lock"
+          heading="Model settings aren’t available"
+          description="Only Marketing OS administrators can configure models where this feature is enabled."
+          [headingLevel]="1"
+          data-testid="marketing-os-models-unavailable" />
+      } @else {
+        <lfx-ui-empty-state
+          icon="fa-light fa-circle-info"
+          heading="This isn’t turned on for this project"
+          description="Choose another page to continue."
+          [headingLevel]="1"
+          data-testid="marketing-os-page-unavailable" />
+      }
+    }
+    @case ('denied') {
+      <lfx-ui-empty-state
+        icon="fa-light fa-lock"
+        heading="You don’t have access"
+        description="Ask a Marketing OS administrator for this project to give you access."
+        [headingLevel]="1"
+        data-testid="marketing-os-denied" />
+    }
+    @case ('unavailable') {
+      <lfx-ui-empty-state
+        icon="fa-light fa-circle-info"
+        heading="Marketing OS isn’t set up for this project"
+        description="Choose another project to continue."
+        [headingLevel]="1"
+        data-testid="marketing-os-unavailable" />
+    }
+    @case ('error') {
+      <lfx-ui-empty-state
+        icon="fa-light fa-triangle-exclamation"
+        heading="Marketing OS couldn’t be opened"
+        description="The service didn’t answer as expected."
+        [headingLevel]="1"
+        data-testid="marketing-os-error">
+        <lfx-ui-button empty-state-action variant="secondary" (click)="retry()" data-testid="marketing-os-retry">Try Again</lfx-ui-button>
+      </lfx-ui-empty-state>
+    }
+    @default {
+      <div class="flex justify-center py-16" data-testid="marketing-os-loading"><lfx-ui-spinner [size]="24" label="Opening Marketing OS" /></div>
+    }
+  }
+</div>

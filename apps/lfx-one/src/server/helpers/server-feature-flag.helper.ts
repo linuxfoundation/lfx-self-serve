@@ -1677,6 +1677,13 @@ export enum ServerFeatureFlag {
    * has shipped. OFF is a complete no-op: no extra lookup runs and the lens behaves exactly as before.
    */
   OrgLensEmployeeView = 'LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED',
+
+  /**
+   * Opens `/api/marketing-os` on a local server that cannot ask LaunchDarkly. Ignored where `LD_SDK_KEY` is set or
+   * `NODE_ENV` is `production`: there the per-user `marketing-os-native` flag alone decides. The gateway checks the
+   * person's access to the project on every request either way.
+   */
+  MarketingOsNative = 'LFX_MARKETING_OS_NATIVE_ENABLED',
 }
 
 /**

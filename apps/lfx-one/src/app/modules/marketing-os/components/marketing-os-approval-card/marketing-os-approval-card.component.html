@@ -1,0 +1,162 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<article
+  class="edge flex min-w-0 flex-col gap-[14px] rounded-ui-md bg-ui-background-100 p-[16px]"
+  [attr.aria-label]="item().title"
+  [attr.data-testid]="'marketing-os-approval-' + item().id">
+  <header class="flex flex-col gap-[6px]">
+    <div class="flex items-start justify-between gap-[12px]">
+      <p class="copy-13 flex min-w-0 flex-wrap items-center gap-x-[6px] text-ui-neutral-600" data-testid="marketing-os-approval-meta">
+        <lfx-marketing-os-bot-mark [character]="bot()?.character ?? 'other'" [size]="20" />
+        <span>{{ bot()?.name ?? 'Your Bot' }}</span>
+        <span aria-hidden="true">·</span>
+        <time [attr.datetime]="item().createdAt">{{ timeOf(item().createdAt) }}</time>
+        @if (bot()) {
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            class="rounded-ui-xs text-ui-accent-700 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+            (click)="openConversation()"
+            data-testid="marketing-os-approval-conversation">
+            Open conversation
+          </button>
+        }
+      </p>
+      <lfx-ui-badge [tone]="status().tone" data-testid="marketing-os-approval-status">{{ status().label }}</lfx-ui-badge>
+    </div>
+    <h2 class="heading-16 min-w-0 break-words text-ui-neutral-900">{{ item().title }}</h2>
+  </header>
+
+  <!-- Every value is on the card: a short one in the table, a longer one in a box of its own below. -->
+  <div class="flex flex-col gap-[14px]" data-testid="marketing-os-approval-details">
+    <dl class="edge copy-14 flex flex-col divide-y divide-ui-neutral-alpha-200 rounded-ui-sm px-[14px]">
+      @for (fact of facts(); track $index) {
+        <div class="grid grid-cols-[minmax(84px,140px)_minmax(0,1fr)] gap-[12px] py-[8px]">
+          <dt class="break-words text-ui-neutral-600">{{ fact.label }}</dt>
+          <dd class="break-words text-ui-neutral-900">{{ fact.value }}</dd>
+        </div>
+      }
+      @if (live(); as current) {
+        <div class="grid grid-cols-[minmax(84px,140px)_minmax(0,1fr)] gap-[12px] py-[8px]" data-testid="marketing-os-approval-live">
+          <dt class="break-words text-ui-neutral-600">{{ current.label }} (now)</dt>
+          <dd class="whitespace-pre-wrap break-words text-ui-neutral-900">{{ current.value }}</dd>
+        </div>
+      }
+      <div class="grid grid-cols-[minmax(84px,140px)_minmax(0,1fr)] gap-[12px] py-[8px]">
+        @if (item().decidedAt; as decidedAt) {
+          <dt class="text-ui-neutral-600">Answered</dt>
+          <dd class="text-ui-neutral-900">{{ decidedAt | date: 'medium' }}</dd>
+        } @else {
+          <dt class="text-ui-neutral-600">Expires</dt>
+          <dd class="text-ui-neutral-900">{{ item().expiresAt | date: 'medium' }}</dd>
+        }
+      </div>
+    </dl>
+    @for (passage of passages(); track $index) {
+      <div class="flex flex-col gap-[4px]">
+        <p class="copy-13 text-ui-neutral-600">{{ passage.label }}</p>
+        <div
+          class="copy-14 max-h-[208px] overflow-auto whitespace-pre-wrap break-words rounded-ui-xs bg-ui-neutral-50 px-[12px] py-[10px] text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
+          tabindex="0"
+          role="region"
+          [attr.aria-label]="passage.label"
+          [textContent]="passage.value"></div>
+      </div>
+    }
+  </div>
+
+  @if (item().live && canDecide() && !live()) {
+    @if (liveFailed()) {
+      <lfx-ui-note variant="warning" announce data-testid="marketing-os-approval-live-error">
+        The current value couldn’t be read, so this can’t be approved yet.
+        <lfx-ui-button note-action variant="secondary" (click)="loadLive()">Try Again</lfx-ui-button>
+      </lfx-ui-note>
+    } @else {
+      <p class="copy-13 flex items-center gap-[8px] text-ui-neutral-600"><lfx-ui-spinner [size]="12" label="Reading" /> Reading the current value…</p>
+    }
+  }
+
+  @if (item().result) {
+    <div class="flex flex-col gap-[4px]">
+      <h3 class="copy-13 text-ui-neutral-600">Result</h3>
+      <p class="copy-14 whitespace-pre-wrap break-words text-ui-neutral-900" data-testid="marketing-os-approval-result">{{ item().result }}</p>
+    </div>
+  }
+  @if (item().note) {
+    <div class="flex flex-col gap-[4px]">
+      <h3 class="copy-13 text-ui-neutral-600">Note</h3>
+      <p class="copy-14 whitespace-pre-wrap break-words text-ui-neutral-900">{{ item().note }}</p>
+    </div>
+  }
+
+  <details class="group rounded-ui-xs bg-ui-neutral-50" data-testid="marketing-os-approval-exact">
+    <summary
+      class="copy-13 flex cursor-pointer list-none items-center gap-[8px] rounded-ui-xs px-[12px] py-[8px] text-ui-neutral-700 hover:bg-ui-neutral-100 focus-visible:shadow-focus focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+      <i class="ui-icon fa-light fa-chevron-right text-[11px] group-open:rotate-90" aria-hidden="true"></i>Details: view the exact request
+    </summary>
+    <dl class="copy-13 flex flex-col gap-[10px] px-[12px] pb-[12px] pt-[4px]">
+      @for (detail of item().details; track $index) {
+        <div class="flex flex-col gap-[2px]">
+          <dt class="text-ui-neutral-600">{{ detail.label }}</dt>
+          <dd class="whitespace-pre-wrap break-words text-ui-neutral-900">{{ detail.value }}</dd>
+        </div>
+      }
+      <div class="flex flex-col gap-[2px]">
+        <dt class="text-ui-neutral-600">Requested</dt>
+        <dd class="text-ui-neutral-900">{{ item().createdAt | date: 'medium' }}</dd>
+      </div>
+      <div class="flex flex-col gap-[2px]">
+        <dt class="text-ui-neutral-600">Content digest</dt>
+        <dd class="copy-13-mono break-all text-ui-neutral-900" data-testid="marketing-os-approval-digest">{{ item().digest }}</dd>
+      </div>
+    </dl>
+  </details>
+
+  @if (hidesValue()) {
+    <lfx-ui-note variant="warning" data-testid="marketing-os-approval-hidden">
+      Part of this is hidden because it looks like a password or key.
+      @if (canDecide()) {
+        It will still be used as written if you approve.
+      }
+    </lfx-ui-note>
+  }
+  @if (problem(); as message) {
+    <lfx-ui-note variant="error" announce data-testid="marketing-os-approval-problem">{{ message }}</lfx-ui-note>
+  }
+
+  @if (canDecide()) {
+    <div class="flex flex-col gap-[12px]" data-testid="marketing-os-approval-answer">
+      <!-- The buttons keep their place and width while Decline is confirmed, and Back takes Decline's place. A second tap there changes nothing. -->
+      <div class="flex flex-wrap gap-[8px]">
+        <lfx-ui-button
+          class="block w-[148px]"
+          fullWidth
+          [variant]="confirming() ? 'danger' : 'primary'"
+          [disabled]="!!deciding() || (!confirming() && !canApprove())"
+          [loading]="!!deciding()"
+          (click)="answer()"
+          [attr.data-testid]="confirming() ? 'marketing-os-confirm-decline' : 'marketing-os-approve'"
+          >{{ confirming() ? 'Confirm decline' : 'Approve once' }}</lfx-ui-button
+        >
+        <lfx-ui-button
+          class="block w-[148px]"
+          fullWidth
+          variant="secondary"
+          [disabled]="!!deciding()"
+          (click)="confirming.set(!confirming())"
+          [attr.data-testid]="confirming() ? 'marketing-os-decline-back' : 'marketing-os-decline'"
+          >{{ confirming() ? 'Back' : 'Decline' }}</lfx-ui-button
+        >
+      </div>
+      @if (confirming()) {
+        <lfx-ui-textarea
+          label="Reason (optional)"
+          [maxlength]="maxNoteLength"
+          [disabled]="!!deciding()"
+          [(value)]="note"
+          data-testid="marketing-os-approval-note" />
+      }
+    </div>
+  }
+</article>

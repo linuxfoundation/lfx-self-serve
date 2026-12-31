@@ -1,0 +1,83 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<article
+  class="flex min-w-0 flex-col gap-[12px]"
+  [attr.aria-label]="'Reply from ' + bot().name"
+  [attr.aria-busy]="!!activity()"
+  data-testid="marketing-os-reply">
+  <p class="label-14 flex items-center gap-[8px] font-medium text-ui-neutral-900">
+    <lfx-marketing-os-bot-mark [character]="bot().character" [size]="24" />{{ bot().name }}
+  </p>
+
+  @for (item of turn().items; track item.kind + item.id) {
+    @if (item.kind === 'message') {
+      <div class="copy-14 min-w-0 max-w-full overflow-x-auto text-ui-neutral-900" data-testid="marketing-os-message-assistant">
+        <lfx-markdown-renderer [restricted]="true" [breaks]="true" [content]="item.text" [headingLevelOffset]="2" />
+      </div>
+    } @else {
+      <div class="edge flex flex-col gap-[8px] rounded-ui-sm bg-ui-background-100 p-[16px]" data-testid="marketing-os-card">
+        <p class="heading-14 text-ui-neutral-900">{{ item.card.title }}</p>
+        <lfx-markdown-renderer [restricted]="true" [breaks]="true" [content]="item.card.body" [headingLevelOffset]="2" />
+      </div>
+    }
+  }
+
+  @if (activity()) {
+    <!-- Said by the page's own status line. -->
+    <p class="copy-14 flex items-center gap-[8px] text-ui-neutral-600" aria-hidden="true" data-testid="marketing-os-activity">
+      <lfx-ui-spinner [size]="14" />{{ activity() }}
+    </p>
+  }
+
+  @if (record().steps.length; as count) {
+    <div class="flex flex-col gap-[8px]" data-testid="marketing-os-steps">
+      <div class="label-13 flex flex-wrap items-center gap-[6px] text-ui-neutral-600">
+        <i class="ui-icon fa-light fa-circle-check text-ui-success-700" aria-hidden="true"></i>
+        <button
+          type="button"
+          class="inline-flex items-center gap-[6px] rounded-ui-xs hover:text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
+          [attr.aria-expanded]="stepsOpen()"
+          (click)="stepsOpen.set(!stepsOpen())"
+          data-testid="marketing-os-steps-toggle">
+          {{ count }} {{ count === 1 ? 'step' : 'steps' }} completed
+          <i
+            class="ui-icon fa-light fa-chevron-down text-[11px] transition-transform duration-ui-fast motion-reduce:transition-none"
+            [class.rotate-180]="stepsOpen()"
+            aria-hidden="true"></i>
+        </button>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          class="rounded-ui-xs font-medium text-ui-accent-700 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+          aria-label="Details of this reply"
+          [attr.aria-pressed]="detailsOpen()"
+          (click)="detailsRequested.emit()"
+          data-testid="marketing-os-reply-details">
+          Details
+        </button>
+      </div>
+      @if (stepsOpen()) {
+        <ul class="copy-13 flex flex-col gap-[6px] pl-[20px] text-ui-neutral-600" data-testid="marketing-os-steps-list">
+          @for (step of record().steps; track step.id) {
+            <li class="break-words">{{ step.label }}</li>
+          }
+        </ul>
+      }
+    </div>
+  }
+
+  @if (!activity() && text()) {
+    <!-- Wide enough for each label, so nothing moves when it changes. -->
+    <lfx-ui-button
+      class="block w-[104px]"
+      fullWidth
+      variant="secondary"
+      size="small"
+      [icon]="copyLabel() === 'Copied' ? 'fa-light fa-check' : 'fa-light fa-copy'"
+      (click)="copy()"
+      data-testid="marketing-os-copy"
+      ><span aria-live="polite">{{ copyLabel() }}</span></lfx-ui-button
+    >
+  }
+</article>

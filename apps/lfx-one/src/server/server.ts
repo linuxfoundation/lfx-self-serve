@@ -33,6 +33,7 @@ import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware
 import { apiErrorHandler } from './middleware/error-handler.middleware';
 import { openprofileRedirect } from './middleware/openprofile-redirect.middleware';
 import { apiRateLimiter, authRateLimiter, publicApiRateLimiter } from './middleware/rate-limit.middleware';
+import { isMarketingOsLocalPreview } from './middleware/require-marketing-os-native.middleware';
 import analyticsRouter from './routes/analytics.route';
 import inviteRouter from './routes/invite.route';
 import badgesRouter from './routes/badges.route';
@@ -92,6 +93,7 @@ import userRouter from './routes/user.route';
 import userNewslettersRouter from './routes/user-newsletters.route';
 import votesRouter from './routes/votes.route';
 import akritesRouter from './routes/akrites.route';
+import marketingOsRouter from './routes/marketing-os.route';
 import mktgAgentsRouter from './routes/mktg-agents.route';
 import weeklyBriefRouter from './routes/weekly-brief.route';
 import { reqSerializer, resSerializer, serverLogger } from './server-logger';
@@ -459,6 +461,8 @@ app.use('/api/ossprey', (req, res) => {
 });
 // Marketing OS Agents: Guild proxy, gated to authenticated users (LD flag controls UI visibility).
 app.use('/api/mktg-agents', mktgAgentsRouter);
+// Native Marketing OS (chat, approvals, Brand Book): thin proxy to the gateway, 404 while `marketing-os-native` is off.
+app.use('/api/marketing-os', marketingOsRouter);
 
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
@@ -567,6 +571,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
   const flags = await resolveSsrFlags(req, auth.authenticated ? auth.user : null);
 
   const runtimeConfig: RuntimeConfig = {
+    marketingOsLocalPreview: isMarketingOsLocalPreview(),
     launchDarklyClientId: process.env['LD_CLIENT_ID'] || '',
     dataDogRumClientId: process.env['DD_RUM_CLIENT_ID'] || '',
     dataDogRumApplicationId: process.env['DD_RUM_APPLICATION_ID'] || '',

@@ -30,6 +30,8 @@ import { filter, map } from 'rxjs';
 type DecoratedSidebarMenuItem = Omit<SidebarMenuItem, 'items'> & {
   testId: string;
   trackKey: string;
+  /** Tells sections and groups apart. Two can share a label (Marketing OS, Spaces), and two labels can make one test id (Field Ops, Field-Ops). */
+  blockKey: string;
   external: boolean | undefined;
   activeMatchOptions: IsActiveMatchOptions;
   items?: DecoratedSidebarMenuItem[];
@@ -138,17 +140,16 @@ export abstract class NavMenuBase {
     const { itemsRef, overrides } = this.expandedGroupOverrides();
     const effectiveOverrides = itemsRef === items ? overrides : {};
     const states: Record<string, boolean> = {};
-    // Group expansion is keyed by item.label — group labels must be unique within a single menu items tree.
-    const scanForGroups = (candidates: SidebarMenuItem[]) => {
+    const scanForGroups = (candidates: DecoratedSidebarMenuItem[]) => {
       for (const item of candidates) {
         if (item.isGroup) {
-          states[item.label] = item.label in effectiveOverrides ? effectiveOverrides[item.label] : (item.expanded ?? true);
+          states[item.blockKey] = item.blockKey in effectiveOverrides ? effectiveOverrides[item.blockKey] : (item.expanded ?? true);
         } else if (item.isSection && item.items?.length) {
           scanForGroups(item.items);
         }
       }
     };
-    scanForGroups(items);
+    scanForGroups(this.itemsWithTestIds());
     return states;
   });
 
@@ -160,12 +161,12 @@ export abstract class NavMenuBase {
     });
   }
 
-  protected toggleGroup(label: string): void {
+  protected toggleGroup(blockKey: string): void {
     const items = this.items();
-    const current = this.expandedGroupStates()[label] ?? true;
+    const current = this.expandedGroupStates()[blockKey] ?? true;
     const prev = this.expandedGroupOverrides();
     const baseOverrides = prev.itemsRef === items ? prev.overrides : {};
-    this.expandedGroupOverrides.set({ itemsRef: items, overrides: { ...baseOverrides, [label]: !current } });
+    this.expandedGroupOverrides.set({ itemsRef: items, overrides: { ...baseOverrides, [blockKey]: !current } });
   }
 
   protected onItemSelected(item: LensItem): void {
@@ -346,9 +347,11 @@ export abstract class NavMenuBase {
 
   /** Test id, external-link flag and `@for` track key for an item and, recursively, its children. */
   private decorate(item: SidebarMenuItem): DecoratedSidebarMenuItem {
+    const testId = item.testId || `sidebar-item-${item.label.toLowerCase().replace(/\s+/g, '-')}`;
     return {
       ...item,
-      testId: item.testId || `sidebar-item-${item.label.toLowerCase().replace(/\s+/g, '-')}`,
+      testId,
+      blockKey: `${testId}\0${item.label}`,
       trackKey: this.trackKey(item),
       external: item.url ? this.isExternalUrl(item.url) : undefined,
       activeMatchOptions: item.activeOnSubpaths ? NavMenuBase.subpathMatch : NavMenuBase.exactPathMatch,

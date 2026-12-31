@@ -1,0 +1,468 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { OverlayContainer } from '@angular/cdk/overlay';
+import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { MARKETING_OS_EMPTY_TRANSCRIPT } from '@lfx-one/shared/constants';
+import {
+  MarketingOsApproval,
+  MarketingOsBot,
+  MarketingOsConversation,
+  MarketingOsFailure,
+  MarketingOsRunStatus,
+  MarketingOsTranscriptState,
+} from '@lfx-one/shared/interfaces';
+import { AppService } from '@services/app.service';
+import { MarketingOsChatService } from '@services/marketing-os-chat.service';
+import { MarketingOsService } from '@services/marketing-os.service';
+import { UserService } from '@services/user.service';
+import { Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MarketingOsChatComponent } from './marketing-os-chat.component';
+
+describe('MarketingOsChatComponent', () => {
+  const bots = signal<MarketingOsBot[] | null>(null);
+  const status = signal<MarketingOsRunStatus>('idle');
+  const transcript = signal<MarketingOsTranscriptState>(MARKETING_OS_EMPTY_TRANSCRIPT);
+  const outside = signal<boolean | null>(null);
+  const filesOutside = signal(false);
+  const returnedText = signal<string | null>(null);
+  const failure = signal<MarketingOsFailure | null>(null);
+  const pendingApprovals = signal<MarketingOsApproval[]>([]);
+  const conversations = signal<MarketingOsConversation[]>([]);
+  const threadId = signal<string | null>(null);
+  const botId = signal('general-assistant');
+  const releaseFooter = vi.fn();
+  const ended$ = new Subject<void>();
+  const chat = {
+    bots,
+    botId,
+    threadId,
+    conversations,
+    status,
+    transcript,
+    outside,
+    filesOutside,
+    returnedText,
+    failure,
+    pendingApprovals,
+    stopping: signal(false),
+    loadBots: vi.fn(),
+    selectBot: vi.fn(),
+    newChat: vi.fn(),
+    openThread: vi.fn(),
+    send: vi.fn(),
+    stop: vi.fn(),
+    reconnect: vi.fn(),
+  };
+  let fixture: ComponentFixture<MarketingOsChatComponent>;
+
+  // Drawers, menus and popovers are drawn in the overlay, outside the component.
+  const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const all = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+  const click = async (element: HTMLElement | null | undefined) => {
+    (element?.querySelector('button') ?? element)?.click();
+    await fixture.whenStable();
+  };
+  const composer = () => find('marketing-os-composer')?.querySelector('textarea') as HTMLTextAreaElement;
+  const type = async (text: string) => {
+    composer().value = text;
+    composer().dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  };
+  /** Returns whether the browser still handles the key itself, which is what makes a new line. */
+  const press = async (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init });
+    const handled = composer().dispatchEvent(event);
+    await fixture.whenStable();
+    return handled;
+  };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    chat.send.mockImplementation(() => status.set('sending'));
+    bots.set([{ id: 'general-assistant', name: 'Assistant', description: 'Plans' }]);
+    botId.set('general-assistant');
+    threadId.set(null);
+    conversations.set([]);
+    status.set('idle');
+    transcript.set(MARKETING_OS_EMPTY_TRANSCRIPT);
+    outside.set(null);
+    filesOutside.set(false);
+    returnedText.set(null);
+    failure.set(null);
+    pendingApprovals.set([]);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: MarketingOsChatService, useValue: chat },
+        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true } }), ended$ } },
+        { provide: UserService, useValue: { user: signal({ given_name: 'Sam', name: 'Sam Example' }) } },
+        { provide: AppService, useValue: { claimFooter: () => releaseFooter } },
+      ],
+    });
+    fixture = TestBed.createComponent(MarketingOsChatComponent);
+    document.body.appendChild(fixture.nativeElement);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    TestBed.inject(OverlayContainer).ngOnDestroy();
+  });
+
+  const conversation = async () => {
+    transcript.set({
+      ...MARKETING_OS_EMPTY_TRANSCRIPT,
+      entries: [
+        { kind: 'message', id: 'u', role: 'user', text: 'Plan the launch', streaming: false },
+        { kind: 'tool', id: 's1', call: { id: 's1', name: 'web_fetch', args: '{"url":"https://www.example/about"}', result: 'Text', status: 'done' } },
+        { kind: 'tool', id: 's2', call: { id: 's2', name: 'web_fetch', args: '{"url":"https://refused.example/"}', result: 'Refused.', status: 'done' } },
+        { kind: 'message', id: 'a', role: 'assistant', text: 'Here it is', streaming: false },
+      ],
+    });
+    await fixture.whenStable();
+  };
+
+  it('sends with Enter and empties the composer', async () => {
+    await type('Hello');
+    expect(await press({})).toBe(false);
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('Hello');
+    expect(composer().value).toBe('');
+  });
+
+  it('makes a new line with Shift+Enter', async () => {
+    await type('Hello');
+    expect(await press({ shiftKey: true })).toBe(true);
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(composer().value).toBe('Hello');
+  });
+
+  it('leaves the Enter that picks a word in an input method alone', async () => {
+    await type('こんに');
+    expect(await press({ isComposing: true })).toBe(true);
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('sends one message for two quick presses, and nothing while a reply is on its way', async () => {
+    await type('Hello');
+    composer().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    find('marketing-os-composer')
+      ?.closest('form')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await fixture.whenStable();
+    expect(chat.send).toHaveBeenCalledTimes(1);
+
+    await type('Another');
+    await press({});
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    expect(composer().value).toBe('Another');
+    expect((find('marketing-os-send')?.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('does not send blank text', async () => {
+    await type('   ');
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('says that messages go to an outside service only once the service has said so', async () => {
+    expect(find('marketing-os-outside-note')?.textContent?.trim()).toBe('');
+    outside.set(false);
+    await fixture.whenStable();
+    expect(find('marketing-os-outside-note')?.textContent?.trim()).toBe('');
+    outside.set(true);
+    await fixture.whenStable();
+    expect(find('marketing-os-outside-note')?.textContent).toContain('an outside service');
+    expect(find('marketing-os-outside-note')?.textContent).not.toContain('files');
+    filesOutside.set(true);
+    await fixture.whenStable();
+    expect(find('marketing-os-outside-note')?.textContent).toContain('and the files in this chat');
+  });
+
+  it('puts a message that was not sent back, before words typed since', async () => {
+    await type('More');
+    returnedText.set('Not sent');
+    await fixture.whenStable();
+    expect(composer().value).toBe('Not sent\n\nMore');
+    expect(returnedText()).toBeNull();
+  });
+
+  it('draws replies and cards as restricted Markdown, and the person’s own words as text', async () => {
+    const risky = '**Bold** <img src="https://tracker.example/x.png" onerror="alert(1)"><script>alert(1)</script> ![x](https://tracker.example/y.png)';
+    transcript.set({
+      ...MARKETING_OS_EMPTY_TRANSCRIPT,
+      entries: [
+        { kind: 'message', id: 'u', role: 'user', text: '<b>mine</b>', streaming: false },
+        { kind: 'message', id: 'a', role: 'assistant', text: risky, streaming: false },
+        { kind: 'card', id: 'c', card: { title: '<i>Plan</i>', body: risky } },
+      ],
+    });
+    await fixture.whenStable();
+    expect(find('marketing-os-message-user')?.textContent).toContain('<b>mine</b>');
+    await vi.waitFor(() => expect(find('marketing-os-card')?.querySelector('strong')?.textContent).toBe('Bold'));
+    expect(find('marketing-os-message-assistant')?.querySelector('strong')?.textContent).toBe('Bold');
+    expect(find('marketing-os-card')?.textContent).toContain('<i>Plan</i>');
+    expect(find('marketing-os-transcript')?.querySelector('img, script, [onerror]')).toBeNull();
+  });
+
+  it('offers to reconnect only after the connection was given up', async () => {
+    failure.set({ code: 'DISCONNECTED', message: 'Lost', status: 0 });
+    await fixture.whenStable();
+    expect(find('marketing-os-reconnect')).toBeNull();
+    status.set('disconnected');
+    await fixture.whenStable();
+    find('marketing-os-reconnect')?.querySelector('button')?.click();
+    expect(chat.reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the suggested prompt', () => {
+    const suggestion = () => find('marketing-os-starter')?.querySelector('span')?.textContent ?? '';
+
+    it('goes into an empty box with Tab, for editing, and is not sent', async () => {
+      expect(await press({ key: 'Tab' })).toBe(false);
+      expect(composer().value).toBe(suggestion());
+      expect(composer().value).not.toBe('');
+      expect(chat.send).not.toHaveBeenCalled();
+      // The box is no longer empty, so the next Tab moves on.
+      expect(await press({ key: 'Tab' })).toBe(true);
+    });
+
+    it('goes into an empty box with a click', async () => {
+      await click(find('marketing-os-starter'));
+      expect(composer().value).toBe(suggestion());
+      expect(document.activeElement).toBe(composer());
+      expect(chat.send).not.toHaveBeenCalled();
+    });
+
+    it('never replaces words already there', async () => {
+      await type('Mine');
+      expect(await press({ key: 'Tab' })).toBe(true);
+      expect((find('marketing-os-starter') as HTMLButtonElement).disabled).toBe(true);
+      fixture.componentInstance['insert']('Another');
+      await fixture.whenStable();
+      expect(composer().value).toBe('Mine');
+    });
+
+    it('is dismissed with Escape, and Tab then moves on', async () => {
+      expect(await press({ key: 'Escape' })).toBe(false);
+      expect(find('marketing-os-starter')).toBeNull();
+      expect(find('marketing-os-composer-help')?.textContent).not.toContain('Tab to insert');
+      expect(await press({ key: 'Tab' })).toBe(true);
+      expect(composer().value).toBe('');
+
+      fixture.componentInstance['newChat']();
+      await fixture.whenStable();
+      expect(find('marketing-os-starter')).not.toBeNull();
+    });
+
+    it('comes from the CMO Agent only', async () => {
+      bots.set([...bots()!, { id: 'brand-manager', name: 'Brand Manager', description: 'Keeps the brand' }]);
+      botId.set('brand-manager');
+      await fixture.whenStable();
+      expect(find('marketing-os-starter')).toBeNull();
+      expect(find('marketing-os-composer-help')?.textContent).not.toContain('Tab to insert');
+      expect(await press({ key: 'Tab' })).toBe(true);
+      expect(composer().value).toBe('');
+      await conversation();
+      expect(composer().placeholder).toBe('Ask Brand Manager anything');
+    });
+
+    it('leaves the keys of an input method, and Shift+Tab, alone', async () => {
+      expect(await press({ key: 'Tab', isComposing: true })).toBe(true);
+      expect(await press({ key: 'Escape', isComposing: true })).toBe(true);
+      expect(await press({ key: 'Tab', keyCode: 229 })).toBe(true);
+      expect(await press({ key: 'Tab', shiftKey: true })).toBe(true);
+      // Words being composed are in the box before they are in the draft.
+      composer().value = 'に';
+      expect(await press({ key: 'Tab' })).toBe(true);
+      expect(composer().value).toBe('に');
+    });
+  });
+
+  it('greets by first name with the CMO identity, then names the page after the conversation', async () => {
+    expect(find('marketing-os-greeting')?.textContent?.trim()).toMatch(/^Good .+, Sam$/);
+    expect(find('marketing-os-bot-identity')?.textContent).toContain('CMO');
+    expect(find('marketing-os-bot-switcher')).toBeNull();
+    expect(document.querySelector('[data-testid="marketing-os-chat"] select')).toBeNull();
+    const box = composer();
+
+    await conversation();
+    expect(find('marketing-os-welcome')).toBeNull();
+    expect(find('marketing-os-chat-title')?.textContent?.trim()).toBe('Plan the launch');
+    expect(composer()).toBe(box);
+    await click(find('marketing-os-new-chat'));
+    expect(chat.newChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches the Bot from a menu', async () => {
+    bots.set([...bots()!, { id: 'brand-manager', name: 'Brand Manager', description: 'Keeps the brand' }]);
+    await fixture.whenStable();
+    await click(find('marketing-os-bot-switcher'));
+    expect(all('marketing-os-bot-option')).toHaveLength(2);
+    await click(all('marketing-os-bot-option')[1]);
+    expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('brand-manager');
+  });
+
+  it('finds a saved chat in the history and opens it, and takes the drawer away with the page', async () => {
+    const now = new Date().toISOString();
+    conversations.set([
+      { threadId: 't1', summary: 'Launch plan', lastMessageAt: now, botIds: ['general-assistant'] },
+      { threadId: 't2', summary: 'Member email', lastMessageAt: '2020-01-01T00:00:00Z', botIds: ['general-assistant'] },
+    ] as MarketingOsConversation[]);
+    await click(find('marketing-os-history-button'));
+    expect(find('marketing-os-history-today')?.textContent).toContain('Launch plan');
+    expect(find('marketing-os-history-earlier')?.textContent).toContain('Member email');
+
+    const search = find('marketing-os-history-search')?.querySelector('input') as HTMLInputElement;
+    search.value = 'EMAIL';
+    search.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(all('marketing-os-history-item')).toHaveLength(1));
+    await click(find('marketing-os-history-item'));
+    expect(chat.openThread).toHaveBeenCalledExactlyOnceWith('t2');
+    await vi.waitFor(() => expect(find('marketing-os-history')).toBeNull());
+
+    await click(find('marketing-os-history-button'));
+    expect(find('marketing-os-history')).not.toBeNull();
+    fixture.destroy();
+    await vi.waitFor(() => expect(find('marketing-os-history')).toBeNull());
+    expect(releaseFooter).toHaveBeenCalled();
+  });
+
+  it('has four icons at the top, with no Brand tools and nothing extra on the welcome', async () => {
+    const icons = () =>
+      [...(find('marketing-os-chat-actions')?.querySelectorAll('button') ?? [])].map((button) => [button.getAttribute('aria-label'), button.disabled]);
+    const expected = [
+      ['Bot Computer — coming soon', true],
+      ['Properties', false],
+      ['History', false],
+      ['Library', false],
+    ];
+    expect(icons()).toEqual(expected);
+    expect(find('marketing-os-properties-button')?.querySelector('i')?.classList).toContain('fa-book-open');
+    expect(find('marketing-os-new-chat')).toBeNull();
+    expect(find('marketing-os-chat')?.textContent).not.toContain('Brand tools');
+
+    await conversation();
+    expect(icons()).toEqual(expected);
+    expect(find('marketing-os-new-chat')).not.toBeNull();
+    expect(all('marketing-os-history-button')).toHaveLength(1);
+    expect(find('marketing-os-chat')?.textContent).not.toContain('Brand tools');
+  });
+
+  it('says why the Bot Computer is off to a keyboard, which cannot reach the button itself', async () => {
+    const wrapper = find('marketing-os-computer') as HTMLElement;
+    expect(wrapper.tabIndex).toBe(0);
+    const described = wrapper.getAttribute('aria-describedby');
+    expect(document.getElementById(described ?? '')?.textContent).toContain('coming soon');
+  });
+
+  it('opens the Library, with links to Brand Manager and Files', async () => {
+    await click(find('marketing-os-library-button'));
+    const library = find('marketing-os-library-drawer');
+    expect(library?.textContent).toContain('Library');
+    expect(library?.textContent).toContain('presentations, dashboards');
+    expect(find('marketing-os-library-brand-manager')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
+    expect(find('marketing-os-library-files')?.querySelector('a')?.getAttribute('href')).toContain('files');
+  });
+
+  describe('an open drawer', () => {
+    /** Keeps the slide-out pending for as long as the test needs. The styles that slide it out are the drawer's own. */
+    const holdOpen = () => {
+      const finished = new Promise<never>(() => undefined);
+      const host = document.querySelector('lfx-ui-drawer') as HTMLElement;
+      host.getAnimations = () => [{ finished } as unknown as Animation];
+      host.style.animationDuration = '5s';
+      return host;
+    };
+    const openHistory = async () => {
+      conversations.set([{ threadId: 't1', summary: 'Secret plan', lastMessageAt: null, botIds: ['general-assistant'] }] as MarketingOsConversation[]);
+      await click(find('marketing-os-history-button'));
+      const search = find('marketing-os-history-search')?.querySelector('input') as HTMLInputElement;
+      search.value = 'secret';
+      search.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+      holdOpen();
+      return search;
+    };
+
+    it.each([
+      ['the session ends', () => ended$.next()],
+      ['the page is taken away', () => fixture.destroy()],
+    ])('is gone at once when %s, with no time to slide out', async (_name, end) => {
+      const search = await openHistory();
+      end();
+      // Nothing is awaited here: this is the same task.
+      expect(search.isConnected).toBe(false);
+      expect(find('marketing-os-history')).toBeNull();
+      expect(document.body.textContent).not.toContain('Secret plan');
+    });
+
+    it.each([
+      ['the session ends', () => ended$.next()],
+      ['the page is taken away', () => fixture.destroy()],
+    ])('takes the Library off at once when %s', async (_name, end) => {
+      await click(find('marketing-os-library-button'));
+      const host = holdOpen();
+      end();
+      // Nothing is awaited here: this is the same task.
+      expect(host.isConnected).toBe(false);
+      expect(find('marketing-os-library-drawer')).toBeNull();
+    });
+
+    it('takes the Library off at once when the session ends while it already slides out', async () => {
+      await click(find('marketing-os-library-button'));
+      const host = holdOpen();
+      await click(find('ui-drawer-close'));
+      expect(host.isConnected).toBe(true);
+      ended$.next();
+      expect(host.isConnected).toBe(false);
+    });
+
+    it('is gone at once when the session ends while it already slides out', async () => {
+      const search = await openHistory();
+      await click(find('marketing-os-history-close'));
+      expect(search.isConnected).toBe(true);
+      ended$.next();
+      expect(search.isConnected).toBe(false);
+    });
+  });
+
+  it('counts only steps that worked, and lists what they read in Details', async () => {
+    await conversation();
+    expect(find('marketing-os-steps-toggle')?.textContent).toContain('1 step completed');
+    await click(find('marketing-os-reply-details'));
+    const details = await vi.waitFor(() => find('marketing-os-details') ?? expect.fail('no details'));
+    expect(details.textContent).toContain('example/about');
+    expect(details.textContent).not.toContain('refused.example');
+  });
+
+  it('opens Properties, and puts a chosen prompt in the box without sending it', async () => {
+    await click(find('marketing-os-properties-button'));
+    expect(find('marketing-os-properties-card')?.textContent).toContain('Strategy');
+    await click(find('marketing-os-properties-starter'));
+    expect(composer().value).not.toBe('');
+    expect(chat.send).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(find('marketing-os-properties-card')).toBeNull());
+
+    await click(find('marketing-os-properties-button'));
+    expect((find('marketing-os-properties-starter') as HTMLButtonElement).disabled).toBe(true);
+    expect(find('marketing-os-properties-drafting')).not.toBeNull();
+  });
+
+  it('shows Stop in the place of Send while a reply is written, and keeps Copy for a complete one', async () => {
+    await conversation();
+    expect(find('marketing-os-copy')).not.toBeNull();
+    status.set('running');
+    transcript.update((state) => ({ ...state, running: true }));
+    await fixture.whenStable();
+    expect(find('marketing-os-send')).toBeNull();
+    expect(find('marketing-os-activity')?.textContent).toContain('Writing…');
+    expect(find('marketing-os-copy')).toBeNull();
+    await click(find('marketing-os-stop'));
+    expect(chat.stop).toHaveBeenCalledTimes(1);
+  });
+});

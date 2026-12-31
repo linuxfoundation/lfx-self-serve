@@ -1,0 +1,304 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { DialogRef } from '@angular/cdk/dialog';
+import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
+import {
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  PLATFORM_ID,
+  signal,
+  Signal,
+  TemplateRef,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { MARKETING_OS_CMO_BOT_ID, MARKETING_OS_DETAILS_DOCK_QUERY } from '@lfx-one/shared/constants';
+import { MarketingOsBotIdentity, MarketingOsTurn } from '@lfx-one/shared/interfaces';
+import {
+  marketingOsBotIdentity,
+  marketingOsConversationTitle,
+  marketingOsGreeting,
+  marketingOsHasBrandBook,
+  marketingOsNextPrompt,
+  marketingOsToolLabel,
+  marketingOsTurns,
+} from '@lfx-one/shared/utils';
+import { AppService } from '@services/app.service';
+import { MarketingOsChatService } from '@services/marketing-os-chat.service';
+import { MarketingOsService } from '@services/marketing-os.service';
+import { UserService } from '@services/user.service';
+import { fromEvent } from 'rxjs';
+
+import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
+import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service';
+import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
+import { UiMenuItemComponent } from '../../../../shared/uikit/menu/menu-item.component';
+import { UiMenuComponent } from '../../../../shared/uikit/menu/menu.component';
+import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
+import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
+import { UiTooltipDirective } from '../../../../shared/uikit/tooltip/tooltip.directive';
+import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-os-bot-mark.component';
+import { MarketingOsChatComposerComponent } from '../marketing-os-chat-composer/marketing-os-chat-composer.component';
+import { MarketingOsChatDetailsComponent } from '../marketing-os-chat-details/marketing-os-chat-details.component';
+import { MarketingOsChatHistoryComponent } from '../marketing-os-chat-history/marketing-os-chat-history.component';
+import { MarketingOsChatPropertiesComponent } from '../marketing-os-chat-properties/marketing-os-chat-properties.component';
+import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/marketing-os-chat-reply.component';
+
+/** The CMO Agent page: a welcome with one message box, then the conversation as it arrives, with its history and details at hand. */
+@Component({
+  selector: 'lfx-marketing-os-chat',
+  imports: [
+    NgTemplateOutlet,
+    RouterLink,
+    MarketingOsBotMarkComponent,
+    MarketingOsChatComposerComponent,
+    MarketingOsChatDetailsComponent,
+    MarketingOsChatHistoryComponent,
+    MarketingOsChatPropertiesComponent,
+    MarketingOsChatReplyComponent,
+    UiButtonComponent,
+    UiDrawerComponent,
+    UiEmptyStateComponent,
+    UiMenuComponent,
+    UiMenuItemComponent,
+    UiNoteComponent,
+    UiSpinnerComponent,
+    UiTooltipDirective,
+  ],
+  templateUrl: './marketing-os-chat.component.html',
+})
+export class MarketingOsChatComponent {
+  private readonly chat = inject(MarketingOsChatService);
+  private readonly marketingOs = inject(MarketingOsService);
+  private readonly userService = inject(UserService);
+  private readonly drawers = inject(UiDrawerService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+
+  protected readonly bots = this.chat.bots;
+  protected readonly status = this.chat.status;
+  protected readonly transcript = this.chat.transcript;
+  protected readonly failure = this.chat.failure;
+  protected readonly stopping = this.chat.stopping;
+  protected readonly pendingApprovals = this.chat.pendingApprovals;
+
+  protected readonly draft = signal('');
+  protected readonly detailsDocked = signal(false);
+  /** The person scrolled up to read, so new text no longer moves the page under them. */
+  protected readonly away = signal(false);
+
+  protected readonly identities: Signal<MarketingOsBotIdentity[]> = computed(() => (this.bots() ?? []).map(marketingOsBotIdentity));
+  protected readonly bot: Signal<MarketingOsBotIdentity | null> = computed(() => this.identities().find((item) => item.id === this.chat.botId()) ?? null);
+  protected readonly brandBook: Signal<boolean> = computed(() => marketingOsHasBrandBook(this.marketingOs.session()));
+  protected readonly turns: Signal<MarketingOsTurn[]> = computed(() => marketingOsTurns(this.transcript().entries));
+  protected readonly welcome: Signal<boolean> = computed(() => !this.turns().length && this.status() === 'idle');
+  protected readonly title: Signal<string> = this.initTitle();
+  protected readonly greeting: Signal<string> = this.initGreeting();
+  protected readonly activity: Signal<string> = this.initActivity();
+  protected readonly disclosure: Signal<string> = computed(() => {
+    if (!this.chat.outside()) return '';
+    const files = this.chat.filesOutside() ? ' and the files in this chat' : '';
+    return `Replies come from OpenRouter, an outside service. Your messages${files} are sent there.`;
+  });
+  /** Only the CMO Agent suggests a prompt. Its prompts are about work the other Bots don't do. */
+  protected readonly suggestion: Signal<string> = computed(() => (this.chat.botId() === MARKETING_OS_CMO_BOT_ID ? marketingOsNextPrompt(this.turns()) : ''));
+  protected readonly turnKey: Signal<string> = computed(() => `${this.chatCount()}:${this.turns().length}`);
+  protected readonly detailsTurn: Signal<MarketingOsTurn | null> = computed(() => this.turns().find((turn) => turn.id === this.detailsId()) ?? null);
+
+  /** The reply the Details were opened from. */
+  protected readonly detailsId = signal<string | null>(null);
+  private readonly chatCount = signal(0);
+
+  private readonly composer = viewChild(MarketingOsChatComposerComponent);
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly historyDrawer = viewChild.required<TemplateRef<unknown>>('historyDrawer');
+  private readonly detailsDrawer = viewChild.required<TemplateRef<unknown>>('detailsDrawer');
+  private readonly libraryDrawer = viewChild.required<TemplateRef<unknown>>('libraryDrawer');
+  private readonly dockQuery = this.isBrowser ? window.matchMedia?.(MARKETING_OS_DETAILS_DOCK_QUERY) : undefined;
+  private drawer: DialogRef | null = null;
+
+  public constructor() {
+    void this.chat.loadBots();
+    this.takeBackUnsent();
+    this.followText();
+    // The conversation fills the window, so the app's footer would only push it off the screen.
+    const releaseFooter = inject(AppService).claimFooter();
+    if (this.dockQuery) {
+      fromEvent(this.dockQuery, 'change')
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => this.closeDetails());
+    }
+    this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeDrawer());
+    inject(DestroyRef).onDestroy(() => {
+      releaseFooter();
+      this.removeDrawer();
+    });
+  }
+
+  protected retryBots(): void {
+    void this.chat.loadBots();
+  }
+
+  protected selectBot(id: string): void {
+    this.startOver();
+    this.chat.selectBot(id);
+  }
+
+  protected newChat(): void {
+    this.drawer?.close();
+    this.startOver();
+    this.chat.newChat();
+    this.composer()?.focus();
+  }
+
+  protected openThread(threadId: string): void {
+    this.drawer?.close();
+    if (threadId === this.chat.threadId()) return;
+    this.startOver();
+    void this.chat.openThread(threadId);
+  }
+
+  protected openHistory(): void {
+    this.openDrawer(this.historyDrawer(), 440);
+  }
+
+  protected closeDrawer(): void {
+    this.drawer?.close();
+  }
+
+  protected openLibrary(): void {
+    this.openDrawer(this.libraryDrawer(), 440);
+  }
+
+  protected showDetails(turnId: string): void {
+    this.detailsId.set(turnId);
+    if (this.dockQuery?.matches ?? true) this.detailsDocked.set(true);
+    else this.openDrawer(this.detailsDrawer(), 420);
+  }
+
+  protected closeDetails(): void {
+    this.detailsDocked.set(false);
+    this.detailsId.set(null);
+  }
+
+  /** Puts a prompt in the message box for editing. Words already there stay as they are. */
+  protected insert(text: string): void {
+    this.composer()?.insert(text);
+  }
+
+  protected send(): void {
+    const text = this.draft();
+    if (this.status() !== 'idle' || !text.trim()) return;
+    this.draft.set('');
+    this.away.set(false);
+    void this.chat.send(text);
+  }
+
+  protected stop(): void {
+    void this.chat.stop();
+  }
+
+  protected reconnect(): void {
+    void this.chat.reconnect();
+  }
+
+  protected onScroll(): void {
+    const element = this.scroller()?.nativeElement;
+    if (element) this.away.set(element.scrollHeight - element.scrollTop - element.clientHeight > 48);
+  }
+
+  protected scrollToEnd(): void {
+    this.away.set(false);
+    const element = this.scroller()?.nativeElement;
+    if (element) element.scrollTop = element.scrollHeight;
+  }
+
+  /** Nothing opened for one conversation stays for the next. */
+  private startOver(): void {
+    this.closeDetails();
+    this.away.set(false);
+    this.chatCount.update((count) => count + 1);
+  }
+
+  private openDrawer(template: TemplateRef<unknown>, width: number): void {
+    this.drawer?.close();
+    const drawer = this.drawers.open(template, { width });
+    this.drawer = drawer;
+    drawer.closed.subscribe(() => {
+      if (this.drawer === drawer) this.drawer = null;
+    });
+  }
+
+  /**
+   * A drawer is drawn outside this component, and closing it slides it out first. What it holds may not stay on the page
+   * that long once the access ended, so it is taken off at once.
+   */
+  private removeDrawer(): void {
+    this.drawer?.overlayRef.dispose();
+    this.drawer = null;
+  }
+
+  private takeBackUnsent(): void {
+    effect(() => {
+      const text = this.chat.returnedText();
+      if (text === null) return;
+      // Words typed since then are kept after it.
+      untracked(() => {
+        this.draft.update((typed) => (typed.trim() ? `${text}\n\n${typed}` : text));
+        this.chat.returnedText.set(null);
+      });
+    });
+  }
+
+  private followText(): void {
+    afterRenderEffect(() => {
+      this.transcript();
+      this.activity();
+      const element = this.scroller()?.nativeElement;
+      if (element && !untracked(this.away)) element.scrollTop = element.scrollHeight;
+    });
+  }
+
+  private initTitle(): Signal<string> {
+    return computed(() => {
+      const saved = this.chat.conversations().find((item) => item.threadId === this.chat.threadId());
+      return (saved?.summary && marketingOsConversationTitle(saved)) || this.turns()[0]?.question?.trim() || 'New chat';
+    });
+  }
+
+  private initGreeting(): Signal<string> {
+    // The server has another clock than the person.
+    const hour = this.isBrowser ? new Date().getHours() : null;
+    return computed(() => {
+      const user = this.userService.user();
+      return marketingOsGreeting(hour, user?.given_name || user?.name || '');
+    });
+  }
+
+  private initActivity(): Signal<string> {
+    return computed(() => {
+      switch (this.status()) {
+        case 'sending':
+          return 'Sending…';
+        case 'reconnecting':
+          return 'Connecting to the conversation…';
+        case 'running': {
+          const step = this.turns()
+            .at(-1)
+            ?.steps.find((call) => call.status === 'running');
+          return step ? `${marketingOsToolLabel(step.name)}…` : 'Writing…';
+        }
+        default:
+          return '';
+      }
+    });
+  }
+}

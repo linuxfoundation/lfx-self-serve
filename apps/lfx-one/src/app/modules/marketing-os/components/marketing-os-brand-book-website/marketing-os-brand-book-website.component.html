@@ -1,0 +1,107 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex min-w-0 flex-col gap-5" aria-labelledby="brand-source-heading" data-testid="marketing-os-brand-website">
+  <header class="flex flex-col gap-2">
+    <h1 id="brand-source-heading" class="font-inter text-[24px] font-semibold leading-[32px] tracking-tight text-ui-neutral-900">
+      {{ useWebsite() ? 'Create a Brand Book from your website' : 'Start from a source' }}
+    </h1>
+    @if (useWebsite()) {
+      <p class="copy-14 text-ui-neutral-600">
+        Enter your main website to draft the overview, messaging framework and brand kit. You can review and edit everything before saving.
+      </p>
+    }
+    @if (book().privateDraft) {
+      <p class="copy-14 text-ui-neutral-700">Your private draft stays as it is until you choose Save Draft.</p>
+    }
+  </header>
+
+  @if (useWebsite()) {
+    <form novalidate (submit)="$event.preventDefault(); createFromWebsite()">
+      <lfx-ui-input
+        label="Website URL"
+        type="url"
+        required
+        placeholder="https://www.linuxfoundation.org"
+        [disabled]="!!busy()"
+        [(value)]="address"
+        data-testid="marketing-os-website-url" />
+    </form>
+  } @else if (!websiteAvailable() && book().canReadWebsite === true) {
+    <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); readWebsite()">
+      <lfx-ui-input
+        class="min-w-0 flex-[1_1_240px]"
+        label="Web page"
+        type="url"
+        placeholder="https://"
+        [disabled]="!!busy()"
+        [(value)]="address"
+        data-testid="marketing-os-website-url" />
+      <lfx-ui-button
+        type="submit"
+        size="large"
+        variant="secondary"
+        [disabled]="!address().trim() || !!busy()"
+        [loading]="busy() === 'website'"
+        data-testid="marketing-os-website-read"
+        >Read Page</lfx-ui-button
+      >
+    </form>
+  }
+  @if (notice(); as message) {
+    <lfx-ui-note variant="info" announce data-testid="marketing-os-website-notice">{{ message }}</lfx-ui-note>
+  }
+
+  @if (!useWebsite()) {
+    <lfx-ui-input label="Source title" required [maxlength]="maxTitle" [disabled]="!!busy()" [(value)]="title" data-testid="marketing-os-source-title" />
+    <lfx-ui-textarea label="Source text" required [maxlength]="maxText" [disabled]="!!busy()" [(value)]="text" data-testid="marketing-os-source-text" />
+  }
+
+  @if (models().length > 1) {
+    <lfx-ui-select class="max-w-full sm:w-[320px]" label="Model" [disabled]="!!busy()" [(value)]="model" data-testid="marketing-os-draft-model-select">
+      @for (name of models(); track name) {
+        <lfx-ui-option [value]="name" [label]="name" />
+      }
+    </lfx-ui-select>
+  }
+  @if ((!useWebsite() || hasDestination()) && book().draftModel; as outside) {
+    <lfx-ui-note class="break-words" variant="secondary" data-testid="marketing-os-draft-model">
+      @if (useWebsite()) {
+        We’ll send public text from this page and the site’s About and Brand Guidelines pages to {{ model() }} at
+        {{ outside.provider === 'openrouter' ? 'OpenRouter' : outside.provider }} and its model provider.
+      } @else {
+        Drafts are written by {{ model() ?? 'a model' }} at {{ outside.provider }}, an outside service. The source text is sent there.
+      }
+    </lfx-ui-note>
+  }
+  @if (modelProblem(); as message) {
+    <lfx-ui-note variant="warning">{{ message }}</lfx-ui-note>
+  } @else if (useWebsite() && !hasDestination()) {
+    <lfx-ui-note variant="warning">No model is available. Paste text to write the draft yourself.</lfx-ui-note>
+  }
+  @if (problem(); as message) {
+    <lfx-ui-note variant="error" announce data-testid="marketing-os-website-problem">{{ message }}</lfx-ui-note>
+  }
+
+  @if (useWebsite() && busy()) {
+    <p role="status" class="copy-14 text-ui-neutral-600" data-testid="marketing-os-website-progress">Reading your website and drafting the Brand Book…</p>
+  }
+  <div class="flex flex-wrap items-center justify-end gap-3">
+    @if (websiteAvailable()) {
+      <lfx-ui-button class="mr-auto" variant="tertiary" [disabled]="!!busy()" (click)="switchSource()" data-testid="marketing-os-website-switch">
+        {{ useWebsite() ? 'Paste text instead' : 'Use a website instead' }}
+      </lfx-ui-button>
+    }
+    <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="cancelled.emit()" data-testid="marketing-os-website-cancel">Cancel</lfx-ui-button>
+    @if (useWebsite()) {
+      <lfx-ui-button [disabled]="!websiteReady()" [loading]="!!busy()" (click)="createFromWebsite()" data-testid="marketing-os-website-generate"
+        >Create Brand Book</lfx-ui-button
+      >
+    } @else {
+      <lfx-ui-button variant="secondary" [disabled]="!ready()" (click)="writeMyself()" data-testid="marketing-os-write-myself">Write It Myself</lfx-ui-button>
+      <lfx-ui-button [disabled]="!canGenerate()" [loading]="busy() === 'generate'" (click)="generate()" data-testid="marketing-os-generate"
+        >Write Draft</lfx-ui-button
+      >
+    }
+  </div>
+</section>

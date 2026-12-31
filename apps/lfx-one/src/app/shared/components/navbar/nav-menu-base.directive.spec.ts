@@ -598,3 +598,44 @@ describe('NavMenuBase — carried organization scope', () => {
     expect(linkParams()).toEqual({ Dashboard: undefined, Memberships: undefined, Projects: undefined, People: undefined, 'Code Contributions': undefined });
   });
 });
+
+describe('NavMenuBase — groups inside sections', () => {
+  const group = (label: string, testId: string, expanded?: boolean): SidebarMenuItem => ({ label, isGroup: true, expanded, testId, items: [] });
+
+  it('opens each group by its own default, and toggles one without another of the same name or test id', async () => {
+    TestBed.configureTestingModule({ imports: [NavMenuTestHostComponent], providers: [provideRouter([]), ...navMenuServiceStubs()] });
+    const fixture = TestBed.createComponent(NavMenuTestHostComponent);
+    fixture.componentRef.setInput('items', [
+      { label: 'Marketing OS', isSection: true, testId: 'native', items: [group('Spaces', 'native-spaces', true)] },
+      {
+        label: 'Marketing OS',
+        isSection: true,
+        testId: 'embedded',
+        // The embedded app's labels make the test ids, so these two get the same one.
+        items: [group('Spaces', 'embedded-spaces'), group('Field Ops', 'embedded-field-ops'), group('Field-Ops', 'embedded-field-ops', false)],
+      },
+    ]);
+    await fixture.whenStable();
+    const navMenu = fixture.componentInstance as unknown as {
+      itemsWithTestIds: () => { items: { label: string; blockKey: string }[] }[];
+      expandedGroupStates: () => Record<string, boolean>;
+      toggleGroup: (blockKey: string) => void;
+    };
+    const groups = navMenu.itemsWithTestIds().flatMap((section) => section.items);
+    const open = () => groups.map(({ label, blockKey }) => [label, navMenu.expandedGroupStates()[blockKey]]);
+    expect(open()).toEqual([
+      ['Spaces', true],
+      ['Spaces', true],
+      ['Field Ops', true],
+      ['Field-Ops', false],
+    ]);
+    navMenu.toggleGroup(groups[0].blockKey);
+    navMenu.toggleGroup(groups[3].blockKey);
+    expect(open()).toEqual([
+      ['Spaces', false],
+      ['Spaces', true],
+      ['Field Ops', true],
+      ['Field-Ops', true],
+    ]);
+  });
+});

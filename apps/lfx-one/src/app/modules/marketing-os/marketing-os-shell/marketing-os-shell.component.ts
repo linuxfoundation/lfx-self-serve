@@ -1,0 +1,106 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { isPlatformBrowser } from '@angular/common';
+import { Component, computed, DestroyRef, effect, inject, PLATFORM_ID, Signal, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
+import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
+import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { MarketingOsService } from '@services/marketing-os.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { UserService } from '@services/user.service';
+import { filter, fromEvent, map, merge, startWith } from 'rxjs';
+
+import { UiButtonComponent } from '../../../shared/uikit/button/button.component';
+import { UiEmptyStateComponent } from '../../../shared/uikit/empty-state/empty-state.component';
+import { UiSpinnerComponent } from '../../../shared/uikit/spinner/spinner.component';
+
+/** Holds the active project's Marketing OS session and gives the whole canvas to the page chosen in the sidebar. */
+@Component({
+  selector: 'lfx-marketing-os-shell',
+  imports: [RouterOutlet, UiButtonComponent, UiEmptyStateComponent, UiSpinnerComponent],
+  templateUrl: './marketing-os-shell.component.html',
+})
+export class MarketingOsShellComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly marketingOs = inject(MarketingOsService);
+  private readonly projectContext = inject(ProjectContextService);
+  private readonly userService = inject(UserService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+
+  protected readonly generation = this.marketingOs.generation;
+  /** The service takes no request made as someone else, so nothing is opened then. */
+  protected readonly view: Signal<MarketingOsSessionStatus | 'impersonating'> = computed(() =>
+    this.userService.impersonating() ? 'impersonating' : this.marketingOs.status()
+  );
+  protected readonly projectUid = this.projectContext.activeContextUid;
+  private readonly page: Signal<MarketingOsPage> = this.initPage();
+  protected readonly pageIsAdmin = computed(() => this.page() === 'admin/model-settings');
+  /** The sidebar lists every page, so one this project has not turned on says so here. */
+  protected readonly pageAvailable: Signal<boolean> = computed(() => {
+    const session = this.marketingOs.session();
+    if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
+    if (this.page() === 'approvals') return marketingOsHasApprovals(session);
+    return this.page() !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
+  });
+
+  public constructor() {
+    this.openActiveProject();
+    this.refreshApprovals();
+    this.checkAccessOnReturn();
+    inject(DestroyRef).onDestroy(() => this.marketingOs.close());
+  }
+
+  protected retry(): void {
+    this.marketingOs.open(this.projectUid());
+  }
+
+  /** Opens each project the person switches to. The server has no session of its own to read, so SSR draws the loading state. */
+  private openActiveProject(): void {
+    effect(() => {
+      const uid = this.userService.impersonating() ? '' : this.projectUid();
+      if (!this.isBrowser) return;
+      untracked(() => {
+        if (uid) this.marketingOs.open(uid);
+        else this.marketingOs.close();
+      });
+    });
+  }
+
+  /** Keeps the pending count current while Marketing OS is on screen. */
+  private refreshApprovals(): void {
+    effect((onCleanup) => {
+      if (!this.isBrowser || !marketingOsHasApprovals(this.marketingOs.session())) return;
+      untracked(() => this.marketingOs.loadApprovals());
+      const timer = setInterval(() => {
+        if (!document.hidden) this.marketingOs.loadApprovals();
+      }, MARKETING_OS_APPROVALS_REFRESH_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
+
+  /** Access can end, or another person can sign in, while the page is out of sight. */
+  private checkAccessOnReturn(): void {
+    if (!this.isBrowser) return;
+    merge(fromEvent(window, 'focus'), fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden)))
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.marketingOs.checkAccess());
+  }
+
+  private initPage(): Signal<MarketingOsPage> {
+    return toSignal(
+      this.router.events.pipe(
+        filter((event) => event instanceof NavigationEnd),
+        startWith(null),
+        map(() => {
+          const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
+          return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
+        })
+      ),
+      { initialValue: 'chat' as MarketingOsPage }
+    );
+  }
+}

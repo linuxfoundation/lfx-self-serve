@@ -1,0 +1,464 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { isPlatformBrowser } from '@angular/common';
+import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  MARKETING_OS_ACCESS_ENDED_CODES,
+  MARKETING_OS_AG_UI_EVENTS,
+  MARKETING_OS_CMO_BOT_ID,
+  MARKETING_OS_EMPTY_TRANSCRIPT,
+  MARKETING_OS_RECONNECT_DELAYS_MS,
+} from '@lfx-one/shared/constants';
+import {
+  MarketingOsAgUiEvent,
+  MarketingOsApproval,
+  MarketingOsBot,
+  MarketingOsChatDisclosure,
+  MarketingOsChatInfo,
+  MarketingOsChatMessage,
+  MarketingOsChatRunRequest,
+  MarketingOsChatStopResponse,
+  MarketingOsConversation,
+  MarketingOsConversationsResponse,
+  MarketingOsErrorBody,
+  MarketingOsFailure,
+  MarketingOsRunStatus,
+  MarketingOsTranscriptState,
+} from '@lfx-one/shared/interfaces';
+import { marketingOsBotCharacter, marketingOsHasApprovals, parseMarketingOsStream, reduceMarketingOsEvent } from '@lfx-one/shared/utils';
+import { firstValueFrom } from 'rxjs';
+
+import { MarketingOsService } from './marketing-os.service';
+
+/**
+ * The chat of the open project. Lives outside the chat page, so a reply keeps arriving while another page is on screen.
+ *
+ * A message is sent once. When its stream breaks, the page never sends it again: `connect` returns the saved
+ * conversation and rejoins a reply that is still being written. The service ends every stream after a few minutes, so
+ * a long reply goes through several of them.
+ *
+ * Everything here belongs to one session of `MarketingOsService`. It is dropped the moment that session ends, and every
+ * answer is checked against the session it was asked in.
+ */
+@Injectable({ providedIn: 'root' })
+export class MarketingOsChatService {
+  private readonly marketingOs = inject(MarketingOsService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+
+  private readonly transcriptState = signal<MarketingOsTranscriptState>(MARKETING_OS_EMPTY_TRANSCRIPT);
+
+  public readonly bots = signal<MarketingOsBot[] | null>(null);
+  public readonly botId = signal<string | null>(null);
+  public readonly threadId = signal<string | null>(null);
+  public readonly conversations = signal<MarketingOsConversation[]>([]);
+  public readonly status = signal<MarketingOsRunStatus>('idle');
+  public readonly failure = signal<MarketingOsFailure | null>(null);
+  /** Whether messages go to an outside service. `null` until the service has said. The page shows a note while it is `true`. */
+  public readonly outside = signal<boolean | null>(null);
+  /** Whether files already in this conversation go there too, which the same note then says. */
+  public readonly filesOutside = signal(false);
+  /** Approvals this conversation waits for. */
+  public readonly pendingApprovals = signal<MarketingOsApproval[]>([]);
+  /** A message that was not sent, for the composer to take back. */
+  public readonly returnedText = signal<string | null>(null);
+  public readonly stopping = signal(false);
+
+  public readonly transcript = this.transcriptState.asReadonly();
+  public readonly busy: Signal<boolean> = computed(() => this.status() !== 'idle' && this.status() !== 'disconnected');
+
+  /** The stream being read. Replaced when the chat moves on, which makes the old one stop changing anything. */
+  private active: AbortController | null = null;
+  /** A thread issued ahead of the first message, so the page can say where that message goes before it is sent. */
+  private spareThread: Promise<string | null> | null = null;
+  /** Asked for before the Bots were known. */
+  private wantsBrandManager = false;
+
+  public constructor() {
+    this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.reset());
+  }
+
+  public async loadBots(): Promise<void> {
+    if (!this.isBrowser || this.bots()) return;
+    const generation = this.marketingOs.generation();
+    try {
+      const info = await firstValueFrom(this.marketingOs.get<MarketingOsChatInfo>('/chat/info'));
+      if (this.isOver(generation)) return;
+      const bots = Object.entries(info.agents).map(([id, agent]) => ({ id, name: agent.name, description: agent.description ?? '' }));
+      this.bots.set(bots);
+      this.failure.set(null);
+      const brand = this.wantsBrandManager ? this.brandManager(bots) : undefined;
+      this.wantsBrandManager = false;
+      const first = brand ?? bots.find(({ id }) => id === MARKETING_OS_CMO_BOT_ID) ?? bots[0];
+      if (first) this.selectBot(first.id);
+    } catch (error) {
+      if (!this.isOver(generation)) this.failure.set(this.marketingOs.failure(error, 'Chat couldn’t be loaded.'));
+    }
+  }
+
+  public selectBot(botId: string): void {
+    if (botId === this.botId()) return;
+    this.botId.set(botId);
+    this.newChat();
+    this.conversations.set([]);
+    void this.loadConversations();
+  }
+
+  /** Makes the Brand Manager the Bot the chat opens with. Without one, the person's first Bot answers. */
+  public chooseBrandManager(): void {
+    const bots = this.bots();
+    this.wantsBrandManager = !bots;
+    const brand = bots && this.brandManager(bots);
+    if (brand) this.selectBot(brand.id);
+  }
+
+  public newChat(): void {
+    this.leaveThread();
+    this.threadId.set(null);
+    this.prepareThread();
+  }
+
+  /** Opens a saved conversation and rejoins its reply if one is being written. */
+  public async openThread(threadId: string): Promise<void> {
+    if (!this.isBrowser || !this.botId() || threadId === this.threadId()) return;
+    this.leaveThread();
+    this.threadId.set(threadId);
+    void this.loadDisclosure(threadId);
+    await this.rejoin(this.begin());
+  }
+
+  /** Sends one message. Returns when its reply ended, or when the page gave up following it. */
+  public async send(text: string): Promise<void> {
+    const botId = this.botId();
+    const content = text.trim();
+    if (!this.isBrowser || !botId || !content || this.status() !== 'idle') return;
+
+    const signal = this.begin();
+    // What the note on screen said when the person pressed Send, not what is learned after it.
+    const told = this.outside() === true;
+    const filesTold = this.filesOutside();
+    this.failure.set(null);
+    this.returnedText.set(null);
+    this.status.set('sending');
+
+    const threadId = this.threadId() ?? (await this.takeThread(signal));
+    if (signal.aborted) return;
+    if (!threadId) {
+      this.returnedText.set(content);
+      return;
+    }
+
+    const messageId = crypto.randomUUID();
+    const before = this.transcriptState();
+    this.transcriptState.set({
+      ...before,
+      entries: [...before.entries, { kind: 'message', id: messageId, role: 'user', text: content, streaming: false }],
+      settled: false,
+      notice: null,
+      error: null,
+    });
+
+    const body: MarketingOsChatRunRequest = {
+      threadId,
+      runId: crypto.randomUUID(),
+      messages: [{ id: messageId, role: 'user', content }],
+      forwardedProps: { outsideShown: told, filesOutside: { message: false, chat: filesTold } },
+    };
+    const result = await this.stream(`/chat/agent/${encodeURIComponent(botId)}/run`, body, signal);
+    if (signal.aborted) return;
+
+    if (result !== 'streamed' && result !== 'lost') {
+      // Refused before anything was saved: the message goes back to the composer.
+      this.transcriptState.set({ ...before, settled: true });
+      this.returnedText.set(content);
+      this.failure.set(result);
+      if (result.code === 'CHAT_GOES_OUTSIDE' || result.code === 'FILES_GO_OUTSIDE') this.outside.set(true);
+      if (result.code === 'FILES_GO_OUTSIDE') this.filesOutside.set(true);
+      this.status.set('idle');
+      if (result.code === 'THREAD_ALREADY_RUNNING') await this.rejoin(signal);
+      return;
+    }
+
+    if (!this.transcriptState().settled) await this.rejoin(signal);
+    if (signal.aborted) return;
+    if (this.status() === 'idle' && result === 'lost' && !this.hasUserMessage(content)) {
+      this.returnedText.set(content);
+      this.failure.set({ code: 'NOT_SENT', message: 'Your message wasn’t sent. Check your connection and send it again.', status: 0 });
+    }
+    void this.loadConversations();
+  }
+
+  /** Asks the service to stop the reply. The open stream then says how it ended. */
+  public async stop(): Promise<void> {
+    const { runId, running } = this.transcriptState();
+    const botId = this.botId();
+    const threadId = this.threadId();
+    if (!running || !botId || !threadId || this.stopping()) return;
+    const stream = this.active;
+    this.stopping.set(true);
+    try {
+      const path = `/chat/agent/${encodeURIComponent(botId)}/stop/${encodeURIComponent(threadId)}`;
+      await firstValueFrom(this.marketingOs.post<MarketingOsChatStopResponse>(path, runId ? { runId } : {}));
+    } catch (error) {
+      if (stream === this.active) this.failure.set(this.marketingOs.failure(error, 'The reply couldn’t be stopped.'));
+    } finally {
+      if (stream === this.active) this.stopping.set(false);
+    }
+  }
+
+  /** Follows the conversation again after the automatic tries ran out. */
+  public async reconnect(): Promise<void> {
+    if (this.status() !== 'disconnected') return;
+    this.failure.set(null);
+    await this.rejoin(this.begin());
+  }
+
+  /** Forgets everything, when the session ends. A reply being written goes on and is saved. */
+  public reset(): void {
+    this.leaveThread();
+    this.threadId.set(null);
+    this.spareThread = null;
+    this.wantsBrandManager = false;
+    this.outside.set(null);
+    this.bots.set(null);
+    this.botId.set(null);
+    this.conversations.set([]);
+  }
+
+  private brandManager(bots: MarketingOsBot[]): MarketingOsBot | undefined {
+    return bots.find(({ id }) => marketingOsBotCharacter(id) === 'brand');
+  }
+
+  private isOver(generation: number): boolean {
+    return generation !== this.marketingOs.generation();
+  }
+
+  private leaveThread(): void {
+    this.active?.abort();
+    this.active = null;
+    this.transcriptState.set(MARKETING_OS_EMPTY_TRANSCRIPT);
+    this.status.set('idle');
+    this.failure.set(null);
+    this.filesOutside.set(false);
+    this.pendingApprovals.set([]);
+    this.returnedText.set(null);
+    this.stopping.set(false);
+  }
+
+  private begin(): AbortSignal {
+    this.active?.abort();
+    this.active = new AbortController();
+    return this.active.signal;
+  }
+
+  private prepareThread(): void {
+    if (!this.isBrowser || this.spareThread) return;
+    this.spareThread = this.issueThread().catch(() => null);
+  }
+
+  /** The thread issued ahead, or a new one when that failed. */
+  private async takeThread(signal: AbortSignal): Promise<string | null> {
+    const spare = this.spareThread;
+    this.spareThread = null;
+    try {
+      const threadId = (await spare) ?? (signal.aborted ? null : await this.issueThread());
+      if (signal.aborted) return null;
+      this.threadId.set(threadId);
+      return threadId;
+    } catch (error) {
+      if (!signal.aborted) {
+        this.failure.set(this.marketingOs.failure(error, 'The chat couldn’t be started.'));
+        this.status.set('idle');
+      }
+      return null;
+    }
+  }
+
+  /** Thread IDs come from the service; it refuses one the page made up. */
+  private async issueThread(): Promise<string> {
+    const generation = this.marketingOs.generation();
+    const { threadId } = await firstValueFrom(this.marketingOs.post<{ threadId: string }>('/chat/threads', {}));
+    if (this.isOver(generation)) throw new Error('The session ended.');
+    void this.loadDisclosure(threadId);
+    return threadId;
+  }
+
+  /** Reads `connect` until the service has said how the conversation stands, waiting longer after each empty try. */
+  private async rejoin(signal: AbortSignal): Promise<void> {
+    const threadId = this.threadId();
+    const botId = this.botId();
+    if (!threadId || !botId) return;
+
+    let failed = 0;
+    let most = 0;
+    while (!signal.aborted) {
+      this.status.set('reconnecting');
+      // Only this stream may say that a reply is still being written.
+      this.transcriptState.update((state) => ({ ...state, running: false, settled: false }));
+      const result = await this.stream(`/chat/agent/${encodeURIComponent(botId)}/connect`, { threadId }, signal);
+      if (signal.aborted || this.transcriptState().settled) return;
+
+      if (typeof result === 'object' && result.status >= 400 && result.status < 500 && result.status !== 429) {
+        this.failure.set(result);
+        this.status.set('disconnected');
+        return;
+      }
+      // A stream that brought nothing new counts as a failed try, even if it opened.
+      const received = this.receivedLength();
+      failed = received > most ? 0 : failed + 1;
+      most = Math.max(most, received);
+      if (failed > MARKETING_OS_RECONNECT_DELAYS_MS.length) break;
+      await this.wait(MARKETING_OS_RECONNECT_DELAYS_MS[Math.max(0, failed - 1)], signal);
+    }
+    if (signal.aborted) return;
+    this.failure.set({ code: 'DISCONNECTED', message: 'The connection to your reply was lost. The reply is still saved.', status: 0 });
+    this.status.set('disconnected');
+    await this.loadHistory(threadId, botId, signal);
+  }
+
+  /** The saved messages alone, for a page that cannot open a stream. */
+  private async loadHistory(threadId: string, botId: string, signal: AbortSignal): Promise<void> {
+    try {
+      const { messages } = await firstValueFrom(
+        this.marketingOs.get<{ messages: MarketingOsChatMessage[] }>(`/chat/threads/${encodeURIComponent(threadId)}/messages`, { agentId: botId })
+      );
+      if (!signal.aborted) this.apply({ type: MARKETING_OS_AG_UI_EVENTS.messagesSnapshot, messages });
+    } catch {
+      // The transcript on screen stays, and the page already offers to reconnect.
+    }
+  }
+
+  /**
+   * Reads one stream to its end. `streamed` means the service answered with one, however it ended. `lost` means no
+   * answer arrived, so nobody can say whether the request did. A failure is the service's refusal.
+   */
+  private async stream(path: string, body: unknown, signal: AbortSignal): Promise<'streamed' | 'lost' | MarketingOsFailure> {
+    const generation = this.marketingOs.generation();
+    const { url, headers } = this.marketingOs.streamTarget(path);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch {
+      if (!signal.aborted) this.marketingOs.checkAccess();
+      return 'lost';
+    }
+    if (!response.ok || !response.body) {
+      const error = (await response.json().catch(() => null)) as MarketingOsErrorBody | null;
+      if (!signal.aborted) this.marketingOs.accessRefused(generation, response.status, error?.code);
+      // A gateway that timed out may have passed the message on, so this counts as no answer.
+      if (response.status >= 502) return 'lost';
+      return this.marketingOs.failureFrom(response.status, error, 'Chat is unavailable. Try again.');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (signal.aborted) break;
+        const { events, remaining } = parseMarketingOsStream(buffer + (done ? `${decoder.decode()}\n\n` : decoder.decode(value, { stream: true })));
+        buffer = remaining;
+        for (const event of events) {
+          if (event.type === MARKETING_OS_AG_UI_EVENTS.runError && MARKETING_OS_ACCESS_ENDED_CODES.includes(event.code ?? '')) {
+            // Closes the session, which clears this chat and aborts `signal`.
+            this.marketingOs.accessRefused(generation, 403, event.code);
+            return 'streamed';
+          }
+          this.apply(event);
+        }
+        if (done) break;
+      }
+    } catch {
+      // A broken stream shows as a transcript that is not settled.
+    } finally {
+      void reader.cancel().catch(() => undefined);
+    }
+    if (signal.aborted) return 'streamed';
+    if (this.transcriptState().settled) this.finish();
+    this.marketingOs.checkAccess();
+    return 'streamed';
+  }
+
+  private apply(event: MarketingOsAgUiEvent): void {
+    this.transcriptState.update((state) => reduceMarketingOsEvent(state, event));
+    if (event.type === MARKETING_OS_AG_UI_EVENTS.runStarted) this.status.set('running');
+    // A step can ask for approval while the reply is still being written.
+    if (event.type === MARKETING_OS_AG_UI_EVENTS.toolResult) void this.loadApprovals();
+  }
+
+  private finish(): void {
+    this.status.set('idle');
+    this.stopping.set(false);
+    void this.loadApprovals();
+  }
+
+  private async loadConversations(): Promise<void> {
+    const botId = this.botId();
+    if (!botId) return;
+    const generation = this.marketingOs.generation();
+    try {
+      const { conversations } = await firstValueFrom(this.marketingOs.get<MarketingOsConversationsResponse>('/chat/conversations', { botId }));
+      // Foundations share Bot IDs, so the same Bot does not mean the same project.
+      if (!this.isOver(generation) && botId === this.botId()) this.conversations.set(conversations.filter((item) => !item.group && item.botIds.length === 1));
+    } catch {
+      // The list is a shortcut. The chat works without it.
+    }
+  }
+
+  /** Where messages go is a setting of the foundation, so any thread's answer holds for the whole chat. */
+  private async loadDisclosure(threadId: string): Promise<void> {
+    const generation = this.marketingOs.generation();
+    try {
+      const { outside } = await firstValueFrom(this.marketingOs.get<MarketingOsChatDisclosure>('/chat/disclosure', { threadId }));
+      if (!this.isOver(generation)) this.outside.set(outside === true);
+    } catch {
+      // Unknown stays unknown, and the service refuses a message that needed the notice.
+    }
+  }
+
+  private async loadApprovals(): Promise<void> {
+    const threadId = this.threadId();
+    if (!threadId || !marketingOsHasApprovals(this.marketingOs.session())) return;
+    const generation = this.marketingOs.generation();
+    this.marketingOs.loadApprovals();
+    try {
+      const approvals = await firstValueFrom(this.marketingOs.getThreadApprovals(threadId));
+      if (!this.isOver(generation) && threadId === this.threadId()) this.pendingApprovals.set(approvals.filter((item) => item.status === 'pending'));
+    } catch {
+      // The Inbox shows its own error.
+    }
+  }
+
+  private receivedLength(): number {
+    return this.transcriptState().entries.reduce((sum, entry) => {
+      if (entry.kind === 'message') return sum + entry.text.length + 1;
+      return sum + (entry.kind === 'tool' ? entry.call.args.length + (entry.call.result?.length ?? 0) + 1 : 1);
+    }, 0);
+  }
+
+  private hasUserMessage(text: string): boolean {
+    const last = this.transcriptState()
+      .entries.filter((entry) => entry.kind === 'message' && entry.role === 'user')
+      .at(-1);
+    return last?.kind === 'message' && last.text.trim() === text;
+  }
+
+  private wait(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+}

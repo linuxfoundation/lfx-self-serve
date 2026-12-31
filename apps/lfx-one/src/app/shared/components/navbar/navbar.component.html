@@ -434,16 +434,16 @@
     <button
       type="button"
       class="lfxn__item"
-      (click)="toggleGroup(item.label)"
-      [attr.aria-expanded]="expandedGroupStates()[item.label]"
+      (click)="toggleGroup(item.blockKey)"
+      [attr.aria-expanded]="expandedGroupStates()[item.blockKey]"
       [attr.aria-label]="item.label">
       <span class="lfxn__item-icon"><i [ngClass]="item.icon" aria-hidden="true"></i></span>
       <span class="lfxn__item-label">{{ item.label }}</span>
       <span class="lfxn__item-trail">
-        <i class="fa-light fa-chevron-down lfxn__item-chevron" [class.is-open]="expandedGroupStates()[item.label]" aria-hidden="true"></i>
+        <i class="fa-light fa-chevron-down lfxn__item-chevron" [class.is-open]="expandedGroupStates()[item.blockKey]" aria-hidden="true"></i>
       </span>
     </button>
-    @if (expandedGroupStates()[item.label] && item.items?.length) {
+    @if (expandedGroupStates()[item.blockKey] && item.items?.length) {
       <div class="lfxn__items lfxn__items--nested">
         @for (childItem of item.items; track childItem.trackKey) {
           <ng-container *ngTemplateOutlet="menuItem; context: { $implicit: childItem }"></ng-container>
@@ -465,7 +465,7 @@
       class="lfxn__item"
       [ngClass]="{ 'is-disabled': item.disabled, 'is-active': aliasHighlightedKeys()[item.trackKey] }"
       [attr.data-testid]="item.testId"
-      [attr.aria-label]="item.label">
+      [attr.aria-label]="item.badge && item.badgeLabel ? item.label + ', ' + item.badgeLabel : item.label">
       <span class="lfxn__item-icon"><i [ngClass]="item.icon" aria-hidden="true"></i></span>
       <span class="lfxn__item-label">{{ item.label }}</span>
       @if (item.badge) {

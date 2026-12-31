@@ -1,0 +1,167 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full max-w-[760px] flex-col gap-[20px]" aria-labelledby="model-settings-title" data-testid="marketing-os-model-settings">
+  <header class="flex flex-col gap-[6px]">
+    <h1 id="model-settings-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Model settings</h1>
+    <p class="copy-14 text-ui-neutral-600">Choose the chat model for this foundation. The server sets the Brand Book model separately.</p>
+  </header>
+  @if (pending() === 'load') {
+    <div class="flex justify-center py-16"><lfx-ui-spinner [size]="24" label="Loading model settings" /></div>
+  } @else if (settings(); as config) {
+    @if (config.paused) {
+      <lfx-ui-note variant="warning"
+        >Chats are paused because the server’s provider changed. Check the new provider and save a choice to resume chats.</lfx-ui-note
+      >
+    } @else if (current(); as active) {
+      <p class="copy-14 break-words text-ui-neutral-700" data-testid="marketing-os-model-current">
+        {{ config.saved ? 'Saved model' : 'Server default' }}
+        <strong class="font-medium text-ui-neutral-900">{{ active.model || 'Unavailable' }}</strong>
+        {{ active.provider === 'openrouter' ? 'on OpenRouter' : 'on this server' }}
+      </p>
+    }
+    @if (confirmDefault()) {
+      <div class="flex flex-col gap-[12px]" role="group" aria-label="Use server default">
+        <p class="copy-14 break-words text-ui-neutral-900">
+          Replace your saved choice with {{ config.standard.model }} {{ config.standard.provider === 'openrouter' ? 'on OpenRouter' : 'on this server' }}?
+          Future model changes on this provider will apply automatically.
+        </p>
+        @if (config.standard.provider === 'openrouter') {
+          <lfx-ui-note variant="warning"
+            >OpenRouter and its provider will receive messages and content Bots read. Replies count against this foundation’s model budget.</lfx-ui-note
+          >
+        }
+        <div class="flex flex-wrap gap-[8px]">
+          <lfx-ui-button variant="secondary" size="large" [disabled]="!!pending()" (click)="confirmDefault.set(false); edited()">Cancel</lfx-ui-button>
+          <lfx-ui-button size="large" [disabled]="stale()" [loading]="pending() === 'save'" (click)="save()">Use default</lfx-ui-button>
+        </div>
+      </div>
+    } @else {
+      <div class="flex flex-col gap-[16px]" role="group" aria-label="Chat model">
+        <lfx-ui-select
+          label="Provider"
+          [value]="provider()"
+          (valueChange)="chooseProvider($event)"
+          [disabled]="!!pending()"
+          data-testid="marketing-os-model-provider">
+          @if (config.options.ollama || !remote()) {
+            <lfx-ui-option value="ollama" label="Local model on this server" [disabled]="!config.options.ollama" />
+          }
+          @if (config.options.openrouter || remote()) {
+            <lfx-ui-option value="openrouter" label="OpenRouter" [disabled]="!config.options.openrouter" />
+          }
+        </lfx-ui-select>
+        @if (exact()) {
+          <lfx-ui-input
+            label="Model ID"
+            placeholder="google/gemini-4-neon"
+            hint="Enter the exact OpenRouter model ID."
+            autocomplete="off"
+            [maxlength]="200"
+            required
+            [value]="model()"
+            (valueChange)="model.set($event); edited()"
+            [disabled]="!!pending()"
+            data-testid="marketing-os-model-id" />
+        } @else {
+          <lfx-ui-select
+            label="Model"
+            [value]="model()"
+            (valueChange)="model.set($event ?? ''); edited()"
+            [disabled]="!!pending()"
+            data-testid="marketing-os-model-id">
+            @if (model() && !models().includes(model())) {
+              <lfx-ui-option [value]="model()" [label]="model() + ' (unavailable)'" disabled />
+            }
+            @for (id of models(); track id) {
+              <lfx-ui-option [value]="id" [label]="id" />
+            }
+          </lfx-ui-select>
+        }
+        @if (remote()) {
+          @if (openRouter(); as offer) {
+            @if (offer.keys.length > 1 || !offer.keys.includes(keyReference() ?? '')) {
+              <lfx-ui-select
+                label="Server key"
+                [value]="keyReference()"
+                (valueChange)="keyReference.set($event); edited()"
+                [disabled]="!!pending()"
+                data-testid="marketing-os-key-reference">
+                @for (key of offer.keys; track key) {
+                  <lfx-ui-option [value]="key" [label]="key" />
+                }
+              </lfx-ui-select>
+            }
+            @if (exact()) {
+              <lfx-ui-input
+                #keyField
+                type="password"
+                autocomplete="new-password"
+                label="API key"
+                [required]="offer.requiresKey === true"
+                [maxlength]="512"
+                [hint]="keyHint()"
+                (valueChange)="edited()"
+                [disabled]="!!pending()"
+                data-dd-privacy="hidden"
+                data-testid="marketing-os-model-key" />
+            }
+            @if (offer.paidCalls === 'available') {
+              <lfx-ui-note variant="warning"
+                >OpenRouter and the model provider will receive messages and content Bots read. Replies count against this foundation’s model budget. Testing
+                sends no prompts.</lfx-ui-note
+              >
+            } @else {
+              <lfx-ui-note variant="warning">{{
+                offer.paidCalls === 'off'
+                  ? 'Paid models are off. Ask the server administrator to set spending limits.'
+                  : 'There isn’t enough budget for another request. Check the spending limits.'
+              }}</lfx-ui-note>
+            }
+          } @else {
+            <lfx-ui-note variant="warning">OpenRouter is unavailable. Choose another provider.</lfx-ui-note>
+          }
+        } @else if (!config.options.ollama || config.options.ollama.message) {
+          <lfx-ui-note variant="warning">The local model is unavailable. Reload settings or choose another provider.</lfx-ui-note>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <lfx-ui-button
+          size="large"
+          variant="secondary"
+          [disabled]="!usable() || pending() === 'save'"
+          [loading]="pending() === 'test'"
+          (click)="test()"
+          data-testid="marketing-os-model-test"
+          >Test connection</lfx-ui-button
+        >
+        <lfx-ui-button
+          size="large"
+          [disabled]="!usable() || pending() === 'test'"
+          [loading]="pending() === 'save'"
+          (click)="save()"
+          data-testid="marketing-os-model-save"
+          >Save</lfx-ui-button
+        >
+        @if (config.saved) {
+          <lfx-ui-button size="large" variant="secondary" [disabled]="!!pending() || stale()" (click)="confirmDefault.set(true); edited()"
+            >Use server default</lfx-ui-button
+          >
+        }
+      </div>
+    }
+  }
+  @if (error()) {
+    <lfx-ui-note variant="error" announce data-testid="marketing-os-model-error">
+      {{ error() }}
+      @if (!settings() || stale()) {
+        <lfx-ui-button note-action variant="secondary" (click)="reload()">Reload settings</lfx-ui-button>
+      }
+    </lfx-ui-note>
+  }
+  @if (success() && !pending()) {
+    <div role="status" data-testid="marketing-os-model-success">
+      <lfx-ui-note variant="success">{{ success() }}</lfx-ui-note>
+    </div>
+  }
+</section>

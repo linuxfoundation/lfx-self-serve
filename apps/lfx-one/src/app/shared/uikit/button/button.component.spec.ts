@@ -179,6 +179,14 @@ describe('UiButtonComponent', () => {
     expect(Array.from(el().classList)).toEqual(expect.arrayContaining([height, radius, padding, type, icon]));
   });
 
+  it('drops the query of the current address from a link unless told to keep it', async () => {
+    await TestBed.inject(Router).navigateByUrl('/?project=example');
+    await set('link', '/meetings');
+    expect(el().getAttribute('href')).toBe('/meetings');
+    await set('linkQueryParamsHandling', 'preserve');
+    expect(el().getAttribute('href')).toBe('/meetings?project=example');
+  });
+
   it('defaults to the 32px default size', () => {
     expect(el().classList).toContain('h-ui-small');
   });

@@ -1,0 +1,99 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form class="flex flex-col gap-8" (submit)="$event.preventDefault(); save()" data-testid="marketing-os-brand-editor">
+  @for (scope of scopes; track scope.key) {
+    <fieldset class="flex min-w-0 flex-col gap-4">
+      <legend class="mb-4 text-base font-medium text-ui-neutral-900">{{ scope.label }}</legend>
+      @for (field of scope.fields; track field.key) {
+        <ng-container
+          [ngTemplateOutlet]="control"
+          [ngTemplateOutletContext]="{ field, address: scope.key + '.' + field.key, text: value().fields[scope.key + '.' + field.key] }" />
+      }
+    </fieldset>
+  }
+
+  @for (list of lists; track list.key) {
+    <fieldset class="flex min-w-0 flex-col gap-4" [attr.data-testid]="'marketing-os-editor-' + list.key">
+      <legend class="mb-4 text-base font-medium text-ui-neutral-900">{{ list.label }}</legend>
+      @for (row of value().lists[list.key]; track $index; let index = $index) {
+        <div class="edge flex flex-col gap-4 rounded-ui-sm p-4" role="group" [attr.aria-label]="list.label + ' ' + (index + 1)">
+          @for (field of visibleFields(list, row); track field.key) {
+            <ng-container
+              [ngTemplateOutlet]="control"
+              [ngTemplateOutletContext]="{ field, address: list.key + '.' + index + '.' + field.key, text: row[field.key] }" />
+          }
+          <lfx-ui-button
+            class="self-end"
+            variant="tertiary"
+            icon="fa-light fa-trash"
+            [ariaLabel]="'Remove ' + list.label + ' ' + (index + 1)"
+            [disabled]="saving()"
+            (click)="removeRow(list, index)"
+            >Remove</lfx-ui-button
+          >
+        </div>
+      }
+      @if (errors()[list.key]; as message) {
+        <lfx-ui-note variant="error">{{ message }}</lfx-ui-note>
+      }
+      @if (value().lists[list.key].length < list.maxRows) {
+        <lfx-ui-button
+          class="self-start"
+          variant="secondary"
+          icon="fa-light fa-plus"
+          [disabled]="saving()"
+          (click)="addRow(list)"
+          [attr.data-testid]="'marketing-os-editor-add-' + list.key"
+          >{{ list.addLabel }}</lfx-ui-button
+        >
+      }
+    </fieldset>
+  }
+
+  @if (errorCount()) {
+    <lfx-ui-note variant="error" announce data-testid="marketing-os-editor-errors">
+      {{ errors()['kit'] ?? 'Check the marked fields, then save again.' }}
+    </lfx-ui-note>
+  }
+  <div class="flex justify-end gap-3">
+    <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancelled.emit()" data-testid="marketing-os-editor-cancel">Cancel</lfx-ui-button>
+    <lfx-ui-button type="submit" [loading]="saving()" data-testid="marketing-os-editor-save">Save Draft</lfx-ui-button>
+  </div>
+</form>
+
+<ng-template #control let-field="field" let-address="address" let-text="text">
+  @if (field.options) {
+    <lfx-ui-select
+      [label]="field.label"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event ?? '')"
+      [attr.data-testid]="'marketing-os-editor-' + address">
+      @for (option of field.options; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  } @else if (field.multiline) {
+    <lfx-ui-textarea
+      [label]="field.label"
+      [required]="!!field.required"
+      [maxlength]="field.maxLength"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event)"
+      [attr.data-testid]="'marketing-os-editor-' + address" />
+  } @else {
+    <lfx-ui-input
+      [label]="field.label"
+      [required]="!!field.required"
+      [maxlength]="field.maxLength"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event)"
+      [attr.data-testid]="'marketing-os-editor-' + address" />
+  }
+</ng-template>

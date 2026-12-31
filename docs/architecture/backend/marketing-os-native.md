@@ -1,0 +1,74 @@
+# Native Marketing OS
+
+`/project/marketing-os` and `/foundation/marketing-os` show the CMO Agent (`/chat`), the Inbox (`/approvals`, also `/inbox`) and Brand Manager, which holds the Brand Book (`/spaces/brand-manager`, also `/brand-book`), as LFX One pages. `/spaces/agntcon-event` and `/files` are previews of what comes later: they make no request and save nothing. The sidebar has a Marketing OS section that links to each, with the Spaces in a group that opens and closes; the shell has no tabs or heading of its own. The chat's Library is an empty drawer for now, and its Bot Computer button is off. The LFX One server relays each call to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+
+## Turning it on
+
+| Switch                            | Where   | Effect                                                                                                                               |
+| --------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `marketing-os-native`             | Browser | Sidebar section and `marketingOsEnabledGuard`                                                                                        |
+| `marketing-os-native`             | Server  | `requireMarketingOsNative` answers 404 for everyone else                                                                             |
+| `LFX_MARKETING_OS_NATIVE_ENABLED` | Server  | Opens the routes on a local server. Ignored when `LD_SDK_KEY` is set or `NODE_ENV` is `production`. The browser flag is still needed |
+| `LFX_V2_MARKETING_OS_SERVICE`     | Server  | Service address for local testing. Unset, calls use `LFX_V2_SERVICE`. The Helm chart refuses to render with it set                   |
+
+## Requests
+
+`/api/marketing-os/projects/:projectUid/…` maps to `/projects/{uid}/marketing-os/…` on the gateway, with the signed-in person's bearer token. The gateway checks access to the project on every request. No M2M token is used.
+
+- `GET …/session` returns the `MOS-Account` header, which names the person's current access. The page keeps it in memory and sends it on every later call.
+- `GET …/chat/threads/:threadId/messages` needs `?agentId=`.
+- `GET …/brand-book/brief?approvedId=` is a `POST` on the service.
+- Chat threads come from `POST …/chat/threads`; the service refuses an ID the page made up.
+- `POST …/brand-book/logo` returns the bytes of one logo of the approved book. See [Logos](#logos).
+- A project UID must be in the service's canonical lowercase form, or the server answers 400.
+
+`requireMarketingOsRequest` checks every request, reads included, before anything is sent on:
+
+- **Own page.** `X-MOS-Request: 1` must be present, and `Sec-Fetch-Site`, when the browser sends it, must be `same-origin`. The page sets the header on `HttpClient` calls and on the stream's `fetch`. It is not passed on to the service.
+- **Own origin.** Every method except `GET` needs an `Origin` equal to the origin of `PCC_BASE_URL`. Headers of the request itself never decide what that origin is.
+- **Own identity.** An impersonated session is refused with 403. The service takes no token that acts for someone else, not even for a read, so the page opens nothing while a person views as someone else.
+
+## When access changes
+
+`MarketingOsService` gives every session a generation. Switching the project, a replaced grant, lost access and closing the page each end the current one: the generation moves, open requests and streams are cancelled, and the session, chat, approvals and Brand Book are cleared. An answer that still arrives for an earlier generation changes nothing. Foundations share Bot IDs, so a Bot ID never tells two projects apart.
+
+| What the service says                                | What the page does                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ACCOUNT_CHANGED`, on a call or a stream             | Opens a new session once. Refusals of calls made before that are ignored. If the new grant is refused too, it stops |
+| `MEMBERSHIP_REQUIRED`, or `ACCESS_ENDED` in a stream | Clears everything and shows that the person has no access                                                           |
+| Any other 401 or 403                                 | Shows the refusal, keeps the page open, and reads the session again in case access is gone                          |
+
+The page also reads the session again when it gets focus or becomes visible, and when a stream ends or breaks. A fault or no answer proves nothing, so the page stays as it is.
+
+## Chat streams
+
+`run` and `connect` are server-sent events in the AG-UI format, relayed piece by piece by `marketing-os-sse.helper.ts`. The relay ends when the browser leaves, after 260 seconds, or when the server shuts down. Closing it does not stop the reply; only `stop` does.
+
+A broken stream is followed with `connect`, never by sending the message again. After three waits without anything new, the page shows the saved messages and offers to reconnect.
+
+## Approvals
+
+`GET …/approvals` lists only requests that wait for an answer, 100 at most. `?threadId=` lists every request of one conversation. The service has no list of answered requests, so the tab shows the pending ones and, below them, what the person answered since the session opened. Those receipts are kept in memory and cleared with the session.
+
+## Changes that must not happen twice
+
+- An approval is answered once, with the digest of the content on screen, and with the live value when there is one. After a lost answer the page reads the request again.
+- Every Brand Book change names the approved version it was made against. A repeated save of the same text keeps its `requestId`, and a new row gets its ID when it is added, so the repeated request is identical.
+
+## Model settings and website drafts
+
+The Marketing OS session exposes `features.modelSettings` only to administrators on an enabled gateway. Under `/admin/model-settings`, an administrator can test a selection without sending a prompt. The service rechecks the selection on save and encrypts a replacement key. Only the service stores the credential. An omitted key retains the existing one.
+
+Brand Manager shows **Create from website** when the workbench grants `canGenerateFromWebsite` to a manager. The schema 7 client sends `generate: true`, a request ID, the disclosed drafting model and an HTTPS address to `POST …/brand-book/website`. The gateway restricts sources to the configured foundation and returns an unsaved proposal. Saving checks the private draft revision and the approved version. Approval remains a separate decision.
+
+## Logos
+
+The browser never asks a logo's own website for it. For the approved book, the page asks `POST …/brand-book/logo` for each address the service says it can read: all of them with `canDownloadLogos`, or those in `previewLogos`. The answer is passed on with its `Content-Security-Policy` and `Cross-Origin-Resource-Policy`, only as PNG, JPEG, GIF or WebP, and up to 1 MB. Every other logo is shown as a link, on the page and in the PDF: drafts, versions that are not approved, and anything the service refuses.
+
+## PDF
+
+The Brand Book prints from a frame that holds only the document. Safari does not print a window with an open stream, and LFX One always has one.
+
+## Not in this slice
+
+Websites, campaigns, plans, Playbooks, files, attachments, the Library, the Bot Computer and Bot settings stay in the Marketing OS app.

@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_QUERY_PARAMS } from '@lfx-one/shared/constants';
-import { ApiRequestOptions, ApiResponse, MicroserviceUrls } from '@lfx-one/shared/interfaces';
+import { DEFAULT_QUERY_PARAMS, RAW_PROXY_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { ApiRequestOptions, ApiResponse, MicroserviceUrls, RawProxyRequestOptions } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
-import { MicroserviceError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { ApiClientService } from './api-client.service';
 
 export class MicroserviceProxyService {
@@ -156,6 +156,35 @@ export class MicroserviceProxyService {
   }
 
   /**
+   * Sends one request exactly as given and returns the fetch Response, whatever its status, before its body is read.
+   *
+   * For a service with a strict contract of its own, such as Marketing OS: no `DEFAULT_QUERY_PARAMS` (it answers 404 to
+   * a query it does not list), no retry (a chat run must never start twice) and no redirect (the bearer token must not
+   * follow one). The path gets the same checks as every other method here. Nothing is sent without the person's token,
+   * and a caller cannot replace it, however it spells the header. The caller's `signal` bounds the request; without one,
+   * `RAW_PROXY_TIMEOUT_MS` does.
+   */
+  public async proxyRawRequest(req: Request, service: keyof MicroserviceUrls, path: string, options: RawProxyRequestOptions): Promise<Response> {
+    const url = new URL(this.buildEndpoint(this.resolveBaseUrl(service), path));
+    if (!req.bearerToken) {
+      throw new AuthenticationError('Authentication required', { operation: 'proxy_raw_request', service, path });
+    }
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) headers[name.trim().toLowerCase()] = value;
+    headers['authorization'] = `Bearer ${req.bearerToken}`;
+    for (const [name, value] of Object.entries(options.search ?? {})) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+    return fetch(url, {
+      method: options.method,
+      headers,
+      body: options.body,
+      redirect: 'error',
+      signal: options.signal ?? AbortSignal.timeout(RAW_PROXY_TIMEOUT_MS),
+    });
+  }
+
+  /**
    * Defense-in-depth against path traversal: every caller here builds `path` by interpolating
    * route params that should already be validated (e.g. as UUIDs), but a single missed call site
    * would otherwise let a crafted param retarget the upstream request — `fetch()` collapses `..`
@@ -234,8 +263,8 @@ export class MicroserviceProxyService {
   }
 
   // Single source of truth for per-service base URLs. LFX_V2_MEMBER_SERVICE,
-  // LFX_V2_COMMITTEE_SERVICE, LFX_V2_CAMPAIGN_SERVICE and LFX_V2_FORMATION_SERVICE fall back to
-  // LFX_V2_SERVICE (the gateway) when unset.
+  // LFX_V2_COMMITTEE_SERVICE, LFX_V2_CAMPAIGN_SERVICE, LFX_V2_FORMATION_SERVICE and
+  // LFX_V2_MARKETING_OS_SERVICE fall back to LFX_V2_SERVICE (the gateway) when unset.
   private resolveBaseUrl(service: keyof MicroserviceUrls): string {
     const urls: MicroserviceUrls = {
       LFX_V2_SERVICE: process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
@@ -243,6 +272,7 @@ export class MicroserviceProxyService {
       LFX_V2_COMMITTEE_SERVICE: process.env['LFX_V2_COMMITTEE_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
       LFX_V2_CAMPAIGN_SERVICE: process.env['LFX_V2_CAMPAIGN_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
       LFX_V2_FORMATION_SERVICE: process.env['LFX_V2_FORMATION_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
+      LFX_V2_MARKETING_OS_SERVICE: process.env['LFX_V2_MARKETING_OS_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
       // Deliberately no fallback to the gateway: "set" is what turns the wallet pass lookup on.
       LFX_V2_EVENT_SERVICE: (process.env['LFX_V2_EVENT_SERVICE'] ?? '').trim(),
     };

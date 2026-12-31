@@ -187,3 +187,78 @@ describe('MicroserviceProxyService error pass-through', () => {
     expect((err as MicroserviceError).originalError).toBe(readError);
   });
 });
+
+describe('MicroserviceProxyService.proxyRawRequest', () => {
+  const fetchMock = vi.fn();
+  let service: MicroserviceProxyService;
+
+  beforeEach(() => {
+    fetchMock.mockReset().mockResolvedValue(new Response('{}', { status: 409 }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('LFX_V2_SERVICE', 'https://gateway.example/');
+    vi.stubEnv('LFX_V2_MARKETING_OS_SERVICE', '');
+    service = new MicroserviceProxyService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('sends the body, headers and signal as given, once, and returns the response whatever its status', async () => {
+    const { signal } = new AbortController();
+    const response = await service.proxyRawRequest(req, 'LFX_V2_MARKETING_OS_SERVICE', '/projects/p/marketing-os/session', {
+      method: 'POST',
+      headers: { 'MOS-Account': 'grant' },
+      body: '{"a":1}',
+      signal,
+    });
+
+    expect(response.status).toBe(409);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://gateway.example/projects/p/marketing-os/session');
+    expect(init).toEqual({
+      method: 'POST',
+      headers: { 'mos-account': 'grant', authorization: 'Bearer req-token' },
+      body: '{"a":1}',
+      redirect: 'error',
+      signal,
+    });
+  });
+
+  it('adds only the query it was given, encoded, without the default parameters', async () => {
+    await service.proxyRawRequest(req, 'LFX_V2_SERVICE', '/path', { method: 'GET', search: { threadId: 'a&v=1', cursor: undefined } });
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://gateway.example/path?threadId=a%26v%3D1');
+  });
+
+  it.each(['Authorization', 'authorization', 'AUTHORIZATION', ' Authorization '])('never lets the caller replace the bearer token as "%s"', async (name) => {
+    await service.proxyRawRequest(req, 'LFX_V2_SERVICE', '/path', { method: 'GET', headers: { [name]: 'Bearer other' } });
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ authorization: 'Bearer req-token' });
+  });
+
+  it('sends nothing without the person’s token', async () => {
+    const anonymous = { ...req, bearerToken: undefined } as typeof req;
+    await expect(service.proxyRawRequest(anonymous, 'LFX_V2_SERVICE', '/path', { method: 'GET' })).rejects.toMatchObject({ statusCode: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('limits the time of a request whose caller did not', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await service.proxyRawRequest(req, 'LFX_V2_SERVICE', '/path', { method: 'GET' });
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(30_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBe(timeout.mock.results[0].value);
+    timeout.mockRestore();
+  });
+
+  it('uses the Marketing OS address when one is set', async () => {
+    vi.stubEnv('LFX_V2_MARKETING_OS_SERVICE', 'http://127.0.0.1:4715');
+    await service.proxyRawRequest(req, 'LFX_V2_MARKETING_OS_SERVICE', '/path', { method: 'GET' });
+    expect(String(fetchMock.mock.calls[0][0])).toBe('http://127.0.0.1:4715/path');
+  });
+
+  it.each(['/projects/../admin', '/projects/%2e%2e/admin', '/path?x=1', '/path#x', '/a\\b'])('refuses the path %s before sending anything', async (path) => {
+    await expect(service.proxyRawRequest(req, 'LFX_V2_SERVICE', path, { method: 'GET' })).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
