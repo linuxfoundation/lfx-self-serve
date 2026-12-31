@@ -724,9 +724,18 @@ describe('WeeklyBriefService', () => {
 
       expect(result.status).toBe(202);
       expect(result.data).toBe(data);
-      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/committees/committee-1/weekly-briefs/generate', 'POST', undefined, {
-        force: true,
-      });
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        '/committees/committee-1/weekly-briefs/generate',
+        'POST',
+        undefined,
+        {
+          force: true,
+        },
+        undefined,
+        undefined
+      );
     });
 
     it('generateBrief forwards the upstream 429 throttle body instead of dropping it', async () => {

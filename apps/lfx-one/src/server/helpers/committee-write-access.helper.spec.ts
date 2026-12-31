@@ -58,6 +58,6 @@ describe('assertCommitteeWrite', () => {
 
     await assertCommitteeWrite(req, 'committee-1', 'generate_weekly_brief');
 
-    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'committee', id: 'committee-1', access: 'writer' });
+    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'committee', id: 'committee-1', access: 'writer' }, undefined);
   });
 });

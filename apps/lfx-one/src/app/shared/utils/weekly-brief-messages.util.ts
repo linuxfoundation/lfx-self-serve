@@ -20,6 +20,8 @@ export function weeklyBriefEmailConfirmMessage(audience: string): string {
 
 export function weeklyBriefGenerateErrorDetail(status: number | undefined, regenerating: boolean): string {
   switch (status) {
+    case 403:
+      return 'You do not have permission to generate this brief. Ask a group manager or a project administrator.';
     case 429:
       return regenerating ? 'Weekly regeneration limit reached. Try again next week.' : 'Weekly generation limit reached. Try again next week.';
     case 409:

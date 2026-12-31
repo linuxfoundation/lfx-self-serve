@@ -14,6 +14,7 @@ import {
   WEEKLY_BRIEF_STALENESS_EVENT_TYPES,
 } from '@lfx-one/shared/constants';
 import {
+  ApiRequestOptions,
   ActivityEvent,
   Committee,
   GenerateWeeklyBriefRequest,
@@ -713,7 +714,8 @@ export class WeeklyBriefService {
   public async generateBrief(
     req: Request,
     committeeId: string,
-    body: GenerateWeeklyBriefRequest
+    body: GenerateWeeklyBriefRequest,
+    options?: ApiRequestOptions
   ): Promise<{ status: number; data: GenerateWeeklyBriefResponse }> {
     if (!this.isLive(req)) {
       const tracked = currentMockBrief(committeeId);
@@ -757,7 +759,9 @@ export class WeeklyBriefService {
         `/committees/${encodeURIComponent(committeeId)}/weekly-briefs/generate`,
         'POST',
         undefined,
-        body
+        body,
+        undefined,
+        options
       );
       return { status: response.status, data: response.data };
     } catch (error) {

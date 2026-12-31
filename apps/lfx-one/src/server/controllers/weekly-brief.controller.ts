@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { WEEKLY_BRIEF_TEXT_MAX_LENGTH } from '@lfx-one/shared/constants';
-import { GenerateWeeklyBriefRequest, RateWeeklyBriefRequest, SaveWeeklyBriefRequest, GenerateWeeklyBriefResponse } from '@lfx-one/shared/interfaces';
+import { GenerateWeeklyBriefRequest, RateWeeklyBriefRequest, SaveWeeklyBriefRequest } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ServiceValidationError } from '../errors';
@@ -11,7 +11,16 @@ import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { getStringQueryParam, validateUidParameter } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { WeeklyBriefService } from '../services/weekly-brief.service';
-import { resolveRealAccessToken } from '../utils/auth-helper';
+import { isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
+
+/** Per-request impersonation logs are DEBUG; keep an INFO trail of who acted, and as whom they were viewing. */
+function logImpersonatedAction(req: Request, operation: string, message: string, data: Record<string, unknown>): void {
+  logger.info(req, operation, message, {
+    ...data,
+    impersonator_sub: req.appSession?.['impersonator']?.sub,
+    target_sub: req.appSession?.['impersonationUser']?.sub,
+  });
+}
 
 /**
  * Narrow `req.body` to a SaveWeeklyBriefRequest, returning a ServiceValidationError
@@ -358,16 +367,13 @@ export class WeeklyBriefController {
           service: 'weekly_brief_controller',
         });
       }
-      const effectiveToken = req.bearerToken;
-      req.bearerToken = realToken;
-      let result: { status: number; data: GenerateWeeklyBriefResponse };
-      try {
-        await assertCommitteeWrite(req, committeeId, 'generate_weekly_brief');
-        result = await this.weeklyBriefService.generateBrief(req, committeeId, body);
-      } finally {
-        req.bearerToken = effectiveToken;
+      // Scoped to these two calls; `req.bearerToken` stays the session's.
+      const asRealUser = { bearerToken: realToken };
+      await assertCommitteeWrite(req, committeeId, 'generate_weekly_brief', asRealUser);
+      const { status, data } = await this.weeklyBriefService.generateBrief(req, committeeId, body, asRealUser);
+      if (isImpersonating(req)) {
+        logImpersonatedAction(req, 'generate_weekly_brief', 'Weekly brief generated during impersonation', { committee_id: committeeId });
       }
-      const { status, data } = result;
 
       // Upstream marks no attribute of the generate result Required — guard every
       // read the same way getCurrentBrief already guards `result.brief?.state`,
@@ -483,6 +489,9 @@ export class WeeklyBriefController {
       }
 
       const result = await this.weeklyBriefService.shareBrief(req, committeeId, validation.value.revision);
+      if (isImpersonating(req)) {
+        logImpersonatedAction(req, 'share_weekly_brief', 'Weekly brief emailed during impersonation', { committee_id: committeeId });
+      }
 
       logger.success(req, 'share_weekly_brief', startTime, {
         committee_id: committeeId,
