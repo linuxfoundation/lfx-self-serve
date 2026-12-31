@@ -1,0 +1,209 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@let result = snapshot();
+@if (result.status === 'ready') {
+  @let d = result.data;
+  @if (result.answer) {
+    <p class="copy-14 mb-[12px] text-ui-neutral-900 [overflow-wrap:anywhere]">{{ result.answer }}</p>
+  }
+  <figure
+    class="edge copy-13 flex min-w-0 flex-col gap-[12px] rounded-ui-md p-[16px] tabular-nums text-ui-neutral-900 [overflow-wrap:anywhere]"
+    data-testid="marketing-os-figure">
+    <figcaption class="flex flex-col gap-[4px]">
+      <strong class="heading-16">{{ d.title }}</strong>
+      <span class="text-ui-neutral-600">{{ format.range(d.period) }} · {{ d.unit.many }}</span>
+      @if (d.coverage === 'partial') {
+        <span class="font-medium">Partial data · Some results are still missing.</span>
+      }
+    </figcaption>
+    @if (d.kind === 'headline') {
+      <div class="flex flex-wrap items-baseline gap-[8px]">
+        <strong class="text-[30px] leading-tight">{{ format.orUnknown(d.value) }}</strong>
+        @if (d.goal !== null) {
+          <span>of {{ format.orUnknown(d.goal) }} goal</span>
+        }
+      </div>
+      @if (d.value !== null && d.goal !== null) {
+        <progress
+          class="h-[10px] w-full overflow-hidden rounded-ui-full accent-blue-600"
+          [value]="d.value"
+          [max]="d.goal"
+          [attr.aria-label]="d.title + ' progress'"></progress>
+        @let gap = format.difference(d.value, d.goal);
+        <p>
+          @if (gap.sign === 0) {
+            Goal reached
+          } @else {
+            {{ gap.by }} {{ gap.sign > 0 ? 'above goal' : 'to go' }}
+          }
+        </p>
+      }
+      @if (d.previous) {
+        <p class="text-ui-neutral-600">
+          Previous · {{ format.range(d.previous) }} · {{ format.orUnknown(d.previous.value) }}
+          @if (d.value !== null && d.previous.value !== null) {
+            @let change = format.difference(d.value, d.previous.value);
+            @if (change.sign === 0) {
+              · No change
+            } @else {
+              · {{ change.by }} {{ change.sign > 0 ? 'higher' : 'lower' }}
+            }
+          }
+        </p>
+      }
+    } @else {
+      @if (d.previous) {
+        <div class="flex flex-wrap gap-x-[16px] gap-y-[4px]">
+          <span><span class="mr-[6px] inline-block size-[9px] rounded-full bg-blue-600"></span>Current</span>
+          <span><span class="mr-[6px] inline-block size-[9px] bg-violet-600"></span>Previous · {{ format.range(d.previous) }}</span>
+        </div>
+      }
+      @if (d.kind === 'table' && rows().length) {
+        <table class="w-full table-fixed text-left">
+          <thead>
+            <tr>
+              @for (column of columns; track column) {
+                <th scope="col" class="border-b border-ui-neutral-200" [attr.aria-sort]="sort()?.by === column ? sort()?.order : null">
+                  <button
+                    class="min-h-[40px] w-full rounded-ui-xs text-left text-ui-accent-700 hover:underline focus-visible:shadow-focus"
+                    type="button"
+                    (click)="order(column)">
+                    @switch (column) {
+                      @case ('name') {
+                        {{ d.rowLabel }}
+                      }
+                      @case ('current') {
+                        Current
+                      }
+                      @case ('previous') {
+                        Previous
+                      }
+                    }
+                    <span aria-hidden="true">
+                      @if (sort()?.by === column) {
+                        {{ sort()?.order === 'ascending' ? '↑' : '↓' }}
+                      } @else {
+                        ↕
+                      }
+                    </span>
+                  </button>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.id) {
+              <tr class="border-b border-ui-neutral-200">
+                <th scope="row" class="py-[10px] pr-[8px] font-medium">{{ row.name }}</th>
+                <td>{{ format.orUnknown(row.current) }}</td>
+                <td>{{ format.orUnknown(row.previous) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else if (point(); as active) {
+        <div class="overflow-x-auto">
+          <div class="relative mt-[12px] flex h-[136px] border-b border-ui-neutral-300" [style.min-width.px]="weeks().length * 32">
+            <span class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-ui-neutral-200" aria-hidden="true"></span>
+            @if (d.kind === 'trend') {
+              <svg
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0 size-full overflow-visible"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                fill="none">
+                <path [attr.d]="lines()[1]" class="stroke-violet-600" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" />
+                <path [attr.d]="lines()[0]" class="stroke-blue-600" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+              </svg>
+            }
+            @for (w of weeks(); track w.date; let i = $index) {
+              <button
+                type="button"
+                [attr.aria-label]="w.label"
+                [attr.aria-pressed]="selected() === i"
+                class="relative flex flex-1 items-end justify-center gap-[3px] hover:bg-blue-500/5 focus-visible:outline-offset-[-2px]"
+                (focus)="selected.set(i)"
+                (click)="selected.set(i)"
+                (mouseenter)="selected.set(i)">
+                @if (selected() === i) {
+                  <span class="absolute inset-0 rounded-ui-xs bg-blue-500/5"></span>
+                }
+                @if (d.kind === 'bars') {
+                  @if (w.height !== null) {
+                    <span class="w-1/3 max-w-[22px] rounded-t-[3px] bg-blue-600" [style.height.%]="w.height"></span>
+                  } @else {
+                    <span class="w-1/3 max-w-[22px]">–</span>
+                  }
+                  @if (w.priorHeight !== null) {
+                    <span class="w-1/3 max-w-[22px] rounded-t-[3px] bg-violet-600" [style.height.%]="w.priorHeight"></span>
+                  } @else {
+                    <span class="w-1/3 max-w-[22px]">–</span>
+                  }
+                } @else {
+                  @if (w.priorHeight !== null) {
+                    <span class="absolute size-[9px] translate-y-1/2 border-2 border-violet-600 bg-white" [style.bottom.%]="w.priorHeight"></span>
+                  }
+                  @if (w.height !== null) {
+                    <span class="absolute size-[10px] translate-y-1/2 rounded-full border border-white bg-blue-600" [style.bottom.%]="w.height"></span>
+                  }
+                }
+              </button>
+            }
+          </div>
+          <div class="mt-[6px] flex text-ui-neutral-600" [style.min-width.px]="weeks().length * 32" aria-hidden="true">
+            @for (w of weeks(); track w.date) {
+              <span class="flex-1 text-center">{{ w.date.split(',')[0] }}</span>
+            }
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-x-[16px] gap-y-[4px] font-medium" aria-live="polite">
+          <span class="text-blue-700">{{ active.current }}</span>
+          @if (d.previous) {
+            <span class="text-violet-700">{{ active.prior }}</span>
+          }
+        </div>
+        <details>
+          <summary class="cursor-pointer rounded-ui-xs py-[6px] font-medium text-ui-accent-700 focus-visible:shadow-focus">Exact values</summary>
+          <table class="w-full table-fixed text-left">
+            <thead>
+              <tr>
+                <th scope="col">Week starting</th>
+                @if (d.previous) {
+                  <th scope="col">Comparison week starting</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (w of weeks(); track w.date) {
+                <tr class="border-t border-ui-neutral-200">
+                  <td class="py-[8px] pr-[6px]">{{ w.current }}</td>
+                  @if (d.previous) {
+                    <td>{{ w.prior }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </details>
+      } @else {
+        <p>No records for this period.</p>
+      }
+    }
+    <p class="text-ui-neutral-600">{{ d.source }} · Updated {{ format.longDay(d.asOf) }}</p>
+  </figure>
+} @else {
+  <p class="copy-14 text-ui-neutral-700" role="status">
+    @switch (result.status) {
+      @case ('loading') {
+        Loading figures…
+      }
+      @case ('revoked') {
+        You no longer have access to these figures.
+      }
+      @default {
+        These figures couldn’t be displayed. Ask again for the latest numbers.
+      }
+    }
+  </p>
+}

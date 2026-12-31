@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { ReadSnapshot } from './marketing-os-figure.interface';
 import type { UiBadgeTone } from './uikit.interface';
 
 /** What the signed-in person may do in one project's Marketing OS. */
@@ -137,6 +138,8 @@ export interface MarketingOsChatMessage {
   role: 'user' | 'assistant' | 'tool' | 'system' | 'developer' | 'activity';
   name?: string;
   content?: string | MarketingOsMessagePart[] | null;
+  /** Only accepted on assistant snapshots, after runtime validation. */
+  figure?: unknown;
   toolCalls?: { id: string; type?: string; function: { name: string; arguments: string } }[];
   toolCallId?: string;
 }
@@ -158,7 +161,7 @@ export interface MarketingOsCustomCard {
 
 /** One line of the transcript on screen. */
 export type MarketingOsTranscriptEntry =
-  | { kind: 'message'; id: string; role: 'user' | 'assistant'; text: string; streaming: boolean }
+  | { kind: 'message'; id: string; role: 'user' | 'assistant'; text: string; streaming: boolean; figure?: ReadSnapshot }
   | { kind: 'tool'; id: string; call: MarketingOsToolCall }
   | { kind: 'card'; id: string; card: MarketingOsCustomCard };
 

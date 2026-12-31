@@ -11,7 +11,9 @@
   </p>
 
   @for (item of turn().items; track item.kind + item.id) {
-    @if (item.kind === 'message') {
+    @if (item.kind === 'message' && item.figure) {
+      <lfx-marketing-os-chat-figure [snapshot]="item.figure" />
+    } @else if (item.kind === 'message') {
       <div class="copy-14 min-w-0 max-w-full overflow-x-auto text-ui-neutral-900" data-testid="marketing-os-message-assistant">
         <lfx-markdown-renderer [restricted]="true" [breaks]="true" [content]="item.text" [headingLevelOffset]="2" />
       </div>
@@ -21,6 +23,10 @@
         <lfx-markdown-renderer [restricted]="true" [breaks]="true" [content]="item.card.body" [headingLevelOffset]="2" />
       </div>
     }
+  }
+
+  @if (checkpoint(); as figure) {
+    <lfx-marketing-os-chat-figure [snapshot]="figure" />
   }
 
   @if (activity()) {

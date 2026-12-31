@@ -27,3 +27,9 @@ Check at desktop and short phone widths. Keep the long title, filename and unren
 Each canvas uses synthetic data and fresh in-memory providers. The app shell, account access, service calls, delivery, persisted history and cross-page navigation are outside these examples. Send starts a sample response. Copy and Download use the browser's normal clipboard and local file functions. Reload to discard sample state.
 
 Run the Storybook TypeScript project with `yarn tsc --noEmit -p .storybook/tsconfig.stories.json` from `apps/lfx-one`. A static build checks compilation and discovery. Run the play functions in a browser to check draft protection, output handling and the review drawer.
+
+## Figures in Chat
+
+Use Registration Goal, Weekly Trend, Compare Weeks and Registration Channels for the four summit examples (MOS-107 through MOS-110). Explore Weeks and Sort Channels check keyboard selection, exact values and sorting. Partial Figures includes a measured zero and a missing week. No Figures, Loading Figures, Failed Figures and Revoked Figures cover nonnumeric states.
+
+The service already returns a dated cumulative count in a successful `read_initiative_event` result when a checkpoint exists. Only that count and the event goal belong on the meter. The other examples exercise the proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a validated snapshot in `value`. On replay the corresponding assistant message carries the snapshot in `figure`. The gateway must authorize the saved result for each read and send a replacement with status `revoked` when access ends. The weekly and channel examples have no live feed. Never reconstruct them from chat text or cumulative counts.

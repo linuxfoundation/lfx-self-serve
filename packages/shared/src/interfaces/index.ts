@@ -517,3 +517,9 @@ export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
 export * from './marketing-os.interface';
 export * from './marketing-os-spaces.interface';
+export type {
+  ReadSnapshot as MarketingOsFigure,
+  ChatDataPayload as MarketingOsFigureData,
+  Sort as MarketingOsFigureSort,
+  SortBy as MarketingOsFigureColumn,
+} from './marketing-os-figure.interface';

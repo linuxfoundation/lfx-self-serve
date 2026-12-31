@@ -5,16 +5,18 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { Component, computed, DestroyRef, inject, input, output, signal, Signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
-import { marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
+import { marketingOsFigures, marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
 import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-os-bot-mark.component';
 
+import { MarketingOsChatFigureComponent } from '../marketing-os-chat-figure/marketing-os-chat-figure.component';
+
 /** One reply: who wrote it, what it says, how many steps it took, and a way to copy it. */
 @Component({
   selector: 'lfx-marketing-os-chat-reply',
-  imports: [MarkdownRendererComponent, MarketingOsBotMarkComponent, UiButtonComponent, UiSpinnerComponent],
+  imports: [MarketingOsChatFigureComponent, MarkdownRendererComponent, MarketingOsBotMarkComponent, UiButtonComponent, UiSpinnerComponent],
   templateUrl: './marketing-os-chat-reply.component.html',
   host: { class: 'block' },
 })
@@ -22,6 +24,11 @@ export class MarketingOsChatReplyComponent {
   private readonly clipboard = inject(Clipboard);
 
   public readonly turn = input.required<MarketingOsTurn>();
+  protected readonly checkpoint = computed(() => {
+    const { items, steps } = this.turn();
+    if (items.some((item) => item.kind === 'message' && item.figure)) return null;
+    return marketingOsFigures.marketingOsEventFigure(steps);
+  });
   public readonly bot = input.required<MarketingOsBotIdentity>();
   /** What the Bot is doing now, such as "Writing…". Empty once the reply is complete. */
   public readonly expression = input<MarketingOsAgentExpression | null>(null);

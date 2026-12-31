@@ -6,6 +6,7 @@ import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { MARKETING_OS_CMO_BOT_ID, MARKETING_OS_EMPTY_TRANSCRIPT } from '@lfx-one/shared/constants';
 import type { MarketingOsFailure, MarketingOsRunStatus, MarketingOsTranscriptEntry, MarketingOsTranscriptState } from '@lfx-one/shared/interfaces';
+import { reduceMarketingOsEvent } from '@lfx-one/shared/utils';
 import { MarketingOsChatComponent } from '@modules/marketing-os/components/marketing-os-chat/marketing-os-chat.component';
 import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
@@ -17,7 +18,67 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type {} from '../../src/types/window';
 
-type Scene = 'welcome' | 'brand' | 'working' | 'interrupted' | 'answer' | 'card' | 'waiting';
+type Scene = keyof ReturnType<typeof figureScenes> | 'checkpoint' | 'welcome' | 'brand' | 'working' | 'interrupted' | 'answer' | 'card' | 'waiting';
+
+// Canonical summit sample. Never loaded by the application.
+function figureScenes() {
+  // Storybook and tests only. Made-up figures for a made-up summit.
+  const period = { start: '2026-11-02', end: '2026-12-13' },
+    before = { start: '2026-09-21', end: '2026-11-01' };
+  const shared = {
+    source: 'Sample registration records',
+    asOf: '2026-12-14',
+    unit: { one: 'registration', many: 'registrations' },
+    period,
+    coverage: 'complete',
+  } as const;
+  const weekly = { values: [29, 36, 51, 48, 64, 84], previous: { ...before, values: [25, 34, 38, 44, 52, 67] } };
+
+  const headline = { ...shared, kind: 'headline', title: 'Community summit registrations', value: 312, goal: 400, previous: { ...before, value: 260 } };
+  const trend = { ...shared, kind: 'trend', title: 'Weekly summit registrations', ...weekly };
+  const bars = { ...shared, kind: 'bars', title: 'Weekly registrations by period', ...weekly };
+  const channels = {
+    ...shared,
+    kind: 'table',
+    title: 'Registrations by channel',
+    rowLabel: 'Channel',
+    previous: before,
+    rows: [
+      { id: 'email', name: 'Email', current: 132, previous: 100 },
+      { id: 'community', name: 'Community', current: 84, previous: 70 },
+      { id: 'partners', name: 'Partners', current: 62, previous: 54 },
+      { id: 'search', name: 'Search', current: 34, previous: 36 },
+    ],
+  };
+
+  const answers = {
+    headline: 'The summit has 312 registrations, 88 short of its goal of 400.',
+    trend: 'Registrations grew in every week but one, and reached 84 in the last week.',
+    bars: 'Every week had more registrations than the matching week in the previous period.',
+    table: 'Email led with 132 registrations, up 32. Search was the only channel to decline, down 2.',
+  };
+
+  const ready = (data: unknown, answer: string | null = null) => ({ status: 'ready', data, answer });
+  return {
+    goal: ['How close are we to our summit goal?', ready(headline, answers.headline)],
+    trend: ['How have weekly registrations changed?', ready(trend, answers.trend)],
+    comparison: ['Compare the last six weeks with the previous six.', ready(bars, answers.bars)],
+    channels: ['Which channels brought in the most registrations?', ready(channels, answers.table)],
+    partial: [
+      'Which weeks have reported so far?',
+      ready({
+        ...trend,
+        coverage: 'partial',
+        title: 'Registrations for the community summit, contributor breakfast and maintainer round tables across every region',
+        values: [29, 0, null, 48, 64, 84],
+      }),
+    ],
+    empty: ['Any registrations for this period?', ready({ ...channels, rows: [] })],
+    pending: ['How many registrations so far?', { status: 'loading' }],
+    failed: ['How many registrations so far?', { status: 'failed' }],
+    revoked: ['Show me the registration figures.', { status: 'revoked' }],
+  } as const;
+}
 
 function answer(): MarketingOsTranscriptEntry[] {
   return [
@@ -70,6 +131,31 @@ function chatFixture(scene: Scene) {
     failure.set(null);
     pendingApprovals.set([]);
     status.set(running ? 'running' : 'idle');
+    if (next === 'checkpoint') {
+      const result = JSON.stringify({ event: 'Community summit', goal: 400, lastCount: { on: '2026-12-13', confirmed: 312, target: 350 } });
+      transcript.set(
+        reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+          type: 'MESSAGES_SNAPSHOT',
+          messages: [
+            { id: 'question', role: 'user', content: 'How close are we to the registration goal?' },
+            { id: 'read', role: 'assistant', toolCalls: [{ id: 'event', function: { name: 'read_initiative_event', arguments: '{}' } }] },
+            { id: 'result', role: 'tool', toolCallId: 'event', content: result },
+            { id: 'answer', role: 'assistant', content: 'The last confirmed count was 312. We need 88 more registrations to reach 400.' },
+          ],
+        })
+      );
+      return;
+    }
+    const scenes = figureScenes();
+    if (Object.hasOwn(scenes, next)) {
+      const [prompt, value] = scenes[next as keyof typeof scenes];
+      const questionState = reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [{ id: 'question', role: 'user', content: prompt }],
+      });
+      transcript.set(reduceMarketingOsEvent(questionState, { type: 'CUSTOM', name: 'lfx.chat-data', messageId: 'answer', value }));
+      return;
+    }
     if (!empty) entries.push({ kind: 'message', id: 'question', role: 'user', text, streaming: false });
     if (next === 'answer') entries.push(...answer());
     if (next === 'card') entries.push(...answer().filter((entry) => entry.kind === 'card'));
@@ -100,7 +186,14 @@ function chatFixture(scene: Scene) {
       { id: 'brand-manager', name: 'Brand Manager', description: 'Check wording against the Brand Book.' },
     ]),
     conversations: signal([
-      { id: 'forum', threadId: 'forum', botIds: [MARKETING_OS_CMO_BOT_ID], name: 'Forum', summary: 'Community forum invitation', lastMessageAt: null },
+      {
+        id: 'forum',
+        threadId: 'forum',
+        botIds: [MARKETING_OS_CMO_BOT_ID],
+        name: 'Forum',
+        summary: scene === 'checkpoint' || Object.hasOwn(figureScenes(), scene) ? 'Summit registrations · Sample' : 'Community forum invitation',
+        lastMessageAt: null,
+      },
     ]),
     outside: signal(false),
     filesOutside: signal(false),
@@ -229,5 +322,47 @@ export const ReplyDetails: Story = {
     await expect(details.getByTestId('marketing-os-details-outputs')).toHaveTextContent('Community forum invitation');
     await expect(details.getByTestId('marketing-os-details-sources')).toHaveTextContent('forum-brief.txt');
     await expect(details.getByTestId('marketing-os-details-sources')).not.toHaveTextContent('skipped.example');
+  },
+};
+
+export const RegistrationGoal: Story = chat('goal');
+export const WeeklyTrend: Story = chat('trend');
+export const CompareWeeks: Story = chat('comparison');
+export const RegistrationChannels: Story = chat('channels');
+export const PartialFigures: Story = chat('partial');
+export const NoFigures: Story = chat('empty');
+export const LoadingFigures: Story = chat('pending');
+export const FailedFigures: Story = chat('failed');
+export const RevokedFigures: Story = chat('revoked');
+export const ExploreWeeks: Story = {
+  ...chat('comparison'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const first = await canvas.findByRole('button', { name: /Week of Nov 2,/ });
+    await userEvent.click(first);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: /Week of Nov 9,/ })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(canvas.getByText('Exact values'));
+    await expect(canvas.getAllByRole('row')).toHaveLength(7);
+  },
+};
+export const SortChannels: Story = {
+  ...chat('channels'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const current = await canvas.findByRole('button', { name: 'Current' });
+    await userEvent.click(current);
+    await userEvent.click(current);
+    await expect(canvas.getAllByRole('rowheader')[0]).toHaveTextContent('Search');
+  },
+};
+
+export const EventCheckpoint: Story = {
+  ...chat('checkpoint'),
+  play: async ({ canvasElement }) => {
+    const meter = await within(canvasElement).findByRole('progressbar');
+    await expect(meter).toHaveAttribute('max', '400');
+    await expect(meter).toHaveAttribute('value', '312');
   },
 };

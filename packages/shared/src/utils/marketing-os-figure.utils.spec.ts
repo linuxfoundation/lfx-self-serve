@@ -1,0 +1,110 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+import { MARKETING_OS_EMPTY_TRANSCRIPT } from '../constants/marketing-os.constants';
+import type { MarketingOsAgUiEvent, MarketingOsToolCall } from '../interfaces/marketing-os.interface';
+import { parseMarketingOsStream, reduceMarketingOsEvent } from './marketing-os-chat.utils';
+import { difference, marketingOsEventFigure, readSnapshot, sortRows } from './marketing-os-figure.utils';
+import { marketingOsTurns, marketingOsReplyText } from './marketing-os-reply.utils';
+
+const period = { start: '2026-11-02', end: '2026-11-15' };
+const previous = { start: '2026-10-19', end: '2026-11-01', values: [1, 2] };
+const data = {
+  kind: 'trend',
+  title: 'Summit',
+  period,
+  previous,
+  values: [0, null],
+  source: 'Sample records',
+  asOf: '2026-11-16',
+  coverage: 'partial',
+  unit: { one: 'ticket', many: 'tickets' },
+};
+const value = { status: 'ready', answer: 'Private figure', data };
+const custom = { type: 'CUSTOM', name: 'lfx.chat-data', messageId: 'a', value };
+const read = (...events: MarketingOsAgUiEvent[]) =>
+  parseMarketingOsStream(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')).events.reduce(
+    reduceMarketingOsEvent,
+    MARKETING_OS_EMPTY_TRANSCRIPT
+  );
+
+describe('Marketing OS figures in a reply', () => {
+  it('uses the same saved answer as the stream and replaces a repeated id', () => {
+    const streamed = read(custom, custom);
+    const saved = read({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: 'ignore', figure: value }] });
+    expect(streamed.entries).toEqual(saved.entries);
+    expect(saved.entries).toHaveLength(1);
+    expect(saved.entries[0]).toMatchObject({ text: value.answer, figure: value });
+  });
+  it('removes the old sentence, identities, and data even if stray text follows revocation', () => {
+    const after = read(
+      custom,
+      { ...custom, value: { ...value, status: 'revoked' } },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Private figure' }
+    );
+    expect(after.entries).toEqual([{ kind: 'message', role: 'assistant', id: 'a', text: '', streaming: false, figure: { status: 'revoked' } }]);
+    expect(marketingOsReplyText(marketingOsTurns(after.entries)[0].items)).toBe('');
+  });
+  it('does not chart user content, markdown, unrelated events, or events without an answer id', () => {
+    const result = read(
+      { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'user', content: 'Hello', figure: value }] },
+      custom,
+      { ...custom, name: 'other' },
+      { ...custom, messageId: '' }
+    );
+    expect(result.entries).toEqual([{ kind: 'message', role: 'user', id: 'a', text: 'Hello', streaming: false }]);
+  });
+  it.each([
+    { period: { ...period, end: '2026-11-14' } },
+    { values: Array(13).fill(1) },
+    { asOf: '2026-02-30' },
+    { previous: { ...previous, values: [0] } },
+    { previous: { ...period, values: [1, 2] } },
+    { values: [-1, 2] },
+    { source: ' ' },
+    { title: 'Unsafe\u202e' },
+    { html: '<b>42</b>' },
+    { kind: 'bars', previous: null },
+    { kind: 'headline', value: 1, previous: null, goal: 0 },
+  ])('rejects invalid figures without retaining the answer %o', (bad) => {
+    expect(readSnapshot({ ...value, data: { ...data, ...bad } })).toEqual({ status: 'invalid' });
+  });
+  it('keeps measured zeroes, sorts ties stably and missing values last', () => {
+    const rows = [null, 0, 1, 1].map((current, i) => ({ id: String(i), name: String(i), current, previous: null }));
+    expect(sortRows(rows, { by: 'current', order: 'descending' }).map((r) => r.id)).toEqual(['2', '3', '1', '0']);
+    expect(sortRows(rows, { by: 'current', order: 'ascending' }).map((r) => r.id)).toEqual(['1', '2', '3', '0']);
+    expect(difference(0.3, 0.1)).toEqual({ by: '0.2', sign: 1 });
+  });
+  it('caps tables at twenty distinct rows and allows an empty period', () => {
+    const { values, ...common } = data;
+    const table = { ...common, kind: 'table', rowLabel: 'Channel', previous: { start: previous.start, end: previous.end }, rows: values.slice(0, 0) };
+    const row = { name: 'Community', id: 'a', current: 1, previous: 0 };
+    expect(readSnapshot({ ...value, data: table }).status).toBe('ready');
+    for (const rows of [[row, row], Array.from({ length: 21 }, (_, id) => ({ ...row, id: String(id) }))]) {
+      expect(readSnapshot({ ...value, data: { ...table, rows } })).toEqual({ status: 'invalid' });
+    }
+  });
+  it('renders a confirmed event checkpoint from the gateway on initial receipt and after reopening', () => {
+    const result = JSON.stringify({ event: 'Forum', lastCount: { on: period.end, confirmed: 0, target: 180 }, goal: 400 });
+    const name = 'read_initiative_event';
+    const live = read({ type: 'TOOL_CALL_START', toolCallId: 's', toolCallName: name }, { type: 'TOOL_CALL_RESULT', toolCallId: 's', content: result });
+    const history = read({
+      type: 'MESSAGES_SNAPSHOT',
+      messages: [
+        { id: 'a', role: 'assistant', toolCalls: [{ id: 's', function: { name, arguments: '{}' } }] },
+        { id: 'b', role: 'tool', toolCallId: 's', content: result },
+      ],
+    });
+    for (const transcript of [live, history]) {
+      expect(marketingOsEventFigure(marketingOsTurns(transcript.entries)[0].steps)).toMatchObject({
+        status: 'ready',
+        data: { value: 0, goal: 400, asOf: period.end },
+      });
+    }
+    const step: MarketingOsToolCall = { name, status: 'done', args: '{}', id: 's', result };
+    for (const change of [{ result: 'Refused.' }, { result: JSON.stringify({ event: 'Forum', lastCount: null, goal: 400 }) }, { name: 'other' }]) {
+      expect(marketingOsEventFigure([{ ...step, ...change }])).toBeNull();
+    }
+  });
+});
