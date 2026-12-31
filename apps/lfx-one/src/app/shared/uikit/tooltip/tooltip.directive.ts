@@ -13,7 +13,6 @@ import {
   computed,
   DestroyRef,
   Directive,
-  effect,
   ElementRef,
   inject,
   Injector,
@@ -24,7 +23,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { UiTooltipItem, UiTooltipSide } from '@lfx-one/shared/interfaces';
 import { toSpokenKeys } from '@lfx-one/shared/utils';
-import { Subscription, take } from 'rxjs';
+import { EMPTY, fromEvent, merge, Subscription, switchMap, take } from 'rxjs';
 
 import { UiTooltipPanelComponent } from './tooltip-panel.component';
 
@@ -119,18 +118,14 @@ export class UiTooltipDirective {
     toObservable(this.config)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((config) => this.apply(config));
-    effect((onCleanup) => {
-      const area = this.hoverArea();
-      if (!this.isBrowser || !area) return;
-      const enter = (event: PointerEvent): void => this.onPointerEnter(event);
-      const leave = (event: PointerEvent): void => this.onPointerLeave(event);
-      area.addEventListener('pointerenter', enter);
-      area.addEventListener('pointerleave', leave);
-      onCleanup(() => {
-        area.removeEventListener('pointerenter', enter);
-        area.removeEventListener('pointerleave', leave);
-      });
-    });
+    toObservable(this.hoverArea)
+      .pipe(
+        switchMap((area) =>
+          this.isBrowser && area ? merge(fromEvent<PointerEvent>(area, 'pointerenter'), fromEvent<PointerEvent>(area, 'pointerleave')) : EMPTY
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((event) => (event.type === 'pointerenter' ? this.onPointerEnter(event) : this.onPointerLeave(event)));
     this.destroyRef.onDestroy(() => {
       this.stopFocusMonitor();
       this.hide();
