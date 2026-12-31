@@ -132,6 +132,29 @@ describe('MarketingOsPlansComponent', () => {
     expect(host.post.mock.calls[1]![1]).toEqual(first);
   });
 
+  it('declines only the current group and leaves the next group unselected', async () => {
+    const first = { id: turn, revision: 3, state: 'done', disposition: null, proposals: [{ topic: 'objective', text: 'First suggestion' }] };
+    const next = { ...first, id: '69fa69e4-c44a-4b8a-a577-94fa43b91169', proposals: [{ topic: 'objective', text: 'Next suggestion' }] };
+    host.get.mockReturnValueOnce(of(doc)).mockReturnValueOnce(of({ turns: [first, next] }));
+    host.post.mockReturnValueOnce(of({ ...first, disposition: 'declined' }));
+    await press('open');
+    await press('review');
+    const toggle = find('include')!.querySelector<HTMLElement>('input,button,[role=checkbox]')!;
+    toggle.click();
+    await fixture.whenStable();
+    expect(find('decline')?.querySelector('button')?.disabled).toBe(true);
+    toggle.click();
+    await fixture.whenStable();
+    await press('decline');
+    expect(host.post).toHaveBeenCalledExactlyOnceWith('/plans/' + id + '/conversation/' + turn + '/decline', {});
+    expect(find('suggestions')?.textContent).not.toContain('First suggestion');
+    expect(find('suggestions')?.textContent).toContain('Next suggestion');
+    expect(find('suggestions')?.textContent).toContain('Reach contributors');
+    expect(find('apply')?.querySelector('button')?.disabled).toBe(true);
+    expect(find('status')?.textContent).toContain('Suggestions declined. The plan is unchanged.');
+    expect(fixture.componentInstance.canLeave()).toBe(true);
+  });
+
   it('saves only explicitly selected suggestion text and no private provenance', async () => {
     host.get.mockReturnValueOnce(of(doc)).mockReturnValueOnce(
       of({
@@ -163,10 +186,34 @@ describe('MarketingOsPlansComponent', () => {
     );
   });
 
-  it('clears private content when access is refused', async () => {
-    host.get.mockReturnValueOnce(of(doc)).mockReturnValueOnce(throwError(() => ({ status: 403 })));
+  it('keeps the plan editable and removes the prior preview if the next source is missing', async () => {
+    host.get
+      .mockReturnValueOnce(of(doc))
+      .mockReturnValueOnce(of({ name: 'Sources', passages: [{ number: 1, label: 'Page 1', text: 'Earlier preview' }] }))
+      .mockReturnValueOnce(throwError(() => ({ status: 404, code: 'PLAN_SLIDES_NOT_FOUND' })));
     await press('open');
-    await press('review');
+    await press('source-read');
+    expect(find('sources')?.textContent).toContain('Earlier preview');
+    await press('source-read');
+    expect(find('error')?.textContent).toContain('This source is no longer available');
+    expect(find('sources')?.textContent).not.toContain('Earlier preview');
+    expect(find('sources')?.textContent).toContain('Private notes');
+    await press('edit-objective');
+    expect(find('error')).toBeNull();
+    expect(fixture.nativeElement.querySelector('textarea').value).toBe('Reach contributors');
+  });
+
+  it.each([
+    { action: 'review', status: 403, code: 'FORBIDDEN' },
+    { action: 'review', status: 404, code: 'PLAN_NOT_FOUND' },
+    { action: 'review', status: 404, code: 'PLAN_SLIDES_NOT_FOUND' },
+    { action: 'source-read', status: 404, code: 'NOT_FOUND' },
+    { action: 'source-read', status: 401, code: 'SIGN_IN_REQUIRED' },
+    { action: 'source-read', status: 403, code: 'PLAN_SLIDES_NOT_FOUND' },
+  ])('clears private content for $action on $status $code', async ({ action, status, code }) => {
+    host.get.mockReturnValueOnce(of(doc)).mockReturnValueOnce(throwError(() => ({ status, code })));
+    await press('open');
+    await press(action);
     expect(find('sources')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Reach contributors');
     expect(find('retry')).toBeTruthy();

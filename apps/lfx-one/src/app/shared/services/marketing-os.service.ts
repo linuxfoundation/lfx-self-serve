@@ -277,7 +277,7 @@ export class MarketingOsService {
       next: (response) => {
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
-          response.body?.features?.plans !== this.session()?.features?.plans ||
+          (response.body?.features?.plans === true) !== (this.session()?.features?.plans === true) ||
           marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
         ) {
           this.reopen();

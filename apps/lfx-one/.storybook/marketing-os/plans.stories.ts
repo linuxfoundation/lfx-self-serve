@@ -11,11 +11,12 @@ import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular'
 import { NEVER, of, throwError } from 'rxjs';
 import { expect, userEvent, within } from 'storybook/test';
 
-type Scene = 'catalog' | 'reader' | 'review' | 'stale' | 'empty' | 'emptyReader' | 'loading' | 'failed';
+type Scene = 'catalog' | 'reader' | 'review' | 'stale' | 'empty' | 'emptyReader' | 'emptyRestricted' | 'missingSource' | 'loading' | 'failed';
 
 function sample(scene: Scene) {
   const id = '0a8a45a7-bd33-488a-ad24-a186e0865216';
   const owner = scene !== 'reader' && scene !== 'emptyReader';
+  const materials = scene === 'missingSource' ? [{ id: '36443465-57c2-424a-ad77-625ca7ef7517', name: 'Community brief', characters: 240 }] : [];
   const unanswered = { state: 'unanswered', text: '' } as const;
   const doc: MarketingOsPlanDocument = {
     owner,
@@ -42,7 +43,7 @@ function sample(scene: Scene) {
       milestones: [],
       decisions: [],
     },
-    ...(owner ? { sources: { brief: 'Invite all regional chapters.', references: [], materials: [] } } : {}),
+    ...(owner ? { sources: { brief: 'Invite all regional chapters.', references: [], materials } } : {}),
   };
   const turns = [
     {
@@ -65,7 +66,8 @@ function sample(scene: Scene) {
       if (scene === 'loading') return NEVER;
       if (scene === 'failed') return throwError(() => ({ status: 503, message: 'Plans are unavailable. Try again in a moment.' }));
       if (path === '/plans')
-        return of({ canCreate: owner, plans: scene === 'empty' || scene === 'emptyReader' ? [] : [{ ...doc.plan, reviewed: 2, owner, sharedRevision: 1 }] });
+        return of({ canCreate: owner && scene !== 'emptyRestricted', plans: scene.startsWith('empty') ? [] : [{ ...doc.plan, reviewed: 2, owner, sharedRevision: 1 }] });
+      if (path.endsWith('/slides')) return throwError(() => ({ status: 404, code: 'PLAN_SLIDES_NOT_FOUND' }));
       if (path.endsWith('/conversation')) return of({ turns });
       return of(doc);
     },
@@ -110,7 +112,28 @@ export const EmptyReader: Story = {
     await expect(canvas.queryByTestId('plans-new')).toBeNull();
   },
 };
+export const EmptyRestricted: Story = {
+  ...scene('emptyRestricted'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('plans-empty')).toHaveTextContent(/^No plans yet\.$/);
+    await expect(canvas.queryByTestId('plans-new')).toBeNull();
+  },
+};
 export const Unavailable: Story = scene('failed');
+
+export const MissingSource: Story = {
+  ...scene('missingSource'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId('plans-open'));
+    await userEvent.click(await canvas.findByText('Private sources'));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Read Community brief' }));
+    await expect(await canvas.findByTestId('plans-error')).toHaveTextContent('This source is no longer available');
+    await expect(canvas.getByRole('button', { name: 'Edit Objective' })).toBeEnabled();
+    await expect(canvas.getByText('Invite all regional chapters.')).toBeVisible();
+  },
+};
 
 export const SharedRevision: Story = {
   ...scene('reader'),

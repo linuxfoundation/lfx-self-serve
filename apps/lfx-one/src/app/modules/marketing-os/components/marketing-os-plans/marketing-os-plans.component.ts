@@ -119,7 +119,7 @@ export class MarketingOsPlansComponent {
     const brief = this.brief().trim();
     if (!this.manager() || !this.catalog()?.canCreate || !name || this.busy()) return;
     const requestId = this.requestId([name, brief]);
-    void this.run('Creating draft…', this.plans.create(requestId, name, brief), (doc) => this.show(doc, 'Private draft created.'), true);
+    void this.run('Creating draft…', this.plans.create(requestId, name, brief), (doc) => this.show(doc, 'Private draft created.'), 'write');
   }
 
   protected text(field: MarketingOsPlanField): string {
@@ -164,7 +164,7 @@ export class MarketingOsPlansComponent {
       'Updating access…',
       this.plans.share(doc, withdraw ? 'private' : 'foundation'),
       (updated) => this.show(updated, withdraw ? 'Sharing stopped.' : 'Revision ' + doc.plan.revision + ' shared.'),
-      true
+      'write'
     );
   }
 
@@ -172,7 +172,7 @@ export class MarketingOsPlansComponent {
     const doc = this.book();
     if (!doc?.owner || !doc.canEdit || !this.manager() || this.stale() || this.section()) return;
     this.source.set(null);
-    void this.run('Opening private source…', this.plans.source(doc, id), (source) => this.source.set(source));
+    void this.run('Opening private source…', this.plans.source(doc, id), (source) => this.source.set(source), 'source');
   }
 
   protected review(): void {
@@ -202,7 +202,7 @@ export class MarketingOsPlansComponent {
         this.suggestions.update((turns) => turns?.filter((t) => t.id !== turn.id) ?? null);
         this.status.set('Suggestions declined. The plan is unchanged.');
       },
-      true
+      'write'
     );
   }
 
@@ -221,7 +221,12 @@ export class MarketingOsPlansComponent {
     const doc = this.book();
     if (!doc || !this.editable() || this.busy() || this.stale()) return;
     const id = this.requestId([doc.plan.id, doc.plan.revision, command]);
-    void this.run('Saving changes…', this.plans.save(doc, id, command), (updated) => this.show(updated, 'Saved revision ' + updated.plan.revision + '.'), true);
+    void this.run(
+      'Saving changes…',
+      this.plans.save(doc, id, command),
+      (updated) => this.show(updated, 'Saved revision ' + updated.plan.revision + '.'),
+      'write'
+    );
   }
 
   // Retry the same create or save after a lost response without producing a second plan or revision.
@@ -240,11 +245,11 @@ export class MarketingOsPlansComponent {
     );
   }
 
-  private async run<T>(activity: string, request: Observable<T>, done: (value: T) => void, writing = false): Promise<void> {
+  private async run<T>(activity: string, request: Observable<T>, done: (value: T) => void, operation: 'read' | 'source' | 'write' = 'read'): Promise<void> {
     if (this.busy() || !this.current()) return;
     this.problem.set('');
     this.status.set('');
-    this.writing = writing;
+    this.writing = operation === 'write';
     this.busy.set(activity);
     try {
       const result = await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroyRef)));
@@ -252,7 +257,10 @@ export class MarketingOsPlansComponent {
     } catch (error) {
       if (!this.current()) return;
       const failure = this.workspace.failure(error, 'Couldn’t finish this action. Check your connection and try again.');
-      if ([401, 403, 404].includes(failure.status)) {
+      // Only this response identifies a missing attachment after the gateway has checked plan access.
+      if (operation === 'source' && failure.status === 404 && failure.code === 'PLAN_SLIDES_NOT_FOUND') {
+        this.problem.set('This source is no longer available. You can keep working on the plan.');
+      } else if ([401, 403, 404].includes(failure.status)) {
         this.clear();
         this.problem.set('This plan or action is unavailable. Return to Plans to check your access.');
       } else if (failure.status === 409 && this.book()) {

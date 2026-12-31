@@ -117,6 +117,8 @@
           <p class="copy-14 py-[24px]" data-testid="plans-empty">
             @if (list.canCreate && manager()) {
               No plans yet. Start a private draft to define your objective and audience.
+            } @else if (manager()) {
+              No plans yet.
             } @else {
               No plans have been shared with you yet.
             }
