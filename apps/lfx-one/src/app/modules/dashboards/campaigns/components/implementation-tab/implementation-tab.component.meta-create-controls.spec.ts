@@ -26,7 +26,14 @@ trackStateOnlyTests();
  */
 describe('ImplementationTabComponent meta create controls', () => {
   let createCampaign: ReturnType<typeof vi.fn>;
-  const ALL_ON: MetaCreateCapabilities = { pixelList: true, spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true };
+  const ALL_ON: MetaCreateCapabilities = {
+    pixelList: true,
+    spendCap: true,
+    brandSafety: true,
+    advantageCreative: true,
+    advantagePlacements: true,
+    campaignBudget: true,
+  };
 
   const brief = (): CampaignBriefOutput =>
     ({
@@ -92,7 +99,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(on.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).not.toBeNull();
     on.destroy();
 
-    const off = await mount({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null, advantagePlacements: null });
+    const off = await mount({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null, advantagePlacements: null, campaignBudget: null });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
@@ -128,6 +135,14 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ advantagePlacements: true, placements: {} });
+  });
+
+  it('holds Create for a campaign budget beside an ad schedule (#7973)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAdScheduleEnabled', true);
+    c(f)['metaDelivery'].set({ adSchedule: { days: [1], startMinute: 0, endMinute: 60 }, frequencyCap: null });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), campaignBudget: true });
+    expect(c(f)['metaCreateControlsError']()).toContain('an ad schedule');
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

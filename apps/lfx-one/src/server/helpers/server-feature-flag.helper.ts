@@ -1241,6 +1241,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaAdvantagePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS',
 
   /**
+   * Meta's Advantage campaign budget on the Implement tab (#7973), sent as `metaConfig.campaignBudget`. A capability flag
+   * like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1205) with its
+   * `META_CAMPAIGN_BUDGET_ENABLED` on. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaCampaignBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

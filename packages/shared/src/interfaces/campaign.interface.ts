@@ -4819,6 +4819,12 @@ export interface MetaCampaignCreateRequest {
    * beside any entry of `placements`. Same gate, on `metaAdvantagePlacementsEnabled`.
    */
   advantagePlacements?: boolean;
+  /**
+   * Advantage campaign budget (#7973; campaign-service #1205): `true` puts the budget and the bidding on the campaign, which
+   * Meta shares out across its ad sets. Refused beside `spendCap`, `adSchedule` or `frequencyCap`. Same gate, on
+   * `metaCampaignBudgetEnabled`.
+   */
+  campaignBudget?: boolean;
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6096,7 +6102,7 @@ export interface MetaLeadFormDraft {
 /** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
 export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
 
-export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative' | 'advantagePlacements';
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative' | 'advantagePlacements' | 'campaignBudget';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6132,6 +6138,8 @@ export interface MetaCreateControlsDraft {
   advantageCreative: boolean;
   /** Advantage+ placements (#7972): off, so the placements ticked are used, unless turned on. */
   advantagePlacements: boolean;
+  /** Advantage campaign budget (#7973): off, so the ad set holds the budget, unless turned on. */
+  campaignBudget: boolean;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12402,6 +12410,8 @@ export interface CampaignListResult {
   metaAdvantageCreativeEnabled?: boolean;
   /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */
   metaAdvantagePlacementsEnabled?: boolean;
+  /** The same for `metaConfig.campaignBudget` (#7973), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET`. */
+  metaCampaignBudgetEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

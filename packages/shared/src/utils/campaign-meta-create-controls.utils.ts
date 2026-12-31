@@ -27,6 +27,7 @@ import type {
   MetaCreateControls,
   MetaCreateControlsDraft,
   MetaCreateControlsEnabled,
+  MetaDeliveryOptions,
   MetaPublisherBlockListOption,
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
@@ -35,7 +36,7 @@ import type {
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
- * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); and Advantage+ placements (#7972). The create route and the Implement tab hold a
+ * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972) and the campaign budget (#7973). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -46,7 +47,15 @@ const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreate
 const SWITCHES = [
   { key: 'advantageCreative', refusal: 'Advantage+ creative must be on or off.' },
   { key: 'advantagePlacements', refusal: 'Advantage+ placements must be on or off.' },
+  { key: 'campaignBudget', refusal: 'The campaign budget must be on or off.' },
 ] as const satisfies readonly { key: MetaCreateControlKey; refusal: string }[];
+
+/** What a campaign budget cannot be combined with, as campaign-service's `CheckCampaignBudget` has it. */
+const CAMPAIGN_BUDGET_CONFLICTS = [
+  { key: 'spendCap', label: 'a spend cap' },
+  { key: 'adSchedule', label: 'an ad schedule' },
+  { key: 'frequencyCap', label: 'a frequency cap' },
+] as const;
 
 /** What holds Create for a control the page has no answer on, by where the check stands. */
 const CHECK_MESSAGES: Readonly<Record<MetaCreateControlsCheck, Readonly<Record<MetaCreateControlKey, string>>>> = {
@@ -77,7 +86,12 @@ function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
 export function metaCreateCapabilities(
   result: Pick<
     CampaignListResult,
-    'metaPixelListEnabled' | 'metaSpendCapEnabled' | 'metaBrandSafetyEnabled' | 'metaAdvantageCreativeEnabled' | 'metaAdvantagePlacementsEnabled'
+    | 'metaPixelListEnabled'
+    | 'metaSpendCapEnabled'
+    | 'metaBrandSafetyEnabled'
+    | 'metaAdvantageCreativeEnabled'
+    | 'metaAdvantagePlacementsEnabled'
+    | 'metaCampaignBudgetEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -86,12 +100,13 @@ export function metaCreateCapabilities(
     brandSafety: result?.metaBrandSafetyEnabled ?? null,
     advantageCreative: result?.metaAdvantageCreativeEnabled ?? null,
     advantagePlacements: result?.metaAdvantagePlacementsEnabled ?? null,
+    campaignBudget: result?.metaCampaignBudgetEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, Advantage+ creative and placements off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
-  return { spendCap: '', contentFilterLevels: {}, excludedPublisherListIds: [], advantageCreative: false, advantagePlacements: false };
+  return { spendCap: '', contentFilterLevels: {}, excludedPublisherListIds: [], advantageCreative: false, advantagePlacements: false, campaignBudget: false };
 }
 
 /** Why a spend cap cannot be sent, or `null`. */
@@ -145,7 +160,7 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
  * Why `raw`'s spend cap, brand safety or Advantage+ switches cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
  * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
- * value against campaign-service's rules, one of which is that Advantage+ placements go without any chosen placement.
+ * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with.
  */
 export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCreateControlKey, boolean>): MetaConfigRefusal | null {
   const meta = plainRecord(raw);
@@ -170,6 +185,15 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   }
   if (meta['advantagePlacements'] === true && Object.values(plainRecord(meta['placements']) ?? {}).some((chosen) => chosen !== undefined && chosen !== null)) {
     return { field: 'metaConfig.placements', message: 'With Advantage+ placements on, Meta chooses the placements. Leave them out, or turn it off.' };
+  }
+  if (meta['campaignBudget'] === true) {
+    const conflict = CAMPAIGN_BUDGET_CONFLICTS.find(({ key }) => meta[key] !== undefined && meta[key] !== null);
+    if (conflict) {
+      return {
+        field: 'metaConfig.campaignBudget',
+        message: `A Meta campaign budget can't be used with ${conflict.label}. Clear it, or turn the campaign budget off.`,
+      };
+    }
   }
   return null;
 }
@@ -244,11 +268,13 @@ export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, ena
 /**
  * Why the draft's spend cap, brand safety or Advantage+ switches hold Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
+ * `delivery` is the ad schedule and frequency cap the same create carries, which those rules read too.
  */
 export function metaCreateControlsDraftRefusal(
   draft: MetaCreateControlsDraft,
   enabled: MetaCreateControlsEnabled,
-  check: MetaCreateControlsCheck = 'pending'
+  check: MetaCreateControlsCheck = 'pending',
+  delivery: MetaDeliveryOptions = {}
 ): string | null {
   const requested = metaCreateControlsRequested(draft);
   const unanswered = CONTROL_KEYS.find((key) => {
@@ -260,8 +286,9 @@ export function metaCreateControlsDraftRefusal(
     brandSafety: enabled.brandSafety === true,
     advantageCreative: enabled.advantageCreative === true,
     advantagePlacements: enabled.advantagePlacements === true,
+    campaignBudget: enabled.campaignBudget === true,
   };
-  return metaCreateControlsRefusal(requested, flags)?.message ?? null;
+  return metaCreateControlsRefusal({ ...delivery, ...requested }, flags)?.message ?? null;
 }
 
 /** Whether the tab shows each #7418 control: on its explicit yes, or while the draft still holds a value for it, so it can be cleared. */
@@ -272,6 +299,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     brandSafety: enabled.brandSafety === true || requested.brandSafety !== undefined,
     advantageCreative: enabled.advantageCreative === true || requested.advantageCreative === true,
     advantagePlacements: enabled.advantagePlacements === true || requested.advantagePlacements === true,
+    campaignBudget: enabled.campaignBudget === true || requested.campaignBudget === true,
   };
 }
 
