@@ -28,6 +28,8 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
   },
 })
 export class UiCheckboxComponent implements ControlValueAccessor {
+  private readonly hostElement: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   /** Visible label, shown after the box. Leave empty for a box with no text and set `ariaLabel`. */
   public readonly label = input<string>('');
   /** Accessible name. Required when `label` is empty, or the checkbox is announced without a name. Ignored when `label` is set. */
@@ -53,7 +55,6 @@ export class UiCheckboxComponent implements ControlValueAccessor {
   protected readonly boxClasses: Signal<string> = this.initBoxClasses();
   protected readonly labelClasses: Signal<string> = this.initLabelClasses();
 
-  private readonly hostElement: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private onChangeFn?: (value: boolean) => void;
   private onTouchedFn?: () => void;
 
