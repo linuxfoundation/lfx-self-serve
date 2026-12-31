@@ -431,6 +431,7 @@ router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCa
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
+router.get('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/preview', (req, res, next) => optimizeController.getMetaAdPreview(req, res, next));
 // If-Match from the body's etag. A 503 that may have reached Meta answers code META_AD_SET_STATUS_UNCONFIRMED.
 // Refused while impersonating (#7508), as is the per-ad lever below.
 router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonation, (req, res, next) =>

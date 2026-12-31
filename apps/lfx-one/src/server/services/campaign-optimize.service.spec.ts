@@ -315,6 +315,18 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     });
   });
 
+  it('GETs the Meta preview of one ad with the placement as a QUERY parameter (#7966)', async () => {
+    await new CampaignOptimizeService().getMetaAdPreview(req, { ...ref, adSetId: '888', adId: '999' }, 'facebook_reels');
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/meta-ad-sets/888/ads/999/preview',
+      'GET',
+      { format: 'facebook_reels' }
+    );
+  });
+
   it("GETs one ad set's Meta ads under the encoded ad-set path, with the window as a QUERY parameter", async () => {
     const data = { ad_set_id: '888', ads: [], ad_count: 0, truncated: false };
     proxyRequest.mockResolvedValueOnce(data);

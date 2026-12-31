@@ -48,6 +48,7 @@ export * from './api.interface';
 export * from './campaign.interface';
 export * from './campaign-email-hero-image.interface';
 export * from './campaign-survey-audience.interface';
+export * from './campaign-meta-ad-preview.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-meta-audience.interface';
 export * from './campaign-reddit-entity-status.interface';

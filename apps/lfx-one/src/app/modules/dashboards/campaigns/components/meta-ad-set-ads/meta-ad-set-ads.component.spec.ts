@@ -16,6 +16,7 @@ import { MetaAdSetAdsComponent } from './meta-ad-set-ads.component';
 describe('MetaAdSetAdsComponent', () => {
   let fixture: ComponentFixture<MetaAdSetAdsComponent>;
   const listMetaAds = vi.fn();
+  const getMetaAdPreview = vi.fn();
 
   const ad = (over: Partial<CampaignServiceMetaAd> = {}): CampaignServiceMetaAd => ({
     id: '999',
@@ -47,9 +48,10 @@ describe('MetaAdSetAdsComponent', () => {
 
   beforeEach(async () => {
     listMetaAds.mockReset();
+    getMetaAdPreview.mockReset();
     await TestBed.configureTestingModule({
       imports: [MetaAdSetAdsComponent],
-      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listMetaAds } }],
+      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listMetaAds, getMetaAdPreview } }],
     }).compileComponents();
   });
 
@@ -90,6 +92,28 @@ describe('MetaAdSetAdsComponent', () => {
     // ad set not created here says where to resume it.
     expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
     expect(q('meta-ad-no-action-998')).not.toBeNull();
+  });
+
+  it("links to Meta's preview of a listed ad in the placement picked, and only to Meta's own page (#7966)", () => {
+    listMetaAds.mockReturnValue(of(ads([ad(), ad({ id: '998', listed: false })])));
+    render();
+    const click = (testId: string): void => {
+      q(testId)!.click();
+      fixture.detectChanges();
+    };
+    click('meta-ad-preview-toggle-999');
+    expect(getMetaAdPreview).not.toHaveBeenCalled();
+
+    getMetaAdPreview.mockReturnValue(of({ preview_url: 'https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE' }));
+    click('meta-ad-preview-instagram_feed-999');
+    expect(getMetaAdPreview).toHaveBeenCalledWith('tlf', 'b-1', 'c-1', '111', '999', 'instagram_feed');
+    expect(q('meta-ad-preview-link-999')!.getAttribute('href')).toBe('https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE');
+
+    getMetaAdPreview.mockReturnValue(of({ preview_url: 'https://phish.example/x' }));
+    click('meta-ad-preview-facebook_feed-999');
+    expect(q('meta-ad-preview-link-999')).toBeNull();
+    expect(q('meta-ad-preview-error-999')).not.toBeNull();
+    expect(q('meta-ad-preview-toggle-998')).toBeNull();
   });
 
   it("shows a disapproved ad's review badge, reasons and action, and each ad's rankings (#919)", () => {

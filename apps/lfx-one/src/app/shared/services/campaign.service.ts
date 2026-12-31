@@ -148,6 +148,7 @@ import {
   LinkedInMonitorResponse,
   LinkedInTargetingProfileConfig,
   ListAudiencesResult,
+  MetaAdPreviewFormat,
   MetaAccountOption,
   MetaMonitorResponse,
   MicrosoftKeywordMetricsResponse,
@@ -177,6 +178,7 @@ import type {
   CampaignServiceLinkedInTargetingRead,
   CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
+  CampaignServiceMetaAdPreview,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -1844,6 +1846,20 @@ export class CampaignService {
       params = params.set('window', window);
     }
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
+  }
+
+  /** Meta's preview of one existing ad in one placement (#7966). Its address may grant access: use it, never keep it. */
+  public getMetaAdPreview(
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    adSetId: string,
+    adId: string,
+    format: MetaAdPreviewFormat
+  ): Observable<CampaignServiceMetaAdPreview> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId).set('format', format);
+    const path = [campaignId, 'meta-ad-sets', adSetId, 'ads', adId, 'preview'].map(encodeURIComponent).join('/');
+    return this.http.get<CampaignServiceMetaAdPreview>(`/api/campaigns/${path}`, { params });
   }
 
   /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */

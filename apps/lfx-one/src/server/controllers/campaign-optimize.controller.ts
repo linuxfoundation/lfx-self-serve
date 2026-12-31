@@ -19,6 +19,7 @@ import {
   MAX_KEYWORD_TARGETING_REMOVALS,
   MAX_KEYWORD_TARGETING_REVISION_LENGTH,
   META_AD_ID_PATTERN,
+  META_AD_PREVIEW_FORMATS,
   META_AD_SET_ID_PATTERN,
   META_AD_SET_STATUSES,
   REDDIT_KEYWORDS_WINDOWS,
@@ -47,6 +48,7 @@ import type {
 import { platformAudienceDimensionsFromQuery } from '@lfx-one/shared/utils/campaign-audience.utils';
 import { campaignEventAddress } from '@lfx-one/shared/utils/campaign-event-address.utils';
 import { redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
+import { isMetaAdPreviewFormat } from '@lfx-one/shared/utils/campaign-meta-ad-preview.utils';
 import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { readGoogleNegativeRemovalBody, readGoogleSharedListChangeBody } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
@@ -400,6 +402,42 @@ export class CampaignOptimizeController {
   }
 
   /**
+   * `GET /api/campaigns/:campaignId/meta-ad-sets/:adSetId/ads/:adId/preview?project=&briefId=&format=`: Meta's preview of
+   * one existing ad (#7966). Its address may grant access to the preview, so the answer is never cached and only the ids
+   * and the placement are logged.
+   */
+  public async getMetaAdPreview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_meta_ad_preview';
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+    const adSetId = readAdSetId(req, operation, next);
+    if (!adSetId) {
+      return;
+    }
+    const adId = readAdId(req, operation, next);
+    if (!adId) {
+      return;
+    }
+    const format = req.query['format'];
+    if (!isMetaAdPreviewFormat(format)) {
+      next(fieldError('format', `format must be one of: ${META_AD_PREVIEW_FORMATS.map(({ value }) => value).join(', ')}`, operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId, adSetId, adId, format });
+    try {
+      const data = await this.optimizeService.getMetaAdPreview(req, { ...target, adSetId, adId }, format);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, adSetId, adId, format });
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * `POST /api/campaigns/:campaignId/meta-ad-sets/:adSetId/status?project=` with
    * `{ briefId, status, etag }`. The etag is the campaign ROW's and goes upstream as `If-Match`; it is
    * required here because upstream answers its absence with 428, a guaranteed failure.
@@ -428,9 +466,8 @@ export class CampaignOptimizeController {
    */
   public async updateMetaAdStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ad_status';
-    const adId = req.params['adId'];
-    if (typeof adId !== 'string' || !META_AD_ID_PATTERN.test(adId)) {
-      next(fieldError('adId', 'adId must be a Meta ad id: 1-32 digits without a leading zero', operation, req));
+    const adId = readAdId(req, operation, next);
+    if (!adId) {
       return;
     }
     const change = readMetaStatusChange(req, operation, next);
@@ -1095,6 +1132,16 @@ function readAdSetId(req: Request, operation: string, next: NextFunction): strin
     return null;
   }
   return adSetId;
+}
+
+/** The `:adId` route parameter when it is a Meta ad id (upstream's pattern); otherwise reports a 400 and returns null. */
+function readAdId(req: Request, operation: string, next: NextFunction): string | null {
+  const adId = req.params['adId'];
+  if (typeof adId !== 'string' || !META_AD_ID_PATTERN.test(adId)) {
+    next(fieldError('adId', 'adId must be a Meta ad id: 1-32 digits without a leading zero', operation, req));
+    return null;
+  }
+  return adId;
 }
 
 /**
