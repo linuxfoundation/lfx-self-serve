@@ -131,12 +131,18 @@
                 }
                 @if (d.kind === 'bars') {
                   @if (w.height !== null) {
-                    <span class="w-1/3 max-w-[22px] rounded-t-[3px] bg-blue-600" [style.height.%]="w.height"></span>
+                    <span
+                      class="w-1/3 max-w-[22px] rounded-t-[3px] bg-blue-600 data-[zero]:min-h-[2px] data-[zero]:rounded-none"
+                      [attr.data-zero]="w.height === 0 ? '' : null"
+                      [style.height.%]="w.height"></span>
                   } @else {
                     <span class="w-1/3 max-w-[22px]">–</span>
                   }
                   @if (w.priorHeight !== null) {
-                    <span class="w-1/3 max-w-[22px] rounded-t-[3px] bg-violet-600" [style.height.%]="w.priorHeight"></span>
+                    <span
+                      class="w-1/3 max-w-[22px] rounded-t-[3px] bg-violet-600 data-[zero]:min-h-[2px] data-[zero]:rounded-none"
+                      [attr.data-zero]="w.priorHeight === 0 ? '' : null"
+                      [style.height.%]="w.priorHeight"></span>
                   } @else {
                     <span class="w-1/3 max-w-[22px]">–</span>
                   }

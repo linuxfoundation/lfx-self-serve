@@ -4,7 +4,7 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { Component, computed, DestroyRef, inject, input, output, signal, Signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
-import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
+import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsFigure, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import { marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
 import { marketingOsEventFigure } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
@@ -24,11 +24,6 @@ export class MarketingOsChatReplyComponent {
   private readonly clipboard = inject(Clipboard);
 
   public readonly turn = input.required<MarketingOsTurn>();
-  protected readonly checkpoint = computed(() => {
-    const { items, steps } = this.turn();
-    if (items.some((item) => item.kind === 'message' && item.figure)) return null;
-    return marketingOsEventFigure(steps);
-  });
   public readonly bot = input.required<MarketingOsBotIdentity>();
   /** What the Bot is doing now, such as "Writing…". Empty once the reply is complete. */
   public readonly expression = input<MarketingOsAgentExpression | null>(null);
@@ -38,10 +33,12 @@ export class MarketingOsChatReplyComponent {
 
   public readonly detailsRequested = output<void>();
 
-  protected readonly record: Signal<MarketingOsReplyRecord> = computed(() => marketingOsReplyRecord(this.turn()));
-  protected readonly text: Signal<string> = computed(() => marketingOsReplyText(this.turn().items));
   protected readonly stepsOpen = signal(false);
   protected readonly copyLabel = signal<'Copy' | 'Copied' | 'Not copied'>('Copy');
+
+  protected readonly checkpoint = this.initCheckpoint();
+  protected readonly record: Signal<MarketingOsReplyRecord> = computed(() => marketingOsReplyRecord(this.turn()));
+  protected readonly text: Signal<string> = computed(() => marketingOsReplyText(this.turn().items));
 
   private copyTimer?: ReturnType<typeof setTimeout>;
 
@@ -53,5 +50,13 @@ export class MarketingOsChatReplyComponent {
     clearTimeout(this.copyTimer);
     this.copyLabel.set(this.clipboard.copy(this.text()) ? 'Copied' : 'Not copied');
     this.copyTimer = setTimeout(() => this.copyLabel.set('Copy'), 2000);
+  }
+
+  private initCheckpoint(): Signal<MarketingOsFigure | null> {
+    return computed(() => {
+      const { items, steps } = this.turn();
+      if (items.some((item) => item.kind === 'message' && item.figure)) return null;
+      return marketingOsEventFigure(steps);
+    });
   }
 }

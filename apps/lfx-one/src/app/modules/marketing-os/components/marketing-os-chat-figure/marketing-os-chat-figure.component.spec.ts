@@ -40,6 +40,20 @@ describe('MarketingOsChatFigureComponent', () => {
     expect(host.querySelector('[aria-pressed="true"]')?.getAttribute('aria-label')).toContain('· 15');
     expect(host.textContent).not.toContain('Not reported');
   });
+  it('marks measured zeros in either bar series and reserves dashes for missing values', () => {
+    render({
+      ...shared,
+      kind: 'bars',
+      values: [0, null, 12],
+      previous: { start: '2026-10-12', end: '2026-11-01', values: [null, 0, 6] },
+    });
+    const weeks = host.querySelectorAll('button');
+    expect(weeks[0].firstElementChild?.hasAttribute('data-zero')).toBe(true);
+    expect(weeks[0].lastElementChild?.textContent).toBe('–');
+    expect(weeks[1].firstElementChild?.textContent).toBe('–');
+    expect(weeks[1].lastElementChild?.hasAttribute('data-zero')).toBe(true);
+    expect(weeks[2].querySelector('[data-zero]')).toBeNull();
+  });
   it('clears sorting on replacement, handles empty rows, and removes the answer on access loss', () => {
     const data = { ...shared, kind: 'table', rowLabel: 'Channel', previous: { start: '2026-10-12', end: '2026-11-01' } } as const;
     render({ ...data, rows: [{ id: 'a', name: 'Email', current: 8, previous: 2 }] });

@@ -63,6 +63,16 @@ function figureScenes() {
     goal: ['How close are we to our summit goal?', ready(headline, answers.headline)],
     trend: ['How have weekly registrations changed?', ready(trend, answers.trend)],
     comparison: ['Compare the last six weeks with the previous six.', ready(bars, answers.bars)],
+    zeroBars: ['Did anyone register in either period?', ready({ ...bars, values: [0, 0, 0, 0, 0, 0], previous: { ...before, values: [0, 0, 0, 0, 0, 0] } })],
+    partialBars: [
+      'Which weeks had zero registrations, and which are missing?',
+      ready({
+        ...bars,
+        coverage: 'partial',
+        values: [29, 0, null, 48, 64, 84],
+        previous: { ...before, values: [25, null, 0, 44, 52, 67] },
+      }),
+    ],
     channels: ['Which channels brought in the most registrations?', ready(channels, answers.table)],
     partial: [
       'Which weeks have reported so far?',
@@ -328,6 +338,38 @@ export const ReplyDetails: Story = {
 export const RegistrationGoal: Story = chat('goal');
 export const WeeklyTrend: Story = chat('trend');
 export const CompareWeeks: Story = chat('comparison');
+export const AllZeroBars: Story = {
+  ...chat('zeroBars'),
+  play: async ({ canvasElement }) => {
+    const weeks = await within(canvasElement).findAllByRole('button', { name: /Week of .* · 0, compared with .* · 0$/ });
+    await expect(weeks).toHaveLength(6);
+    for (const week of weeks) {
+      const marks = week.querySelectorAll('[data-zero]');
+      await expect(Array.from(marks, (mark) => mark.getBoundingClientRect().height)).toEqual([2, 2]);
+    }
+  },
+};
+export const ZeroAndMissingBars: Story = {
+  ...chat('partialBars'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of [
+      /Week of Nov 9, 2026 · 0, compared with Sep 28, 2026 · Not reported/,
+      /Week of Nov 16, 2026 · Not reported, compared with Oct 5, 2026 · 0/,
+    ]) {
+      const week = await canvas.findByRole('button', { name });
+      await expect(week).toHaveAttribute('aria-pressed', 'false');
+      await expect(week.querySelector('[data-zero]')?.getBoundingClientRect().height).toBe(2);
+      await expect(week).toHaveTextContent('–');
+      await userEvent.click(week);
+      await expect(week).toHaveAttribute('aria-pressed', 'true');
+      await expect(week.querySelector('[data-zero]')?.getBoundingClientRect().height).toBe(2);
+    }
+    await userEvent.click(canvas.getByText('Exact values'));
+    await expect(canvas.getByRole('row', { name: /Nov 9, 2026 · 0 Sep 28, 2026 · Not reported/ })).toBeVisible();
+    await expect(canvas.getByRole('row', { name: /Nov 16, 2026 · Not reported Oct 5, 2026 · 0/ })).toBeVisible();
+  },
+};
 export const RegistrationChannels: Story = chat('channels');
 export const PartialFigures: Story = chat('partial');
 export const NoFigures: Story = {

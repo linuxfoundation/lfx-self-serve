@@ -46,6 +46,12 @@ The page also reads the session again when it gets focus or becomes visible, and
 
 A broken stream is followed with `connect`, never by sending the message again. After three waits without anything new, the page shows the saved messages and offers to reconnect.
 
+### Figures in replies
+
+When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
+
+The Angular client also accepts a proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a snapshot in `value`. Saved assistant messages use `figure` for the same snapshot. A replacement updates the answer and figure together. Invalid or revoked snapshots clear both, and reconnecting text cannot restore them. An explicit snapshot takes precedence over the event meter. The gateway must check access on every read. Weekly comparisons and channel breakdowns currently use Storybook samples only.
+
 ## Approvals
 
 `GET …/approvals` lists only requests that wait for an answer, 100 at most. `?threadId=` lists every request of one conversation. Inbox lists pending requests in a compact queue. Opening a row shows the complete request in a drawer. The service has no list of answered requests, so Reviewed shows what the person answered since the session opened. Those receipts are kept in memory and cleared with the session.
