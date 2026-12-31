@@ -3,7 +3,7 @@
 
 import { Component, computed, input, linkedSignal } from '@angular/core';
 import type { MarketingOsFigure, MarketingOsFigureSort, MarketingOsFigureColumn } from '@lfx-one/shared/interfaces';
-import { marketingOsFigures } from '@lfx-one/shared/utils';
+import { difference, longDay, orUnknown, range, weekStart, nextSort, sortRows } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
 @Component({
   selector: 'lfx-marketing-os-chat-figure',
@@ -12,16 +12,37 @@ import { marketingOsFigures } from '@lfx-one/shared/utils';
 })
 export class MarketingOsChatFigureComponent {
   public readonly snapshot = input.required<MarketingOsFigure>();
-  protected readonly format = marketingOsFigures;
   protected readonly data = computed(() => {
     const snapshot = this.snapshot();
     return snapshot.status === 'ready' ? snapshot.data : null;
+  });
+  protected readonly labels = computed(() => {
+    const d = this.data();
+    if (!d) return null;
+    return {
+      period: range(d.period),
+      previous: d.previous && range(d.previous),
+      updated: longDay(d.asOf),
+    };
+  });
+  protected readonly headline = computed(() => {
+    const d = this.data();
+    if (d?.kind !== 'headline') return null;
+    const previous = d.previous?.value ?? null;
+    return {
+      value: orUnknown(d.value),
+      goal: orUnknown(d.goal),
+      previous: orUnknown(previous),
+      gap: d.value !== null && d.goal !== null ? difference(d.value, d.goal) : null,
+      change: d.value !== null && previous !== null ? difference(d.value, previous) : null,
+    };
   });
   protected readonly columns = ['name', 'current', 'previous'] as const;
   protected readonly sort = linkedSignal<MarketingOsFigure, MarketingOsFigureSort | null>({ source: this.snapshot, computation: () => null });
   protected readonly rows = computed(() => {
     const data = this.data();
-    return data?.kind === 'table' ? marketingOsFigures.sortRows(data.rows, this.sort()) : [];
+    if (data?.kind !== 'table') return [];
+    return sortRows(data.rows, this.sort()).map((row) => ({ ...row, current: orUnknown(row.current), previous: orUnknown(row.previous) }));
   });
   protected readonly weeks = computed(() => {
     const data = this.data();
@@ -30,15 +51,13 @@ export class MarketingOsChatFigureComponent {
     const ceiling = Math.max(...data.values.map((n) => n ?? 0), ...(previous?.values ?? []).map((n) => n ?? 0)) || 1;
     return data.values.map((value, i) => {
       const earlier = previous?.values[i] ?? null;
-      const date = marketingOsFigures.longDay(marketingOsFigures.weekStart(data.period.start, i));
-      const priorDate = previous ? marketingOsFigures.longDay(marketingOsFigures.weekStart(previous.start, i)) : '';
-      const current = date + ' · ' + marketingOsFigures.orUnknown(value);
-      const prior = priorDate + ' · ' + marketingOsFigures.orUnknown(earlier);
+      const date = longDay(weekStart(data.period.start, i));
+      const priorDate = previous ? longDay(weekStart(previous.start, i)) : '';
+      const current = date + ' · ' + orUnknown(value);
+      const prior = priorDate + ' · ' + orUnknown(earlier);
       return {
         date,
-        priorDate,
-        value,
-        earlier,
+        tick: date.split(',')[0],
         current,
         prior,
         label: 'Week of ' + current + (previous ? ', compared with ' + prior : ''),
@@ -64,6 +83,6 @@ export class MarketingOsChatFigureComponent {
     });
   });
   protected order(column: MarketingOsFigureColumn): void {
-    this.sort.update((current) => marketingOsFigures.nextSort(current, column));
+    this.sort.update((current) => nextSort(current, column));
   }
 }

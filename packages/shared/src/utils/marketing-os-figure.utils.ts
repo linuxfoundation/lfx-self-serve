@@ -156,7 +156,7 @@ export function difference(a: number, b: number): { by: string; sign: -1 | 0 | 1
   const sign = gap < 0n ? -1 : 1;
   return { by: exact(Number(digits.slice(0, -limits.decimals))) + (part ? '.' + part : ''), sign: gap === 0n ? 0 : sign };
 }
-const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = (value: Day) => months[Number(value.slice(5, 7)) - 1] + ' ' + Number(value.slice(8));
 export const longDay = (value: Day) => shortDay(value) + ', ' + value.slice(0, 4);
 export function range({ start, end }: Period): string {

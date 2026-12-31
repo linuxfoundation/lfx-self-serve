@@ -37,10 +37,19 @@ describe('Marketing OS figures in a reply', () => {
     expect(saved.entries).toHaveLength(1);
     expect(saved.entries[0]).toMatchObject({ text: value.answer, figure: value });
   });
+  it('keeps the approved snapshot across a text restart', () => {
+    const result = read(
+      custom,
+      { type: 'TEXT_MESSAGE_START', messageId: 'a', role: 'assistant' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Extra text' }
+    );
+    expect(result.entries).toEqual(read(custom).entries);
+  });
   it('removes the old sentence, identities, and data even if stray text follows revocation', () => {
     const after = read(
       custom,
       { ...custom, value: { ...value, status: 'revoked' } },
+      { type: 'TEXT_MESSAGE_START', messageId: 'a', role: 'assistant' },
       { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Private figure' }
     );
     expect(after.entries).toEqual([{ kind: 'message', role: 'assistant', id: 'a', text: '', streaming: false, figure: { status: 'revoked' } }]);

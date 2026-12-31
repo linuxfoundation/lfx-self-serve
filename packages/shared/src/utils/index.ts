@@ -404,4 +404,3 @@ export * from './marketing-os-brand.utils';
 export * from './marketing-os-reply.utils';
 export * from './marketing-os-spaces.utils';
 export * from './marketing-os-wording.utils';
-export * as marketingOsFigures from './marketing-os-figure.utils';

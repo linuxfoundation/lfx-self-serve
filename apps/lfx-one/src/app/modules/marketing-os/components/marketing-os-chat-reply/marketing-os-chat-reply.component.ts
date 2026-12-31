@@ -5,12 +5,12 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { Component, computed, DestroyRef, inject, input, output, signal, Signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
-import { marketingOsFigures, marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
+import { marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
+import { marketingOsEventFigure } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
 import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-os-bot-mark.component';
-
 import { MarketingOsChatFigureComponent } from '../marketing-os-chat-figure/marketing-os-chat-figure.component';
 
 /** One reply: who wrote it, what it says, how many steps it took, and a way to copy it. */
@@ -27,7 +27,7 @@ export class MarketingOsChatReplyComponent {
   protected readonly checkpoint = computed(() => {
     const { items, steps } = this.turn();
     if (items.some((item) => item.kind === 'message' && item.figure)) return null;
-    return marketingOsFigures.marketingOsEventFigure(steps);
+    return marketingOsEventFigure(steps);
   });
   public readonly bot = input.required<MarketingOsBotIdentity>();
   /** What the Bot is doing now, such as "Writing…". Empty once the reply is complete. */

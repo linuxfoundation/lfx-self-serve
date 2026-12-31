@@ -166,6 +166,8 @@ function settle(state: MarketingOsTranscriptState): MarketingOsTranscriptState {
 
 /** A rejoined reply starts again from its first word, so an entry with this ID is emptied rather than added twice. */
 function startMessage(state: MarketingOsTranscriptState, id: string, role: 'user' | 'assistant'): MarketingOsTranscriptState {
+  // A text restart may race a snapshot. Only a replacement snapshot may change a figure.
+  if (state.entries.some((entry) => entry.kind === 'message' && entry.id === id && entry.figure)) return state;
   const fresh: MarketingOsTranscriptEntry = { kind: 'message', id, role, text: '', streaming: true };
   return replaceOrAdd(state, fresh);
 }

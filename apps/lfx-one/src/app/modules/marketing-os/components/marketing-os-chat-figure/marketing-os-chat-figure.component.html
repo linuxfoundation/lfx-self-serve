@@ -12,38 +12,38 @@
     data-testid="marketing-os-figure">
     <figcaption class="flex flex-col gap-[4px]">
       <strong class="heading-16">{{ d.title }}</strong>
-      <span class="text-ui-neutral-600">{{ format.range(d.period) }} · {{ d.unit.many }}</span>
+      <span class="text-ui-neutral-600">{{ labels()?.period }} · {{ d.unit.many }}</span>
       @if (d.coverage === 'partial') {
         <span class="font-medium">Partial data · Some results are still missing.</span>
       }
     </figcaption>
     @if (d.kind === 'headline') {
       <div class="flex flex-wrap items-baseline gap-[8px]">
-        <strong class="text-[30px] leading-tight">{{ format.orUnknown(d.value) }}</strong>
+        <strong class="text-[30px] leading-tight">{{ headline()?.value }}</strong>
         @if (d.goal !== null) {
-          <span>of {{ format.orUnknown(d.goal) }} goal</span>
+          <span>of {{ headline()?.goal }} goal</span>
         }
       </div>
       @if (d.value !== null && d.goal !== null) {
         <progress
-          class="h-[10px] w-full overflow-hidden rounded-ui-full accent-blue-600"
+          class="h-[10px] w-full overflow-hidden rounded-ui-full appearance-none bg-ui-neutral-200 [&::-webkit-progress-bar]:bg-ui-neutral-200 [&::-webkit-progress-value]:bg-blue-600 [&::-moz-progress-bar]:bg-blue-600"
           [value]="d.value"
           [max]="d.goal"
           [attr.aria-label]="d.title + ' progress'"></progress>
-        @let gap = format.difference(d.value, d.goal);
-        <p>
-          @if (gap.sign === 0) {
-            Goal reached
-          } @else {
-            {{ gap.by }} {{ gap.sign > 0 ? 'above goal' : 'to go' }}
-          }
-        </p>
+        @if (headline()?.gap; as gap) {
+          <p>
+            @if (gap.sign === 0) {
+              Goal reached
+            } @else {
+              {{ gap.by }} {{ gap.sign > 0 ? 'above goal' : 'to go' }}
+            }
+          </p>
+        }
       }
       @if (d.previous) {
         <p class="text-ui-neutral-600">
-          Previous · {{ format.range(d.previous) }} · {{ format.orUnknown(d.previous.value) }}
-          @if (d.value !== null && d.previous.value !== null) {
-            @let change = format.difference(d.value, d.previous.value);
+          Previous · {{ labels()?.previous }} · {{ headline()?.previous }}
+          @if (headline()?.change; as change) {
             @if (change.sign === 0) {
               · No change
             } @else {
@@ -56,7 +56,7 @@
       @if (d.previous) {
         <div class="flex flex-wrap gap-x-[16px] gap-y-[4px]">
           <span><span class="mr-[6px] inline-block size-[9px] rounded-full bg-blue-600"></span>Current</span>
-          <span><span class="mr-[6px] inline-block size-[9px] bg-violet-600"></span>Previous · {{ format.range(d.previous) }}</span>
+          <span><span class="mr-[6px] inline-block size-[9px] bg-violet-600"></span>Previous · {{ labels()?.previous }}</span>
         </div>
       }
       @if (d.kind === 'table' && rows().length) {
@@ -96,8 +96,8 @@
             @for (row of rows(); track row.id) {
               <tr class="border-b border-ui-neutral-200">
                 <th scope="row" class="py-[10px] pr-[8px] font-medium">{{ row.name }}</th>
-                <td>{{ format.orUnknown(row.current) }}</td>
-                <td>{{ format.orUnknown(row.previous) }}</td>
+                <td>{{ row.current }}</td>
+                <td>{{ row.previous }}</td>
               </tr>
             }
           </tbody>
@@ -153,7 +153,7 @@
           </div>
           <div class="mt-[6px] flex text-ui-neutral-600" [style.min-width.px]="weeks().length * 32" aria-hidden="true">
             @for (w of weeks(); track w.date) {
-              <span class="flex-1 text-center">{{ w.date.split(',')[0] }}</span>
+              <span class="flex-1 text-center">{{ w.tick }}</span>
             }
           </div>
         </div>
@@ -187,10 +187,10 @@
           </table>
         </details>
       } @else {
-        <p>No records for this period.</p>
+        <p data-testid="marketing-os-figure-empty">No records for this period.</p>
       }
     }
-    <p class="text-ui-neutral-600">{{ d.source }} · Updated {{ format.longDay(d.asOf) }}</p>
+    <p class="text-ui-neutral-600">{{ d.source }} · Updated {{ labels()?.updated }}</p>
   </figure>
 } @else {
   <p class="copy-14 text-ui-neutral-700" role="status">

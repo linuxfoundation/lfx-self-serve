@@ -191,7 +191,7 @@ function chatFixture(scene: Scene) {
         threadId: 'forum',
         botIds: [MARKETING_OS_CMO_BOT_ID],
         name: 'Forum',
-        summary: scene === 'checkpoint' || Object.hasOwn(figureScenes(), scene) ? 'Summit registrations · Sample' : 'Community forum invitation',
+        summary: scene === 'checkpoint' || Object.hasOwn(figureScenes(), scene) ? 'Sample summit' : 'Community forum invitation',
         lastMessageAt: null,
       },
     ]),
@@ -330,7 +330,14 @@ export const WeeklyTrend: Story = chat('trend');
 export const CompareWeeks: Story = chat('comparison');
 export const RegistrationChannels: Story = chat('channels');
 export const PartialFigures: Story = chat('partial');
-export const NoFigures: Story = chat('empty');
+export const NoFigures: Story = {
+  ...chat('empty'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('marketing-os-figure-empty')).toHaveTextContent('No records for this period.');
+    await expect(canvas.queryByRole('table')).toBeNull();
+  },
+};
 export const LoadingFigures: Story = chat('pending');
 export const FailedFigures: Story = chat('failed');
 export const RevokedFigures: Story = chat('revoked');
