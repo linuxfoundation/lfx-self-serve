@@ -275,6 +275,153 @@ describe('ProjectClaService', () => {
     });
   });
 
+  describe('CLA Groups EasyCLA’s list leaves out', () => {
+    const CHILD_SFID = 'a0900000000ChilAAA';
+    const CHILD_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c2';
+    const CHILD_SUMMARY: EasyClaGroupSummary = {
+      cla_group_id: CHILD_CLA_GROUP_ID,
+      cla_group_name: 'Child CLA Group',
+      foundation_sfid: PROJECT_SFID,
+      project_list: [{ project_sfid: CHILD_SFID }],
+    };
+    const listUrl = (sfid: string): string => `https://gw.example.org/cla-service/v4/foundation/${sfid}/cla-groups`;
+    const MAPPING_URL = `https://gw.example.org/cla-service/v4/foundation-mapping?foundationSFID=${PROJECT_SFID}`;
+    const OWN_FILED = { cla_group_id: CLA_GROUP_ID, project_sfid_list: [PROJECT_SFID] };
+    const CHILD_FILED = { cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: [CHILD_SFID] };
+    const mapping = (...groups: unknown[]): unknown => ({ list: [{ foundation_sfid: PROJECT_SFID, cla_groups: groups }] });
+
+    /** Answers each address with its entry; an `Error` entry is thrown, an address with no entry fails the test. */
+    function upstream(answers: Record<string, unknown>): void {
+      gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+        if (!(url in answers)) throw new Error(`unexpected upstream call: ${url}`);
+        if (answers[url] instanceof Error) throw answers[url];
+        return answers[url];
+      });
+    }
+
+    const calledUrls = (): string[] => gatewayFetch.mock.calls.map((call) => call[1] as string);
+
+    describe('listClaGroupsFiledUnder', () => {
+      it('returns the CLA Groups EasyCLA’s table of enrolled projects files under the project', async () => {
+        upstream({ [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED) });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).resolves.toEqual([OWN_FILED, CHILD_FILED]);
+      });
+
+      it('treats a project with nothing filed under it as no CLA Groups', async () => {
+        upstream({ [MAPPING_URL]: { list: [] } });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['no list', {}],
+        ['CLA Groups that are not a list', { list: [{ cla_groups: 'none' }] }],
+        ['a project that is not text', mapping({ cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: [7] })],
+      ])('answers 502 EASYCLA_UNAVAILABLE for an answer with %s', async (_case, answer) => {
+        upstream({ [MAPPING_URL]: answer });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+
+      it('reads through the gateway cache unless a fresh read is asked for', async () => {
+        upstream({ [MAPPING_URL]: { list: [] } });
+
+        await service.listClaGroupsFiledUnder(req(), PROJECT_SFID);
+        await service.listClaGroupsFiledUnder(req(), PROJECT_SFID, true);
+
+        expect(gatewayFetch.mock.calls[0][2].bypassCache).toBeUndefined();
+        expect(gatewayFetch.mock.calls[1][2].bypassCache).toBe(true);
+      });
+    });
+
+    describe('listAllClaGroupSummaries', () => {
+      it('adds a CLA Group filed under the project that the list leaves out, read through one of its projects', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY, CHILD_SUMMARY]);
+        expect(calledUrls().sort()).toEqual([listUrl(PROJECT_SFID), MAPPING_URL, listUrl(CHILD_SFID)].sort());
+      });
+
+      it('reads nothing more when the list has every CLA Group filed under the project', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED) });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['cannot be read', upstreamError(500)],
+        ['is refused', upstreamError(403)],
+        ['is malformed', { list: [{ cla_groups: 'none' }] }],
+      ])('keeps EasyCLA’s list as it came when the table of enrolled projects %s', async (_case, answer) => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: answer });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+      });
+
+      it.each([
+        ['its project’s list cannot be read', upstreamError(500)],
+        ['its project’s list does not have it', { list: [] }],
+      ])('leaves out a CLA Group when %s', async (_case, answer) => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED), [listUrl(CHILD_SFID)]: answer });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+      });
+
+      it('leaves out a CLA Group with no project to read it through, without another read', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, { cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: ['not-a-salesforce-id'] }),
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it('fails as EasyCLA’s list fails, whatever the table of enrolled projects answers', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: upstreamError(403), [MAPPING_URL]: mapping(CHILD_FILED) });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+
+      it('reads through the gateway cache unless a fresh list is asked for, in all three reads', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+        });
+
+        await service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([undefined, undefined, undefined]);
+
+        gatewayFetch.mockClear();
+        await service.listAllClaGroupSummaries(req(), PROJECT_SFID, true);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([true, true, true]);
+      });
+    });
+
+    it('listClaGroups shows such a CLA Group, from fresh reads', async () => {
+      upstream({
+        [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+        [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+        [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+      });
+
+      const groups = await service.listClaGroups(req(), PROJECT_SFID);
+
+      expect(groups.map((group) => group.claGroupName)).toEqual(['Synthetic CLA Group', 'Child CLA Group']);
+      expect(gatewayFetch.mock.calls.every((call) => call[2].bypassCache === true)).toBe(true);
+    });
+  });
+
   describe('getClaGroupDetail (#7242)', () => {
     beforeEach(() => {
       gatewayFetch.mockResolvedValue(TEMPLATES);

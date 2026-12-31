@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const {
   resolveProjectSfid,
   listClaGroups,
-  listClaGroupSummaries,
+  listAllClaGroupSummaries,
   getClaGroupDetail,
   listGithubOrganizations,
   addGithubOrganization,
@@ -54,7 +54,7 @@ const {
 } = vi.hoisted(() => ({
   resolveProjectSfid: vi.fn(),
   listClaGroups: vi.fn(),
-  listClaGroupSummaries: vi.fn(),
+  listAllClaGroupSummaries: vi.fn(),
   getClaGroupDetail: vi.fn(),
   listGithubOrganizations: vi.fn(),
   addGithubOrganization: vi.fn(),
@@ -100,7 +100,7 @@ vi.mock('../services/project-cla.service', () => ({
   ProjectClaService: class {
     public resolveProjectSfid = resolveProjectSfid;
     public listClaGroups = listClaGroups;
-    public listClaGroupSummaries = listClaGroupSummaries;
+    public listAllClaGroupSummaries = listAllClaGroupSummaries;
     public getClaGroupDetail = getClaGroupDetail;
     public listGithubOrganizations = listGithubOrganizations;
     public addGithubOrganization = addGithubOrganization;
@@ -362,7 +362,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     isFlagEnabled.mockResolvedValue(true);
     resolveProjectSfid.mockResolvedValue(PROJECT_SFID);
     listClaGroups.mockResolvedValue([GROUP]);
-    listClaGroupSummaries.mockResolvedValue([SUMMARY]);
+    listAllClaGroupSummaries.mockResolvedValue([SUMMARY]);
     getClaGroupDetail.mockResolvedValue(DETAIL);
     getAccess.mockResolvedValue(ACCESS);
     listGithubOrganizations.mockResolvedValue([ORGANIZATION]);
@@ -424,7 +424,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(resolveProjectSfid).not.toHaveBeenCalled();
       expect(getAccess).not.toHaveBeenCalled();
       expect(listClaGroups).not.toHaveBeenCalled();
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
     });
 
     it('evaluates the flag for the LFID username with the verified email, so an email targeting rule matches', async () => {
@@ -533,7 +533,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
     expect(status).toBe(404);
     expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
-    expect(listClaGroupSummaries).not.toHaveBeenCalled();
+    expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
   });
 
   describe('impersonation', () => {
@@ -585,7 +585,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       ['upper-case', GROUP_ID.toUpperCase()],
       ['unhyphenated', GROUP_ID.replaceAll('-', '')],
     ])('returns the group for its %s id when it belongs to the project, wherever it sits in the list', async (_spelling, pathId) => {
-      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY, SUMMARY]);
+      listAllClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY, SUMMARY]);
 
       const { status, body } = await call(`/cla-groups/${pathId}`);
 
@@ -616,7 +616,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     it('answers EASYCLA_CLA_GROUP_NOT_IN_PROJECT for a group of another project', async () => {
       const { status, body } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
 
-      expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+      expect(listAllClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
       expect(getClaGroupDetail).not.toHaveBeenCalled();
 
       expect(status).toBe(404);
@@ -626,29 +626,29 @@ describe('project lens EasyCLA routes (#6709)', () => {
     it('reads the cached list once for a CLA Group it holds', async () => {
       await call(`/cla-groups/${GROUP_ID}`);
 
-      expect(listClaGroupSummaries).toHaveBeenCalledTimes(1);
-      expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
+      expect(listAllClaGroupSummaries).toHaveBeenCalledTimes(1);
+      expect(listAllClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
     });
 
     it('reads a fresh list before refusing, so a CLA Group created a moment ago is found', async () => {
-      listClaGroupSummaries.mockResolvedValueOnce([SUMMARY]).mockResolvedValueOnce([SUMMARY, OTHER_SUMMARY]);
+      listAllClaGroupSummaries.mockResolvedValueOnce([SUMMARY]).mockResolvedValueOnce([SUMMARY, OTHER_SUMMARY]);
 
       const { status } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
 
       expect(status).toBe(200);
-      expect(listClaGroupSummaries).toHaveBeenNthCalledWith(1, expect.anything(), PROJECT_SFID);
-      expect(listClaGroupSummaries).toHaveBeenNthCalledWith(2, expect.anything(), PROJECT_SFID, true);
+      expect(listAllClaGroupSummaries).toHaveBeenNthCalledWith(1, expect.anything(), PROJECT_SFID);
+      expect(listAllClaGroupSummaries).toHaveBeenNthCalledWith(2, expect.anything(), PROJECT_SFID, true);
     });
 
     it('rejects a CLA Group id that is not a UUID without asking EasyCLA', async () => {
       const { status } = await call('/cla-groups/not-a-uuid');
 
       expect(status).toBe(400);
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
     });
 
     it('answers EASYCLA_FORBIDDEN when EasyCLA refuses the membership read', async () => {
-      listClaGroupSummaries.mockRejectedValue(new MicroserviceError('refused', 403, PROJECT_CLA_ERROR_CODES.forbidden));
+      listAllClaGroupSummaries.mockRejectedValue(new MicroserviceError('refused', 403, PROJECT_CLA_ERROR_CODES.forbidden));
 
       const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
 
@@ -856,7 +856,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       const { status } = await call(`/cla-groups/${GROUP_ID}/icla/users/${USER_ID}/invalidate`, 'PUT', PROJECT_UID, payload);
 
       expect(status).toBe(400);
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
       expect(invalidateIcla).not.toHaveBeenCalled();
     });
 
@@ -918,7 +918,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       const { status } = await call(path);
 
       expect(status).toBe(403);
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
       expect(getIclaSignedDocument).not.toHaveBeenCalled();
       expect(getIclaSignedPdfsZip).not.toHaveBeenCalled();
       expect(getIclaSignaturesCsv).not.toHaveBeenCalled();
@@ -1028,7 +1028,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       const { status } = await call(path);
 
       expect(status).toBe(403);
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
       expect(getCclaSignedDocument).not.toHaveBeenCalled();
       expect(getCclaSignedPdfsZip).not.toHaveBeenCalled();
       expect(getCclaSignaturesCsv).not.toHaveBeenCalled();
@@ -1054,7 +1054,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
       expect(status).toBe(200);
       expect(body).toEqual({ projectUid: PROJECT_UID, claGroupId: null, scope: 'foundation', entries: [ACTIVITY_ENTRY], nextKey: ACTIVITY_NEXT_KEY });
       expect(listProjectActivity).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, {});
-      expect(listClaGroupSummaries).not.toHaveBeenCalled();
+      expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
     });
 
     it("lists a page of one CLA Group's activity", async () => {
@@ -1128,7 +1128,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
         expect(status).toBe(403);
         expect(requireLfStaff).toHaveBeenCalledWith(expect.anything(), 'require_project_cla_activity_lf_staff', PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
-        expect(listClaGroupSummaries).not.toHaveBeenCalled();
+        expect(listAllClaGroupSummaries).not.toHaveBeenCalled();
         expect(getProjectActivityCsv).not.toHaveBeenCalled();
         expect(getClaGroupActivityCsv).not.toHaveBeenCalled();
       }
@@ -1168,7 +1168,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     });
 
     it('refuses to enforce for a CLA Group of another project', async () => {
-      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+      listAllClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
 
       const { status, body } = await call(`/cla-groups/${GROUP_ID}/github/repositories`, 'POST', PROJECT_UID, {
         organizationName: 'synthetic-org',
@@ -1271,7 +1271,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     });
 
     it('refuses an enforcement change for a CLA Group of another project', async () => {
-      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+      listAllClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
 
       const { status, body } = await call(REPOSITORIES, 'PUT', PROJECT_UID, { gitlabIds: ['7'], enforced: true });
 
@@ -1315,7 +1315,7 @@ describe('project lens EasyCLA routes (#6709)', () => {
     });
 
     it('refuses group settings for a CLA Group of another project', async () => {
-      listClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
+      listAllClaGroupSummaries.mockResolvedValue([OTHER_SUMMARY]);
 
       const { status } = await call(`/cla-groups/${GROUP_ID}/gitlab/groups/101/config`, 'PUT', PROJECT_UID, {
         autoEnabled: true,
