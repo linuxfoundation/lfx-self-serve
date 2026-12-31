@@ -41,7 +41,7 @@ export const WEEKLY_BRIEF_TEXT_MAX_LENGTH = 20_000;
 /** Max AI-extracted action items surfaced per brief revision (LFXV2-3043) — guards against an overlong Pending Actions list and bounds AI spend per extraction. */
 export const WEEKLY_BRIEF_ACTION_ITEMS_MAX = 5;
 
-/** Max character length of an extracted action item's `text` (LFXV2-3043). Also passed as the JSON schema's `maxLength` hint to the model, but enforced defensively server-side too — the schema bound is a request to the model, not a guarantee about its response. */
+/** Max character length of an extracted action item's `text` (LFXV2-3043). Stated in the JSON schema's `description` for the model and enforced server-side — the description is a request, not a guarantee about the response. */
 export const WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH = 300;
 
 /** Max character length of an extracted action item's `suggested_owner_role` (LFXV2-3043). Same defense-in-depth rationale as `WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH`. */
