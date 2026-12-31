@@ -115,6 +115,18 @@ describe('PublicEventPageComponent', () => {
     expect(find('public-event-register')?.querySelector('a')?.getAttribute('target')).toBe('_self');
   });
 
+  it('links Register to the Cvent page of an event without LFX registration, leaving the code off', async () => {
+    const cvent = 'https://register.linuxfoundation.org/d/abc123';
+    await setup({ response: of({ ...full, registration_url: cvent }), code: 'SAVE1' });
+
+    for (const testId of ['public-event-register', 'public-event-register-bar']) {
+      const link = find(testId)?.querySelector('a');
+      expect(link?.getAttribute('href'), testId).toBe(cvent);
+      expect(link?.getAttribute('target'), testId).toBe('_self');
+    }
+    expect(registerHrefs().filter((href) => href?.startsWith('/events/'))).toEqual([]);
+  });
+
   it('carries the share link code to Register and sign-in without showing it', async () => {
     await setup({ code: 'SAVE 1' });
 

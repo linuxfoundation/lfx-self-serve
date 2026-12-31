@@ -29,6 +29,8 @@ export interface PublicEvent {
   currency?: string;
   registration_closes?: string;
   website_url?: string;
+  /** The event's Cvent registration page, sent only for an event LFX has no registration of its own for. */
+  registration_url?: string;
 }
 
 /** What the public event page shows while and after it loads an event. */
