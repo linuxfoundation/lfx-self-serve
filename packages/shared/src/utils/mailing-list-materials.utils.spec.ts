@@ -182,6 +182,7 @@ describe('parseMinutesDate', () => {
     'Board Minutes November 18, 2026 revised 2026-12-16.pdf',
     'Board Minutes 2026-11-18 and 2026-12-16.pdf',
     'Board Minutes 2026 September 16 2025.pdf',
+    'https://lists.acme.example/board-minutes/2026-09-16/Board-Deck-2026-10-01.pdf',
   ])('does not choose between the dates in %s', (name) => {
     expect(parseMinutesDate(name)).toBeNull();
   });
@@ -193,7 +194,9 @@ describe('parseMinutesDate', () => {
     'Board Minutes 2026-02-30.pdf',
     'Board Minutes 2026 October 1-2.pdf',
     'Board Minutes 2026 October 1st-2nd.pdf',
+    'Board Minutes 2026 October 1—2.pdf',
     'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%932.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%942.pdf',
     'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%2D2.pdf',
     'https://lists.acme.example/g/board/files/Board%20Minutes%2010.01-02.2026.pdf',
     'https://lists.acme.example/g/board/files/Board%20Deck%2008.24.2026.pdf',
