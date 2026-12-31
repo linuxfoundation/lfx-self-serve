@@ -4188,6 +4188,22 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.retryStartDate()).toBe('2099-04-01');
   });
 
+  /** #7952: Meta rows behind their own flag; the date rule is table-tested in campaign-schedule-update.utils.spec.ts. */
+  it("offers Change end date on Meta rows behind Meta's own flag, and sends the Meta platform", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'meta-ads' })]);
+    expect(q('optimization-campaign-mt-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('metaScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    (q('optimization-campaign-mt-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    form.submitEndDate.emit({ endDate: '2099-04-01' });
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-01', platform: 'meta-ads' }));
+  });
+
   it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {
     updateCampaignSchedule.mockReturnValue(new Subject<never>().asObservable());
     fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);

@@ -1070,6 +1070,18 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE',
 
   /**
+   * Meta end-date change on Optimize (#7952): the same `PATCH /api/campaigns/:campaignId/schedule` for a request whose
+   * `platform` is `meta-ads`, proxied to the Meta arm of campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#979), and the **Change end date** control on Meta rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #979 DEPLOYED with `META_SCHEDULE_UPDATE_ENABLED` on, since campaign-service answers
+   * every Meta change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a Meta change
+   * and the control is hidden on Meta rows. A write lever, not a create field, so flipping it back strands nothing. Same
+   * accepted values as the flags above.
+   */
+  CampaignServiceMetaScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE',
+
+  /**
    * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
    * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
    * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on

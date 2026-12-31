@@ -367,6 +367,11 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 for a Google Ads date change while its flag is off.
    */
   public readonly googleScheduleUpdateEnabled = input(false);
+  /**
+   * Whether Meta rows offer **Change end date** (`CampaignListResult.metaScheduleUpdateEnabled`, #7952): the BFF answers
+   * 404 for a Meta end-date change while its flag is off.
+   */
+  public readonly metaScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
   /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
@@ -951,6 +956,7 @@ export class OptimizationTabComponent implements OnInit {
       linkedIn: this.linkedInScheduleUpdateEnabled(),
       reddit: this.redditScheduleUpdateEnabled(),
       google: this.googleScheduleUpdateEnabled(),
+      meta: this.metaScheduleUpdateEnabled(),
     };
     const redditEntityStatusEnabled = this.redditEntityStatusEnabled();
     const redditEntityPending = this.redditEntityPending();

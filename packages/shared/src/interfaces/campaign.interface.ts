@@ -11994,6 +11994,13 @@ export interface CampaignListResult {
    */
   googleScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Meta rows on the Optimize tab offer **Change end date** (#7952):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  metaScheduleUpdateEnabled?: boolean;
+  /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
    * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that

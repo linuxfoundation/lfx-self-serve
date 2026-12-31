@@ -1551,6 +1551,15 @@ export function canUpdateGoogleSchedule(): boolean {
 }
 
 /**
+ * Whether a live Meta campaign's end date may be changed from the Optimize tab (#7952):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). No create-path condition.
+ */
+export function canUpdateMetaSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaScheduleUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
  * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
@@ -2005,6 +2014,7 @@ export class CampaignServiceClient {
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+        metaScheduleUpdateEnabled: canUpdateMetaSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
@@ -2159,6 +2169,7 @@ export class CampaignServiceClient {
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+      metaScheduleUpdateEnabled: canUpdateMetaSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
@@ -3448,18 +3459,19 @@ export class CampaignServiceClient {
   }
 
   /**
-   * Change a live LinkedIn or Reddit campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row L20,
-   * linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903), then campaign-service records it on the row.
+   * Change a live LinkedIn, Reddit, Google Ads or Meta campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row
+   * L20, linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903; Google Ads, #925; Meta, #979), then campaign-service records it on the row.
    *
    * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
    * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
    * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
    * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it; a Google Ads campaign runs through the
-   * end of it in the ad account's time zone, and may also take `start_date` (#925). `params.platform` is not sent:
+   * end of it in the ad account's time zone, and may also take `start_date` (#925); a Meta campaign's recorded ad sets
+   * run through 23:59:59 UTC of it. `params.platform` is not sent:
    * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
    * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`,
-   * `REDDIT_SCHEDULE_UPDATE_ENABLED` and `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` and `META_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
    * archived, adopted or daily-capped lifetime campaign) and its message passes through
    * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */

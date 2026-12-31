@@ -20,6 +20,7 @@ export * from './campaign-conversion-performance.constants';
 export * from './campaign-linkedin-engagement.constants';
 export * from './campaign-reddit-schedule.constants';
 export * from './campaign-google-schedule.constants';
+export * from './campaign-meta-schedule.constants';
 export * from './campaign-schedule-update.constants';
 export * from './campaign-reddit-keyword-add.constants';
 export * from './campaign-reddit-retargeting-audience.constants';
