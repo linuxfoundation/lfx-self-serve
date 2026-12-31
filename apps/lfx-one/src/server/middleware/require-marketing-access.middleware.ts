@@ -349,6 +349,14 @@ export async function requireMetaSpendingLimitAccess(req: Request, res: Response
 }
 
 /**
+ * Meta custom conversion read only (#7978; lfx-v2-campaign-service#1138): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaCustomConversionsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * LinkedIn audience segment read only (#5764 rows 8–11; lfx-v2-campaign-service#585): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */

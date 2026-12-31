@@ -144,6 +144,7 @@ import type {
   CampaignServiceMetaPixels,
   CampaignServiceMetaSpendingLimit,
   CampaignServiceMetaPublisherBlockLists,
+  CampaignServiceMetaCustomConversions,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
@@ -1277,6 +1278,10 @@ export function canSetMetaSpecialAdCategories(): boolean {
 /** The same for `metaConfig.valueBidding` (#7976). */
 export function canSetMetaValueBidding(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaValueBidding);
+}
+/** Whether `GET /api/campaigns/meta/custom-conversions` answers (#7978). */
+export function canSetMetaCustomConversion(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCustomConversion);
 }
 
 /**
@@ -5494,6 +5499,26 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/publisher-block-lists`,
+      'GET'
+    );
+  }
+
+  /**
+   * The custom conversions of the Meta ad account a create for this project uses (`list-meta-custom-conversions`,
+   * lfx-v2-campaign-service#1138), archived and unavailable ones included. Upstream answers it on `global_marketing_ops` of
+   * the path project. More than 500 is a 503 that does not clear on retry. Failures are left to the caller.
+   */
+  public async listMetaCustomConversions(req: Request, projectSlug: string): Promise<CampaignServiceMetaCustomConversions> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A custom conversion read requires the project it belongs to.', {
+        operation: 'list_meta_custom_conversions',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaCustomConversions>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/custom-conversions`,
       'GET'
     );
   }

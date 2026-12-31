@@ -1281,6 +1281,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaValueBidding = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING',
 
   /**
+   * Open the Meta custom conversion read (`GET /api/campaigns/meta/custom-conversions`, #7978), for the picker that offers
+   * `metaConfig.customConversionId`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1138, #1139) with its `META_CUSTOM_CONVERSION_ENABLED` on. Off (the default), the read answers 404.
+   */
+  CampaignServiceMetaCustomConversion = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

@@ -6226,6 +6226,19 @@ export interface MetaPublisherBlockListsResult {
   blockLists: MetaPublisherBlockListOption[];
   blockListCount: number;
 }
+/** One custom conversion of the Meta ad account a new campaign may optimize for (#7978). */
+export interface MetaCustomConversionOption {
+  id: string;
+  /** The custom conversion's name; may be empty. Not an identifier. */
+  name: string;
+  /** The event it counts as, in Meta's own words, e.g. `COMPLETE_REGISTRATION`. Absent when Meta sent none. */
+  eventType?: string;
+}
+/** The Meta custom conversion read (`GET /api/campaigns/meta/custom-conversions`). */
+export interface MetaCustomConversionsResult {
+  accountId: string;
+  customConversions: MetaCustomConversionOption[];
+}
 /** Where the Meta block list picker stands; `unavailable` carries why. */
 export interface MetaPublisherBlockListPickerState {
   status: 'idle' | 'loading' | 'loaded' | 'unavailable';
@@ -10051,6 +10064,21 @@ export interface CampaignServiceMetaPublisherBlockLists {
   account_id: string;
   block_lists: { id: string; name: string }[];
   block_list_count: number;
+}
+
+/** campaign-service `GET /projects/{project_id}/meta-ads/custom-conversions` (`global_marketing_ops`; #1138). A state Meta did not report is absent. */
+export interface CampaignServiceMetaCustomConversions {
+  account_id: string;
+  custom_conversions: {
+    id: string;
+    name: string;
+    custom_event_type?: string;
+    pixel_id?: string;
+    last_fired_time?: string;
+    is_archived?: boolean;
+    is_unavailable?: boolean;
+  }[];
+  custom_conversion_count: number;
 }
 
 /**

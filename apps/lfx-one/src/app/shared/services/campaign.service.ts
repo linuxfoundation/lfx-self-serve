@@ -139,6 +139,7 @@ import {
   MetaLeadFormsResult,
   MetaPixelsResult,
   MetaSpendingLimitResult,
+  MetaCustomConversionsResult,
   MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
@@ -1014,6 +1015,14 @@ export class CampaignService {
    */
   public getMetaPublisherBlockLists(projectSlug: string): Observable<MetaPublisherBlockListsResult> {
     return this.http.get<MetaPublisherBlockListsResult>('/api/campaigns/meta/publisher-block-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The custom conversions a Meta create for this project may optimize for (#7978). A coded 403 without `global_marketing_ops`,
+   * a 404 while they are off on this deployment, and a 503 when Meta refuses the read.
+   */
+  public getMetaCustomConversions(projectSlug: string): Observable<MetaCustomConversionsResult> {
+    return this.http.get<MetaCustomConversionsResult>('/api/campaigns/meta/custom-conversions', { params: { project: projectSlug } });
   }
 
   /**

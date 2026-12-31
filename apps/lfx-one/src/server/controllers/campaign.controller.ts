@@ -163,6 +163,7 @@ import {
   metaCreateControlsToSend,
   metaPublisherBlockListsFromPayload,
 } from '@lfx-one/shared/utils/campaign-meta-create-controls.utils';
+import { metaCustomConversionsFromPayload } from '@lfx-one/shared/utils/campaign-meta-custom-conversions.utils';
 import {
   compactMetaDeliveryOptions,
   metaAdScheduleRefusal,
@@ -533,6 +534,7 @@ import {
   META_PIXELS_ACCESS_ERRORS,
   META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
+  META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -638,6 +640,7 @@ import {
   canSetMetaAdvantageCreative,
   canSetMetaAdvantagePlacements,
   canSetMetaCampaignBudget,
+  canSetMetaCustomConversion,
   canSetMetaAdvantagePlus,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
@@ -6267,6 +6270,38 @@ export class CampaignController {
         });
       }
       logger.success(req, operation, startTime, { count: result.blockListCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The custom conversions a Meta create for this project may optimize for, for the Implement tab's picker (#7978), without the
+   * archived and unavailable ones (`metaCustomConversionsFromPayload`). Answered on `global_marketing_ops` like
+   * {@link getMetaPublisherBlockLists}: every foundation shares the ad account. 404 while `canSetMetaCustomConversion` is off.
+   */
+  public async getMetaCustomConversions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_custom_conversions';
+    if (!canSetMetaCustomConversion()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion read', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result = metaCustomConversionsFromPayload(await this.campaignServiceClient.listMetaCustomConversions(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta custom conversion read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.customConversions.length });
       res.json(result);
     } catch (error) {
       next(error);
