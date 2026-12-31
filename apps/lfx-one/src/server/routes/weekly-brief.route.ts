@@ -25,15 +25,15 @@ router.get('/:committeeId/weekly-briefs/action-items', (req, res, next) => weekl
 router.get('/:committeeId/weekly-briefs/status-line', (req, res, next) => weeklyBriefController.getStatusLine(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/generate - generate (or regenerate) the current brief
-// Allowed and audited during impersonation. It spends the group's quota, and the group's limits apply as usual.
+// Allowed during impersonation (owner decision, 31 Dec 2026): impersonation is LF staff only. It runs as the real staff member.
 router.post('/:committeeId/weekly-briefs/generate', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
 
 // PUT /committees/:committeeId/weekly-briefs/current - save edits to the current brief
 router.put('/:committeeId/weekly-briefs/current', (req, res, next) => weeklyBriefController.saveBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share - share the current brief to the committee mailing list
-// Allowed and audited during impersonation: shareBrief authorizes and sends as the real caller, never the person being
-// viewed (LFXV2-3093).
+// Allowed during impersonation, so staff can send for a chair they support (LFXV2-3093): shareBrief authorizes, sends and
+// sets the reply-to as the real staff member, never the impersonated user.
 router.post('/:committeeId/weekly-briefs/share', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.shareBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share-slack - share the current brief to the committee's Slack channel

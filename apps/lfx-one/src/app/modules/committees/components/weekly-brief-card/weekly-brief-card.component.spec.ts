@@ -1730,17 +1730,11 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(shareWeeklyBrief).not.toHaveBeenCalled();
   });
 
-  it('hides the verification error while retrying or impersonating', async () => {
+  it('hides the verification error while retrying', async () => {
     await render({ canShare: false, failed: true, loading: true });
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
     expect(accessHint()).toBeNull();
     expect(shareButton()?.disabled).toBe(true);
-
-    impersonating.set(true);
-    await render({ canShare: false, failed: true });
-    expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
-    // The server decides for an impersonator, so the client gate is skipped.
-    expect(shareButton()?.disabled).toBe(false);
   });
 
   it('keeps the existing no-mailing-list hint and omits the access hint when there is no mailing list', async () => {
@@ -1751,14 +1745,12 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-disabled-hint"]')).not.toBeNull();
   });
 
-  it('enables Email and Regenerate while impersonating', async () => {
+  it('keeps Email and Regenerate enabled while impersonating', async () => {
     impersonating.set(true);
     await render({ canShare: true });
 
     expect(shareButton()?.disabled).toBe(false);
-    expect(accessHint()).toBeNull();
     const regenerate = fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-regenerate-button"] button') as HTMLButtonElement;
     expect(regenerate.disabled).toBe(false);
-    expect(fixture.nativeElement.textContent).not.toContain('viewing as someone else');
   });
 });

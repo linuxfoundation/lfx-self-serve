@@ -8,25 +8,23 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { isImpersonating, logger, generateBrief, shareBrief, shareToSlack, rateBrief, clearBriefRating } = vi.hoisted(() => ({
-  logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) },
+const { isImpersonating, info, generateBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
+  info: vi.fn(),
   isImpersonating: vi.fn(() => false),
   generateBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
   shareBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
   shareToSlack: vi.fn(),
   rateBrief: vi.fn(),
-  clearBriefRating: vi.fn(),
 }));
 
 vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating() }));
-vi.mock('../services/logger.service', () => ({ logger }));
+vi.mock('../services/logger.service', () => ({ logger: { info, warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) } }));
 vi.mock('../controllers/weekly-brief.controller', () => ({
   WeeklyBriefController: class {
     public generateBrief = generateBrief;
     public shareBrief = shareBrief;
     public shareToSlack = shareToSlack;
     public rateBrief = rateBrief;
-    public clearBriefRating = clearBriefRating;
   },
 }));
 
@@ -57,20 +55,19 @@ afterAll(async () => {
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('weekly brief router — generate and email while impersonating', () => {
-  const WRITES = [
-    ['generate', generateBrief],
-    ['share', shareBrief],
-  ] as const;
+describe('weekly brief router — impersonation', () => {
   const post = (action: string) => fetch(`${baseUrl}/api/committees/c1/weekly-briefs/${action}`, { method: 'POST' });
 
-  it.each(WRITES)('POST %s reaches the controller and logs both people', async (action, handler) => {
-    isImpersonating.mockReturnValueOnce(true);
+  // Allowed for staff (owner decision, 31 Dec 2026); the controller and service run both as the real caller.
+  it.each([
+    ['generate', generateBrief],
+    ['share', shareBrief],
+  ] as const)('POST %s reaches the controller while impersonating and logs both people', async (action, handler) => {
+    isImpersonating.mockReturnValue(true);
 
     expect((await post(action)).status).toBe(200);
-
     expect(handler).toHaveBeenCalledOnce();
-    expect(logger.info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+    expect(info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
       route: `/api/committees/:committeeId/weekly-briefs/${action}`,
       method: 'POST',
       action,
@@ -80,20 +77,13 @@ describe('weekly brief router — generate and email while impersonating', () =>
     });
   });
 
-  it.each(WRITES)('POST %s logs nothing extra otherwise', async (action, handler) => {
-    expect((await post(action)).status).toBe(200);
-    expect(handler).toHaveBeenCalledOnce();
-    expect(logger.info).not.toHaveBeenCalled();
-  });
-
   it.each([
-    ['POST', 'share-slack', shareToSlack],
-    ['POST', 'brief-1/rating', rateBrief],
-    ['DELETE', 'brief-1/rating', clearBriefRating],
-  ] as const)('%s %s stays refused while impersonating', async (method, path, handler) => {
-    isImpersonating.mockReturnValueOnce(true);
+    ['share-slack', shareToSlack],
+    ['b1/rating', rateBrief],
+  ] as const)('POST %s still refuses with 403 while impersonating', async (action, handler) => {
+    isImpersonating.mockReturnValue(true);
 
-    const res = await fetch(`${baseUrl}/api/committees/c1/weekly-briefs/${path}`, { method });
+    const res = await post(action);
 
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');

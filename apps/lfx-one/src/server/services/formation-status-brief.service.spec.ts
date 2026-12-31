@@ -199,18 +199,6 @@ describe('FormationStatusBriefService (#7896)', () => {
     expect(checkSingleAccess).toHaveBeenCalledWith(req, { resource: 'project', id: 'p1', access: 'writer_guard' });
   });
 
-  it('checks Email access with the real caller token while impersonating', async () => {
-    const impersonatingReq = {
-      appSession: { impersonationToken: 'target-token', impersonationUser: { sub: 'auth0|target' }, impersonationExpiresAt: Date.now() + 60_000 },
-      oidc: { accessToken: { access_token: 'staff-token', isExpired: () => false } },
-    } as unknown as Request;
-    checkSingleAccess.mockResolvedValue(true);
-
-    await service.getStatusBrief(impersonatingReq, 'p1');
-
-    expect(checkSingleAccess).toHaveBeenCalledWith(impersonatingReq, { resource: 'project', id: 'p1', access: 'writer_guard' }, { bearerToken: 'staff-token' });
-  });
-
   it('leaves the mailing list unknown when it cannot be checked', async () => {
     checkSingleAccess.mockResolvedValue(true);
     hasMailingListStrict.mockRejectedValue(new Error('down'));

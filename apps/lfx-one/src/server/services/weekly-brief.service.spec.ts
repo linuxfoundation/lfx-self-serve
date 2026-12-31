@@ -724,30 +724,18 @@ describe('WeeklyBriefService', () => {
 
       expect(result.status).toBe(202);
       expect(result.data).toBe(data);
-      expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/committees/committee-1/weekly-briefs/generate', 'POST', undefined, {
-        force: true,
-      });
-    });
-
-    it('generateBrief records the real staff sub when requested while impersonating', async () => {
-      proxyRequestWithResponse.mockResolvedValueOnce({ status: 202, data: { brief: null, throttle: {} }, statusText: 'Accepted', headers: {} });
-      const impersonating = {
-        appSession: {
-          impersonationToken: 'imp-token',
-          impersonationExpiresAt: Date.now() + 60_000,
-          impersonationUser: { username: 'target-user' },
-          impersonator: { sub: 'auth0|staff' },
+      expect(proxyRequestWithResponse).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        '/committees/committee-1/weekly-briefs/generate',
+        'POST',
+        undefined,
+        {
+          force: true,
         },
-        oidc: { user: { 'https://sso.linuxfoundation.org/claims/username': 'staff-user' } },
-        bearerToken: 'imp-token',
-      } as unknown as Request;
-
-      await service.generateBrief(impersonating, 'committee-1', {});
-
-      expect(logger.info).toHaveBeenCalledWith(impersonating, 'generate_weekly_brief_impersonated', expect.any(String), {
-        committee_id: 'committee-1',
-        generated_by: 'auth0|staff',
-      });
+        undefined,
+        undefined
+      );
     });
 
     it('generateBrief forwards the upstream 429 throttle body instead of dropping it', async () => {
@@ -2639,16 +2627,6 @@ describe('WeeklyBriefService', () => {
       expect(createNewsletterMock).toHaveBeenCalledWith(req, 'project-1', expect.objectContaining({ ed_reply_email: 'staff@example.com' }));
       // Restored to the impersonation token once the write finishes, regardless of outcome.
       expect(req.bearerToken).toBe('imp-token');
-    });
-
-    it('impersonating: records the real staff sub as the sharer', async () => {
-      mockShareableBrief();
-      const req = buildImpersonatingReq();
-      (req.appSession as Record<string, unknown>)['impersonator'] = { sub: 'auth0|staff' };
-
-      await service.shareBrief(req, 'committee-1', 1);
-
-      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief_queued', expect.any(String), expect.objectContaining({ shared_by: 'auth0|staff' }));
     });
 
     it('impersonating: refreshes an expired real access token and sends under the refreshed token', async () => {

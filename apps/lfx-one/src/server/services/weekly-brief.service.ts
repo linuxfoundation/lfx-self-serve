@@ -14,6 +14,7 @@ import {
   WEEKLY_BRIEF_STALENESS_EVENT_TYPES,
 } from '@lfx-one/shared/constants';
 import {
+  ApiRequestOptions,
   ActivityEvent,
   Committee,
   GenerateWeeklyBriefRequest,
@@ -43,7 +44,7 @@ import { Request } from 'express';
 import { WEEKLY_BRIEF_MOCK_QUIET_WEEK_COMMITTEE_UID, WEEKLY_BRIEF_STALENESS_FETCH_TIMEOUT_MS } from '../constants';
 import { AuthenticationError, AuthorizationError, ConflictError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
-import { getEffectiveSub, getEffectiveUsername, getRealEmail, isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
+import { getEffectiveSub, getEffectiveUsername, getRealEmail, resolveRealAccessToken } from '../utils/auth-helper';
 
 import { AccessCheckService } from './access-check.service';
 import { AiService } from './ai.service';
@@ -713,7 +714,8 @@ export class WeeklyBriefService {
   public async generateBrief(
     req: Request,
     committeeId: string,
-    body: GenerateWeeklyBriefRequest
+    body: GenerateWeeklyBriefRequest,
+    options?: ApiRequestOptions
   ): Promise<{ status: number; data: GenerateWeeklyBriefResponse }> {
     if (!this.isLive(req)) {
       const tracked = currentMockBrief(committeeId);
@@ -757,15 +759,10 @@ export class WeeklyBriefService {
         `/committees/${encodeURIComponent(committeeId)}/weekly-briefs/generate`,
         'POST',
         undefined,
-        body
+        body,
+        undefined,
+        options
       );
-      // Upstream stores no generator and sees the viewed person's token, so the staff member is recorded here.
-      if (isImpersonating(req)) {
-        logger.info(req, 'generate_weekly_brief_impersonated', 'Weekly brief generation requested while impersonating', {
-          committee_id: committeeId,
-          generated_by: req.appSession?.['impersonator']?.sub,
-        });
-      }
       return { status: response.status, data: response.data };
     } catch (error) {
       throw this.withConflictBody(error);
@@ -841,10 +838,10 @@ export class WeeklyBriefService {
    * otherwise, after still enforcing the brief/writer/mailing-list
    * preconditions below (so mock-mode testing exercises the same guards).
    *
-   * Allowed during impersonation (`auditImpersonatedWrite` on the route). The write boundary
-   * (from the project-writer check through the newsletter create/send/cleanup below) runs under the
-   * REAL caller's identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so the email is
-   * never sent under, or attributed to, the person being viewed.
+   * Allowed during impersonation so staff can send for a chair they support. The write boundary (from the
+   * project-writer check through the newsletter create/send/cleanup below) runs under the REAL caller's
+   * identity/token (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093), so it never sends under, or is
+   * attributed to, the impersonated user.
    */
   public async shareBrief(req: Request, committeeId: string, expectedRevision: number): Promise<ShareWeeklyBriefResult> {
     const { brief } = (await this.fetchCurrentBrief(req, committeeId)).response;
@@ -1043,7 +1040,6 @@ export class WeeklyBriefService {
         committee_id: committeeId,
         newsletter_id: newsletter.id,
         total_recipients: sendResult.total_recipients,
-        ...(isImpersonating(req) && { shared_by: req.appSession?.['impersonator']?.sub }),
       });
 
       return {

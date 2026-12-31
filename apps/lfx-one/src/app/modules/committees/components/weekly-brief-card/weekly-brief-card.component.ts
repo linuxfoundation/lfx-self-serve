@@ -428,16 +428,12 @@ export class WeeklyBriefCardComponent {
   // promise a destination the send never uses.
   public readonly shareAudienceLabel: Signal<string> = computed(() => weeklyBriefAudienceLabel(this.committee()?.name));
 
-  // While impersonating, the server authorizes email against the real caller (LFXV2-3093), but the access input
-  // reflects the effective user, so the client gate is skipped and the server decides.
-  public readonly shareBlockedByAccess: Signal<boolean> = computed(
-    () => !this.impersonating() && (this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail())
-  );
+  public readonly shareBlockedByAccess: Signal<boolean> = computed(() => this.shareAccessLoading() || !this.canShareWeeklyBriefByEmail());
   // Denial copy only once the lookup settles, so authorized writers never see a flash of it.
   public readonly shareAccessDenied: Signal<boolean> = computed(
-    () => !this.impersonating() && !this.shareAccessLoading() && !this.shareAccessError() && !this.canShareWeeklyBriefByEmail()
+    () => !this.shareAccessLoading() && !this.shareAccessError() && !this.canShareWeeklyBriefByEmail()
   );
-  public readonly shareAccessFailed: Signal<boolean> = computed(() => !this.impersonating() && !this.shareAccessLoading() && this.shareAccessError());
+  public readonly shareAccessFailed: Signal<boolean> = computed(() => !this.shareAccessLoading() && this.shareAccessError());
 
   public constructor() {
     this.initBriefResponseSubscription();

@@ -207,7 +207,7 @@ These check `req.appSession['impersonationUser']` first, falling back to `req.oi
 | `getRealUsername(req)`        | The real user's OIDC LF username claim (Authelia local dev: `preferred_username`), never the impersonation target's; `null` when absent | Username counterpart of `getRealEmail`; `getEffectiveUsername`'s non-impersonating branch delegates to it                                                                                                                                                                                                                 |
 | `resolveRealAccessToken(req)` | `Promise<string \| null>` — the real user's own bearer token, even while impersonating                                                  | Reads `req.oidc.accessToken` directly (never touched by the impersonation-token swap), refreshing it if expired since `extractBearerToken`'s own refresh step is skipped whenever impersonation is active; returns `null` (fail closed) if it can't be resolved — callers must never fall back to the impersonation token |
 
-Current callers: `WeeklyBriefService.shareBrief()`'s mailing-list send; `ImpersonationController.startImpersonation`, which seeds the token exchange when switching users (see § 3); and the meeting join path — `PublicMeetingController.postMeetingJoinUrl` — where the viewer joins as themselves and the client-supplied email (the target's, since SSR overrides the user) is ignored while impersonating.
+Current callers: `WeeklyBriefService.shareBrief()`'s mailing-list send and `WeeklyBriefController.generateBrief()`; `ImpersonationController.startImpersonation`, which seeds the token exchange when switching users (see § 3); and the meeting join path — `PublicMeetingController.postMeetingJoinUrl` — where the viewer joins as themselves and the client-supplied email (the target's, since SSR overrides the user) is ignored while impersonating.
 
 **Profile & account settings — read-only during impersonation (LFXV2-2572):** The profile controller's **read** endpoints resolve identity through the effective helpers, so Profile pages and Account Settings show the _target_ user's data:
 
@@ -266,14 +266,9 @@ Impersonation is limited to LF staff (in production, members of the Auth0 group 
 | Mailing lists            | `POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`, `PUT` and `DELETE .../artifacts/:artifactId`, `POST .../sync-apply`, `POST .../sync-apply/start` |
 | Weekly brief             | `POST /api/committees/:committeeId/weekly-briefs/generate`, `POST .../share`                                                                                                      |
 
-**Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief also identifies the staff member, by `sub` since logs hold no usernames:
-
-- **Email** (`share`) is authorized, sent and replied to as the real caller (`resolveRealAccessToken`/`getRealEmail`), so the caller needs their own project writer access. The queued log line carries `shared_by`, the caller's `sub`.
-- **Generate** logs `generate_weekly_brief_impersonated` with `generated_by`, the caller's `sub`. committee-service stores no generator. The group's weekly limits apply as usual.
+**Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief's generate and email additionally run upstream as the staff member; see [Weekly brief](#weekly-brief).
 
 Mailing list member writes always need list writer access while impersonating: the self-service path (join, leave or change your own subscription) is closed, because the row would be the viewed person's own.
-
-The Formation status card's Email button follows the real caller's project writer access while impersonating, as the send does.
 
 Some writes on these routers have no impersonation guard and write no `impersonation_write` line: creating, editing or deleting a mailing list or service (`POST /api/mailing-lists`, `PUT` and `DELETE /api/mailing-lists/:id`, and the `/services` routes), and saving a brief edit (`PUT .../weekly-briefs/current`).
 
@@ -284,6 +279,14 @@ Some writes on these routers have no impersonation guard and write no `impersona
 3. External posts that carry no caller identity (Share to Slack) cannot be traced.
 
 Also refused: `/api/project-applications` writes, newsletter and `newsletter-publications` writes, and every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla`. Newsletter `generate`, `recipient-count`, `recipients` and `render-preview` are `POST` requests that save nothing, and stay open.
+
+### Weekly brief
+
+`POST /api/committees/:committeeId/weekly-briefs/generate` and `share` are **allowed** while impersonating (owner decision, 31 December 2026: impersonation is LF staff only), so the group page and the Dashboard's Formation status card keep **Generate**, **Regenerate** and **Email** enabled. Both run as the real staff member (LFXV2-3093): the writer check and the upstream writes use `resolveRealAccessToken`, the email's reply-to is `getRealEmail`, and a staff member without the access is refused even if the impersonated user has it. Which buttons are shown or enabled still follows the impersonated user's access, so the action needs both. Brief reads stay on the impersonated user.
+
+Both routes use `auditImpersonatedWrite` (see [Allowed while impersonating](#allowed-while-impersonating-lf-staff)). The controller also writes an INFO line for each impersonated generate and email (`Weekly brief generation requested during impersonation`, `Weekly brief email accepted during impersonation`) with `committee_id` and no identities (a `sub` embeds a username); the `impersonation_write` line on the same request records who acted. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
+
+`share-slack` and the rating routes use `blockDuringImpersonation`. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
 
 ### Project Lens EasyCLA writes
 
@@ -413,7 +416,7 @@ impersonation_granted: Impersonation session started
 
 1. **Profile viewing is impersonated but read-only (LFXV2-2572)** — Profile pages and Account Settings show the _target_ user's data during impersonation (including CDP work history/identities and the target's individual-enrollment + Linux.com add-on status, fetched with the target's bearer token). All profile writes are blocked (`403 IMPERSONATION_READ_ONLY`), the developer API token is suppressed, and CDP writes (including the `getIdentities` reconciliation create) are suppressed. Edit affordances render visible-but-disabled; editing would act on the real user's account, so it is disabled rather than allowed — except **Edit profile** and **Public profile settings**, which stay enabled and open their drawers in read-only impersonation mode (form disabled client-side, mutations still blocked with 403 `IMPERSONATION_READ_ONLY`). The Linux.com forward target is the one datum that can't be shown (needs the impersonator's Flow-C token). The Flow C and social-link root callbacks enforce the same block, but as a redirect (`?error=impersonation_read_only`) rather than a 403, since they sit outside the `/api` error-handler mount (#1936). Which component reports that error depends on where the flow started, because social-link's `returnTo` is caller-supplied (allowlisted in `ProfileController.allowedProfileReturnPaths`): `ProfileLayoutComponent` toasts it under `/profile`, and `ProfileCardComponent` toasts it on the mentorship registration form, which mounts under the main layout where that shell never renders. A page added to the allowlist has to read these codes itself.
 
-2. **Write operations use the target's identity** — creating meetings, committees, or votes while impersonating will attribute them to the target user (via the bearer token). The `created_by_name` field on committees is an exception (uses the real user's name). Weekly-brief email is the exception: `WeeklyBriefService.shareBrief()` authorizes and sends under the real impersonator's identity (`resolveRealAccessToken`/`getRealEmail`). Joining a meeting is another exception: the join-url and `.ics` join link resolve the real impersonator's identity (`getRealEmail`/`getRealUsername`), so the impersonator is never joined as the target.
+2. **Write operations use the target's identity** — creating meetings, committees, or votes while impersonating will attribute them to the target user (via the bearer token). The `created_by_name` field on committees is an exception (uses the real user's name). Weekly-brief generate and email are exceptions: they are authorized and performed as the real user (`resolveRealAccessToken`/`getRealEmail`, LFXV2-3093); see [Weekly brief](#weekly-brief). Joining a meeting is another exception: the join-url and `.ics` join link resolve the real impersonator's identity (`getRealEmail`/`getRealUsername`), so the impersonator is never joined as the target.
 
 3. **Local dev (Authelia) not supported** — CTE is an Auth0-specific feature. Impersonation won't work with the Authelia dev auth provider.
 
