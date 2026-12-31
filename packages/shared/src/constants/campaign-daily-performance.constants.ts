@@ -22,3 +22,15 @@ export const CAMPAIGN_META_DAILY_READ_FALLBACK = 'Results per day could not be r
 /** The fallback for a 409 whose campaign-service sentence could not be read. */
 export const CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK =
   'This campaign cannot be read yet: it has not been created on Meta, or it belongs to another ad account.';
+
+/** How far back a Meta daily range may start, in months: Meta keeps no older results (lfx-v2-campaign-service#1009). */
+export const DAILY_PERFORMANCE_MAX_MONTHS_BACK = 37;
+
+/** Why a pair of days cannot be read (#7969), checked before anything is asked of Meta. */
+export const DAILY_PERFORMANCE_RANGE_REFUSALS = {
+  incomplete: 'Pick both a first and a last day, or leave both blank for the last 30 days.',
+  invalid: 'Enter each day as a real date.',
+  order: 'The first day must not be after the last day.',
+  future: 'The last day must not be after today (UTC).',
+  tooOld: `The first day must be within the last ${DAILY_PERFORMANCE_MAX_MONTHS_BACK} months: Meta keeps no older results.`,
+} as const;

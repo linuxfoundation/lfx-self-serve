@@ -171,6 +171,7 @@ import type {
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
   CampaignServiceDailyPerformance,
+  DailyPerformanceRange,
   CampaignServiceConversionPerformance,
   CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
@@ -1851,11 +1852,19 @@ export class CampaignService {
   }
 
   /**
-   * One Meta campaign's results per day (#7965), over campaign-service's default 30 days. Every read reaches Meta, so the
-   * Optimize tab asks per row, only when the operator does.
+   * One Meta campaign's results per day (#7965), over `range` (#7969) or campaign-service's default 30 days. Every read
+   * reaches Meta, so the Optimize tab asks per row, only when the operator does.
    */
-  public getCampaignDailyPerformance(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceDailyPerformance> {
-    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+  public getCampaignDailyPerformance(
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    range: DailyPerformanceRange | null
+  ): Observable<CampaignServiceDailyPerformance> {
+    let params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    if (range) {
+      params = params.set('startDate', range.startDate).set('endDate', range.endDate);
+    }
     return this.http.get<CampaignServiceDailyPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/daily-performance`, { params });
   }
 

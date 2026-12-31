@@ -14,6 +14,7 @@ import {
   CAMPAIGN_METRICS_WINDOWS,
   CAMPAIGN_REF_PLATFORMS_PENDING_UPSTREAM,
   CAMPAIGN_SEND_STAGES,
+  DAILY_PERFORMANCE_RANGE_REFUSALS,
   isValidCampaignRefId,
   MAX_KEYWORD_TARGETING_KEYWORD_LENGTH,
   MAX_KEYWORD_TARGETING_REMOVALS,
@@ -49,6 +50,7 @@ import { platformAudienceDimensionsFromQuery } from '@lfx-one/shared/utils/campa
 import { campaignEventAddress } from '@lfx-one/shared/utils/campaign-event-address.utils';
 import { redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import { isMetaAdPreviewFormat } from '@lfx-one/shared/utils/campaign-meta-ad-preview.utils';
+import { dailyPerformanceRange } from '@lfx-one/shared/utils/campaign-daily-performance.utils';
 import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { readGoogleNegativeRemovalBody, readGoogleSharedListChangeBody } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
@@ -350,8 +352,8 @@ export class CampaignOptimizeController {
   }
 
   /**
-   * `GET /api/campaigns/:campaignId/daily-performance?project=&briefId=`: one campaign's results per day (#7965), over
-   * campaign-service's default 30 days. It answers a platform other than Meta or LinkedIn with its own 400.
+   * `GET /api/campaigns/:campaignId/daily-performance?project=&briefId=&startDate=&endDate=`: one campaign's results per day
+   * (#7965), over the days asked for (#7969) or, with neither, campaign-service's default 30 days. It answers a platform other than Meta or LinkedIn with its own 400.
    */
   public async getDailyPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_daily_performance_read';
@@ -360,9 +362,20 @@ export class CampaignOptimizeController {
       return;
     }
 
+    const { startDate = '', endDate = '' } = req.query;
+    if (typeof startDate !== 'string' || typeof endDate !== 'string') {
+      next(fieldError('startDate', DAILY_PERFORMANCE_RANGE_REFUSALS.invalid, operation, req));
+      return;
+    }
+    const { range, refusal } = dailyPerformanceRange(startDate, endDate, new Date());
+    if (refusal !== '') {
+      next(fieldError('startDate', refusal, operation, req));
+      return;
+    }
+
     const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
     try {
-      const data = await this.optimizeService.getDailyPerformance(req, target);
+      const data = await this.optimizeService.getDailyPerformance(req, target, range);
       logger.success(req, operation, startTime, { campaignId: target.campaignId, dayCount: Array.isArray(data.daily) ? data.daily.length : 0 });
       res.json(data);
     } catch (error) {

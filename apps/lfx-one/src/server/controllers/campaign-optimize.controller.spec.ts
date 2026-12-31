@@ -4,7 +4,7 @@
 import { EventEmitter } from 'node:events';
 
 import type { NextFunction, Request, Response } from 'express';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
 
@@ -504,12 +504,31 @@ describe('CampaignOptimizeController.getDailyPerformance (#7965)', () => {
     getDailyPerformance.mockResolvedValue(data);
 
     await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
-    expect(getDailyPerformance).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN });
+    expect(getDailyPerformance).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN }, null);
     expect(res.json).toHaveBeenCalledWith(data);
 
     await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf' } }), res, next);
     expect(getDailyPerformance).toHaveBeenCalledTimes(1);
     expectFieldError(next, 'briefId');
+  });
+
+  it('reads the days asked for, and refuses a range that cannot be read before any upstream call (#7969)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T10:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    getDailyPerformance.mockResolvedValue({ campaign_id: CAMPAIGN, daily: [] });
+    const readDays = (days: Record<string, unknown>): Promise<void> =>
+      controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF, ...days } }), res, next);
+
+    await readDays({ startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(getDailyPerformance).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { startDate: '2026-11-01', endDate: '2026-11-30' });
+
+    getDailyPerformance.mockClear();
+    await readDays({ startDate: '2026-11-01' });
+    expectFieldError(next, 'startDate');
+    vi.mocked(next).mockClear();
+    await readDays({ startDate: ['2026-11-01'], endDate: '2026-11-30' });
+    expectFieldError(next, 'startDate');
+    expect(getDailyPerformance).not.toHaveBeenCalled();
   });
 });
 

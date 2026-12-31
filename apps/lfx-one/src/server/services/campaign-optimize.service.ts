@@ -78,6 +78,7 @@ import type {
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAdPreview,
   CampaignServiceDailyPerformance,
+  DailyPerformanceRange,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -279,14 +280,22 @@ export class CampaignOptimizeService {
       : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
   }
 
-  /** One campaign's results per day over campaign-service's default 30 days (lfx-v2-campaign-service#1009), read live. */
-  public async getDailyPerformance(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceDailyPerformance> {
+  /**
+   * One campaign's results per day (lfx-v2-campaign-service#1009), read live: over `range` (#7969), or campaign-service's
+   * default 30 days.
+   */
+  public async getDailyPerformance(
+    req: Request,
+    ref: CampaignServiceCampaignTarget,
+    range: DailyPerformanceRange | null
+  ): Promise<CampaignServiceDailyPerformance> {
     logger.debug(req, 'get_daily_performance', 'Reading daily performance from campaign-service', { campaign_id: ref.campaignId });
     return this.microserviceProxy.proxyRequest<CampaignServiceDailyPerformance>(
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `${campaignPath(ref)}/daily-performance`,
-      'GET'
+      'GET',
+      range ? { start_date: range.startDate, end_date: range.endDate } : undefined
     );
   }
 
