@@ -1994,6 +1994,9 @@ export const META_PARTNER_ADS_ACCESS_ERRORS = {
   },
 } as const;
 
+/** The largest cost per result goal campaign-service takes on a Meta create (#7989), its `metaMaxBid`. */
+export const META_COST_CAP_MAX = 1_000_000;
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -2022,6 +2025,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   callPhoneNumber: 'Meta ads that call a phone number are not available to you on this deployment. Clear the number to create the campaign.',
   partnerPageId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
   partnerInstagramUserId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
+  costCap: 'A Meta cost per result goal is not available on this deployment. Clear it to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2041,6 +2045,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   callPhoneNumber: 'Checking whether Meta ads can call a phone number.',
   partnerPageId: 'Checking whether Meta ads can name a partner.',
   partnerInstagramUserId: 'Checking whether Meta ads can name a partner.',
+  costCap: 'Checking whether a Meta cost per result goal can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2060,6 +2065,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   callPhoneNumber: "Meta ads that call a phone number can't be checked until this brief is saved. Save the brief, or clear the number.",
   partnerPageId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
   partnerInstagramUserId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
+  costCap: "A Meta cost per result goal can't be checked until this brief is saved. Save the brief, or clear it.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2079,6 +2085,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   callPhoneNumber: 'Could not confirm that Meta ads can call a phone number. Retry the check, or clear the number.',
   partnerPageId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
   partnerInstagramUserId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
+  costCap: 'Could not confirm that a Meta cost per result goal can be sent. Retry the check, or clear it.',
 };
 
 /**

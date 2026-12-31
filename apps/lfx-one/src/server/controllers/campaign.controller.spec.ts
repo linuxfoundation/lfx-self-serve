@@ -3100,6 +3100,13 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
     });
 
+    it('sends a cost per result goal, and refuses one that is not below the budget, creating nothing (#7989)', async () => {
+      expect(await sendWith({ costCap: 25, budgetUsd: 25 })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.costCap');
+      expect(await sendWith({ costCap: 25, budgetUsd: 500 })).toMatchObject({ costCap: 25, budget: 500 });
+    });
+
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
       const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
       expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();

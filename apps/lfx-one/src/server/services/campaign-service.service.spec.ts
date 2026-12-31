@@ -5260,6 +5260,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaBoostPostEnabled: false,
       metaMessageAppEnabled: false,
       metaCallAdsEnabled: false,
+      metaCostCapEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5562,6 +5563,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaBoostPost,
       ServerFeatureFlag.CampaignServiceMetaMessageAds,
       ServerFeatureFlag.CampaignServiceMetaCallAds,
+      ServerFeatureFlag.CampaignServiceMetaCostCap,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5584,7 +5586,24 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
         result.metaBoostPostEnabled,
         result.metaMessageAppEnabled,
         result.metaCallAdsEnabled,
-      ]).toEqual([expected, expected, expected, expected, expected, expected, expected, expected, expected, expected, expected, expected, expected, expected]);
+        result.metaCostCapEnabled,
+      ]).toEqual([
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+      ]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6476,6 +6495,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaBoostPostEnabled: false,
       metaMessageAppEnabled: false,
       metaCallAdsEnabled: false,
+      metaCostCapEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,

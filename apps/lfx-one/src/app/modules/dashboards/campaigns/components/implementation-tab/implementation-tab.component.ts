@@ -2815,6 +2815,7 @@ export class ImplementationTabComponent implements OnInit {
       ...this.metaCreativesField(),
       placements: this.metaPlacementOverrides(),
       instagramUserId: this.metaInstagramDsaFields().instagramUserId,
+      budgetUsd: this.metaBudgetUsd(),
       // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
       geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
     })

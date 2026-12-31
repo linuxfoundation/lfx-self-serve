@@ -44,6 +44,7 @@ describe('MetaCreateControlsComponent', () => {
     callPhoneNumber: boolean;
     partnerPageId: boolean;
     partnerInstagramUserId: boolean;
+    costCap: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -79,6 +80,7 @@ describe('MetaCreateControlsComponent', () => {
       callPhoneNumber: true,
       partnerPageId: true,
       partnerInstagramUserId: true,
+      costCap: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -107,6 +109,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-call-phone-number', 'valueChange', '+14155550100');
     emit('meta-create-controls-partner-page', 'valueChange', '111');
     emit('meta-create-controls-partner-instagram', 'valueChange', '222');
+    emit('meta-create-controls-cost-cap', 'valueChange', '25');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -126,6 +129,7 @@ describe('MetaCreateControlsComponent', () => {
       callPhoneNumber: '+14155550100',
       partnerPageId: '111',
       partnerInstagramUserId: '222',
+      costCap: '25',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -149,6 +153,7 @@ describe('MetaCreateControlsComponent', () => {
       callPhoneNumber: false,
       partnerPageId: false,
       partnerInstagramUserId: false,
+      costCap: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -167,5 +172,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-message-app')).toBeNull();
     expect(query('meta-create-controls-call-phone-number')).toBeNull();
     expect(query('meta-create-controls-partner')).toBeNull();
+    expect(query('meta-create-controls-cost-cap')).toBeNull();
   });
 });
