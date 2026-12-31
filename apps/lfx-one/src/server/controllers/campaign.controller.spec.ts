@@ -57,6 +57,7 @@ import {
   META_CALL_ADS_ACCESS_ERRORS,
   META_PARTNER_ADS_ACCESS_ERRORS,
   META_BOOST_INSTAGRAM_ACCESS_ERRORS,
+  META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
@@ -3159,7 +3160,7 @@ describe('CampaignController.createCampaign cutover', () => {
       const fields = () => vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors']?.[0]?.field ?? null);
       const us = { name: 'US', budgetUsd: 20, geoTargets: ['US'] };
       const de = { name: 'DE', budgetUsd: 10, geoTargets: ['DE'], targeting: { ageMin: 25 } };
-      const meta = { budgetUsd: 0, geoTargets: [], adSets: [us, de] };
+      const meta = { budgetUsd: 0, budget: 500, geoTargets: [], adSets: [us, de] };
       const sent = await sendWith(meta);
       expect(sent?.['adSets']).toEqual([
         { name: 'US', budget: 20, geoTargets: ['US'] },
@@ -3174,12 +3175,15 @@ describe('CampaignController.createCampaign cutover', () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
       expect(await sendWith({ ...meta, adSets: [us, { ...de, targeting: { customAudiences: ['123'] } }] })).toBeNull();
       expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith({ ...meta, adSets: [us, { ...de, targeting: { excludedCustomAudiences: ['123'] } }] })).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE });
 
       isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
       expect(await sendWith(meta)).toBeNull();
       isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAdSets);
       expect(await sendWith(meta)).toBeNull();
-      expect(fields().slice(1)).toEqual(['metaConfig.adSets[1].targeting', 'metaConfig.adSets']);
+      expect(fields().slice(2)).toEqual(['metaConfig.adSets[1].targeting', 'metaConfig.adSets']);
     });
 
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {

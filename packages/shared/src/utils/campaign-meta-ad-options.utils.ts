@@ -124,7 +124,7 @@ const META_TARGETING_KEY_SET: Record<keyof MetaTargeting, true> = {
   regions: true,
   cities: true,
 };
-const META_TARGETING_KEYS = Object.keys(META_TARGETING_KEY_SET);
+export const META_TARGETING_KEYS = Object.keys(META_TARGETING_KEY_SET);
 
 /** A key as Go's `encoding/json` matches it: Unicode case folding, which upper-casing first catches (`ſ` is `s`). */
 function foldKey(key: string): string {

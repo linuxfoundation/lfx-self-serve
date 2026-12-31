@@ -3,15 +3,16 @@
 
 import { META_AD_SET_NAME_MAX_LENGTH, META_MAX_AD_SETS, META_MIN_AD_SETS } from '../constants/campaign.constants';
 import type { MetaAdSet, MetaAudienceTargeting, MetaConfigRefusal, MetaTargeting } from '../interfaces/campaign.interface';
-import { metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { META_TARGETING_KEYS, metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { compactMetaAudienceTargeting, metaAudienceTargetingRefusal } from './campaign-meta-audience-targeting.utils';
 import { compactMetaDetailedTargeting, metaDetailedTargetingRefusal, metaDeviceOsRefusal } from './campaign-meta-detailed-targeting.utils';
 
 /**
  * Several ad sets in one Meta campaign (#7996), `metaConfig.adSets`, as campaign-service's `NormalizeAdSets` has them
- * (lfx-v2-campaign-service#1161): each with its own name, budget, countries and audience, all running the same ads. Two rules
- * are this application's own: every ad set names a location, since campaign-service shows one without any in the United States,
- * and a country is a two-letter code.
+ * (lfx-v2-campaign-service#1161): each with its own name, budget, countries and audience, all running the same ads. Three rules
+ * are this application's own: every ad set names a location, since campaign-service shows one without any in the United States;
+ * a country is a two-letter code; and a targeting field this application does not send is refused, since dropping it could widen
+ * the audience.
  */
 
 const ENTRY_KEYS: readonly (keyof MetaAdSet)[] = ['name', 'budgetUsd', 'geoTargets', 'targeting'];
@@ -127,6 +128,8 @@ export function metaAdSetsRefusal(value: unknown, meta: Record<string, unknown>)
     const budget = budgetProblem(entry['budgetUsd'], meta['campaignBudget'] === true);
     if (budget !== null) return refuse('.budgetUsd', budget);
     const targeting = entry['targeting'];
+    const unknown = Object.keys(metaConfigRecord(targeting) ?? {}).find((key) => !(META_TARGETING_KEYS as readonly string[]).includes(key));
+    if (unknown !== undefined) return refuse('.targeting', 'Its targeting has a field that cannot be sent from here. Leave it out.');
     const targetingRefusal =
       metaAudienceTargetingRefusal(targeting) ??
       metaDetailedTargetingRefusal(targeting) ??

@@ -56,6 +56,7 @@ describe('metaAdSetsRefusal', () => {
     ['an unknown field', { ...EU, budget: 5 }, '', 'spelled exactly'],
     ['an entry that is not an object', 'Europe', '', 'spelled exactly'],
     ['an impossible age', { ...EU, targeting: { ageMin: 12 } }, '.targeting.ageMin', 'whole ages'],
+    ['a targeting field not sent from here', { ...EU, targeting: { excludedCities: ['123'] } }, '.targeting', 'cannot be sent from here'],
     ['a bad interest', { ...EU, targeting: { interests: ['x'] } }, '.targeting.interests', 'Meta ids'],
   ])('refuses %s, naming the ad set', (_case, entry, key, message) => {
     const found = second(entry);

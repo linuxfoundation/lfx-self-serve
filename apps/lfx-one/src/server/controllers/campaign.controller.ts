@@ -12687,6 +12687,8 @@ export class CampaignController {
     const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
     // Several ad sets each hold their own budget, unless the campaign holds one for all of them.
     const budgetOnAdSets = createControls.adSets !== undefined && createControls.campaignBudget !== true;
+    // campaign-service's own name for it, which only `budgetUsd` may set.
+    delete (rest as Record<string, unknown>)['budget'];
     return {
       ...rest,
       ...(budgetOnAdSets ? {} : { budget: budgetUsd }),
