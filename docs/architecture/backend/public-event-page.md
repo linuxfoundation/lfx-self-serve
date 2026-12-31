@@ -23,6 +23,8 @@
 
 The event service also answers for every other open, public Cvent event, under its LFX event ID or Cvent link code, and sends its `registration_url` ([its rules](https://github.com/linuxfoundation/lfx-v2-event-service#public-page-for-every-event)). Register on such a page goes to that Cvent page in the same tab. The BFF never builds the URL, and `?code=` is left off because Cvent's link takes none.
 
+For an event with LFX registration, the register page and its API take every key this page does (#8001). A page slug is lowercased there. A key with capitals or `_` keeps its case when the event service serves it as written, or could not be asked about it as an LFX event ID, and the warehouse is never searched with it.
+
 ## Discount codes
 
 A share link may carry `?code=`. The page never shows or logs it: it only passes it to the register and sign-in links. The code is removed from the address bar before analytics load, redacted from telemetry (`credential-redaction.utils.ts`, mirrored in `otel.mjs`) and a page request that carries it is answered with `Referrer-Policy: strict-origin`. Links that carry it are masked from session replay.

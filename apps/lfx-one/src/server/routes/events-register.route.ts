@@ -18,12 +18,14 @@ import { getRegistrationModeResolver, RegistrationModeResolver } from '../servic
  *
  * `:slug` may also be an LFX event ID the event service serves (#7822): it is redirected to the event's page slug with the query kept, or, when
  * no slug is found, the register page is served under the ID. When the service cannot be asked, the page is served at the address as written.
+ *
+ * A key the service serves that is not a page slug, with capitals or `_`, keeps its case, as on the public event page (#8001).
  */
 export function createEventsRegisterHandler(
   deps: {
     resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>;
     events?: Pick<EventsService, 'getEventLinksBySlug'>;
-    eventIds?: Pick<EventUidResolver, 'lookUpEventId'>;
+    eventIds?: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'>;
     pageSlugs?: Pick<EventPageSlugService, 'forEventId'>;
   } = {}
 ) {
@@ -35,8 +37,10 @@ export function createEventsRegisterHandler(
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const requested = req.params['slug'] ?? '';
     const lookup = await eventIds.lookUpEventId(req, requested);
-    const slug = lookup === 'not_id' ? requested.toLowerCase() : requested;
-    if (lookup === 'not_id' && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
+    // A key the service serves that is not a page slug (#8001): kept as written, and never searched for in the warehouse.
+    const servedKey = lookup === 'not_id' && (await eventIds.isServedKey(req, requested));
+    const slug = lookup === 'not_id' && !servedKey ? requested.toLowerCase() : requested;
+    if (lookup === 'not_id' && !servedKey && !SHARE_KIT_SLUG_PATTERN.test(slug)) {
       next();
       return;
     }
@@ -69,7 +73,7 @@ export function createEventsRegisterHandler(
         return;
       }
 
-      const links = await events.getEventLinksBySlug(req, slug);
+      const links = servedKey ? null : await events.getEventLinksBySlug(req, slug);
       const registration = await resolver.resolve(
         req,
         { slug, eventUrl: links?.eventUrl ?? null, registrationUrl: links?.registrationUrl ?? null },

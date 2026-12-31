@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountCheckRequest,
   EventRegisterOnBehalfRequest,
@@ -178,6 +178,8 @@ export class EventServiceRegistrationService {
 
   /** The event's own registration (Cvent) page from the warehouse, else its event page: the first that is a usable https link. Best effort: undefined when there is none or the read fails. */
   public async eventSiteUrl(req: Request, slug: string): Promise<string | undefined> {
+    // The warehouse is searched by page slug only; `_` in any other key would match as a wildcard.
+    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) return undefined;
     try {
       // Loaded on first use: only the "not open" and refused-cancel paths need the warehouse-backed events service.
       const events = this.events ?? new (await import('./events.service')).EventsService();
