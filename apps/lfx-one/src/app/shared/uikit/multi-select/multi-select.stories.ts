@@ -76,3 +76,15 @@ export const Groups: Story = {
       </div>`,
   }),
 };
+
+export const ComingSoonRows: Story = {
+  render: (args) => ({
+    props: args,
+    template: `<div class="w-[300px]"><lfx-ui-multi-select ${argsToTemplate(args)}>
+      <lfx-ui-option value="boards" label="Boards" icon="fa-light fa-landmark" />
+      <lfx-ui-option value="committees" label="Committees" icon="fa-light fa-users" />
+      <lfx-ui-option value="profile" label="Profile" icon="fa-light fa-building" disabled disabledReason="Coming soon" />
+    </lfx-ui-multi-select></div>`,
+  }),
+  args: { label: 'All types' },
+};

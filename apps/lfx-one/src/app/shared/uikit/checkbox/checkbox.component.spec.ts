@@ -116,6 +116,51 @@ describe('UiCheckboxComponent', () => {
     expect(fixture.componentInstance.checked()).toBe(false);
   });
 
+  describe('disabled with a reason', () => {
+    const descriptionOf = (el: HTMLElement): string =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' ');
+
+    beforeEach(async () => {
+      fixture.componentRef.setInput('ariaLabel', 'Profile');
+      fixture.componentRef.setInput('disabled', true);
+      fixture.componentRef.setInput('disabledReason', 'Coming soon');
+      await fixture.whenStable();
+    });
+
+    it('stays focusable, is announced as unavailable and is described by the reason', () => {
+      inputOf().focus();
+
+      expect(inputOf().disabled).toBe(false);
+      expect(document.activeElement).toBe(inputOf());
+      expect(inputOf().getAttribute('aria-disabled')).toBe('true');
+      expect(descriptionOf(inputOf())).toBe('Coming soon');
+    });
+
+    it('refuses to toggle when clicked', async () => {
+      inputOf().click();
+      await fixture.whenStable();
+
+      expect(inputOf().checked).toBe(false);
+      expect(fixture.componentInstance.checked()).toBe(false);
+    });
+
+    it('keeps the disabled look', () => {
+      expect(inputOf().className).toContain('cursor-not-allowed');
+    });
+
+    it('ignores the reason while the checkbox is enabled', async () => {
+      fixture.componentRef.setInput('disabled', false);
+      await fixture.whenStable();
+
+      expect(inputOf().getAttribute('aria-disabled')).toBeNull();
+      expect(inputOf().getAttribute('aria-describedby')).toBeNull();
+    });
+  });
+
   it('forwards name to the native input', async () => {
     fixture.componentRef.setInput('name', 'notify');
     await fixture.whenStable();

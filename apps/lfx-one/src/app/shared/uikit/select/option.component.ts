@@ -14,6 +14,10 @@ import { UiOptionHost } from './option-host';
  * hold an avatar, a badge or a second line of description. Without content the row shows `label`. `label` stays required: it is the text the
  * trigger shows once the option is picked, and what type-ahead matches. Give the content its own text for screen readers; the row's accessible
  * name comes from it.
+ *
+ * A `disabled` option cannot be picked. In an `lfx-ui-multi-select`, `disabledReason` keeps the disabled row's checkbox in the arrow-key order,
+ * announced as unavailable, and shows the reason in a tooltip on hover and keyboard focus, such as "Coming soon". The single-value lists move a
+ * highlight past disabled rows rather than focus, so they do not show it.
  */
 @Component({
   selector: 'lfx-ui-option',
@@ -41,6 +45,8 @@ export class UiOptionComponent {
   public readonly label = input.required<string>();
   /** The option stays visible but cannot be picked, and the keyboard skips it. */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Why a disabled option cannot be picked, for a multi-value list. Applies only while `disabled` is set. */
+  public readonly disabledReason = input<string>('');
   /** Font Awesome class string for a leading icon, e.g. `fa-light fa-globe`. A picked option's icon also replaces the select's `prefixIcon`. */
   public readonly icon = input<string>('');
 

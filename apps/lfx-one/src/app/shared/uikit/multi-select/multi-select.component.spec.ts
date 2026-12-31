@@ -16,6 +16,7 @@ interface TestOption {
   value: string;
   label: string;
   disabled?: boolean;
+  reason?: string;
 }
 
 const OPTIONS: TestOption[] = [
@@ -23,6 +24,13 @@ const OPTIONS: TestOption[] = [
   { value: 'preview', label: 'Preview' },
   { value: 'staging', label: 'Staging', disabled: true },
   { value: 'dev', label: 'Development' },
+];
+
+const COMING_SOON: TestOption[] = [
+  { value: 'edge', label: 'Edge', disabled: true, reason: 'Coming soon' },
+  { value: 'prod', label: 'Production' },
+  { value: 'preview', label: 'Preview' },
+  { value: 'lab', label: 'Lab', disabled: true, reason: 'Coming soon' },
 ];
 
 @Component({
@@ -165,6 +173,60 @@ describe('UiMultiSelectComponent', () => {
     expect(box(2).disabled).toBe(true);
     expect(only(2)).toBeNull();
     expect(values()).toEqual([]);
+  });
+
+  describe('a disabled row with a reason', () => {
+    const descriptionOf = (el: HTMLElement): string =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' ');
+
+    beforeEach(async () => {
+      await set('options', COMING_SOON);
+    });
+
+    it('keeps a focusable checkbox announced as unavailable and described by the reason', async () => {
+      await open();
+
+      expect(box(3).disabled).toBe(false);
+      expect(box(3).getAttribute('aria-disabled')).toBe('true');
+      expect(descriptionOf(box(3))).toBe('Coming soon');
+      expect(box(1).getAttribute('aria-disabled')).toBeNull();
+      expect(box(1).getAttribute('aria-describedby')).toBeNull();
+      expect(only(3)).toBeNull();
+    });
+
+    it('cannot be picked from its checkbox, its row or Enter', async () => {
+      await open();
+      box(3).click();
+      rows()[3].click();
+      box(3).focus();
+      await press('Enter');
+
+      expect(box(3).checked).toBe(false);
+      expect(values()).toEqual([]);
+    });
+
+    it('stays in the arrow-key order, while opening the list lands on the first row that can be picked', async () => {
+      await open();
+      expect(document.activeElement).toBe(box(1));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('End');
+      expect(document.activeElement).toBe(box(3));
+    });
+
+    it('describes the row only while it is disabled', async () => {
+      await set('options', [{ ...COMING_SOON[3], disabled: false }]);
+      await open();
+
+      expect(box(0).getAttribute('aria-disabled')).toBeNull();
+      expect(box(0).getAttribute('aria-describedby')).toBeNull();
+    });
   });
 
   it('picks only one value with the Only button, without toggling the row', async () => {
@@ -629,6 +691,13 @@ describe('UiMultiSelectComponent', () => {
       await fixture.whenStable();
       await open();
       expect(document.querySelector('[data-testid="ui-multi-select-all"]')).toBeNull();
+    });
+
+    it('leaves a disabled row with a reason out of select all', async () => {
+      await set('options', COMING_SOON);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview']);
     });
 
     it('picks every enabled option, then drops them all', async () => {

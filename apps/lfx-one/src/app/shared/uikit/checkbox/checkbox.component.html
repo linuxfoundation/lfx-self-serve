@@ -8,9 +8,12 @@
       [class]="boxClasses()"
       [checked]="checked()"
       [indeterminate]="indeterminate()"
-      [disabled]="isDisabled()"
+      [disabled]="isDisabled() && !isExplained()"
+      [attr.aria-disabled]="isExplained() ? 'true' : null"
+      [lfxUiTooltip]="isExplained() ? disabledReason() : ''"
       [attr.name]="name() || null"
       [attr.aria-label]="label() ? null : ariaLabel() || null"
+      (click)="onClick($event)"
       (change)="onChange($event)"
       (blur)="onBlur()"
       data-testid="ui-checkbox-input" />
