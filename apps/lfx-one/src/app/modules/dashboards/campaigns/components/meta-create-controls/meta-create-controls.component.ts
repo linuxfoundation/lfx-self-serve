@@ -4,7 +4,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { META_BRAND_SAFETY_LEVELS, META_BRAND_SAFETY_TIERS, META_PUBLISHER_BLOCK_LISTS_LOADING, META_SPECIAL_AD_CATEGORIES } from '@lfx-one/shared/constants';
+import {
+  META_BRAND_SAFETY_LEVELS,
+  META_BRAND_SAFETY_TIERS,
+  META_MESSAGE_APPS,
+  META_PUBLISHER_BLOCK_LISTS_LOADING,
+  META_SPECIAL_AD_CATEGORIES,
+} from '@lfx-one/shared/constants';
 import type {
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -13,7 +19,7 @@ import type {
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
 } from '@lfx-one/shared/interfaces';
-import { metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
+import { metaMessageAppToSend, metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
@@ -28,7 +34,7 @@ import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-p
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
  * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976),
- * a custom conversion (#7979), dynamic creative (#7980) and a promoted Page post (#7981) on the Implement tab. Each shows only where the parent
+ * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) and ads that open a chat (#7982) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -50,6 +56,7 @@ export class MetaCreateControlsComponent {
   protected readonly tiers = META_BRAND_SAFETY_TIERS;
   protected readonly levels = META_BRAND_SAFETY_LEVELS;
   protected readonly specialAdCategories = META_SPECIAL_AD_CATEGORIES;
+  protected readonly messageApps = META_MESSAGE_APPS;
   protected readonly blockListsLoading = META_PUBLISHER_BLOCK_LISTS_LOADING;
 
   private readonly blockListPicker: Signal<MetaPublisherBlockListPickerState> = this.initBlockListPicker();
@@ -90,6 +97,10 @@ export class MetaCreateControlsComponent {
 
   protected onBoostPost(value: string): void {
     this.update({ boostPost: value });
+  }
+
+  protected onMessageApp(value: string | null): void {
+    this.update({ messageApp: metaMessageAppToSend(value) ?? '' });
   }
 
   protected onDynamicCreative(on: boolean): void {

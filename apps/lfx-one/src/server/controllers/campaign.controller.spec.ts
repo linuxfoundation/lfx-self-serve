@@ -3194,6 +3194,13 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(sent).not.toHaveProperty('variants');
     });
 
+    it('sends the chat app lower-cased, and refuses it on another objective, creating nothing (#7982)', async () => {
+      expect(await sendWith({ objective: 'traffic', messageApp: 'Messenger' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.messageApp');
+      expect(await sendWith({ objective: 'engagement', messageApp: 'Messenger' })).toMatchObject({ messageApp: 'messenger' });
+    });
+
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
 

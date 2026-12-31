@@ -1953,6 +1953,12 @@ export const META_BOOST_POST_PATTERN = /^[1-9][0-9]{0,19}_[1-9][0-9]{0,19}$/;
 /** The objectives a promoted post may have: it can be given neither a form nor a registration link. */
 export const META_BOOST_OBJECTIVES = ['awareness', 'engagement', 'traffic'] as const;
 
+/** The apps a Meta ad's button can open a chat in (#7982), as campaign-service's `messageApps` has them. */
+export const META_MESSAGE_APPS = [
+  { value: 'messenger', label: 'Messenger, with the connected Facebook Page' },
+  { value: 'instagram', label: "Instagram, with the campaign's Instagram account" },
+] as const;
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -1976,6 +1982,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
   dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
   boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
+  messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1990,6 +1997,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   customConversionId: 'Checking whether a Meta custom conversion can be sent.',
   dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
   boostPost: 'Checking whether an existing Facebook post can be promoted.',
+  messageApp: 'Checking whether Meta ads can open a chat.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2004,6 +2012,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
   dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
   boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
+  messageApp: "Meta ads that open a chat can't be checked until this brief is saved. Save the brief, or choose no chat.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2018,6 +2027,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
   dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
   boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
+  messageApp: 'Could not confirm that Meta ads can open a chat. Retry the check, or choose no chat.',
 };
 
 /**

@@ -527,8 +527,9 @@ describe('metaCreateRefusal', () => {
     [{ adOptionsBlock: 'ad options are loading.' }, 'Meta Ads: ad options are loading.'],
     [{ adOptionsError: 'fix the CTA.' }, 'Meta Ads: fix the CTA.'],
     [{ leadFormError: 'choose a lead form.' }, 'Meta Ads: choose a lead form.'],
-    // The spend cap, brand safety and Advantage+ creative (#7418), after every other Meta field.
-    [{ createControlsError: 'fix the spend cap.' }, 'Meta Ads: fix the spend cap.'],
+    // The create controls (#7418) come after the placements and before what the objective asks for, which one can rule out (#7982).
+    [{ createControlsError: 'fix the spend cap.', hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
+    [{ createControlsError: 'fix the spend cap.', pixelValid: false, leadFormError: 'choose a lead form.' }, 'Meta Ads: fix the spend cap.'],
     // A carousel (#6331): held rather than sent as single ads, and its cards replace the variant check.
     [{ carouselUnavailable: true }, 'Meta Ads: carousel ads are not available right now. Choose single image ads as the ad format.'],
     [{ carousel: { refusal: 'Meta Ads: card 2 needs an image.' } }, 'Meta Ads: card 2 needs an image.'],
@@ -541,8 +542,6 @@ describe('metaCreateRefusal', () => {
     [{ dynamicCreative: true, variants: [], createControlsError: 'Dynamic creative needs a headline.' }, 'Meta Ads: Dynamic creative needs a headline.'],
     // A promoted post (#7981) needs neither copy nor a video, and keeps every other check.
     [{ boostPost: true, variants: [], video: 'Meta Ads: x', hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
-    // Its own refusal comes before the pixel or lead form it cannot have.
-    [{ boostPost: true, pixelValid: false, leadFormError: 'choose a lead form.', createControlsError: 'clear the post.' }, 'Meta Ads: clear the post.'],
   ] as [Partial<MetaCreateRefusalInput>, string][])('refuses %j with %j', (overrides, expected) => {
     expect(metaCreateRefusal({ ...clear, ...overrides })).toBe(expected);
   });

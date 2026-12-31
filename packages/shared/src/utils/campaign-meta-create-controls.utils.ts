@@ -44,11 +44,12 @@ import { metaConfigText } from './campaign-meta-ad-options.utils';
 import { metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
+import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -115,6 +116,7 @@ export function metaCreateCapabilities(
     | 'metaCustomConversionEnabled'
     | 'metaDynamicCreativeEnabled'
     | 'metaBoostPostEnabled'
+    | 'metaMessageAppEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -130,10 +132,11 @@ export function metaCreateCapabilities(
     customConversionId: result?.metaCustomConversionEnabled ?? null,
     dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
     boostPost: result?.metaBoostPostEnabled ?? null,
+    messageApp: result?.metaMessageAppEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -149,6 +152,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     customConversionId: '',
     dynamicCreative: false,
     boostPost: '',
+    messageApp: '',
   };
 }
 
@@ -316,6 +320,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaBoostPostRefusal(meta['boostPost'], meta);
     if (refusal !== null) return refusal;
   }
+  if (meta['messageApp'] !== undefined && meta['messageApp'] !== null) {
+    const refusal = metaMessageAppRefusal(meta['messageApp'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['customConversionId'] !== undefined && meta['customConversionId'] !== null) {
     const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
@@ -359,7 +367,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion and the promoted post trimmed, a blank one left out; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion and the promoted post trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -383,6 +391,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (customConversionId !== '') out.customConversionId = customConversionId;
   const boostPost = typeof meta['boostPost'] === 'string' ? meta['boostPost'].trim() : '';
   if (boostPost !== '') out.boostPost = boostPost;
+  const messageApp = metaMessageAppToSend(meta['messageApp']);
+  if (messageApp !== null) out.messageApp = messageApp;
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
@@ -434,6 +444,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.valueBidding) out.valueBidding = draftValueBidding(draft.minRoas);
   if (draft.customConversionId.trim() !== '') out.customConversionId = draft.customConversionId.trim();
   if (draft.boostPost.trim() !== '') out.boostPost = draft.boostPost.trim();
+  if (draft.messageApp !== '') out.messageApp = draft.messageApp;
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -448,6 +459,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.valueBidding !== undefined && enabled.valueBidding === true) out.valueBidding = requested.valueBidding;
   if (requested.customConversionId !== undefined && enabled.customConversionId === true) out.customConversionId = requested.customConversionId;
   if (requested.boostPost !== undefined && enabled.boostPost === true) out.boostPost = requested.boostPost;
+  if (requested.messageApp !== undefined && enabled.messageApp === true) out.messageApp = requested.messageApp;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -488,6 +500,7 @@ export function metaCreateControlsDraftRefusal(
     customConversionId: enabled.customConversionId === true,
     dynamicCreative: enabled.dynamicCreative === true,
     boostPost: enabled.boostPost === true,
+    messageApp: enabled.messageApp === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -507,6 +520,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
     dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
     boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
+    messageApp: enabled.messageApp === true || requested.messageApp !== undefined,
   };
 }
 

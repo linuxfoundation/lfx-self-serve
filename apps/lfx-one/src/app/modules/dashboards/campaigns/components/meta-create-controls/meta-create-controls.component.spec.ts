@@ -39,6 +39,7 @@ describe('MetaCreateControlsComponent', () => {
     customConversionId: boolean;
     dynamicCreative: boolean;
     boostPost: boolean;
+    messageApp: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -69,6 +70,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: true,
       dynamicCreative: true,
       boostPost: true,
+      messageApp: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -86,6 +88,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-custom-conversion', 'customConversionIdChange', '11');
     emit('meta-create-controls-dynamic-creative-toggle', 'checkedChange', true);
     emit('meta-create-controls-boost-post', 'valueChange', '11_22');
+    emit('meta-create-controls-message-app', 'valueChange', 'messenger');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -100,6 +103,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: '11',
       dynamicCreative: true,
       boostPost: '11_22',
+      messageApp: 'messenger',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -118,6 +122,7 @@ describe('MetaCreateControlsComponent', () => {
       customConversionId: false,
       dynamicCreative: false,
       boostPost: false,
+      messageApp: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -132,5 +137,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-custom-conversion')).toBeNull();
     expect(query('meta-create-controls-dynamic-creative')).toBeNull();
     expect(query('meta-create-controls-boost-post')).toBeNull();
+    expect(query('meta-create-controls-message-app')).toBeNull();
   });
 });
