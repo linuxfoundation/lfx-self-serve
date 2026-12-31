@@ -1515,9 +1515,10 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form or a custom conversion only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
-  // LEAD_GENERATION and the form on the ad's call to action.
+  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
+  // website leads campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
 } as const;
@@ -1585,13 +1586,14 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form or a custom conversion it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
- * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one.
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
+ * conversion in its place (#7979).
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
- * persisted `leads` brief without a form still dispatches — as traffic — and still renders a name.
+ * persisted `leads` brief without either still dispatches — as traffic — and still renders a name.
  */
 export const META_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'engagement', 'conversions'] as const satisfies readonly SelectableMetaObjective[];
 

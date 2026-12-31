@@ -4686,8 +4686,8 @@ export type MetaObjective = 'awareness' | 'traffic' | 'engagement' | 'leads' | '
 /**
  * Objectives withheld from the objective selector unless a condition holds.
  *
- * `leads` dispatches as a website-traffic campaign without a lead form (see `META_OBJECTIVE_PARAMS`),
- * so it is offered only to a caller who may send one (`metaObjectiveChoices`, #5940).
+ * `leads` dispatches as a website-traffic campaign without a lead form or a custom conversion (see `META_OBJECTIVE_PARAMS`),
+ * so it is offered only to a caller who may send a lead form (`metaObjectiveChoices`, #5940).
  *
  * Declared as a type so `SelectableMetaObjective` can be DERIVED rather than restated: a new member
  * of `MetaObjective` is then a compile error in `META_SELECTABLE_OBJECTIVES` unless it is named

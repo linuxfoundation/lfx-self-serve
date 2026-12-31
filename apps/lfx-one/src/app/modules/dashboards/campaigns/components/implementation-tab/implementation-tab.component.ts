@@ -2438,7 +2438,7 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
-   * form would run as traffic. See that constant for why.
+   * form or a custom conversion would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
     // Not while a carousel is chosen: a carousel carries no lead form (#6331).
@@ -5627,6 +5627,10 @@ export class ImplementationTabComponent implements OnInit {
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
+  /** Whether that seed decides now: it waits while a custom conversion is held (#7979), and decides again once it is cleared. */
+  private readonly metaEventObjectiveSeedActive = computed<boolean>(
+    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === ''
+  );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
   private readonly metaEventObjectiveInput = computed(() => ({
     programType: this.briefData()?.programType,
@@ -5641,11 +5645,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaPixelShown = computed(
     () =>
       this.metaRequiresPixel() ||
-      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedActive(), objective: this.metaObjective() })
   );
   /** The line saying an event campaign will optimize for clicks, and why (#6976), or `null`. */
   protected readonly metaEventClicksNote = computed<string | null>(() =>
-    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedActive(), objective: this.metaObjective() })
   );
 
   /**
@@ -7597,7 +7601,7 @@ export class ImplementationTabComponent implements OnInit {
     // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
     // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
     // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
-    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedPending())))
+    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedActive())))
       .pipe(
         filter((objective): objective is MetaObjective => objective !== null),
         takeUntilDestroyed(this.destroyRef)
@@ -9250,8 +9254,6 @@ export class ImplementationTabComponent implements OnInit {
   protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
     this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
     this.metaCreateControls.set(controls);
-    // A custom conversion is the operator's own answer to what the campaign counts, so the events seed (#6976) stands down.
-    if (controls.customConversionId !== '') this.metaEventObjectiveSeedPending.set(false);
   }
 
   protected removeMetaGeoTarget(index: number): void {

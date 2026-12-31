@@ -105,7 +105,7 @@ export function metaLeadFormForObjective(objective: MetaObjective, leadFormId: s
 
 /**
  * The objective to keep after a foundation switch: `leads` falls back to the default, because whether this caller
- * may send a lead form is re-read for the new foundation, and `leads` without a form would go out as traffic.
+ * may send a lead form is re-read for the new foundation, and `leads` without a form or a custom conversion would go out as traffic.
  */
 export function metaObjectiveAfterFoundationSwitch(objective: MetaObjective): MetaObjective {
   return objective === 'leads' ? DEFAULT_META_OBJECTIVE : objective;

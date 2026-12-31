@@ -1,10 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { META_CUSTOM_CONVERSIONS_REASONS } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MetaCustomConversionPickerComponent } from './meta-custom-conversion-picker.component';
@@ -29,5 +31,22 @@ describe('MetaCustomConversionPickerComponent', () => {
     expect(fixture.componentInstance.customConversionId()).toBe('11');
     select.triggerEventHandler('valueChange', '');
     expect(fixture.componentInstance.customConversionId()).toBe('');
+  });
+
+  it('says why nothing can be picked when the read is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const getMetaCustomConversions = (): unknown => throwError(() => new HttpErrorResponse({ status: 403 }));
+    await TestBed.configureTestingModule({
+      imports: [MetaCustomConversionPickerComponent],
+      providers: [{ provide: CampaignService, useValue: { getMetaCustomConversions } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(MetaCustomConversionPickerComponent);
+    fixture.componentRef.setInput('projectSlug', 'tlf');
+    fixture.componentRef.setInput('customConversionId', '');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="meta-custom-conversion-picker-select"]')).toBeNull();
+    const note = fixture.nativeElement.querySelector('[data-testid="meta-custom-conversion-picker-note"]');
+    expect(note?.textContent).toContain(META_CUSTOM_CONVERSIONS_REASONS.restricted);
   });
 });

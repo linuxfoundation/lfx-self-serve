@@ -39,6 +39,7 @@ const META_CONFIG_EXACT_KEYS = [
   'placements',
   'lifetimeBudget',
   'leadFormId',
+  'pixelId',
   'adSchedule',
   'frequencyCap',
   'callToAction',

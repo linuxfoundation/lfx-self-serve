@@ -332,6 +332,7 @@ describe('metaCreateControlsRefusal', () => {
       expect(metaCreateControlsRefusal({ ...meta, pixelId: '111' }, ON)?.field).toBe('metaConfig.customConversionId');
       expect(metaCreateControlsRefusal({ ...meta, valueBidding: {} }, ON)?.message).toContain('needs no custom conversion');
       expect(metaConfigKeyVariant({ CustomConversionId: '11' })).toBe('metaConfig.customConversionId');
+      expect(metaConfigKeyVariant({ PixelId: '111' })).toBe('metaConfig.pixelId');
     });
 
     it('stands in for the lead form of an Advantage+ leads campaign', () => {

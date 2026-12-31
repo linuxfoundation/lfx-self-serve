@@ -221,6 +221,20 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(sent).not.toHaveProperty('conversionEvent');
   });
 
+  it('pauses the events objective seed while a custom conversion is held, so clearing it brings the clicks warning back (#7979)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    f.componentRef.setInput('briefData', { ...brief(), programType: 'events' });
+    TestBed.tick();
+    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11' });
+    expect(c(f)['metaPixelShown']()).toBe(false);
+
+    c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
+    expect(c(f)['metaPixelShown']()).toBe(true);
+    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+  });
+
   it('takes a custom conversion in place of the lead form, and clears it on a foundation switch (#7979)', STATE_ONLY, async () => {
     const f = await mount(ALL_ON);
     f.componentRef.setInput('metaLeadFormsEnabled', true);
