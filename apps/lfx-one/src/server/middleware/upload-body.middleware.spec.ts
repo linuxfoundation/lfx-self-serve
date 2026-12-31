@@ -223,7 +223,9 @@ describe('upload body parser', { timeout: 30_000 }, () => {
     const sources = await Promise.all(files.map(async (file) => [file, await readFile(join(routesDir, file), 'utf8')] as const));
     expect(sources.filter(([, source]) => /express\.raw\(\s*\{\s*type:\s*'\*\/\*'/.test(source)).map(([file]) => file)).toEqual([]);
     for (const file of ['meetings.route.ts', 'past-meetings.route.ts', 'projects.route.ts', 'committees.route.ts']) {
-      expect(sources.find(([name]) => name === file)?.[1]).toMatch(/\/upload',\s*uploadBodyParser,/);
+      // The project upload's impersonation audit runs before the body is read, so a failed upload is still recorded.
+      const wiring = file === 'projects.route.ts' ? /\/upload',\s*auditImpersonatedWrite,\s*uploadBodyParser,/ : /\/upload',\s*uploadBodyParser,/;
+      expect(sources.find(([name]) => name === file)?.[1]).toMatch(wiring);
     }
   });
 });

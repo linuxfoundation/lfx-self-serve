@@ -1,15 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { FORMATION_QUEUE_SUB_STAGES } from '@lfx-one/shared/constants';
-import type { FormationSubStage } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { parseIfMatch } from '../helpers/if-match.helper';
-import { validateFoundationUidParameter, validateItemKeyParameter, validateUidParameter } from '../helpers/validation.helper';
+import { validateItemKeyParameter, validateUidParameter } from '../helpers/validation.helper';
 import { formationCompaniesService } from '../services/formation-companies.service';
 import { formationService } from '../services/formation.service';
 import { formationSourcesService } from '../services/formation-sources.service';
+import { formationStatusBriefService } from '../services/formation-status-brief.service';
 import { myFormationsService } from '../services/my-formations.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -147,32 +146,9 @@ export const updateFormationItemStatus = async (req: Request, res: Response, nex
   }
 };
 
-function parseSubStage(value: unknown): FormationSubStage | undefined {
-  return typeof value === 'string' && (FORMATION_QUEUE_SUB_STAGES as string[]).includes(value) ? (value as FormationSubStage) : undefined;
-}
-
-export const getFormationsQueue = async (req: Request, res: Response, next: NextFunction) => {
-  const subStage = parseSubStage(req.query['sub_stage']);
-  const search = typeof req.query['search'] === 'string' ? req.query['search'] : undefined;
-  const foundationUidParam = req.query['foundation_uid'];
-  if (!validateFoundationUidParameter(foundationUidParam, req, next, { operation: 'get_formations_queue' })) {
-    return;
-  }
-  const foundationUid = foundationUidParam;
-  const startTime = logger.startOperation(req, 'get_formations_queue', { subStage, search, foundation_uid: foundationUid });
-
-  try {
-    const result = await formationService.getFormationsQueue(req, subStage, search, foundationUid);
-    logger.success(req, 'get_formations_queue', startTime, { row_count: result.rows.length });
-    return res.json(result);
-  } catch (error) {
-    return next(error);
-  }
-};
-
 /**
- * `GET /api/user/formation-work` (GH-1956, Me lens) — self-scoped, so no `requireAuditor` gate
- * unlike `getFormationsQueue`, which is LF-root auditor-gated and unusable for a partner's own view.
+ * `GET /api/user/formation-work` (GH-1956, Me lens) — self-scoped, so no `requireAuditor` gate:
+ * an LF-root auditor gate would be unusable for a partner's own view.
  */
 export const getMyFormationWork = async (req: Request, res: Response, next: NextFunction) => {
   const startTime = logger.startOperation(req, 'get_my_formation_work');
@@ -236,8 +212,31 @@ export const getFormationCompanies = async (req: Request, res: Response, next: N
 };
 
 /**
- * `GET /formations/:projectUid/sources` (#7190) — the project's formation committee and mailing list markers plus the project's own
- * committees and mailing lists to pick from. Formation team only (with `writer_guard`), checked in the service before any upstream read.
+ * `GET /formations/:projectUid/status-brief` (#7896) — the formation committee's current weekly brief and action items. Formation team
+ * only: the service checks `team:formation` before any upstream read and answers 403 `FORMATION_TEAM_REQUIRED`.
+ */
+export const getFormationStatusBrief = async (req: Request, res: Response, next: NextFunction) => {
+  const { projectUid } = req.params;
+  const startTime = logger.startOperation(req, 'get_formation_status_brief', { projectUid });
+
+  if (!validateUidParameter(projectUid, req, next, { operation: 'get_formation_status_brief' })) {
+    return;
+  }
+
+  try {
+    const result = await formationStatusBriefService.getStatusBrief(req, projectUid);
+    logger.success(req, 'get_formation_status_brief', startTime, { projectUid, committee_state: result.committee_state });
+    // Brief text is permission-filtered; keep it out of shared and intermediary caches, like the brief endpoints.
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * `GET /formations/:projectUid/sources` (#7190) — the project's formation committee and mailing list markers, the Formation Lead (#7827), and
+ * the project's own committees and mailing lists to pick from. Formation team only (with `writer_guard`), checked in the service before any upstream read.
  */
 export const getFormationSources = async (req: Request, res: Response, next: NextFunction) => {
   const { projectUid } = req.params;
@@ -257,8 +256,8 @@ export const getFormationSources = async (req: Request, res: Response, next: Nex
 };
 
 /**
- * `PUT /formations/:projectUid/sources` (#7190) — sets or clears the formation committee and mailing list markers in the project's
- * settings. Only the keys in the body change; the service guards and validates before any upstream read.
+ * `PUT /formations/:projectUid/sources` (#7190) — sets or clears the formation committee and mailing list markers and the Formation
+ * Lead (#7827) in the project's settings. Only the keys in the body change; the service guards and validates before any upstream read.
  */
 export const updateFormationSources = async (req: Request, res: Response, next: NextFunction) => {
   const { projectUid } = req.params;

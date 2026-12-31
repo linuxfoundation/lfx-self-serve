@@ -11,8 +11,9 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
-import { COMMITTEE_LABEL, NO_VOTING_STATUS_LABEL } from '@lfx-one/shared/constants';
+import { COMMITTEE_LABEL, NO_COMPANY_ORGANIZATION, NO_VOTING_STATUS_LABEL } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -22,12 +23,13 @@ import {
   CommitteeMemberWithState,
   CreateCommitteeInviteRequest,
   CreateCommitteeMemberRequest,
-  MemberPendingChanges,
   MemberImportDialogData,
-  SucceededMemberOperations,
+  MemberPendingChanges,
   StagedCommitteeMemberRequest,
+  SucceededMemberOperations,
 } from '@lfx-one/shared/interfaces';
-import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { buildSelfMemberRequest, generateTempId, getCommitteeCompanyName, isNoCompanyOrganization, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { CommitteeService } from '@services/committee.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -48,6 +50,7 @@ import { MemberFormComponent } from '../member-form/member-form.component';
     AvatarComponent,
     ButtonComponent,
     CardComponent,
+    CompanyNamePipe,
     FullNamePipe,
     InputTextComponent,
     SelectComponent,
@@ -66,6 +69,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
   private readonly dialogService = inject(DialogService);
   private readonly userService = inject(UserService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly clipboardShare = inject(ClipboardShareService);
 
   // Input signals
   public committeeId = input.required<string | null>();
@@ -469,6 +473,10 @@ export class CommitteeMembersManagerComponent implements OnInit {
     }
   }
 
+  public onCopyEmail(member: CommitteeMemberWithState): void {
+    this.clipboardShare.copyEmail(member.email);
+  }
+
   /**
    * Drops successfully-flushed items from local state after a partial flush failure, so a retry
    * only resubmits what actually failed instead of re-creating/re-inviting/re-deleting items that
@@ -508,7 +516,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
       collectOnly: true,
     };
     const dialogRef = this.dialogService.open(ImportMembersDialogComponent, {
-      header: 'Import Members',
+      header: 'Import members',
       width: '960px',
       breakpoints: { '1024px': '95vw' },
       modal: true,
@@ -711,7 +719,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
             member.first_name?.toLowerCase().includes(search) ||
             member.last_name?.toLowerCase().includes(search) ||
             member.email?.toLowerCase().includes(search) ||
-            member.organization?.name?.toLowerCase().includes(search) ||
+            getCommitteeCompanyName(member.organization).toLowerCase().includes(search) ||
             member.job_title?.toLowerCase().includes(search)
         );
       }
@@ -934,12 +942,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
       last_name: member.last_name || null,
       job_title: member.job_title || null,
       linkedin_profile: member.linkedin_profile || null,
-      organization: member.organization
-        ? {
-            name: member.organization.name || null,
-            website: member.organization.website || null,
-          }
-        : null,
+      organization: this.organizationPayload(member.organization),
       role: member.role
         ? {
             name: member.role.name,
@@ -956,5 +959,16 @@ export class CommitteeMembersManagerComponent implements OnInit {
         : null,
       appointed_by: member.appointed_by || null,
     };
+  }
+
+  /** Staging keeps only the name and website, so a member with no company is sent as the standard "no company" value. */
+  private organizationPayload(organization: CommitteeMember['organization']): CreateCommitteeMemberRequest['organization'] {
+    if (!organization) {
+      return null;
+    }
+    if (isNoCompanyOrganization(organization)) {
+      return { ...NO_COMPANY_ORGANIZATION };
+    }
+    return { name: organization.name || null, website: organization.website || null };
   }
 }

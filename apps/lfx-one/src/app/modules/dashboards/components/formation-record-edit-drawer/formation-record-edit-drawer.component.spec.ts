@@ -9,10 +9,17 @@ import { FORMATION_TEAM_REQUIRED_CODE, INVALID_FORMATION_SOURCE_CODE } from '@lf
 import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
+import { SearchService } from '@services/search.service';
+import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
+import { signal } from '@angular/core';
+import { FormGroup } from '@angular/forms';
+import { By } from '@angular/platform-browser';
+import { UserSearchComponent } from '@components/user-search/user-search.component';
 import { map, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { FormationLeadFieldComponent } from '../formation-lead-field/formation-lead-field.component';
 import { FormationRecordEditDrawerComponent } from './formation-record-edit-drawer.component';
 
 function stored(overrides: Partial<Project> = {}): Project {
@@ -48,10 +55,17 @@ describe('FormationRecordEditDrawerComponent', () => {
   const state = (): DrawerState => fixture.componentInstance as unknown as DrawerState;
   const query = (selector: string): Element | null => fixture.nativeElement.querySelector(selector);
 
-  const EMPTY_SOURCES: FormationSourcesResponse = { formation_committee_uid: null, formation_mailing_list_uid: null, committees: [], mailing_lists: [] };
+  const EMPTY_SOURCES: FormationSourcesResponse = {
+    formation_committee_uid: null,
+    formation_mailing_list_uid: null,
+    formation_lead: null,
+    committees: [],
+    mailing_lists: [],
+  };
   const SOURCES: FormationSourcesResponse = {
     formation_committee_uid: 'committee-1',
     formation_mailing_list_uid: null,
+    formation_lead: null,
     committees: [
       { uid: 'committee-1', name: 'Formation Committee' },
       { uid: 'committee-2', name: 'Technical Committee' },
@@ -67,6 +81,7 @@ describe('FormationRecordEditDrawerComponent', () => {
       sources?: FormationSourcesResponse;
       loadSources?: ReturnType<typeof vi.fn>;
       updateSources?: ReturnType<typeof vi.fn>;
+      impersonating?: boolean;
     } = {}
   ) {
     TestBed.resetTestingModule();
@@ -96,6 +111,8 @@ describe('FormationRecordEditDrawerComponent', () => {
         { provide: MessageService, useValue: { add } },
         { provide: ProjectService, useValue: { getProjectRecord, updateFormationRecord } },
         { provide: FormationService, useValue: { getFormationSources } },
+        { provide: SearchService, useValue: { searchUsers: () => of([]) } },
+        { provide: UserService, useValue: { impersonating: signal(options.impersonating ?? false) } },
       ],
     }).compileComponents();
 
@@ -113,10 +130,17 @@ describe('FormationRecordEditDrawerComponent', () => {
     fixture.detectChanges();
   }
 
+  it('keeps Save enabled while impersonating', async () => {
+    await render({ impersonating: true });
+
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
+    expect(query('[data-testid="formation-record-save"] button')?.hasAttribute('disabled')).toBe(false);
+  });
+
   it('labels the stage field "Formation Stage" and titles the drawer to match', async () => {
     await render();
     const text = fixture.nativeElement.textContent as string;
-    expect(text).toContain('Edit formation stage and legal entity');
+    expect(text).toContain('Edit formation details');
     expect(query('[data-testid="formation-record-stage"]')?.textContent ?? text).toContain('Formation Stage');
   });
 
@@ -586,6 +610,112 @@ describe('FormationRecordEditDrawerComponent', () => {
 
       expect(updateFormationRecord).toHaveBeenCalledWith('proj-1', { legal_entity_name: 'Cascade Data Inc.' });
       expect(updateFormationSources).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Formation Lead (#7827)', () => {
+    const STORED_LEAD = { name: 'Sam Old', email: 'sam.old@example.test', avatar: 'https://example.test/a.png' };
+    const WITH_LEAD: FormationSourcesResponse = { ...SOURCES, formation_lead: STORED_LEAD };
+
+    /** The field's protected handlers, driven the way the people search and the typed inputs call them. */
+    interface LeadField {
+      onPicked(user: { first_name: string; last_name: string; email: string }): void;
+      onCleared(): void;
+      onEnterManually(): void;
+      onBackToSearch(): void;
+      onNameTyped(name: string): void;
+      onEmailTyped(email: string): void;
+    }
+    const field = (): LeadField => fixture.debugElement.query(By.directive(FormationLeadFieldComponent)).componentInstance as unknown as LeadField;
+    const leadError = (): string => query('[data-testid="formation-record-lead"]')?.textContent ?? '';
+
+    it('sends a lead picked from the people search, and nothing else', async () => {
+      const { updateFormationSources, updateFormationRecord, close } = await render({ sources: SOURCES });
+      field().onPicked({ first_name: 'Pat', last_name: 'Lead', email: 'pat.lead@example.test' });
+
+      await save();
+
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } });
+      expect(updateFormationRecord).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledWith(true);
+    });
+
+    it('sends a contact typed by name and email, trimmed', async () => {
+      const { updateFormationSources } = await render({ sources: SOURCES });
+      field().onEnterManually();
+      field().onNameTyped(' Pat Lead ');
+      field().onEmailTyped(' pat.lead@example.test ');
+
+      await save();
+
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } });
+    });
+
+    it('clears the stored lead with {}', async () => {
+      const { updateFormationSources } = await render({ sources: WITH_LEAD });
+      field().onCleared();
+
+      await save();
+
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_lead: {} });
+    });
+
+    it('does not send an unchanged lead, even after opening manual entry', async () => {
+      const { updateFormationSources, add } = await render({ sources: WITH_LEAD });
+      field().onEnterManually();
+      field().onBackToSearch();
+
+      await save();
+
+      expect(updateFormationSources).not.toHaveBeenCalled();
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Nothing to save' }));
+    });
+
+    it('blocks a half-typed contact with an inline message', async () => {
+      const { updateFormationSources } = await render({ sources: SOURCES });
+      field().onEnterManually();
+      field().onNameTyped('Pat Lead');
+
+      await save();
+
+      expect(leadError()).toContain('Enter both a name and a valid email address');
+      expect(updateFormationSources).not.toHaveBeenCalled();
+    });
+
+    it('stops once on text typed in the search but never picked, then lets the save through', async () => {
+      const { updateFormationSources } = await render({ sources: SOURCES });
+      const picker = fixture.debugElement.query(By.directive(UserSearchComponent)).componentInstance as UserSearchComponent;
+      (picker as unknown as { userSearchForm: FormGroup }).userSearchForm.get('userSearch')?.setValue('Pat', { emitEvent: false });
+      picker.onSearchBlur();
+      state().formationCommitteeUid.set('committee-2');
+
+      await save();
+
+      expect(leadError()).toContain('Pick someone from the list');
+      expect(updateFormationSources).not.toHaveBeenCalled();
+
+      picker.onManualEntry.emit();
+      fixture.detectChanges();
+      expect(leadError()).not.toContain('Pick someone from the list');
+
+      await save();
+      expect(updateFormationSources).toHaveBeenCalledWith({ formation_committee_uid: 'committee-2' });
+    });
+
+    it('says the Formation Lead was saved when only the record failed', async () => {
+      await render({ sources: SOURCES, update: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))) });
+      field().onPicked({ first_name: 'Pat', last_name: 'Lead', email: 'pat.lead@example.test' });
+      state().legalEntityName.set('Cascade Data Inc.');
+
+      await save();
+
+      expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('The Formation Lead was saved');
+    });
+
+    it('hides the lead field when the stored settings could not be read', async () => {
+      await render({ loadSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500 }))) });
+
+      expect(query('[data-testid="formation-record-lead"]')).toBeNull();
     });
   });
 });

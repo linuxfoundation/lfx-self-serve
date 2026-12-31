@@ -3,16 +3,20 @@
 
 import {
   CLA_GROUP_ID_PATTERN,
+  PROJECT_CLA_ACTIVITY_ERRORS,
   PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_WIZARD_ERRORS,
+  PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH,
+  PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH,
   PROJECT_LENS_CLA_M4_ENABLED_DEFAULT,
   PROJECT_LENS_CLA_M4_ENABLED_FLAG,
 } from '@lfx-one/shared/constants';
-import type { ServerFlagUserContext } from '@lfx-one/shared/interfaces';
-import { isSameClaGroup, isUuid } from '@lfx-one/shared/utils';
+import type { ProjectIclaInvalidate, ServerFlagUserContext } from '@lfx-one/shared/interfaces';
+import { iclaInvalidationReasonFrom, isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_READ_METHODS, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
+import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_READ_METHODS, PROJECT_CLA_SFID_LOCALS_KEY, PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY } from '../constants';
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { ProjectClaService } from '../services/project-cla.service';
@@ -77,8 +81,10 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
     }
 
     const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
-    const summaries = await projectClaService.listClaGroupSummaries(req, projectSfid);
-    const summary = summaries.find((candidate) => isSameClaGroup(candidate.cla_group_id ?? '', claGroupId));
+    // The cached reads first. A CLA Group created a moment ago is only in fresh ones, so a miss is read again.
+    const summary =
+      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId)) ??
+      (await projectClaService.findClaGroupSummary(req, projectSfid, claGroupId, true));
     if (!summary) {
       throw new ResourceNotFoundError('CLA Group in this project', claGroupId, {
         operation: 'require_project_cla_group',
@@ -91,4 +97,50 @@ export async function requireProjectClaGroup(req: Request, res: Response, next: 
   } catch (error) {
     next(error);
   }
+}
+
+/** Runs ahead of `requireProjectClaGroup`, so a caller without the `lf-staff` role never reaches EasyCLA. */
+export async function requireProjectClaLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    await projectClaService.requireLfStaff(req, 'require_project_cla_lf_staff');
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function requireProjectClaActivityLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    await projectClaService.requireLfStaff(req, 'require_project_cla_activity_lf_staff', PROJECT_CLA_ACTIVITY_ERRORS.staffOnly);
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Creating a CLA Group is for LF staff only; the routes also need ACS's create permission, checked in the service. */
+export async function requireProjectClaGroupCreateLfStaff(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    await projectClaService.requireLfStaff(req, 'require_project_cla_group_create_lf_staff', PROJECT_CLA_WIZARD_ERRORS.staffOnly);
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Runs ahead of `requireProjectClaGroup`, so an invalid reason is refused before EasyCLA is called. */
+export function requireIclaInvalidationReason(req: Request, res: Response, next: NextFunction): void {
+  const reason = iclaInvalidationReasonFrom((req.body as Partial<ProjectIclaInvalidate> | undefined)?.reason);
+  if (reason === null) {
+    next(
+      ServiceValidationError.forField(
+        'reason',
+        `reason must be ${PROJECT_ICLA_INVALIDATION_REASON_MIN_LENGTH} to ${PROJECT_ICLA_INVALIDATION_REASON_MAX_LENGTH} characters`,
+        { operation: 'require_icla_invalidation_reason' }
+      )
+    );
+    return;
+  }
+  res.locals[PROJECT_ICLA_INVALIDATION_REASON_LOCALS_KEY] = reason;
+  next();
 }

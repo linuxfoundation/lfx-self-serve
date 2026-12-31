@@ -14,8 +14,6 @@ import {
   BEHAVIORAL_CLASS_CONFIG,
   DELTA_DIRECTION_TEXT_CLASS,
   DOCS_ANCHOR_SCROLL_OFFSET_PX,
-  FORMATION_ANNOUNCEMENT_TIMING_CLASS,
-  FORMATION_ITEM_SEGMENT_COLORS,
   FORMATION_ITEM_STATUS_GLYPHS,
   FORMATION_ITEM_STATUS_TILE_CLASSES,
   GOOGLE_STATUS_TONE_CLASSES,
@@ -188,8 +186,6 @@ export default {
     ...Object.values(GROUP_DOCUMENT_ICON_CLASS),
     // Org Lens Training & Certifications stat strip icon tints (ORG_TRAINING_STAT_TILES in @lfx-one/shared, not scanned here)
     ...ORG_TRAINING_STAT_TILES.flatMap((tile) => tile.iconClass.split(' ')),
-    // Formation readiness strip — per-segment fill colors (FORMATION_ITEM_SEGMENT_COLORS in @lfx-one/shared, not scanned here)
-    ...Object.values(FORMATION_ITEM_SEGMENT_COLORS),
     // Formation item drawer — header status tile tint and glyph color per status
     // (FORMATION_ITEM_STATUS_TILE_CLASSES / FORMATION_ITEM_STATUS_GLYPHS in @lfx-one/shared, not scanned here)
     ...Object.values(FORMATION_ITEM_STATUS_GLYPHS).flatMap((glyph) => glyph.colorClass.split(' ')),
@@ -200,8 +196,6 @@ export default {
     ...Object.values(FORMATION_SUB_ITEM_MARKERS).flatMap((marker) => [marker.markerClass, marker.titleClass, marker.labelClass].flatMap((c) => c.split(' '))),
     ...FORMATION_SUB_ITEM_UNKNOWN_LABEL_CLASS.split(' '),
     ...Object.values(FORMATION_PROGRESS_RING_SIZE_CLASSES).flatMap((classes) => classes.split(' ')),
-    // Formations queue — announcement countdown tone per timing (FORMATION_ANNOUNCEMENT_TIMING_CLASS in @lfx-one/shared, not scanned here)
-    ...Object.values(FORMATION_ANNOUNCEMENT_TIMING_CLASS),
     // Behavioral-class tints — org-groups stat tiles, committee dashboard/table chips, my-groups
     // cards, and the public group pages all key off this map (BEHAVIORAL_CLASS_CONFIG in
     // @lfx-one/shared, not scanned here). `.split(' ')` guards against a future multi-token value.

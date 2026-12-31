@@ -61,10 +61,16 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
       ])
     );
 
-    const label = (id: string) => root.querySelector(`[data-testid="recommended-event-action-${id}"]`)?.textContent;
-    expect(label('native')).toContain('Register in LFX');
-    expect(label('cvent')).toContain('Register on Cvent');
-    expect(label('other')).toContain('View event');
+    const button = (id: string) => root.querySelector(`[data-testid="recommended-event-action-${id}"] button`)!;
+    for (const id of ['native', 'cvent']) {
+      expect(button(id).textContent?.trim()).toBe('Register');
+    }
+    expect(button('native').querySelector('.fa-ticket')).not.toBeNull();
+    expect(button('native').getAttribute('aria-label')).toBeNull();
+    expect(button('cvent').querySelector('.fa-arrow-up-right-from-square')).not.toBeNull();
+    expect(button('cvent').getAttribute('aria-label')).toBe('Register (opens in a new tab)');
+    expect(button('other').textContent?.trim()).toBe('View event');
+    expect(root.textContent).not.toContain('Cvent');
   });
 
   it('offers View event only for other mode and opens the resolved registration URL', async () => {
@@ -83,11 +89,16 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
     expect(root.querySelector('[data-testid="recommended-event-action-none"]')).toBeNull();
   });
 
-  it('labels a legacy registration URL without a resolved mode as a plain Register', async () => {
+  it('treats a legacy registration URL without a resolved mode as an external Register', async () => {
     const { root } = await render(response([event({ id: 'legacy', registrationUrl: 'https://register.example.org/x' })]));
+    const button = root.querySelector('[data-testid="recommended-event-action-legacy"] button') as HTMLElement;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
-    expect(root.querySelector('[data-testid="recommended-event-action-legacy"]')?.textContent).toContain('Register');
-    expect(root.querySelector('[data-testid="recommended-event-action-legacy"]')?.textContent).not.toContain('Cvent');
+    button.click();
+
+    expect(button.textContent?.trim()).toBe('Register');
+    expect(button.getAttribute('aria-label')).toBe('Register (opens in a new tab)');
+    expect(open).toHaveBeenCalledWith('https://register.example.org/x', '_blank', 'noopener,noreferrer');
   });
 
   it('shows no action when the server resolved nothing', async () => {

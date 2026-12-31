@@ -60,6 +60,22 @@ describe('AutocompleteComponent', () => {
     expect(queryAutoComplete().overlayOptions).toEqual({ baseZIndex: 10000 });
   });
 
+  it.each([['Company option'], [undefined]])('puts the RUM action name %s on every suggestion row', async (name) => {
+    await render(new FormGroup({ org: new FormControl('') }));
+    fixture.componentRef.setInput('appendTo', 'self');
+    fixture.componentRef.setInput('optionActionName', name);
+    await fixture.whenStable();
+
+    queryAutoComplete().show();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('li[role="option"]'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('data-dd-action-name')).toBe(name ?? null);
+  });
+
   it("merges the base z-index into the caller's overlayOptions", async () => {
     await render(new FormGroup({ org: new FormControl('') }));
 

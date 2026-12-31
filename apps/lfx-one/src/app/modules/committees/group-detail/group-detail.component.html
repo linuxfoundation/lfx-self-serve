@@ -275,11 +275,8 @@
               }
               <lfx-committee-overview
                 [committee]="group"
-                [members]="members()"
-                [membersLoading]="membersLoading()"
                 [canEdit]="canEdit()"
-                [redesignBrief]="true"
-                [hideActivityFeed]="true"
+                [redesigned]="true"
                 [canShareWeeklyBriefByEmail]="canShareWeeklyBriefByEmail()"
                 [shareAccessLoading]="shareAccessLoading()"
                 [shareAccessError]="shareAccessError()"
@@ -289,12 +286,9 @@
                 [myRoleLoading]="myRoleLoading()"
                 [hasPendingInvite]="!!pendingInvitation()"
                 [hasPendingApplication]="hasPendingApplication()"
-                [meetings]="upcomingMeetings()"
-                [upcomingMeetingsLoading]="meetingsLoading()"
                 [engagementAccessible]="canAccessEngagement()"
                 (joinRequested)="handleJoinRequest()"
-                (tabNavigated)="handleTabNavigation($event)"
-                (committeeUpdated)="refreshMembers()" />
+                (tabNavigated)="handleTabNavigation($event)" />
               <lfx-group-recent-activity
                 class="mt-[24px] block"
                 [committee]="group"

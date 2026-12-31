@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -28,6 +29,7 @@ describe('DocumentsDashboardComponent', () => {
   let fixture: ComponentFixture<DocumentsDashboardComponent>;
   let activeContext: WritableSignal<ProjectContext | null>;
   let canWrite: WritableSignal<boolean>;
+  let impersonating: WritableSignal<boolean>;
   let routeLens: WritableSignal<string | null>;
   let projectDocuments: ProjectDocument[];
   let legacyDocuments: MyDocumentItem[];
@@ -51,6 +53,7 @@ describe('DocumentsDashboardComponent', () => {
   beforeEach(() => {
     activeContext = signal<ProjectContext | null>(buildContext('project-1'));
     canWrite = signal(true);
+    impersonating = signal(false);
     activeProject = signal<Project | null>({ uid: 'project-1', writer: true } as Project);
     routeLens = signal<string | null>('project');
     projectDocuments = [];
@@ -72,6 +75,7 @@ describe('DocumentsDashboardComponent', () => {
         { provide: ProjectService, useValue: { getProjectDocuments, deleteProjectDocument } },
         { provide: MailingListService, useValue: { deleteArtifact } },
         { provide: MessageService, useValue: messageService },
+        { provide: UserService, useValue: { impersonating } },
         {
           provide: ProjectContextService,
           useValue: { activeContext, canWrite, activeProject, activeRouteLensKind: routeLens },
@@ -112,6 +116,14 @@ describe('DocumentsDashboardComponent', () => {
     activeContext.set(buildContext('project-2'));
     await render();
     expect(toolbar()).toBeFalsy();
+  });
+
+  it('keeps the upload toolbar and shows no read-only note while viewing as someone else', async () => {
+    impersonating.set(true);
+    await render();
+
+    expect(toolbar()).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
   });
 
   function document(uid: string, date: string, overrides: Partial<ProjectDocument> = {}): ProjectDocument {

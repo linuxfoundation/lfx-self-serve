@@ -3,7 +3,7 @@
 
 import type { Signal } from '@angular/core';
 
-import type { HealthMetricsEventsForecast, HealthMetricsEventsForecastCurve } from './health-metrics-events.interface';
+import type { HealthMetricsEventLegendItem, HealthMetricsEventsForecast, HealthMetricsEventsForecastCurve } from './health-metrics-events.interface';
 import type { HealthMetricsChartTipView, HealthMetricsL2Range } from './health-metrics-l2.interface';
 import type { HealthMetricsMembersReservedTier } from './health-metrics-members.interface';
 import type { UiBadgeTone, UiBadgeVariant } from './uikit.interface';
@@ -128,10 +128,11 @@ export interface HealthMetricsOverviewEvent {
   registrations: number | null;
   /** `null` when no goal is set. */
   registrationsGoal: number | null;
-  /** Upcoming only: the view's pace against last year (`high`, `medium` or `low`). */
-  compScore: string | null;
+  /** Upcoming only: the registration forecast's average and high, as the Events tab reads them; `null` with no forecast yet. */
+  forecastAvg: number | null;
+  forecastHigh: number | null;
   /**
-   * Upcoming only: the proposals' pace against last year's edition, on the same scale. `null` with no previous
+   * Upcoming only: the proposals' pace against last year's edition, `high`, `medium` or `low`. `null` with no previous
    * edition, no proposals yet, or once the event has started.
    */
   proposalsCompScore: string | null;
@@ -139,6 +140,8 @@ export interface HealthMetricsOverviewEvent {
   totalProposals: number | null;
   /** The call for proposals' stage, e.g. `In Review`. */
   cfpStatus: string | null;
+  /** Past only: registration revenue in USD, from the event revenue view; `null` for an upcoming event. */
+  registrationRevenueUsd: number | null;
   /** Past only: the periods the event was held in. */
   ranges: HealthMetricsL2Range[];
 }
@@ -441,9 +444,12 @@ export interface HealthMetricsOverviewEventStatus {
   level: 'high' | 'mid' | 'low';
 }
 
-/** The same progress as a ring, for a narrow table: the status as the ring's level, blue with none, an outline with no goal. */
+/**
+ * The same progress as a ring, for a narrow table: the status as the ring's level, blue with none, grey with no forecast
+ * yet, an outline with no goal.
+ */
 export interface HealthMetricsOverviewEventGaugeView {
-  tone: 'level' | 'accent';
+  tone: 'level' | 'accent' | 'muted';
   level: 'high' | 'mid' | 'low' | null;
   empty: boolean;
   /** The count is unknown, so the ring, which would read as a measured 0%, stays out of the accessibility tree. */
@@ -489,6 +495,10 @@ export interface HealthMetricsOverviewEventRowView {
   meta: string;
   /** Past events read their history, upcoming ones their forecast. */
   isPast: boolean;
+  /** The tab the row itself opens the dialog on: Snapshot for a held event with no registration data, else the trend. */
+  openTab: HealthMetricsOverviewEventDialogTab;
+  /** The badge after the name: "Next year" for an event that starts next calendar year, the year itself for a later one, else `null`. */
+  yearBadge: string | null;
   registrations: HealthMetricsOverviewEventRegistrationsView;
   talks: HealthMetricsOverviewEventTalksView;
   /** Raw counts for sorting; `null` is unmeasured, and `acceptedTalks` is `null` when the cell shows a note, not a count. */
@@ -504,6 +514,10 @@ export interface HealthMetricsOverviewEventsTotalView {
   value: string;
   delta: HealthMetricsOverviewDelta | null;
   pastLabel: string;
+  /**
+   * For YTD, every upcoming event in any year with how many fall after this year, e.g. "10 (includes 6 next year)", or
+   * this year's count when the any-year count is unmeasured; "0" for a completed year.
+   */
   upcomingLabel: string;
   pastPct: number;
   upcomingPct: number;
@@ -525,6 +539,8 @@ export interface HealthMetricsOverviewEventsView {
   listTitle: string;
   listInfo: string;
   rows: HealthMetricsOverviewEventRowView[];
+  /** The status legend: the upcoming names this year, the outcome's words in a past year. */
+  legend: HealthMetricsEventLegendItem[];
 }
 
 /** One program bar; `widthPct` is relative to the largest program. */
@@ -677,6 +693,26 @@ export interface HealthMetricsOverviewTrendKpiView {
   range: { high: string; low: string } | null;
   /** A question-mark tooltip after the label; `null` without one. */
   tip: string | null;
+  /** Muted words after the value, such as "of goal" after a goal progress; `null` without any. */
+  aside: string | null;
+  /** The value's colour: `up` green and `down` red, as a change against last year reads; `null` for the default ink. */
+  tone: 'up' | 'down' | null;
+  /** A line under the value on a phone only, such as "2025: 430" when the change beside it is hidden there; `null` without one. */
+  phoneSub: string | null;
+  /** Hidden on a phone, where another metric's `phoneSub` carries what it says. */
+  phoneHidden: boolean;
+}
+
+/** The chart legend: this year's line, last year's (`null` when none is drawn), and whether a forecast is drawn. */
+export interface HealthMetricsOverviewTrendLegendView {
+  /** "This year", or the edition year (e.g. "2026") for a past event; `null` with no line of this year's drawn. */
+  thisYear: string | null;
+  /** "Last year", or the edition year before (e.g. "2025") for a past event; `null` with no last-year line. */
+  lastYear: string | null;
+  /** The Predicted entry, shown only when a forecast is drawn. */
+  predicted: boolean;
+  /** The Predicted range entry, shown only when the forecast's band of highs and lows is drawn too. */
+  predictedRange: boolean;
 }
 
 /** An axis tick: its label and where it sits, as a percentage of the plot. */
@@ -721,8 +757,12 @@ export interface HealthMetricsOverviewTrendNavigatorView {
 
 /** The registration trend tab: its figures, axis ticks and chart paths on the 600×220 viewBox, over the visible span. */
 export interface HealthMetricsOverviewTrendView {
-  /** Current, Same point last year, and Predicted (or Final for a past event). */
+  /**
+   * Current, Same point last year and Predicted; a started event's Current registrations, Goal and Goal progress; or a
+   * past event's Registrations, its change against the edition before, and Registration revenue.
+   */
   kpis: HealthMetricsOverviewTrendKpiView[];
+  legend: HealthMetricsOverviewTrendLegendView;
   yTicks: HealthMetricsOverviewTrendYTickView[];
   xTicks: HealthMetricsOverviewTrendTickView[];
   currentPath: string;
@@ -768,7 +808,10 @@ export interface HealthMetricsOverviewEventDialogData {
 }
 
 /** What the registration trend needs of its event: the Overview's event, or the Events forecast's, mapped onto it. */
-export type HealthMetricsEventTrendEvent = Pick<HealthMetricsOverviewEvent, 'eventId' | 'registrations' | 'registrationsGoal'>;
+export type HealthMetricsEventTrendEvent = Pick<
+  HealthMetricsOverviewEvent,
+  'eventId' | 'startDate' | 'registrations' | 'registrationsGoal' | 'registrationRevenueUsd'
+>;
 
 /** The event dialog's trend read: an upcoming event's forecast headline and curve, or a past event's history alone. */
 export interface HealthMetricsOverviewEventTrendReads {

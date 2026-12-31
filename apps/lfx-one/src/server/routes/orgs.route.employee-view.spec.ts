@@ -39,6 +39,10 @@ vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => ({
   isServerFeatureEnabled: () => true,
 }));
 vi.mock('../services/access-check.service', () => ({ AccessCheckService: class {} }));
+// The company code routes answer 404 ahead of every other gate without their flag (#7721); on, so the write is judged by the view.
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => true }) },
+}));
 vi.mock('../services/org-role-grants.service', () => ({ OrgRoleGrantsService: class {} }));
 vi.mock('../services/microservice-proxy.service', () => ({
   MicroserviceProxyService: class {
@@ -172,6 +176,14 @@ describe('orgs router, all employee view: blocked panels on shown pages', () => 
 
     mode = 'full';
     expect((await call(method, entry.url)).code).not.toBe('EMPLOYEE_VIEW_FORBIDDEN');
+  });
+});
+
+describe('orgs router, all employee view: audit log', () => {
+  it('answers 403 EMPLOYEE_VIEW_FORBIDDEN on the audit log read', async () => {
+    const entry = routeTable().find((r) => r.method === 'GET' && r.path === '/:orgUid/lens/audit-log');
+    expect(entry).toBeDefined();
+    expect(await call('GET', entry?.url ?? '')).toEqual({ status: 403, code: 'EMPLOYEE_VIEW_FORBIDDEN' });
   });
 });
 

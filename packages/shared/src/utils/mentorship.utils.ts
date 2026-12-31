@@ -11,14 +11,17 @@ import {
   createEmptyMentorshipEnrollForm,
   MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL,
   MENTORSHIP_ENROLL_DESCRIPTION_MAX,
+  MENTORSHIP_ENROLL_IS_PAID_REQUIRED,
   MENTORSHIP_ENROLL_LOGO_EMPTY,
   MENTORSHIP_ENROLL_LOGO_EXTENSIONS,
   MENTORSHIP_ENROLL_LOGO_MAX_BYTES,
   MENTORSHIP_ENROLL_LOGO_MIME_TYPES,
   MENTORSHIP_ENROLL_LOGO_TOO_LARGE,
   MENTORSHIP_ENROLL_LOGO_TYPE_ERROR,
+  MENTORSHIP_ENROLL_NAME_HAS_URL,
   MENTORSHIP_ENROLL_NAME_MAX,
   MENTORSHIP_ENROLL_NAME_MIN,
+  MENTORSHIP_ENROLL_NAME_URL_PATTERN,
   MENTORSHIP_ENROLL_PROJECT_REQUIRED,
   MENTORSHIP_INVALID_URL,
   MENTORSHIP_MAX_OPEN_TERMS,
@@ -47,6 +50,7 @@ import {
   MENTORSHIP_MENTEE_PAST_OUTCOME_CLASSES,
   MENTORSHIP_MENTEE_PAST_OUTCOME_LABELS,
   MENTORSHIP_MENTEE_PROFILE_UPDATE_KEYS,
+  MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS,
   MENTORSHIP_MENTEE_TASK_FILE_EXTENSIONS,
   MENTORSHIP_MENTEE_TASK_HINT_FILE_REQUIRED,
   MENTORSHIP_MENTEE_TASK_HINT_LOCKED,
@@ -73,6 +77,8 @@ import {
   MENTORSHIP_ADMIN_PATH,
   MENTORSHIP_APPLICANT_TASK_DUE_PREREQUISITE_LABEL,
   MENTORSHIP_APPLICANT_TASK_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_LABELS,
   MENTORSHIP_APPLICANT_TASK_STATUS_LABELS,
   MENTORSHIP_DEADLINE_GRACE_MS,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
@@ -165,6 +171,7 @@ import type {
   MentorshipMenteeTaskView,
   MentorshipMenteeUpdatableTaskStatus,
 } from '../interfaces/mentorship-mentee.interface';
+import type { MentorshipMenteeDetailsApplicationRow, MentorshipMenteeDetailsOtherApplication } from '../interfaces/mentorship-mentee-details.interface';
 import { formatIsoDateLabel, formatRelativeTime, monthYearToIsoDate, toLocalDateOnlyString } from './date-time.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { stripHtml } from './html-utils';
@@ -250,11 +257,20 @@ export function toMentorshipHttpUrl(value: string): string {
  * A trailing `/` on `base` is dropped, so the join never doubles it.
  */
 export function buildMentorshipPublicUrl(base: string, page: MentorshipPublicPage, id?: string): string {
-  // A loop rather than a `/\/+$/` replace, which backtracks polynomially on a long run of slashes.
+  const listing = `${trimTrailingSlashes(base)}/${page}`;
+  return id ? `${listing}/${encodeURIComponent(id)}` : listing;
+}
+
+/** A guide on the mentorship site at `base`; `path` starts with `/docs/`, e.g. `MENTORSHIP_STIPEND_GET_PAID_PATH`. */
+export function buildMentorshipDocsUrl(base: string, path: string): string {
+  return `${trimTrailingSlashes(base)}${path}`;
+}
+
+/** `base` without its trailing slashes. A loop rather than a `/\/+$/` replace, which backtracks polynomially on a long run of slashes. */
+function trimTrailingSlashes(base: string): string {
   let end = base.length;
   while (end > 0 && base[end - 1] === '/') end--;
-  const listing = `${base.slice(0, end)}/${page}`;
-  return id ? `${listing}/${encodeURIComponent(id)}` : listing;
+  return base.slice(0, end);
 }
 
 /** The mentorship site's program listing at `base`, or one program's page when `programId` is given. */
@@ -435,6 +451,8 @@ function toMentorshipEnrollProgramFields(
     repositoryUrl: toMentorshipHttpUrl(form.repositoryUrl),
     skills: uniqueMentorshipList(form.skills),
     acceptMentorRequests: form.acceptMentorRequests,
+    // Unanswered, it is left out and the create is refused; the setup step does not let the admin get that far.
+    ...(form.isPaid !== null ? { isPaid: form.isPaid } : {}),
     prerequisites: form.prerequisites.map((item) => {
       const description = toMentorshipPrerequisiteDescription(item);
       const challengeUrl = item.challengeUrl?.trim();
@@ -493,8 +511,8 @@ export function isSameMentorshipTerm(before: MentorshipProgramTerm | undefined, 
 
 /**
  * The wizard form for an imported program. The template's details and prerequisites are copied; the terms are not, so the
- * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`, and
- * `acceptMentorRequests` as off, as for any new program.
+ * form starts with no terms, and the logo is not, so the admin picks one. `termsAccepted` starts over as `false`,
+ * `acceptMentorRequests` as off, and `isPaid` unanswered, as for any new program.
  */
 export function formFromMentorshipEnrollImport(importProgramId: string, data: MentorshipEnrollImport): MentorshipEnrollForm {
   return {
@@ -515,8 +533,8 @@ export function formFromMentorshipEnrollImport(importProgramId: string, data: Me
 
 /**
  * The wizard form for editing a program: its details and prerequisites as import copies them, its open terms, its current
- * logo as the preview, and its "Accept mentor requests" setting. The terms were accepted when the program was created, so
- * `termsAccepted` is `true`.
+ * logo as the preview, its "Accept mentor requests" setting and its "This program pays a stipend" answer. The terms were
+ * accepted when the program was created, so `termsAccepted` is `true`.
  */
 export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms: MentorshipProgramTerm[]): MentorshipEnrollForm {
   return {
@@ -526,6 +544,7 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
     logoPreviewUrl: data.logoUrl,
     termsAccepted: true,
     acceptMentorRequests: data.acceptMentorRequests === true,
+    isPaid: data.isPaid === true,
   };
 }
 
@@ -803,6 +822,8 @@ export function getMentorshipEnrollStepErrors(
       errors.name = 'Program name is required.';
     } else if (form.name.trim().length < MENTORSHIP_ENROLL_NAME_MIN || form.name.trim().length > MENTORSHIP_ENROLL_NAME_MAX) {
       errors.name = `Program name should be between ${MENTORSHIP_ENROLL_NAME_MIN} and ${MENTORSHIP_ENROLL_NAME_MAX} characters.`;
+    } else if (MENTORSHIP_ENROLL_NAME_URL_PATTERN.test(form.name)) {
+      errors.name = MENTORSHIP_ENROLL_NAME_HAS_URL;
     }
     const projectId = form.projectId.trim();
     if (!projectId) {
@@ -844,6 +865,7 @@ export function getMentorshipEnrollStepErrors(
     const errors: MentorshipEnrollFieldErrors = {};
     if (!form.skills.length) errors.skills = 'Add at least one skill.';
     else if (isMentorshipSkillListOverLimit(form.skills)) errors.skills = MENTORSHIP_SKILLS_LIMIT_MESSAGE;
+    if (typeof form.isPaid !== 'boolean') errors.isPaid = MENTORSHIP_ENROLL_IS_PAID_REQUIRED;
     // A program being edited that had only closed terms may stay that way; upstream keeps a program's last open term otherwise.
     if (!form.terms.length && (!edit || edit.terms.length > 0)) {
       errors.terms = 'Add at least one program term.';
@@ -1428,6 +1450,25 @@ export function mentorshipApplicantDisplayStatus(application: MentorshipApplicat
 }
 
 /**
+ * One application on Mentee details with its status badge and date label. Upstream says there whether the prerequisites are
+ * done rather than how many tasks are, and that splits `pending` into Applied and Tasks Completed as on the applicant list.
+ */
+export function toMentorshipMenteeDetailsRow(application: MentorshipMenteeDetailsOtherApplication): MentorshipMenteeDetailsApplicationRow {
+  const pendingStatus: MentorshipApplicantDisplayStatus = application.prerequisitesDone ? 'tasks-completed' : 'applied';
+  const displayStatus = application.status === 'pending' ? pendingStatus : application.status;
+  return {
+    programId: application.programId,
+    programName: application.programName,
+    status: application.status,
+    prerequisitesDone: application.prerequisitesDone,
+    createdOn: application.createdOn,
+    statusLabel: MENTORSHIP_APPLICANT_STATUS_LABELS[displayStatus],
+    statusBadgeClass: MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES[displayStatus],
+    createdLabel: application.createdOn ? formatIsoDateLabel(application.createdOn) : '',
+  };
+}
+
+/**
  * Progress the mentor Mentees tab shows as a bar plus percent. Counts
  * `status === 'completed'` on the embedded `tasks` list, excluding prerequisites,
  * which the View Tasks panel can hide with its `hidePrerequisite` toggle.
@@ -1864,6 +1905,36 @@ export function buildMentorshipMenteeOverview(applications: readonly MentorshipM
 /** A graduated application acts as an accepted one: its card tracks the non-prerequisite tasks. */
 function isMentorshipMenteeAccepted(app: MentorshipMenteeApplication): boolean {
   return app.upstreamStatus === 'accepted' || app.upstreamStatus === 'graduated';
+}
+
+/**
+ * Whether the Stipend tab still shows for a term. A term runs through the last day of its end month (UTC), as on the admin
+ * Terms tab, and the tab stays for `MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS` calendar months after that month: a term that ends
+ * in June keeps it through December 31. A missing or unparseable end date never hides it.
+ */
+function isWithinMentorshipStipendWindow(termEndDate: string | undefined, nowMs: number): boolean {
+  if (!termEndDate) return true;
+  const end = new Date(termEndDate);
+  if (Number.isNaN(end.getTime())) return true;
+  return nowMs < Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1 + MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS, 1);
+}
+
+/**
+ * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
+ * stipend, whose term ended less than 6 months ago, has not ended or has no end date. `null` when there is none and the tab
+ * stays hidden. A mentee is accepted onto one program only, but a few graduated from two before that rule, so the newest one is
+ * shown.
+ */
+export function findMentorshipMenteeStipendApplication(
+  applications: readonly MentorshipMenteeApplication[],
+  nowMs: number = Date.now()
+): MentorshipMenteeApplication | null {
+  return applications
+    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app) && isWithinMentorshipStipendWindow(app.term.endDate, nowMs))
+    .reduce<MentorshipMenteeApplication | null>(
+      (newest, app) => (!newest || isoInstantMs(app.createdOn) > isoInstantMs(newest.createdOn) ? app : newest),
+      null
+    );
 }
 
 /** Milliseconds for an ISO instant; an unparseable value sorts as the oldest. */

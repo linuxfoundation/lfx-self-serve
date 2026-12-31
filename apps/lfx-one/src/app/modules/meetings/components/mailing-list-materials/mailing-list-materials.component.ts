@@ -4,7 +4,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 import { outputFromObservable, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MailingListMaterialRow, MailingListMaterialsSource, MailingListMeetingMaterial, MeetingAttachment } from '@lfx-one/shared/interfaces';
+import { MailingListMaterialRow, MailingListMaterialsSource, MailingListMeetingMaterials, MeetingAttachment } from '@lfx-one/shared/interfaces';
 import { toHttpUrl } from '@lfx-one/shared/utils/mailing-list-materials.utils';
 import { FileTypeDisplayPipe } from '@pipes/file-type-display.pipe';
 import { MeetingService } from '@services/meeting.service';
@@ -44,33 +44,36 @@ export class MailingListMaterialsComponent {
     return meetingId ? { meetingId, occurrenceId: this.occurrenceId() ?? undefined } : null;
   });
 
-  /** The materials of the current lookup; null while it is in flight, so a host can tell "loading" from "none". */
-  protected readonly materials: Signal<MailingListMeetingMaterial[] | null> = toSignal(
+  /** The result of the current lookup; null while it is in flight, so a host can tell "loading" from "none". */
+  private readonly result: Signal<MailingListMeetingMaterials | null> = toSignal(
     toObservable(this.source).pipe(
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       switchMap((source) => {
-        if (!source) return of([] as MailingListMeetingMaterial[]);
+        if (!source) return of({ materials: [], omitted_count: 0 } as MailingListMeetingMaterials);
         const request = source.pastMeetingId
           ? this.meetingService.getPastMeetingMailingListMaterials(source.pastMeetingId)
           : this.meetingService.getMeetingMailingListMaterials(source.meetingId!, source.occurrenceId);
         // Start each lookup unresolved so the previous date's files are not shown under a newly selected date.
-        return request.pipe(startWith(null as MailingListMeetingMaterial[] | null));
+        return request.pipe(startWith(null as MailingListMeetingMaterials | null));
       })
     ),
-    { initialValue: null as MailingListMeetingMaterial[] | null }
+    { initialValue: null as MailingListMeetingMaterials | null }
   );
+
+  /** How many materials the display limit left out. */
+  protected readonly omittedCount: Signal<number> = computed(() => this.result()?.omitted_count ?? 0);
 
   /** How many materials the section is showing, or null while a lookup is pending, so the host can tell whether the mailing list added anything. */
   public readonly countChange = outputFromObservable(
-    toObservable(this.materials).pipe(
-      map((materials) => (materials ? materials.length : null)),
+    toObservable(this.result).pipe(
+      map((result) => (result ? result.materials.length : null)),
       distinctUntilChanged()
     )
   );
 
   /** The materials with their icons resolved once per change instead of on every template evaluation. */
   protected readonly rows: Signal<MailingListMaterialRow[]> = computed(() =>
-    (this.materials() ?? []).map((material) => ({
+    (this.result()?.materials ?? []).map((material) => ({
       ...material,
       icon: material.type === 'link' ? 'fa-light fa-link' : this.fileType.transform({ name: material.name } as MeetingAttachment).icon,
     }))

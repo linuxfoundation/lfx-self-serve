@@ -3,11 +3,23 @@
 
 // Generated with [Claude Code](https://claude.ai/code)
 
-import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
+import { ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM } from '@lfx-one/shared/constants';
+import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventCompanyCodeIssued,
+  MyCompanyCodeList,
+  OrgCompanyCodeShareList,
+  OrgCompanyCodeShareRequest,
+  OrgCompanyCodeShareResult,
+  OrgEventShareSummary,
+  EventCompanyCodeList,
+  EventCompanyCodeRequest,
+  EventCompanyCodeStaffRow,
   EventWorkspace,
+  OrgItem,
+  OrgItemsResponse,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -20,6 +32,8 @@ import {
   MyEventsResponse,
   MyPassResponse,
   OrgEventAttendeesDrawerResponse,
+  OrgCompanyCodeList,
+  OrgCompanyCodeReveal,
   OrgEventFoundationsResponse,
   OrgEventSpeakersResponse,
   OrgEventsResponse,
@@ -37,7 +51,7 @@ import {
   VisaRequestApplicationResponse,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { Observable } from 'rxjs';
+import { catchError, map, Observable, of } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -48,6 +62,60 @@ export class EventsService {
   /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
   public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
     return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
+
+  /** Company codes issued for one workspace event (#7720). Any error means the caller is not offered the panel. */
+  public getCompanyCodes(foundationSlug: string, eventId: string): Observable<EventCompanyCodeList> {
+    return this.http.get<EventCompanyCodeList>(this.companyCodesUrl(foundationSlug, eventId));
+  }
+
+  /** Issues a code. The answer holds the code: keep it in memory only. Reuse the key to recover a lost answer. */
+  public createCompanyCode(foundationSlug: string, eventId: string, body: EventCompanyCodeRequest, idempotencyKey: string): Observable<EventCompanyCodeIssued> {
+    return this.http.post<EventCompanyCodeIssued>(this.companyCodesUrl(foundationSlug, eventId), body, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** Moves a company code's last day later (#7866). */
+  public extendCompanyCodeExpiry(
+    foundationSlug: string,
+    eventId: string,
+    codeUid: string,
+    expiresOn: string,
+    idempotencyKey: string
+  ): Observable<EventCompanyCodeStaffRow> {
+    return this.http.post<EventCompanyCodeStaffRow>(
+      `${this.companyCodesUrl(foundationSlug, eventId)}/${encodeURIComponent(codeUid)}/expiry`,
+      { expiresOn },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+  }
+
+  /** Raises a company code's total uses (#7832). */
+  public addCompanyCodeUses(
+    foundationSlug: string,
+    eventId: string,
+    codeUid: string,
+    capacity: number,
+    idempotencyKey: string
+  ): Observable<EventCompanyCodeStaffRow> {
+    return this.http.post<EventCompanyCodeStaffRow>(
+      `${this.companyCodesUrl(foundationSlug, eventId)}/${encodeURIComponent(codeUid)}/capacity`,
+      { capacity },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+  }
+
+  /** Companies (`b2b_org`) matching a name, for the company code picker. Null when the search could not be made. */
+  public searchCompanies(name: string): Observable<OrgItem[] | null> {
+    return this.http.get<OrgItemsResponse>('/api/nav/org-items', { params: { name } }).pipe(
+      // The endpoint reports an outage as a 200 with `upstream_failed`.
+      map((response) => (response.upstream_failed && response.items.length === 0 ? null : response.items)),
+      catchError((error: HttpErrorResponse) => {
+        console.error('Company search failed', error.status);
+        return of(null);
+      })
+    );
   }
 
   /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
@@ -210,14 +278,57 @@ export class EventsService {
     return this.http.post<OrgSearchResult>('/api/events/create-organization', payload);
   }
 
+  /** A company's event codes, for its admins (#7721). The list never holds a code. */
+  public getOrgCompanyCodes(orgUid: string): Observable<OrgCompanyCodeList> {
+    return this.http.get<OrgCompanyCodeList>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes`);
+  }
+
+  /** Reveals one code. Keep it out of logs, storage, analytics and the address bar. */
+  public getOrgCompanyCode(orgUid: string, codeUid: string): Observable<OrgCompanyCodeReveal> {
+    return this.http.get<OrgCompanyCodeReveal>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/code`);
+  }
+
+  public getOrgCompanyCodeShares(orgUid: string, codeUid: string): Observable<OrgCompanyCodeShareList> {
+    return this.http.get<OrgCompanyCodeShareList>(this.orgCompanyCodeSharesUrl(orgUid, codeUid));
+  }
+
+  /** Emails a code to company addresses. Reuse the key to recover a lost answer. */
+  public shareOrgCompanyCode(orgUid: string, codeUid: string, body: OrgCompanyCodeShareRequest, idempotencyKey: string): Observable<OrgCompanyCodeShareResult> {
+    return this.http.post<OrgCompanyCodeShareResult>(this.orgCompanyCodeSharesUrl(orgUid, codeUid), body, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  /** People each event was shared with without a code (#7832). */
+  public getOrgEventShareSummary(orgUid: string): Observable<OrgEventShareSummary> {
+    return this.http.get<OrgEventShareSummary>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/events/shares`);
+  }
+
+  public getOrgEventShares(orgUid: string, eventId: string): Observable<OrgCompanyCodeShareList> {
+    return this.http.get<OrgCompanyCodeShareList>(this.orgEventSharesUrl(orgUid, eventId));
+  }
+
+  /** Emails an event's register link to company addresses. Reuse the key to recover a lost answer. */
+  public shareOrgEvent(orgUid: string, eventId: string, body: OrgCompanyCodeShareRequest, idempotencyKey: string): Observable<OrgCompanyCodeShareResult> {
+    return this.http.post<OrgCompanyCodeShareResult>(this.orgEventSharesUrl(orgUid, eventId), body, { headers: { 'Idempotency-Key': idempotencyKey } });
+  }
+
+  /** Company codes shared with the signed-in person. Each carries its code: keep it out of logs and links. */
+  public getMyCompanyCodes(): Observable<MyCompanyCodeList> {
+    return this.http.get<MyCompanyCodeList>('/api/events/company-codes/mine');
+  }
+
   public getOrgEventsSummary(
     accountId: string,
-    params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company'> = {}
+    params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company' | 'codeEvents'> = {}
   ): Observable<OrgEventsSummary> {
     return this.http.get<OrgEventsSummary>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/summary`, { params: this.orgEventsFilterParams(params) });
   }
 
-  public getOrgEventFoundations(accountId: string, params: Pick<GetOrgEventsParams, 'eventScope'> = {}): Observable<OrgEventFoundationsResponse> {
+  public getOrgEventFoundations(
+    accountId: string,
+    params: Pick<GetOrgEventsParams, 'eventScope' | 'codeEvents'> = {}
+  ): Observable<OrgEventFoundationsResponse> {
     return this.http.get<OrgEventFoundationsResponse>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/foundations`, {
       params: this.orgEventsFilterParams(params),
     });
@@ -279,15 +390,29 @@ export class EventsService {
 
   /** The Events filters (lfx-self-serve#4598) a request carries; a missing or empty one is left to the server's default. */
   private orgEventsFilterParams(
-    params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company'>,
+    params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company' | 'codeEvents' | 'onlyCodeEvents'>,
     base: HttpParams = new HttpParams()
   ): HttpParams {
     let httpParams = base;
+    if (params.codeEvents?.length) httpParams = httpParams.set(ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, params.codeEvents.join(','));
+    if (params.onlyCodeEvents) httpParams = httpParams.set(ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM, 'true');
     if (params.participation) httpParams = httpParams.set('participation', params.participation);
     if (params.eventScope) httpParams = httpParams.set('eventScope', params.eventScope);
     if (params.foundation) httpParams = httpParams.set('foundation', params.foundation);
     if (params.range) httpParams = httpParams.set('range', params.range);
     if (params.company) httpParams = httpParams.set('company', params.company);
     return httpParams;
+  }
+
+  private orgCompanyCodeSharesUrl(orgUid: string, codeUid: string): string {
+    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/company-codes/${encodeURIComponent(codeUid)}/shares`;
+  }
+
+  private orgEventSharesUrl(orgUid: string, eventId: string): string {
+    return `/api/orgs/${encodeURIComponent(orgUid)}/lens/events/${encodeURIComponent(eventId)}/shares`;
+  }
+
+  private companyCodesUrl(foundationSlug: string, eventId: string): string {
+    return `/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/company-codes`;
   }
 }

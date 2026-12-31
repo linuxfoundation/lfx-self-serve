@@ -30,10 +30,12 @@ const updateFormationItemStatus = vi.fn();
 const updateFormationItemAssignment = vi.fn();
 const updateFormationItem = vi.fn();
 const getProjectFormation = vi.fn();
-const getFormationsQueue = vi.fn();
+const updateSources = vi.fn();
+const isImpersonating = vi.fn(() => false);
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
-vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief: vi.fn() } }));
+vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
     assertFormationMutable,
@@ -42,24 +44,22 @@ vi.mock('../services/formation.service', () => ({
     updateFormationItemAssignment,
     updateFormationItem,
     getProjectFormation,
-    getFormationsQueue,
   },
 }));
 
 // `@lfx-one/shared/*` path aliases aren't wired into the server-side vitest config — mocked
 // wholesale, matching formation.controller.spec.ts's precedent. `validateUidParameter` /
-// `validateItemKeyParameter` / `validateFoundationUidParameter` always accept: every path segment
+// `validateItemKeyParameter` always accept: every path segment
 // below is a real, well-formed string, so their own validation is out of scope for this
 // router-level gate test.
-vi.mock('@lfx-one/shared/constants', () => ({ FORMATION_QUEUE_SUB_STAGES: ['exploratory', 'engaged', 'on_hold'] }));
+vi.mock('@lfx-one/shared/constants', () => ({}));
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('../helpers/validation.helper', () => ({
   validateUidParameter: vi.fn(() => true),
   validateItemKeyParameter: vi.fn(() => true),
-  validateFoundationUidParameter: vi.fn(() => true),
 }));
 vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations: vi.fn() } }));
-vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
+vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn(), isImpersonating: () => isImpersonating() }));
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { checkRootAuditor: vi.fn(async () => true), checkRootWriter: vi.fn(async () => false) },
 }));
@@ -76,6 +76,7 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 const formationsRouter = (await import('./formations.route')).default;
+const { logger } = await import('../services/logger.service');
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 
 let server: Server;
@@ -84,6 +85,10 @@ let baseUrl: string;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    Object.assign(req, { appSession: { impersonator: { sub: 'auth0|staff' }, impersonationUser: { sub: 'auth0|target' } } });
+    next();
+  });
   app.use('/api', formationsRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -158,5 +163,76 @@ describe('formations router — requireLiveFormation gate (GH-2328)', () => {
     expect(res.status).not.toBe(409);
     expect(assertFormationMutable).not.toHaveBeenCalled();
     expect(getFormationItemDetail).toHaveBeenCalled();
+  });
+});
+
+describe('formations router — settings write while impersonating', () => {
+  const put = () =>
+    fetch(`${baseUrl}/api/formations/project:test-1/sources`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formation_lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } }),
+    });
+
+  it('reaches the service and logs the write while impersonating', async () => {
+    isImpersonating.mockReturnValueOnce(true);
+    updateSources.mockResolvedValue({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
+
+    const res = await put();
+
+    expect(res.status).toBe(200);
+    expect(updateSources).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: '/api/formations/:projectUid/sources',
+      project_uid: 'project:test-1',
+      method: 'PUT',
+      action: 'sources',
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
+  });
+
+  it('reaches the service otherwise', async () => {
+    updateSources.mockResolvedValue({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
+
+    expect((await put()).status).toBe(200);
+    expect(updateSources).toHaveBeenCalledOnce();
+  });
+});
+
+describe('formations router — checklist item writes while impersonating', () => {
+  const WRITES = [
+    ['POST', '/status', updateFormationItemStatus],
+    ['POST', '/assignment', updateFormationItemAssignment],
+    ['PATCH', '', updateFormationItem],
+  ] as const;
+  const send = (method: string, suffix: string) =>
+    fetch(`${baseUrl}/api/formations/project:test-1/items/legal_entity${suffix}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'If-Match': '1' },
+      body: '{"status":"done","assignee":"sam.chen","note":"x"}',
+    });
+
+  beforeEach(() => assertFormationMutable.mockResolvedValue(undefined));
+
+  it.each(WRITES)('%s %s reaches the service and logs the write while impersonating', async (method, suffix, serviceFn) => {
+    isImpersonating.mockReturnValueOnce(true);
+
+    await send(method, suffix);
+
+    expect(serviceFn).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.anything(),
+      'impersonation_write',
+      expect.any(String),
+      expect.objectContaining({ project_uid: 'project:test-1', method, outcome: 'allowed', impersonator_sub: 'auth0|staff', target_sub: 'auth0|target' })
+    );
+  });
+
+  it.each(WRITES)('%s %s reaches the service otherwise', async (method, suffix, serviceFn) => {
+    await send(method, suffix);
+
+    expect(serviceFn).toHaveBeenCalledOnce();
   });
 });

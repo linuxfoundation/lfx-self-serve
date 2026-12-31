@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, program-admin, programs, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-12-05
+last_updated: 2026-12-29
 intercom_collection: Mentorship
 ---
 
@@ -16,6 +16,7 @@ The Mentorship section is where you take part in an LFX Mentorship program. It c
 - Register as a mentee, apply to programs, and complete the tasks a program sets
 - Register as a mentor, join programs, and review what your mentees submit
 - As a Program Admin, enroll a program, run its terms, decide on applications, and manage its mentors and tasks
+- With **Manage** access on a project or foundation, find and manage all of its programs in one list
 
 ## Who this applies to
 
@@ -30,6 +31,8 @@ A single person can hold more than one role. Each surface is reached on its own 
 ## Navigation
 
 Go to **app.lfx.dev** and select **Mentorship** from the left navigation sidebar. The public catalogue of programs lives separately at [mentorship.linuxfoundation.org](https://mentorship.linuxfoundation.org), which is also where you start an application from.
+
+If you have **Manage** access on a project or foundation, the **Projects** and **Foundation** lenses also have a **Mentorship Programs** page. See [Mentorship Programs for a Project or Foundation](./project-programs/).
 
 ## Key concepts
 
@@ -73,6 +76,7 @@ An approved program takes its status from its terms; when more than one fits, th
 
 ## Related sections
 
+- [Mentorship Programs for a Project or Foundation](./project-programs/) — every program of a project or foundation you manage
 - [Mentorship FAQ](./faq/) — answers to common questions across all three roles
 - [Profile](../profile/) — the account details your mentee and mentor profiles build on
 - [Transactions](../account/transactions/) — payment history across the Linux Foundation's LFX products

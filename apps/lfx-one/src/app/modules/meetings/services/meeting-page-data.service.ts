@@ -13,12 +13,13 @@ import {
   MEETING_CLOCK_TICK_MS,
   MeetingJoinPageState,
   MeetingOccurrence,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   PublicMeetingProject,
   PublicMeetingResponse,
   PublicPastMeetingResponse,
 } from '@lfx-one/shared';
-import { isPastMeetingCompositeId } from '@lfx-one/shared/utils';
+import { isPastMeetingCompositeId, isSameOccurrenceId } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { PlausibleService } from '@services/plausible.service';
 import { UserService } from '@services/user.service';
@@ -33,6 +34,7 @@ import {
   map,
   MonoTypeOperatorFunction,
   Observable,
+  of,
   Subscription,
   switchMap,
   take,
@@ -137,7 +139,7 @@ export class MeetingPageDataService {
    * Seeds from TransferState and starts loading the meeting for the current route.
    * @param onRouteChange runs as soon as the route id changes, before the new meeting loads.
    */
-  public load(onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject }> {
+  public load(onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject | null }> {
     // Seed the client's first paint from the SSR-serialized state (matches the server's resolved
     // branch, no blank flash on hydration — GH-2041). Null on the server and on client
     // navigations with no prior SSR state.
@@ -200,7 +202,8 @@ export class MeetingPageDataService {
   }
 
   /**
-   * Sends the page's pageview, which this route defers, with its foundation and project once both are known.
+   * Sends the page's pageview, which this route defers, once the meeting has loaded, with its foundation and project.
+   * A meeting whose project is withheld (#7834) is still counted, without them.
    * @description `trackPage()` drops calls made before the Plausible script runs, so the one emission waits for it.
    */
   public trackPageview(): void {
@@ -208,10 +211,12 @@ export class MeetingPageDataService {
       return;
     }
     const plausibleService = this.injector.get(PlausibleService);
-    // The parent (foundation) arrives in the same payload as the project (LFXV2-3266).
-    const pageviewContext$ = toObservable(this.project, { injector: this.injector }).pipe(
-      filter((p): p is PublicMeetingProject => !!p?.slug),
-      map((project) => ({ project, parent: project.parent })),
+    // The parent (foundation) arrives in the same payload as the project (LFXV2-3266). `undefined` until this route's
+    // meeting has loaded, so a load still in flight isn't read as a withheld project.
+    const loadedProject = computed(() => (this.meetingResolvedRouteId() !== null && this.meetingMatchesRoute() ? this.project() : undefined));
+    const pageviewContext$ = toObservable(loadedProject, { injector: this.injector }).pipe(
+      filter((project): project is PublicMeetingProject | null => project !== undefined),
+      map((project) => ({ project, parent: project?.parent })),
       take(1)
     );
     const analyticsReady$ = toObservable(plausibleService.ready, { injector: this.injector }).pipe(filter(Boolean));
@@ -220,13 +225,13 @@ export class MeetingPageDataService {
     this.pendingPageview = combineLatest([pageviewContext$, analyticsReady$])
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe(([{ project, parent }]) => {
-        const isTopLevel = !project.parent_uid;
+        const isTopLevel = !!project && !project.parent_uid;
         plausibleService.trackPage(
           PlausibleService.buildPageviewContext({
-            foundationSlug: isTopLevel ? project.slug : parent?.slug,
-            foundationName: isTopLevel ? project.name : parent?.name,
-            projectSlug: isTopLevel ? undefined : project.slug,
-            projectName: isTopLevel ? undefined : project.name,
+            foundationSlug: isTopLevel ? project?.slug : parent?.slug,
+            foundationName: isTopLevel ? project?.name : parent?.name,
+            projectSlug: isTopLevel ? undefined : project?.slug,
+            projectName: isTopLevel ? undefined : project?.name,
           })
         );
       });
@@ -254,7 +259,7 @@ export class MeetingPageDataService {
     });
   }
 
-  private initMeeting(seed: MeetingJoinPageState | null, onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject }> {
+  private initMeeting(seed: MeetingJoinPageState | null, onRouteChange?: () => void): Signal<Meeting & { project: PublicMeetingProject | null }> {
     const meeting$ = combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap, this.refreshTrigger$]).pipe(
       // Update `meetingRouteId` ahead of `debounceTime`, so `meetingMatchesRoute` flips to false the
       // instant a route change is observed (copilot review on #2046).
@@ -288,7 +293,7 @@ export class MeetingPageDataService {
         }
 
         // A `{id}-{ms}` id is a past occurrence; a plain id tries upcoming first and falls back to past on 404.
-        return isPastMeetingCompositeId(meetingId) ? this.loadPast(meetingId) : this.loadUpcomingOrPast(meetingId);
+        return isPastMeetingCompositeId(meetingId) ? this.loadPast(meetingId) : this.loadUpcomingOrPast(meetingId, queryParams.get('occurrence'));
       }),
       map((res) => ({ ...res.meeting, project: res.project })),
       tap((res) => {
@@ -309,10 +314,12 @@ export class MeetingPageDataService {
 
     // `toSignal`'s `initialValue` overload needs a `T`, so branch on the seed. A failure seed (`meeting: null`) has
     // no initial value, so the browser renders the same skeleton the server did while its own fetch runs.
-    return (seed?.meeting ? toSignal(meeting$, { initialValue: seed.meeting }) : toSignal(meeting$)) as Signal<Meeting & { project: PublicMeetingProject }>;
+    return (seed?.meeting ? toSignal(meeting$, { initialValue: seed.meeting }) : toSignal(meeting$)) as Signal<
+      Meeting & { project: PublicMeetingProject | null }
+    >;
   }
 
-  private loadPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject }> {
+  private loadPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
     this.loadedViaPastMeetingIdState.set(true);
     return this.meetingService.getPublicPastMeeting(meetingId).pipe(
       this.retryTransientInBrowser(),
@@ -323,10 +330,13 @@ export class MeetingPageDataService {
     );
   }
 
-  private loadUpcomingOrPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject }> {
+  private loadUpcomingOrPast(meetingId: string, requestedStart: string | null): Observable<{ meeting: Meeting; project: PublicMeetingProject | null }> {
+    // An unmoved date's start is also its occurrence id, so the first read can already count that date's guests (#7450).
+    const occurrenceId = requestedStart && /^\d+$/.test(requestedStart) ? requestedStart : null;
     // Flags reset to "upcoming" only once that lookup succeeds, so a seeded past id re-entering here on hydration keeps its past streams.
-    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE, occurrenceId).pipe(
       this.retryTransientInBrowser(),
+      switchMap((res: PublicMeetingResponse) => this.withShownDateTotal(meetingId, res, occurrenceId)),
       tap((res: PublicMeetingResponse) => {
         this.loadedViaPastMeetingIdState.set(false);
         this.pastMeetingFullAccessState.set(false);
@@ -349,6 +359,23 @@ export class MeetingPageDataService {
         }
         return this.handleTerminalError(error, [403, 400]);
       })
+    );
+  }
+
+  /**
+   * The response with the shown date's invited total (#7450).
+   * @description The shown date is known only once the meeting loads, so when a recurring meeting's first read counted another
+   * date or the whole series, the total is read again for it. A failed or restricted second read leaves the total unknown.
+   */
+  private withShownDateTotal(meetingId: string, res: PublicMeetingResponse, countedId: string | null): Observable<PublicMeetingResponse> {
+    const meeting = res.meeting as Meeting;
+    if (!res.full_access || !meeting.recurrence || meeting.registrant_count === undefined) return of(res);
+    const shownId = this.resolveOccurrence(meeting)?.occurrence_id || null;
+    if (shownId === countedId || isSameOccurrenceId(shownId, countedId)) return of(res);
+    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_GUEST_FACTS, shownId).pipe(
+      map((facts) => (facts.full_access ? (facts.meeting as Meeting).registrant_count : undefined)),
+      catchError(() => of(undefined)),
+      map((registrantCount): PublicMeetingResponse => ({ ...res, meeting: { ...meeting, registrant_count: registrantCount } }))
     );
   }
 

@@ -64,6 +64,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   combineDateTime,
+  describeGuestsWithoutGroup,
   detectBrowserTimezoneOption,
   formatShortDateInTimezone,
   formatTo12HourInTimezone,
@@ -73,6 +74,7 @@ import {
   getUpcomingMeetingStartTime,
   getUserTimezone,
   getMeetingCommitteeSelectionKey,
+  isNoCompanyOrganization,
   isRecurrenceNeverEndSentinel,
   isSameMinute,
   isSameOccurrenceId,
@@ -85,6 +87,7 @@ import {
   sanitizeMeetingCommittees,
   syncShowMeetingAttendeesLock,
   toZonedDateCarrier,
+  withLiveMeetingSettings,
   wallTimeExistsInTimezone,
 } from '@lfx-one/shared/utils';
 import {
@@ -97,7 +100,7 @@ import {
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
+import { extractErrorMessage, getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import {
   catchError,
@@ -282,6 +285,13 @@ export class MeetingComposerFormService {
   public readonly guests = signal<MeetingRegistrantWithState[]>([]);
   public readonly guestsLoading = signal<boolean>(false);
   public readonly guestsLoadFailed = signal<boolean>(false);
+  /**
+   * Duplicate-of-a-past-meeting only: the original's recurrence, AI-summary and YouTube settings could not be confirmed.
+   * @description The past-meeting record omits them, so they are read from the live meeting. When that lookup is
+   * impossible (no `meeting_id`, or it failed), the form opens with those settings off and this is `true`, so the
+   * composer can say so rather than let an organizer duplicate a recurring meeting and get a one-off.
+   */
+  public readonly duplicateSettingsUnverified = signal<boolean>(false);
   /**
    * Whether a picked group's members are buffered because the guest list isn't trustworthy yet.
    * @description Blocks save. `syncCommitteeMembers` holds the snapshot back rather than reconciling it
@@ -537,6 +547,7 @@ export class MeetingComposerFormService {
     this.occurrenceId.set(context.mode === 'edit' ? (context.occurrenceId ?? null) : null);
     this.duplicateSource.set(context.mode === 'duplicate' ? { meetingUid: context.meetingUid, sourcePastMeetingUid: context.sourcePastMeetingUid } : null);
     this.duplicateOccurrenceId = null;
+    this.duplicateSettingsUnverified.set(false);
     this.occurrence.set(null);
     this.savedSnapshot.set(null);
     this.meeting.set(null);
@@ -1110,6 +1121,11 @@ export class MeetingComposerFormService {
           detail = `An earlier meeting could not be ${pastVerb}. Your current draft is unaffected.`;
         } else if (isZoomExpiry) {
           detail = apiDetail || ZOOM_EXPIRY_MESSAGE;
+        } else if (wasEditMode) {
+          // Any other refusal on an edit that names its reason (a time zone change that would discard later
+          // changes, a recurrence that doesn't match the start date): retrying the same change would only fail
+          // again (PCC-1700). A create keeps the generic line, as before.
+          detail = this.saveFailureDetail(error, detail);
         }
         this.messageService.add({ severity: 'error', summary: 'Error', detail });
         return EMPTY;
@@ -1388,7 +1404,7 @@ export class MeetingComposerFormService {
       first_name: member.first_name,
       last_name: member.last_name,
       job_title: member.job_title || null,
-      org_name: member.organization?.name || null,
+      org_name: isNoCompanyOrganization(member.organization) ? null : member.organization?.name || null,
       username: member.username || null,
       linkedin_profile: member.linkedin_profile || null,
       type: 'committee',
@@ -1737,9 +1753,10 @@ export class MeetingComposerFormService {
   private loadDuplicateSource(source: { meetingUid?: string; sourcePastMeetingUid?: string }): void {
     this.loading.set(true);
     this.meetingLoadFailure.set(null);
+    this.duplicateSettingsUnverified.set(false);
 
     const source$: Observable<Meeting | PastMeeting> = source.sourcePastMeetingUid
-      ? this.meetingService.getPastMeetingById(source.sourcePastMeetingUid)
+      ? this.loadPastDuplicateSource(source.sourcePastMeetingUid)
       : this.meetingService.getMeeting(source.meetingUid ?? '');
 
     source$
@@ -1785,6 +1802,32 @@ export class MeetingComposerFormService {
           this.meetingLoadFailure.set(status === 403 ? 'denied' : 'retryable');
         },
       });
+  }
+
+  /**
+   * Loads a past meeting for duplication, with the settings its record omits restored from the live meeting.
+   * @description Recurrence, AI-summary and YouTube-upload settings are dropped by the upstream past-meeting
+   * converter, so hydrating from the past record alone would silently turn a recurring meeting into a one-off
+   * (#6996). The live meeting is looked up by `meeting_id`; when it can't be (no id, deleted series, request
+   * failed) the past record is used as is and {@link duplicateSettingsUnverified} is raised.
+   */
+  private loadPastDuplicateSource(pastMeetingUid: string): Observable<PastMeeting> {
+    return this.meetingService.getPastMeetingById(pastMeetingUid).pipe(
+      switchMap((past) => {
+        if (!past.meeting_id) {
+          this.duplicateSettingsUnverified.set(true);
+          return of(past);
+        }
+
+        return this.meetingService.getMeeting(past.meeting_id).pipe(
+          map((live) => withLiveMeetingSettings(past, live)),
+          catchError(() => {
+            this.duplicateSettingsUnverified.set(true);
+            return of(past);
+          })
+        );
+      })
+    );
   }
 
   /** Clears the start date/time a duplicate inherited from its source, so saving requires a new one (#6847). */
@@ -2183,7 +2226,10 @@ export class MeetingComposerFormService {
         this.messageService.add({
           severity: 'error',
           summary: 'Error',
-          detail: isStale ? 'An earlier occurrence could not be updated. Your current draft is unaffected.' : 'Failed to update occurrence. Please try again.',
+          detail: isStale
+            ? 'An earlier occurrence could not be updated. Your current draft is unaffected.'
+            : // Same reasoning as submit(): show the reason a 4xx gives, keep the generic line otherwise.
+              this.saveFailureDetail(error, 'Failed to update occurrence. Please try again.'),
         });
         return EMPTY;
       }),
@@ -2194,6 +2240,17 @@ export class MeetingComposerFormService {
       }),
       take(1)
     );
+  }
+
+  /**
+   * The toast line for a save that failed.
+   * @description An HTTP failure's own reason when it gives one (`extractErrorMessage` reads a body written for a
+   * person, skips a 5xx, and adds no status default such as "This resource already exists."), else `fallback`.
+   * A non-HTTP error is never shown: its message is a developer string such as "x is not a function", which
+   * `extractErrorMessage` would return as-is.
+   */
+  private saveFailureDetail(error: unknown, fallback: string): string {
+    return error instanceof HttpErrorResponse ? extractErrorMessage(error, fallback) : fallback;
   }
 
   /**
@@ -2858,6 +2915,7 @@ export class MeetingComposerFormService {
             type: 'add' as const,
             success: response.summary.successful,
             failed: response.summary.failed,
+            ...(response.without_group?.length ? { withoutGroup: response.without_group } : {}),
           })),
           catchError((error: unknown) => {
             console.error('Error inviting guests:', error);
@@ -3027,6 +3085,8 @@ export class MeetingComposerFormService {
     registrants: MeetingRegistrantOperationResult[],
     wasEditMode: boolean
   ): void {
+    this.reportGuestsWithoutGroup(registrants);
+
     const failures = this.describeDependentFailures(attachments, registrants);
 
     if (!failures) {
@@ -3052,6 +3112,8 @@ export class MeetingComposerFormService {
     registrants: MeetingRegistrantOperationResult[],
     wasEditMode: boolean
   ): void {
+    this.reportGuestsWithoutGroup(registrants);
+
     const failures = this.describeDependentFailures(attachments, registrants);
 
     if (!failures) {
@@ -3063,6 +3125,21 @@ export class MeetingComposerFormService {
       summary: 'Partially saved',
       detail: `The meeting you ${wasEditMode ? 'updated' : 'created'} saved, but ${failures} did not. Your current draft is unaffected.`,
     });
+  }
+
+  /**
+   * Tells the organizer which guests were added without the group they were picked from (PCC-1745).
+   * @description Runs ahead of the failure reporters' early return, because a save where every guest was added
+   * has no failures to report yet still needs this notice. It names guests and groups only, not the form, so
+   * it is the same for a save whose composer has since moved on. The text carries guest emails, so the toast is
+   * masked from Session Replay like the other guest toasts.
+   */
+  private reportGuestsWithoutGroup(registrants: MeetingRegistrantOperationResult[]): void {
+    const detail = describeGuestsWithoutGroup(registrants.flatMap((result) => result.withoutGroup ?? []));
+
+    if (detail) {
+      this.messageService.add({ severity: 'warn', summary: 'Guests not linked to their group', detail, life: 10000, styleClass: 'dd-privacy-mask' });
+    }
   }
 
   /**

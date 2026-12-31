@@ -108,7 +108,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     verdict: 'company-level',
     enforcement: 'by-construction',
     status: 'enforced',
-    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat and a committee seat there; the all employee view shows it in place of the badges and names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
+    note: "The company's membership role and tier on a foundation, not a person's role. `governanceSeats` is a yes or no for whether the company holds a board seat, a committee seat and a TAC or TOC seat there; it names no seat holder. `meetingsThisWeek` is the foundation's meeting counts by type, an aggregate.",
   },
   {
     id: 'overview.governance-panel.seat-holders',
@@ -605,6 +605,19 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     status: 'enforced',
     note: 'Hidden entirely: no nav link, the route redirects to Overview, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before the Crowdfunding service is called.',
   },
+  {
+    id: 'hidden.audit-log',
+    page: 'hidden',
+    surface: 'Audit Log (committee and board membership changes)',
+    endpoint: '/api/orgs/:orgUid/lens/audit-log',
+    field: 'member names before and after a change, the name of whoever made it',
+    example: "actorName: 'Ada Example'",
+    source: 'snowflake',
+    verdict: 'count-only',
+    enforcement: 'blocked-403',
+    status: 'enforced',
+    note: 'Hidden entirely: no nav link, and the read answers 403 EMPLOYEE_VIEW_FORBIDDEN before Snowflake is queried.',
+  },
 
   // ─── Cross-cutting ─────────────────────────────────────────────────────────
   {
@@ -682,13 +695,21 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
   { method: 'POST', path: '/:p/lens/access/users', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'DELETE', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
   { method: 'PUT', path: '/:p/lens/access/users/:p', page: 'hidden', treatment: 'read-only-refused' },
+  { method: 'GET', path: '/:p/lens/audit-log', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/contributions', page: 'code-contributions', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/edit-check', page: 'navigation', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/employees', page: 'hidden', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events', page: 'events', treatment: 'counts' },
+  { method: 'GET', path: '/:p/lens/events/company-codes', page: 'events', treatment: 'blocked' },
+  { method: 'GET', path: '/:p/lens/events/company-codes/:p/code', page: 'events', treatment: 'blocked' },
+  { method: 'GET', path: '/:p/lens/events/company-codes/:p/shares', page: 'events', treatment: 'blocked' },
+  { method: 'POST', path: '/:p/lens/events/company-codes/:p/shares', page: 'events', treatment: 'read-only-refused' },
   { method: 'GET', path: '/:p/lens/events/:p/attendees', page: 'events', treatment: 'blocked' },
+  { method: 'GET', path: '/:p/lens/events/:p/shares', page: 'events', treatment: 'blocked' },
+  { method: 'POST', path: '/:p/lens/events/:p/shares', page: 'events', treatment: 'read-only-refused' },
   { method: 'GET', path: '/:p/lens/events/:p/speakers', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/foundations', page: 'events', treatment: 'counts' },
+  { method: 'GET', path: '/:p/lens/events/shares', page: 'events', treatment: 'blocked' },
   { method: 'GET', path: '/:p/lens/events/summary', page: 'events', treatment: 'counts' },
   { method: 'GET', path: '/:p/lens/foundations-and-projects', page: 'overview', treatment: 'redacted' },
   { method: 'GET', path: '/:p/lens/governance-roles', page: 'overview', treatment: 'blocked' },
@@ -767,6 +788,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS: readonly OrgLensEmployeeViewEndpo
 /** `org-*.interface.ts` payload files, and how the shape scan treats each. A new file must be classified here. */
 export const ORG_LENS_EMPLOYEE_VIEW_INTERFACE_FILES: Readonly<Record<string, OrgLensEmployeeViewInterfaceFileClass>> = {
   'crowdfunding.interface.ts': 'hidden-page',
+  'org-audit-log.interface.ts': 'hidden-page',
+  'org-audit-log.internal.interface.ts': 'hidden-page',
   'org-cache-compact.interface.ts': 'internal',
   'org-commit-filters.interface.ts': 'query-only',
   'org-contributions.interface.ts': 'payload',
@@ -782,6 +805,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_INTERFACE_FILES: Readonly<Record<string, Org
   'org-lens-cache.interface.ts': 'internal',
   'org-lens-empty-state.interface.ts': 'internal',
   'org-lens-employee-view-register.interface.ts': 'internal',
+  'org-lens-employer-affiliation-probe.interface.ts': 'internal', // #4314: client-side probe plumbing; carries no person's data
+  'org-lens-employer-affiliation.internal.interface.ts': 'internal',
   'org-lens-project-detail.interface.ts': 'payload',
   'org-lens-projects.interface.ts': 'payload',
   'org-lens-roi.interface.ts': 'payload',

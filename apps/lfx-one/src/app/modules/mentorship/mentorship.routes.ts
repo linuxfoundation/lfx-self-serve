@@ -3,9 +3,11 @@
 
 import { Routes } from '@angular/router';
 
+import type { MentorshipMenteeDetailsSide } from '@lfx-one/shared/interfaces';
 import type { EnrollProgramComponent } from './admin/enroll-program/enroll-program.component';
 import { menteeApplyGuard } from '@shared/guards/mentee-apply.guard';
 import { menteeRegisterGuard } from '@shared/guards/mentee-profile.guard';
+import { menteeStipendGuard } from '@shared/guards/mentee-stipend.guard';
 import { mentorRegisterGuard } from '@shared/guards/mentor-profile.guard';
 
 /**
@@ -32,6 +34,13 @@ export const MENTORSHIP_LENS_ROUTES: Routes = [
     title: 'Program',
     loadComponent: () => import('./admin/program-detail/program-detail.component').then((m) => m.ProgramDetailComponent),
   },
+  {
+    // A mentee's name on the program page's tabs opens this.
+    path: ':programId/applications/:applicationId',
+    title: 'Mentee Details',
+    data: { side: 'admin' satisfies MentorshipMenteeDetailsSide },
+    loadComponent: () => import('./mentee-details/mentee-details.component').then((m) => m.MenteeDetailsComponent),
+  },
 ];
 
 export const MENTORSHIP_ROUTES: Routes = [
@@ -56,6 +65,13 @@ export const MENTORSHIP_ROUTES: Routes = [
     path: 'admin/:programId',
     title: 'Program',
     loadComponent: () => import('./admin/program-detail/program-detail.component').then((m) => m.ProgramDetailComponent),
+  },
+  {
+    // A mentee's name on the program page's tabs opens this.
+    path: 'admin/:programId/applications/:applicationId',
+    title: 'Mentee Details',
+    data: { side: 'admin' satisfies MentorshipMenteeDetailsSide },
+    loadComponent: () => import('./mentee-details/mentee-details.component').then((m) => m.MenteeDetailsComponent),
   },
   {
     // Landing page for the approve/reject links in the program-review email
@@ -96,6 +112,13 @@ export const MENTORSHIP_ROUTES: Routes = [
     path: 'mentor/programs/:programId',
     title: 'Program',
     loadComponent: () => import('./mentor/mentor-program-detail/mentor-program-detail.component').then((m) => m.MentorProgramDetailComponent),
+  },
+  {
+    // A mentee's name on the program page's tabs opens this.
+    path: 'mentor/programs/:programId/applications/:applicationId',
+    title: 'Mentee Details',
+    data: { side: 'mentor' satisfies MentorshipMenteeDetailsSide },
+    loadComponent: () => import('./mentee-details/mentee-details.component').then((m) => m.MenteeDetailsComponent),
   },
   {
     // Landing page for the link in the mentor invite email (`?token=`). Like program-review, it
@@ -148,6 +171,13 @@ export const MENTORSHIP_ROUTES: Routes = [
         path: 'profile',
         title: 'Mentee Profile',
         loadComponent: () => import('./mentee/mentee-profile/mentee-profile.component').then((m) => m.MenteeProfileComponent),
+      },
+      {
+        // Only for an accepted or graduated mentee of a paid program, until 6 months after the term ends; anyone else lands on Overview.
+        path: 'stipend',
+        title: 'Stipend',
+        canActivate: [menteeStipendGuard],
+        loadComponent: () => import('./mentee/mentee-stipend/mentee-stipend.component').then((m) => m.MenteeStipendComponent),
       },
       { path: '**', redirectTo: 'overview' },
     ],

@@ -12,6 +12,7 @@ import type {
   EventsResponse,
   MyEventOrganizationsResponse,
   MyEventStatus,
+  MyEventsSectionId,
   OrgSearchResult,
   TagSeverity,
   TravelFundAboutMe,
@@ -119,6 +120,9 @@ export const FOUNDATION_EVENT_TYPE_OPTIONS: FilterOption[] = [
 
 export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference', 'Project Event']);
 
+/** The warehouse `EVENT_STATUS` values the foundation events list shows. */
+export const FOUNDATION_EVENTS_LISTED_STATUSES: readonly string[] = ['Planned', 'Pending', 'Completed', 'Active'];
+
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
 
@@ -130,11 +134,15 @@ export const VALID_MY_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['regis
 
 /** My Events dashboard tabs in visible order (`upcoming` is the default) — single source for the tab-pills bar and `?tab=` validation. */
 export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
-  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'upcoming', label: 'Registered' },
   { id: 'past', label: 'Past' },
   { id: 'visa-letters', label: 'Visa Letters' },
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
+
+/** My Events section order (#7701): your registrations lead once you have any; until then, recommendations do. */
+export const MY_EVENTS_SECTIONS_REGISTERED_FIRST: readonly MyEventsSectionId[] = ['events', 'recommended'];
+export const MY_EVENTS_SECTIONS_RECOMMENDED_FIRST: readonly MyEventsSectionId[] = ['recommended', 'events'];
 
 /** Where "Discover events" on the Me lens card goes: the Events page of the Foundation lens. */
 export const DISCOVER_EVENTS_ROUTE = '/foundation/events';

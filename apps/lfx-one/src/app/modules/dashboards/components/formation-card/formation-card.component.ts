@@ -10,9 +10,11 @@ import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE, FORM
 import type {
   FormationCardRecord,
   FormationCardView,
+  FormationLeadSaved,
   FormationRecordEditDrawerData,
   UpdateFormationRecordRequest,
   UpdateFormationSourcesRequest,
+  FormationSourceMarkers,
 } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, getFormationSubStageLabel } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
@@ -105,19 +107,23 @@ export class FormationCardComponent {
   public readonly formation = input<FormationCardRecord | null>(null);
 
   /**
-   * Whether to offer the stage / legal-entity edit panel (#5134) — the project's `writer` flag
-   * and formation-team membership, both resolved by the host. Only the foundation formation page
-   * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
+   * Whether to offer the edit button (#5134) — the project's `writer` flag and formation-team membership, both resolved by the host. The
+   * project dashboard's rail card passes it (the Disengaged case, where the status block is not shown). Ignored in `actionsOnly` mode,
+   * where the status block gates its own heading button.
    */
   public readonly canEditRecord = input<boolean>(false);
   /**
-   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
-   * when the viewer has neither. The project Dashboard's formation status block embeds the card this way, so the edit action (formation
-   * team) and the admin-tool link (the card's own auditor check) survive without a second Formation card (#7083).
+   * Renders only the admin-tool link, with no heading, stage, date, slug, edit button or read-only copy, and nothing at all when the viewer
+   * may not see the link. The project Dashboard's formation status block embeds the card this way, so the link (the card's own auditor
+   * check) survives without a second Formation card (#7083); the block opens the edit drawer from its heading through {@link onEdit}.
    */
   public readonly actionsOnly = input<boolean>(false);
   /** Emitted after a successful save so the host re-reads the project and the card re-renders the new stage. */
   public readonly recordSaved = output<void>();
+  /** Emitted after the Formation Lead was saved or cleared, so the status block can show it before the search index catches up. */
+  public readonly formationLeadSaved = output<FormationLeadSaved>();
+  /** Emitted after the settings values (lead, committee, mailing list) were saved, so the status brief card reads again (#7896). */
+  public readonly sourcesSaved = output<void>();
 
   protected readonly view: Signal<FormationCardView | null> = this.initView();
   /**
@@ -146,8 +152,8 @@ export class FormationCardComponent {
   });
 
   protected readonly adminToolUrl: Signal<string> = this.initAdminToolUrl();
-  /** In `actionsOnly` mode the card renders nothing unless the viewer has an action to take: edit, or the admin-tool link. */
-  protected readonly hasActions = computed(() => (this.canEditRecord() && !!this.view()?.uid) || (this.isAuditor() && !!this.sfid()));
+  /** In `actionsOnly` mode the card renders nothing unless the viewer may see the admin-tool link. */
+  protected readonly hasActions = computed(() => this.isAuditor() && !!this.sfid());
 
   public constructor() {
     this.destroyRef.onDestroy(() => {
@@ -159,8 +165,9 @@ export class FormationCardComponent {
    * Opens the stage / legal-entity edit drawer through `UiDrawerService` (focus entry and return, dialog name
    * and Escape come with it). The card — not the drawer — owns the write ({@link saveRecord}), so a drawer
    * dismissed or destroyed mid-PUT cannot cancel it: the request, cache eviction, toasts and refreshes all run.
+   * Public so the status block, which embeds the card `actionsOnly`, can open it from its heading.
    */
-  protected onEdit(): void {
+  public onEdit(): void {
     const projectUid = this.view()?.uid;
     if (!projectUid) return;
 
@@ -206,21 +213,26 @@ export class FormationCardComponent {
   }
 
   /**
-   * The formation committee and mailing list markers (#7190) live in the project's settings, a different upstream resource from the record,
+   * The Formation Lead (#7827) and the formation committee and mailing list markers (#7190) live in the project's settings, a different upstream resource from the record,
    * so this is its own write. It is sent together with {@link saveRecord} when both changed, and has the same detached outcome handling.
    */
   private saveSources(projectUid: string, changes: UpdateFormationSourcesRequest, isDismissing: () => boolean): Observable<void> {
-    return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, () => {
+    return this.runDetached(this.formationService.updateFormationSources(projectUid, changes), isDismissing, (saved: FormationSourceMarkers) => {
       this.messageService.add({ severity: 'success', summary: 'Saved', detail: FORMATION_SOURCES_SUCCESS_MESSAGE });
+      if (this.destroyed || this.projectUid() !== projectUid) return;
+      this.sourcesSaved.emit();
+      if ('formation_lead' in changes) {
+        this.formationLeadSaved.emit({ projectUid, lead: saved.formation_lead });
+      }
     });
   }
 
   /** Runs one write detached from the drawer and replays its outcome (a next/complete, or the HTTP error) to whoever is still listening. */
-  private runDetached(request$: Observable<unknown>, isDismissing: () => boolean, onSuccess: () => void): Observable<void> {
+  private runDetached<T>(request$: Observable<T>, isDismissing: () => boolean, onSuccess: (result: T) => void): Observable<void> {
     const outcome = new ReplaySubject<void>(1);
     request$.subscribe({
-      next: () => {
-        onSuccess();
+      next: (result) => {
+        onSuccess(result);
         outcome.next();
         outcome.complete();
       },

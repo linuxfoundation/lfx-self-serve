@@ -35,12 +35,18 @@ export class DashboardSidebarComponent {
    */
   public readonly formationBlockShown = input<boolean>(false);
 
-  /** Offers "Edit formation stage and legal entity" on the rail Formation card (the Disengaged case, where the status block is not shown); the host passes the team and writer check. */
+  /** Offers "Edit formation details" on the rail Formation card (the Disengaged case, where the status block is not shown); the host passes the team and writer check. */
   public readonly canEditFormation = input<boolean>(false);
 
   protected readonly activeProject = this.projectContextService.activeProject;
 
   protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
+
+  /**
+   * False while a project switch is in flight: `activeProject` still holds the previous project for a moment, so neither
+   * formation card (both offer writes) mounts until it matches the project this sidebar was given (#7120).
+   */
+  protected readonly isCurrentProject = computed(() => this.activeProject()?.uid === this.projectUid());
 
   /**
    * The rail people card reads the project's settings-backed people list, which the BFF allows for a writer or auditor only. The settings-read

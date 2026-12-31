@@ -42,6 +42,39 @@ describe('validateFormationSourcesBody', () => {
   });
 });
 
+describe('formation_lead (#7827)', () => {
+  const lead = { name: 'Pat Lead', email: 'pat.lead@example.test' };
+
+  it('accepts a name and email, trimmed', () => {
+    expect(validateFormationSourcesBody({ formation_lead: { name: '  Pat Lead ', email: ` ${lead.email} ` } })).toEqual({ formation_lead: lead });
+  });
+
+  it('accepts {} as a clear', () => {
+    expect(validateFormationSourcesBody({ formation_lead: {} })).toEqual({ formation_lead: {} });
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'Pat Lead'],
+    ['an array', []],
+    ['a missing email', { name: 'Pat Lead' }],
+    ['a blank name', { name: ' ', email: lead.email }],
+    ['a malformed email', { name: 'Pat Lead', email: 'pat.lead' }],
+    ['an unknown subkey', { ...lead, username: 'patlead' }],
+    ['an over-long name', { name: 'a'.repeat(201), email: lead.email }],
+  ])('rejects %s with a 400', (_name, value) => {
+    expect(() => validateFormationSourcesBody({ formation_lead: value })).toThrow(ServiceValidationError);
+  });
+
+  it('replaces the stored lead, sends {} to clear it, and leaves it alone when not sent', () => {
+    const stored = { uid: 'p1', formation_lead: { name: 'Sam Old', email: 'sam.old@example.test', avatar: 'https://example.test/a.png' } };
+
+    expect(applyFormationSources(stored, { formation_lead: lead })['formation_lead']).toEqual(lead);
+    expect(applyFormationSources(stored, { formation_lead: {} })['formation_lead']).toEqual({});
+    expect(applyFormationSources(stored, { formation_committee_uid: COMMITTEE })['formation_lead']).toEqual(stored.formation_lead);
+  });
+});
+
 describe('applyFormationSources', () => {
   const stored = { uid: 'p1', writers: [{ email: 'a@example.test', username: '' }], announcement_date: '', formation_committee_uid: COMMITTEE };
 

@@ -3,24 +3,33 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, getRegistrationHistory, warning } = vi.hoisted(() => ({
-  getRevenue: vi.fn(),
-  getRegistrationForecast: vi.fn(),
-  getPastEvents: vi.fn(),
-  getEventSponsorship: vi.fn(),
-  getEventEndDate: vi.fn(),
-  getRegistrationHistory: vi.fn(),
-  warning: vi.fn(),
-}));
+const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, getRegistrationHistory, getFoundationEvent, find, warning } =
+  vi.hoisted(() => ({
+    getFoundationEvent: vi.fn(),
+    find: vi.fn(),
+    getRevenue: vi.fn(),
+    getRegistrationForecast: vi.fn(),
+    getPastEvents: vi.fn(),
+    getEventSponsorship: vi.fn(),
+    getEventEndDate: vi.fn(),
+    getRegistrationHistory: vi.fn(),
+    warning: vi.fn(),
+  }));
 
 vi.mock('./health-metrics-events.service', () => ({
   HealthMetricsEventsService: class {
     public getRevenue = getRevenue;
+    public getFoundationEvent = getFoundationEvent;
     public getRegistrationForecast = getRegistrationForecast;
     public getPastEvents = getPastEvents;
     public getEventSponsorship = getEventSponsorship;
     public getEventEndDate = getEventEndDate;
     public getRegistrationHistory = getRegistrationHistory;
+  },
+}));
+vi.mock('./event-service-events.service', () => ({
+  EventServiceEventsService: class {
+    public find = find;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -56,6 +65,7 @@ const forecastEvent = (overrides: Record<string, unknown> = {}) => ({
   eventId: 'evt-2027',
   eventName: 'Acme Con 2027',
   eventStartDate: '2027-04-28',
+  eventEndDate: '2027-04-30',
   forecastAvg: 4339,
   forecastLow: 3905,
   forecastHigh: 4773,
@@ -74,9 +84,7 @@ const pastEvent = (overrides: Record<string, unknown> = {}) => ({
   eventStartDate: '2026-10-22',
   registrations: 4369,
   goal: 5000,
-  goalMet: false,
-  revenueUsd: 4063739.02,
-  paceStatus: 'needs_attention',
+  registrationRevenueUsd: 4063739.02,
   ranges: ['YTD'],
   city: 'San Jose',
   isVirtual: false,
@@ -94,6 +102,8 @@ describe('EventWorkspaceService.getWorkspace', () => {
     getEventSponsorship.mockResolvedValue({ revenueUsd: 756210, count: 14 });
     getEventEndDate.mockResolvedValue('2027-04-29');
     getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats: [] });
+    getFoundationEvent.mockResolvedValue(null);
+    find.mockResolvedValue(undefined);
   });
 
   it('reads every number through the Health Metrics events service, scoped to the foundation', async () => {
@@ -183,6 +193,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
       sponsorshipUsd: 3610730,
+      sponsorshipReason: null,
       sponsorshipCount: 123,
     });
   });
@@ -294,7 +305,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
   it('answers not found for an event outside the foundation, without reading its other blocks', async () => {
     getRevenue.mockResolvedValue({ periods: [], events: [revenueEvent({ eventId: 'other' })], eventsMeasured: true });
 
-    await expect(new EventWorkspaceService().getWorkspace(req, query)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(new EventWorkspaceService().getWorkspace(req, query)).rejects.toMatchObject({ statusCode: 404, code: 'EVENT_NOT_LISTED' });
     expect(getEventSponsorship).not.toHaveBeenCalled();
   });
 
@@ -341,26 +352,108 @@ describe('EventWorkspaceService.getWorkspace', () => {
   });
 });
 
-describe('EventWorkspaceService.listWorkspaceEventIds', () => {
+describe('EventWorkspaceService.getWorkspace without Health Metrics data (#7809)', () => {
+  const row = (overrides: Record<string, unknown> = {}) =>
+    revenueEvent({
+      eventName: 'Acme Member Summit 2027',
+      registrationUsd: null,
+      sponsorshipUsd: null,
+      registrationGoal: null,
+      sponsorshipGoal: null,
+      ...overrides,
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
-    getRevenue.mockResolvedValue({ periods: [], events: [revenueEvent(), revenueEvent({ eventId: '-5' })], eventsMeasured: true });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+    getRevenue.mockResolvedValue({ periods: [], events: [], eventsMeasured: false });
+    getFoundationEvent.mockResolvedValue(row());
+    getRegistrationForecast.mockResolvedValue({ events: [] });
+    getPastEvents.mockResolvedValue({ periods: [], events: [] });
+    getEventSponsorship.mockResolvedValue(null);
+    getEventEndDate.mockResolvedValue('2027-04-29');
+    getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2027', formats: [] });
+    find.mockResolvedValue(undefined);
   });
 
-  it('is the foundation’s Health Metrics event list, read once: the same list getWorkspace checks an id against', async () => {
-    const ids = await new EventWorkspaceService().listWorkspaceEventIds(req, 'acme');
+  it('opens an upcoming event from the events table, with every panel empty rather than failed', async () => {
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
 
-    expect(getRevenue).toHaveBeenCalledTimes(1);
-    expect(getRevenue).toHaveBeenCalledWith(req, { foundationSlug: 'acme' });
-    expect([...ids].sort()).toEqual(['-5', 'evt-2027']);
+    expect(getFoundationEvent).toHaveBeenCalledWith(req, query);
+    expect(workspace.event).toMatchObject({ eventName: 'Acme Member Summit 2027', eventEndDate: '2027-04-29', daysOut: 144 });
+    expect(workspace.pacing).toEqual({ data: null, reason: 'not-measured' });
+    expect(workspace.sponsorship).toEqual({ data: null, reason: 'not-measured' });
+    expect(find).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
   });
 
-  it('is empty, not an error, when the read fails, and says so in the log', async () => {
+  it('opens a past one with an empty after-event panel', async () => {
+    getFoundationEvent.mockResolvedValue(row({ isPastEvent: true, eventStartDate: '2026-10-22' }));
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
+
+    expect(workspace.afterEvent).toEqual({ data: null, reason: 'not-measured' });
+    expect(workspace.pacing).toEqual({ data: null, reason: 'not-applicable' });
+  });
+
+  it('opens from the events table when the revenue read fails, sponsorship unavailable rather than unmeasured', async () => {
     getRevenue.mockRejectedValue(new Error('snowflake down'));
 
-    const ids = await new EventWorkspaceService().listWorkspaceEventIds(req, 'acme');
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
 
-    expect(ids.size).toBe(0);
-    expect(warning).toHaveBeenCalled();
+    expect(workspace.sponsorship).toEqual({ data: null, reason: 'source-unavailable' });
+  });
+
+  it.each([
+    ['unavailable when the revenue read failed', true, 'source-unavailable'],
+    ['unmeasured when there is none', false, 'not-measured'],
+  ])("marks a past event's after-event sponsorship %s", async (_name, revenueFails, sponsorshipReason) => {
+    if (revenueFails) getRevenue.mockRejectedValue(new Error('snowflake down'));
+    getFoundationEvent.mockResolvedValue(row({ isPastEvent: true, eventStartDate: '2026-10-22' }));
+    getPastEvents.mockResolvedValue({ periods: [], events: [{ eventId: query.eventId, registrations: 10, goal: null }] });
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
+
+    expect(workspace.afterEvent.data).toMatchObject({ sponsorshipUsd: null, sponsorshipReason });
+  });
+
+  it('fails when the revenue read fails and the events table has no row either', async () => {
+    getRevenue.mockRejectedValue(new Error('snowflake down'));
+    getFoundationEvent.mockResolvedValue(null);
+
+    await expect(new EventWorkspaceService().getWorkspace(req, query, { servedOnly: true })).rejects.toThrow('snowflake down');
+  });
+
+  it('opens an event-service-only event with the service’s details', async () => {
+    getFoundationEvent.mockResolvedValue(null);
+    getEventEndDate.mockResolvedValue(null);
+    find.mockResolvedValue({ event_uid: 'evt-2027', details: { name: 'Test Event', start_date: '2027-02-01', end_date: '2027-02-02', venue_city: 'Lisbon' } });
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query, { servedOnly: true });
+
+    expect(find).toHaveBeenCalledWith(req, 'acme', 'evt-2027');
+    expect(workspace.event).toMatchObject({ eventName: 'Test Event', eventStartDate: '2027-02-01', eventEndDate: '2027-02-02', city: 'Lisbon', daysOut: 58 });
+    expect(workspace.sponsorship.reason).toBe('not-measured');
+  });
+
+  it('opens an event the events table has under another project when the event service lists it for this foundation', async () => {
+    getFoundationEvent.mockResolvedValue(null);
+    find.mockResolvedValue({ event_uid: 'evt-2027', details: { name: 'Test Event', start_date: '2027-02-01' } });
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query, { servedOnly: true });
+
+    expect(find).toHaveBeenCalledWith(req, 'acme', 'evt-2027');
+    expect(workspace.event).toMatchObject({ eventId: 'evt-2027', eventName: 'Test Event' });
+  });
+
+  it.each([
+    ['the foundation has no such event anywhere', { servedOnly: true }],
+    ['event-service events are not offered', { servedOnly: false }],
+  ])('answers not found when %s', async (_label, options) => {
+    getFoundationEvent.mockResolvedValue(null);
+
+    await expect(new EventWorkspaceService().getWorkspace(req, query, options)).rejects.toMatchObject({ statusCode: 404, code: 'EVENT_NOT_LISTED' });
+    expect(find).toHaveBeenCalledTimes(options.servedOnly ? 1 : 0);
   });
 });

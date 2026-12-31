@@ -5,13 +5,12 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   FormationPeopleResponse,
-  FormationSubStage,
   FormationCompaniesResponse,
   FormationPipelineResponse,
   FormationPipelineSummary,
   FormationSourceMarkers,
   FormationSourcesResponse,
-  FormationsQueueResponse,
+  FormationStatusBriefResponse,
   MyFormationsResponse,
   UpdateFormationSourcesRequest,
 } from '@lfx-one/shared/interfaces';
@@ -108,6 +107,11 @@ export class FormationService {
     return this.http.get<FormationCompaniesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/companies`);
   }
 
+  /** #7896 — the formation committee's current weekly brief and action items. Formation team only; read only. */
+  public getFormationStatusBrief(projectUid: string): Observable<FormationStatusBriefResponse> {
+    return this.http.get<FormationStatusBriefResponse>(`/api/formations/${encodeURIComponent(projectUid)}/status-brief`);
+  }
+
   /** #7190 — the project's formation committee and mailing list markers plus its own committees and mailing lists to pick from. Formation team only. */
   public getFormationSources(projectUid: string): Observable<FormationSourcesResponse> {
     return this.http.get<FormationSourcesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/sources`);
@@ -128,14 +132,6 @@ export class FormationService {
   /** One project's expected launch and Formation Lead, by uid; refused (403) for callers outside the formation team and LF staff, 404 for a project the caller may not see. */
   public getFormationPipelineSummary(projectUid: string): Observable<FormationPipelineSummary> {
     return this.http.get<FormationPipelineSummary>(`${FORMATION_PIPELINE_API_PATH}/${encodeURIComponent(projectUid)}/summary`);
-  }
-
-  public getFormationsQueue(subStage?: FormationSubStage, search?: string, foundationUid?: string): Observable<FormationsQueueResponse> {
-    let params = new HttpParams();
-    if (subStage) params = params.set('sub_stage', subStage);
-    if (search) params = params.set('search', search);
-    if (foundationUid) params = params.set('foundation_uid', foundationUid);
-    return this.http.get<FormationsQueueResponse>('/api/formations', { params });
   }
 
   /**

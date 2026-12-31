@@ -3,7 +3,7 @@
 
 import '@angular/compiler';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Request } from 'express';
 
@@ -16,6 +16,9 @@ const {
   gitlabGroupPermissions,
   gerritInstancePermissions,
   hasGitlabPermission,
+  canViewSignatures,
+  canViewEvents,
+  gatewayFetchBinary,
 } = vi.hoisted(() => ({
   gatewayFetch: vi.fn(),
   isImpersonating: vi.fn(),
@@ -25,9 +28,13 @@ const {
   gitlabGroupPermissions: vi.fn(),
   gerritInstancePermissions: vi.fn(),
   hasGitlabPermission: vi.fn(),
+  canViewSignatures: vi.fn(),
+  canViewEvents: vi.fn(),
+  gatewayFetchBinary: vi.fn(),
 }));
 
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
+vi.mock('../helpers/gateway-fetch-binary.helper', () => ({ gatewayFetchBinary }));
 vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
 vi.mock('./project.service', () => ({
@@ -42,17 +49,35 @@ vi.mock('./project-cla-access.service', () => ({
     public gitlabGroupPermissions = gitlabGroupPermissions;
     public gerritInstancePermissions = gerritInstancePermissions;
     public hasGitlabPermission = hasGitlabPermission;
+    public canViewSignatures = canViewSignatures;
+    public canViewEvents = canViewEvents;
   },
 }));
 vi.mock('./logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_GERRIT_INSTANCE_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ACTIVITY_ERRORS,
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_GERRIT_INSTANCE_COPY,
+  PROJECT_GITLAB_GROUP_COPY,
+  PROJECT_ICLA_SIGNATURE_ERRORS,
+} from '@lfx-one/shared/constants';
 
 import { MicroserviceError } from '../errors';
 import type { EasyClaGroupSummary } from '../types/cla.types';
-import { ProjectClaService, toProjectClaError } from './project-cla.service';
+import { logger } from './logger.service';
+import {
+  claGroupEventsProjectSfid,
+  ProjectClaService,
+  projectClaActivityScope,
+  toProjectCclaSignature,
+  toProjectClaActivityEntry,
+  toProjectClaError,
+  toProjectIclaSignature,
+} from './project-cla.service';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const PROJECT_SFID = 'a0900000000TestAAA';
@@ -100,6 +125,8 @@ describe('ProjectClaService', () => {
     gitlabGroupPermissions.mockResolvedValue({ view: true, create: true });
     gerritInstancePermissions.mockResolvedValue({ view: true, remove: true });
     hasGitlabPermission.mockResolvedValue(true);
+    canViewSignatures.mockResolvedValue(true);
+    canViewEvents.mockResolvedValue(true);
     service = new ProjectClaService();
   });
 
@@ -151,6 +178,8 @@ describe('ProjectClaService', () => {
       const [, url, options] = gatewayFetch.mock.calls[0];
       expect(url).toBe(`https://gw.example.org/cla-service/v4/foundation/${PROJECT_SFID}/cla-groups`);
       expect(options.bearerToken).toBeUndefined();
+      // A CLA Group created a moment ago has to be in the project's list, so the list is never read from the gateway cache.
+      expect(options.bypassCache).toBe(true);
       expect(groups).toEqual([
         {
           claGroupId: CLA_GROUP_ID,
@@ -234,6 +263,323 @@ describe('ProjectClaService', () => {
       gatewayFetch.mockResolvedValue({ list: [SUMMARY] });
 
       await expect(service.listClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+    });
+
+    it('reads through the gateway cache unless a fresh list is asked for', async () => {
+      gatewayFetch.mockResolvedValue({ list: [SUMMARY] });
+
+      await service.listClaGroupSummaries(req(), PROJECT_SFID);
+      await service.listClaGroupSummaries(req(), PROJECT_SFID, true);
+
+      expect(gatewayFetch.mock.calls[0][2].bypassCache).toBeUndefined();
+      expect(gatewayFetch.mock.calls[1][2].bypassCache).toBe(true);
+    });
+  });
+
+  describe('CLA Groups EasyCLA’s list leaves out', () => {
+    const CHILD_SFID = 'a0900000000ChilAAA';
+    const CHILD_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c2';
+    const CHILD_SUMMARY: EasyClaGroupSummary = {
+      cla_group_id: CHILD_CLA_GROUP_ID,
+      cla_group_name: 'Child CLA Group',
+      foundation_sfid: PROJECT_SFID,
+      project_list: [{ project_sfid: CHILD_SFID }],
+    };
+    const listUrl = (sfid: string): string => `https://gw.example.org/cla-service/v4/foundation/${sfid}/cla-groups`;
+    const MAPPING_URL = `https://gw.example.org/cla-service/v4/foundation-mapping?foundationSFID=${PROJECT_SFID}`;
+    const OWN_FILED = { cla_group_id: CLA_GROUP_ID, project_sfid_list: [PROJECT_SFID] };
+    const CHILD_FILED = { cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: [CHILD_SFID] };
+    const mapping = (...groups: unknown[]): unknown => ({ list: [{ foundation_sfid: PROJECT_SFID, cla_groups: groups }] });
+
+    /** Answers each address with its entry; an `Error` entry is thrown, an address with no entry fails the test. */
+    function upstream(answers: Record<string, unknown>): void {
+      gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+        if (!(url in answers)) throw new Error(`unexpected upstream call: ${url}`);
+        if (answers[url] instanceof Error) throw answers[url];
+        return answers[url];
+      });
+    }
+
+    const calledUrls = (): string[] => gatewayFetch.mock.calls.map((call) => call[1] as string);
+
+    describe('listClaGroupsFiledUnder', () => {
+      it('returns the CLA Groups EasyCLA’s table of enrolled projects files under the project', async () => {
+        upstream({ [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED) });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).resolves.toEqual([OWN_FILED, CHILD_FILED]);
+      });
+
+      it('treats a project with nothing filed under it as no CLA Groups', async () => {
+        upstream({ [MAPPING_URL]: { list: [] } });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['no list', {}],
+        ['CLA Groups that are not a list', { list: [{ cla_groups: 'none' }] }],
+        ['a project that is not text', mapping({ cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: [7] })],
+      ])('answers 502 EASYCLA_UNAVAILABLE for an answer with %s', async (_case, answer) => {
+        upstream({ [MAPPING_URL]: answer });
+
+        await expect(service.listClaGroupsFiledUnder(req(), PROJECT_SFID)).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+        });
+      });
+
+      it('reads through the gateway cache unless a fresh read is asked for', async () => {
+        upstream({ [MAPPING_URL]: { list: [] } });
+
+        await service.listClaGroupsFiledUnder(req(), PROJECT_SFID);
+        await service.listClaGroupsFiledUnder(req(), PROJECT_SFID, true);
+
+        expect(gatewayFetch.mock.calls[0][2].bypassCache).toBeUndefined();
+        expect(gatewayFetch.mock.calls[1][2].bypassCache).toBe(true);
+      });
+    });
+
+    describe('listAllClaGroupSummaries', () => {
+      it('adds a CLA Group filed under the project that the list leaves out, read through one of its projects', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY, CHILD_SUMMARY]);
+        expect(calledUrls().sort()).toEqual([listUrl(PROJECT_SFID), MAPPING_URL, listUrl(CHILD_SFID)].sort());
+      });
+
+      it('reads nothing more when the list has every CLA Group filed under the project', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED) });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['cannot be read', upstreamError(500)],
+        ['is refused', upstreamError(403)],
+        ['is malformed', { list: [{ cla_groups: 'none' }] }],
+      ])('keeps EasyCLA’s list as it came when the table of enrolled projects %s', async (_case, answer) => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: answer });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+      });
+
+      it.each([
+        ['its project’s list cannot be read', upstreamError(500)],
+        ['its project’s list does not have it', { list: [] }],
+      ])('leaves out a CLA Group when %s', async (_case, answer) => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED), [listUrl(CHILD_SFID)]: answer });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+      });
+
+      it('leaves out a CLA Group with no project to read it through, without another read', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, { cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: ['not-a-salesforce-id'] }),
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+        expect(logger.warning).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({ cla_group_id: CHILD_CLA_GROUP_ID, projects_tried: 0 })
+        );
+      });
+
+      it('fails as EasyCLA’s list fails, whatever the table of enrolled projects answers', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: upstreamError(403), [MAPPING_URL]: mapping(CHILD_FILED) });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+
+      it('reads through the gateway cache unless a fresh list is asked for, in all three reads', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+        });
+
+        await service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([undefined, undefined, undefined]);
+
+        gatewayFetch.mockClear();
+        await service.listAllClaGroupSummaries(req(), PROJECT_SFID, true);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([true, true, true]);
+      });
+    });
+
+    describe('a CLA Group read through its projects', () => {
+      const SECOND_SFID = 'a0900000000SecoAAA';
+      const TWO_PROJECTS = { cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: [CHILD_SFID, SECOND_SFID] };
+
+      it.each([
+        ['cannot be read', upstreamError(500)],
+        ['does not have it', { list: [] }],
+      ])('tries the next project when the list of the first one %s', async (_case, answer) => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, TWO_PROJECTS),
+          [listUrl(CHILD_SFID)]: answer,
+          [listUrl(SECOND_SFID)]: { list: [CHILD_SUMMARY] },
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY, CHILD_SUMMARY]);
+        expect(logger.warning).not.toHaveBeenCalled();
+      });
+
+      it('stops after three projects and logs one warning for the CLA Group it could not read', async () => {
+        const sfids = ['a0900000000Try1AAA', 'a0900000000Try2AAA', 'a0900000000Try3AAA', 'a0900000000Try4AAA'];
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping({ cla_group_id: CHILD_CLA_GROUP_ID, project_sfid_list: sfids }),
+          ...Object.fromEntries(sfids.map((sfid) => [listUrl(sfid), { list: [] }])),
+        });
+
+        await expect(service.listAllClaGroupSummaries(req(), PROJECT_SFID)).resolves.toEqual([SUMMARY]);
+        expect(calledUrls()).not.toContain(listUrl(sfids[3]));
+        expect(logger.warning).toHaveBeenCalledTimes(1);
+        expect(logger.warning).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({ cla_group_id: CHILD_CLA_GROUP_ID, projects_tried: 3 })
+        );
+      });
+    });
+
+    describe('the time limit of the extra reads', () => {
+      const SLOW_SFID = 'a0900000000SlowAAA';
+      const SLOW_SECOND_SFID = 'a0900000000Slo2AAA';
+      const SLOW_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c3';
+      const never = new Promise<never>(() => undefined);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('answers with what it has read when a CLA Group the list leaves out takes too long, and tries no further project', async () => {
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED, { cla_group_id: SLOW_CLA_GROUP_ID, project_sfid_list: [SLOW_SFID, SLOW_SECOND_SFID] }),
+          [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+          [listUrl(SLOW_SFID)]: never,
+        });
+
+        const answer = service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toEqual([SUMMARY, CHILD_SUMMARY]);
+        expect(calledUrls()).not.toContain(listUrl(SLOW_SECOND_SFID));
+        expect(logger.warning).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({ cla_group_id: SLOW_CLA_GROUP_ID, reason: 'time limit reached' })
+        );
+      });
+
+      it('starts no further batch once the time limit has passed', async () => {
+        const slow = Array.from({ length: 6 }, (_unused, index) => ({
+          cla_group_id: `00000000-0000-4000-8000-0000000000d${index}`,
+          project_sfid_list: [`a0900000000Slo${index}AAA`],
+        }));
+        upstream({
+          [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+          [MAPPING_URL]: mapping(OWN_FILED, ...slow),
+          ...Object.fromEntries(slow.map((group) => [listUrl(group.project_sfid_list[0]), never])),
+        });
+
+        const answer = service.listAllClaGroupSummaries(req(), PROJECT_SFID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toEqual([SUMMARY]);
+        expect(calledUrls()).not.toContain(listUrl(slow[5].project_sfid_list[0]));
+        expect(logger.warning).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.any(String), expect.objectContaining({ not_read: 1 }));
+      });
+
+      it('answers null from the single CLA Group lookup when the CLA Group cannot be read in time', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED), [listUrl(CHILD_SFID)]: never });
+
+        const answer = service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        await expect(answer).resolves.toBeNull();
+      });
+    });
+
+    describe('findClaGroupSummary', () => {
+      const ALL_THREE = {
+        [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+        [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+        [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+      };
+
+      it('answers a CLA Group the list has from that one read, in any spelling of its id', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] } });
+
+        await expect(service.findClaGroupSummary(req(), PROJECT_SFID, CLA_GROUP_ID.toUpperCase())).resolves.toEqual(SUMMARY);
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+
+      it('finds a CLA Group the list leaves out in the table of enrolled projects and reads it through its project', async () => {
+        upstream(ALL_THREE);
+
+        await expect(service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID)).resolves.toEqual(CHILD_SUMMARY);
+      });
+
+      it.each([
+        ['is not filed under the project', mapping(OWN_FILED)],
+        ['cannot be looked up because the table cannot be read', upstreamError(500)],
+      ])('answers null for a CLA Group that %s', async (_case, answer) => {
+        upstream({ [listUrl(PROJECT_SFID)]: { list: [SUMMARY] }, [MAPPING_URL]: answer });
+
+        await expect(service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID)).resolves.toBeNull();
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it('fails as the list fails', async () => {
+        upstream({ [listUrl(PROJECT_SFID)]: upstreamError(403) });
+
+        await expect(service.findClaGroupSummary(req(), PROJECT_SFID, CLA_GROUP_ID)).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+      });
+
+      it('reads through the gateway cache unless fresh reads are asked for, in all three reads', async () => {
+        upstream(ALL_THREE);
+
+        await service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([undefined, undefined, undefined]);
+
+        gatewayFetch.mockClear();
+        await service.findClaGroupSummary(req(), PROJECT_SFID, CHILD_CLA_GROUP_ID, true);
+        expect(gatewayFetch.mock.calls.map((call) => call[2].bypassCache)).toEqual([true, true, true]);
+      });
+    });
+
+    it('listClaGroups shows such a CLA Group, from fresh reads', async () => {
+      upstream({
+        [listUrl(PROJECT_SFID)]: { list: [SUMMARY] },
+        [MAPPING_URL]: mapping(OWN_FILED, CHILD_FILED),
+        [listUrl(CHILD_SFID)]: { list: [CHILD_SUMMARY] },
+      });
+
+      const groups = await service.listClaGroups(req(), PROJECT_SFID);
+
+      expect(groups.map((group) => group.claGroupName)).toEqual(['Synthetic CLA Group', 'Child CLA Group']);
+      expect(gatewayFetch.mock.calls.every((call) => call[2].bypassCache === true)).toBe(true);
     });
   });
 
@@ -1331,6 +1677,832 @@ describe('ProjectClaService', () => {
           code: PROJECT_CLA_ERROR_CODES.rejected,
           clientMessage: PROJECT_GERRIT_INSTANCE_COPY.unlinkFailed,
         });
+      });
+    });
+  });
+
+  describe('ICLA signatures (#6713)', () => {
+    const SIGNATURES_URL = `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/icla/signatures`;
+    const USER_ID = '00000000-0000-4000-8000-0000000000b1';
+    const SIGNATURE_ID = '00000000-0000-4000-8000-0000000000d1';
+    const ACTIVE_ROW = {
+      signature_id: SIGNATURE_ID,
+      user_id: USER_ID,
+      lf_username: 'contributor',
+      github_username: 'contributor-gh',
+      user_name: 'Sample Contributor',
+      userDocusignName: 'S. Contributor',
+      user_email: 'contributor@example.org',
+      signed_on: '2026-03-01T10:00:00Z',
+      signatureApproved: true,
+      signatureSigned: true,
+    };
+
+    describe('toProjectIclaSignature', () => {
+      it('maps an active ICLA with no invalidation fields', () => {
+        expect(toProjectIclaSignature(ACTIVE_ROW)).toEqual({
+          signatureId: SIGNATURE_ID,
+          userId: USER_ID,
+          lfUsername: 'contributor',
+          githubUsername: 'contributor-gh',
+          gitlabUsername: '',
+          name: 'Sample Contributor',
+          docusignName: 'S. Contributor',
+          email: 'contributor@example.org',
+          signedOn: '2026-03-01T10:00:00Z',
+          status: 'active',
+          invalidatedAt: null,
+          invalidatedBy: null,
+          invalidationReason: null,
+        });
+      });
+
+      it('maps an invalidated ICLA with who, when and the free-text note', () => {
+        expect(
+          toProjectIclaSignature({
+            ...ACTIVE_ROW,
+            signatureApproved: false,
+            invalidatedAt: '2026-04-02T09:00:00Z',
+            invalidatedBy: 'project-admin',
+            invalidationReason: 'should-be-corporate',
+            invalidationNote: 'Covered by the company CCLA',
+          })
+        ).toMatchObject({
+          status: 'invalidated',
+          invalidatedAt: '2026-04-02T09:00:00Z',
+          invalidatedBy: 'project-admin',
+          invalidationReason: 'Covered by the company CCLA',
+        });
+      });
+
+      it('treats a disapproved ICLA from before invalidation metadata as invalidated, with nothing to show', () => {
+        expect(toProjectIclaSignature({ ...ACTIVE_ROW, signatureApproved: false })).toMatchObject({
+          status: 'invalidated',
+          invalidatedAt: null,
+          invalidatedBy: null,
+          invalidationReason: null,
+        });
+      });
+
+      it('falls back to the DocuSign date when EasyCLA has no signed_on', () => {
+        expect(toProjectIclaSignature({ ...ACTIVE_ROW, signed_on: '', userDocusignDateSigned: '2026-03-02' }).signedOn).toBe('2026-03-02');
+      });
+    });
+
+    describe('listIclaSignatures', () => {
+      it('asks for signed ICLAs only, so active and invalidated rows come back and unsigned ones do not', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW], lastKeyScanned: '' });
+
+        const page = await service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(`${url.origin}${url.pathname}`).toBe(SIGNATURES_URL);
+        expect(url.searchParams.get('signed')).toBe('true');
+        expect(url.searchParams.has('approved')).toBe(false);
+        expect(url.searchParams.has('searchTerm')).toBe(false);
+        expect(gatewayFetch.mock.calls[0][2]).toMatchObject({ redactResponseBodyFromLogs: true, bypassCache: true });
+        expect(page).toEqual({ signatures: [toProjectIclaSignature(ACTIVE_ROW)], nextKey: null });
+      });
+
+      it('forwards the search term and next key, and returns the next page key', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW], lastKeyScanned: SIGNATURE_ID });
+
+        const page = await service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, { searchTerm: 'contributor@example.org', nextKey: USER_ID });
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(url.searchParams.get('searchTerm')).toBe('contributor@example.org');
+        expect(url.searchParams.get('nextKey')).toBe(USER_ID);
+        expect(page.nextKey).toBe(SIGNATURE_ID);
+      });
+
+      it('drops rows without a signature or user id', async () => {
+        gatewayFetch.mockResolvedValue({ list: [ACTIVE_ROW, { ...ACTIVE_ROW, signature_id: '' }, { ...ACTIVE_ROW, user_id: undefined }] });
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).resolves.toMatchObject({ signatures: [{ signatureId: SIGNATURE_ID }] });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 on a malformed response rather than an empty list', async () => {
+        gatewayFetch.mockResolvedValue({ list: 'nope' });
+
+        await expect(service.listIclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+          statusCode: 502,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+      });
+    });
+
+    describe('invalidateIcla', () => {
+      it('sends the reason as the EasyCLA note, with no reason code', async () => {
+        gatewayFetch.mockResolvedValue(null);
+
+        await service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA');
+
+        expect(gatewayFetch).toHaveBeenCalledWith(
+          expect.anything(),
+          `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/user/${USER_ID}/icla`,
+          expect.objectContaining({ method: 'PUT', body: { note: 'Covered by the company CCLA' }, acceptEmptyBody: true })
+        );
+      });
+
+      it("replaces EasyCLA's generic rejection with fixed copy", async () => {
+        gatewayFetch.mockRejectedValue(upstreamError(400, JSON.stringify({ Message: 'unable to invalidate icla' })));
+
+        await expect(service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA')).rejects.toMatchObject({
+          statusCode: 400,
+          code: PROJECT_CLA_ERROR_CODES.rejected,
+          clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.invalidateRejected,
+        });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.invalidateIcla(req(), PROJECT_SFID, CLA_GROUP_ID, USER_ID, 'Covered by the company CCLA')).rejects.toMatchObject({
+          statusCode: 403,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('signed CLA downloads', () => {
+      it.each([
+        ['getIclaSignedDocument', () => service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)],
+        ['getIclaSignedPdfsZip', () => service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)],
+        ['getIclaSignaturesCsv', () => service.getIclaSignaturesCsv(req(), CLA_GROUP_ID)],
+      ])('%s answers 403 with fixed copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
+        isLfStaff.mockResolvedValue(false);
+
+        await expect(call()).rejects.toMatchObject({ statusCode: 403, clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+        expect(gatewayFetchBinary).not.toHaveBeenCalled();
+      });
+
+      it('returns the signed document URL for LF staff when the signature belongs to the CLA Group', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch
+          .mockResolvedValueOnce({ signatureID: SIGNATURE_ID, projectID: CLA_GROUP_ID.toUpperCase() })
+          .mockResolvedValueOnce({ signature_id: SIGNATURE_ID, signed_cla_url: 'https://files.example.org/icla-signed.pdf' });
+
+        await expect(service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).resolves.toEqual({ url: 'https://files.example.org/icla-signed.pdf' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/id/${SIGNATURE_ID}`);
+        expect(gatewayFetch.mock.calls[1][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/${SIGNATURE_ID}/signed-document`);
+      });
+
+      it.each([
+        ['another CLA Group', { signatureID: SIGNATURE_ID, projectID: '00000000-0000-4000-8000-0000000000c2' }],
+        ['no CLA Group', { signatureID: SIGNATURE_ID }],
+        ['an empty body', null],
+      ])('answers 404 without fetching the document when the signature belongs to %s', async (_case, signature) => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce(signature);
+
+        await expect(service.getIclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).rejects.toMatchObject({
+          statusCode: 404,
+          code: PROJECT_CLA_ERROR_CODES.notFound,
+        });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/id/${SIGNATURE_ID}`);
+      });
+
+      it('returns the signed PDFs zip URL for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValue({ url: 'https://files.example.org/icla.zip' });
+
+        await expect(service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)).resolves.toEqual({ url: 'https://files.example.org/icla.zip' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/project/${CLA_GROUP_ID}/icla/pdfs`);
+      });
+
+      it.each([['http://files.example.org/icla.zip'], ['javascript:alert(1)'], [''], [undefined]])('refuses a download URL of %s', async (url) => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValue({ url });
+
+        await expect(service.getIclaSignedPdfsZip(req(), CLA_GROUP_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+
+      it('returns the CSV bytes for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        const csv = Buffer.from('name,email\n');
+        gatewayFetchBinary.mockResolvedValue(csv);
+
+        await expect(service.getIclaSignaturesCsv(req(), CLA_GROUP_ID)).resolves.toBe(csv);
+        expect(gatewayFetchBinary.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/project/${CLA_GROUP_ID}/icla/csv`);
+      });
+    });
+  });
+
+  describe('CCLA signatures (#7760)', () => {
+    const SIGNATURES_URL = `https://gw.example.org/cla-service/v4/signatures/project/${CLA_GROUP_ID}`;
+    const CONTRIBUTORS_URL = `https://gw.example.org/cla-service/v4/cla-group/${CLA_GROUP_ID}/corporate-contributors`;
+    const SIGNATURE_ID = '00000000-0000-4000-8000-0000000000e1';
+    const COMPANY_ID = '00000000-0000-4000-8000-0000000000f1';
+    const NEXT_KEY = 'eyJzaWduYXR1cmVfaWQiOnsiUyI6ImFiYyJ9fQ==';
+    const CCLA_ROW = {
+      signatureID: SIGNATURE_ID,
+      signatureType: 'ccla',
+      signatureSigned: true,
+      signatureApproved: true,
+      signatureReferenceID: COMPANY_ID,
+      signatureReferenceName: 'Example Corp',
+      companyName: 'Example Corp',
+      signingEntityName: 'Example Corp Ltd',
+      signedOn: '2026-05-02T09:10:00Z',
+      signatureACL: [
+        { username: 'Sample Manager', lfUsername: 'manager', lfEmail: 'manager@example.org' },
+        { lfUsername: 'second-manager', lfEmail: '' },
+      ],
+      domainApprovalList: ['example.org'],
+      emailApprovalList: ['contributor@example.org'],
+      githubOrgApprovalList: null,
+      githubUsernameApprovalList: ['contributor-gh'],
+      gitlabOrgApprovalList: ['https://gitlab.com/example-group'],
+      gitlabUsernameApprovalList: [],
+    };
+    const CONTRIBUTOR_ROW = {
+      signatureID: '00000000-0000-4000-8000-0000000000e2',
+      name: 'Sample Contributor',
+      linux_foundation_id: 'contributor',
+      github_id: 'contributor-gh',
+      gitlab_id: '',
+      email: 'contributor@example.org',
+      timestamp: '2026-05-03T10:00:00Z',
+      userDocusignDateSigned: '2026-05-04T11:00:00Z',
+      signatureSigned: true,
+      signatureApproved: true,
+    };
+
+    describe('toProjectCclaSignature', () => {
+      it('maps the company, its CLA Managers and the six approval lists in the shared order', () => {
+        expect(toProjectCclaSignature(CCLA_ROW)).toEqual({
+          signatureId: SIGNATURE_ID,
+          companyId: COMPANY_ID,
+          companyName: 'Example Corp Ltd',
+          signedOn: '2026-05-02T09:10:00Z',
+          managers: [
+            { name: 'Sample Manager', lfUsername: 'manager', email: 'manager@example.org' },
+            { name: 'second-manager', lfUsername: 'second-manager', email: '' },
+          ],
+          approvalCriteria: [
+            { kind: 'domain', value: 'example.org' },
+            { kind: 'email', value: 'contributor@example.org' },
+            { kind: 'github-username', value: 'contributor-gh' },
+            { kind: 'gitlab-group', value: 'https://gitlab.com/example-group' },
+          ],
+        });
+      });
+
+      it('falls back to the company name, then the reference name, and to the DocuSign then created date', () => {
+        expect(toProjectCclaSignature({ ...CCLA_ROW, signingEntityName: '', signedOn: '', userDocusignDateSigned: '2026-05-03' })).toMatchObject({
+          companyName: 'Example Corp',
+          signedOn: '2026-05-03',
+        });
+        expect(
+          toProjectCclaSignature({ ...CCLA_ROW, signingEntityName: '', companyName: '', signedOn: '', signatureCreated: '2026-05-01T00:00:00Z' })
+        ).toMatchObject({ companyName: 'Example Corp', signedOn: '2026-05-01T00:00:00Z' });
+      });
+
+      it('drops ACL entries that are not objects or carry neither a name nor an e-mail', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [{ ...CCLA_ROW, signatureACL: ['manager', null, {}, { lfEmail: 'manager@example.org' }] }] });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        expect(page.signatures[0].managers).toEqual([{ name: '', lfUsername: '', email: 'manager@example.org' }]);
+      });
+
+      it('reads a field of the wrong type as empty rather than failing the page', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [{ ...CCLA_ROW, signingEntityName: 7, signedOn: { at: 'x' } }] });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        expect(page.signatures[0]).toMatchObject({ companyName: 'Example Corp', signedOn: '' });
+      });
+    });
+
+    describe('listCclaSignatures', () => {
+      it('asks for signed, approved CCLAs only', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [CCLA_ROW], lastKeyScanned: '' });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {});
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(`${url.origin}${url.pathname}`).toBe(SIGNATURES_URL);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ signatureType: 'ccla', claType: 'ccla', signed: 'true', approved: 'true', pageSize: '25' });
+        expect(gatewayFetch.mock.calls[0][2]).toMatchObject({ redactResponseBodyFromLogs: true, bypassCache: true });
+        expect(page).toEqual({ signatures: [toProjectCclaSignature(CCLA_ROW)], nextKey: null });
+      });
+
+      it('forwards the search term and the base64 next key intact, and returns the next page key', async () => {
+        gatewayFetch.mockResolvedValue({ signatures: [CCLA_ROW], lastKeyScanned: NEXT_KEY });
+
+        const page = await service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, { searchTerm: 'example', nextKey: 'ab+cd/ef==' });
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(url.searchParams.get('searchTerm')).toBe('example');
+        expect(url.searchParams.get('nextKey')).toBe('ab+cd/ef==');
+        expect(page.nextKey).toBe(NEXT_KEY);
+      });
+
+      it('leaves out rows without a signature id, rows that are not CCLAs, and rows not marked signed and approved', async () => {
+        gatewayFetch.mockResolvedValue({
+          signatures: [
+            CCLA_ROW,
+            { ...CCLA_ROW, signatureID: '' },
+            { ...CCLA_ROW, signatureType: 'cla' },
+            { ...CCLA_ROW, signatureType: undefined },
+            { ...CCLA_ROW, signatureSigned: false },
+            { ...CCLA_ROW, signatureApproved: false },
+            { ...CCLA_ROW, signatureSigned: undefined },
+            { ...CCLA_ROW, signatureApproved: undefined },
+          ],
+        });
+
+        await expect(service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).resolves.toMatchObject({
+          signatures: [{ signatureId: SIGNATURE_ID }],
+        });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+          statusCode: 403,
+          code: PROJECT_CLA_ERROR_CODES.forbidden,
+        });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it.each([[{ signatures: 'nope' }], [{ signatures: ['nope'] }], [{ lastKeyScanned: 7 }], [null]])(
+        'answers 502 on a malformed response %j rather than an empty list',
+        async (body) => {
+          gatewayFetch.mockResolvedValue(body);
+
+          await expect(service.listCclaSignatures(req(), PROJECT_SFID, CLA_GROUP_ID, {})).rejects.toMatchObject({
+            statusCode: 502,
+            clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+          });
+        }
+      );
+    });
+
+    describe('listCclaContributors', () => {
+      it('reads the company under this CLA Group and keeps signed, approved acknowledgements only', async () => {
+        gatewayFetch.mockResolvedValue({
+          list: [
+            CONTRIBUTOR_ROW,
+            { ...CONTRIBUTOR_ROW, signatureID: 'x2', signatureApproved: false },
+            { ...CONTRIBUTOR_ROW, signatureID: 'x3', signatureSigned: false },
+          ],
+        });
+
+        const result = await service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID);
+
+        const url = new URL(gatewayFetch.mock.calls[0][1] as string);
+        expect(`${url.origin}${url.pathname}`).toBe(CONTRIBUTORS_URL);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ companyID: COMPANY_ID, pageSize: '1000' });
+        expect(result).toEqual({
+          contributors: [
+            {
+              signatureId: CONTRIBUTOR_ROW.signatureID,
+              name: 'Sample Contributor',
+              lfUsername: 'contributor',
+              githubUsername: 'contributor-gh',
+              gitlabUsername: '',
+              email: 'contributor@example.org',
+              signedOn: '2026-05-04T11:00:00Z',
+            },
+          ],
+          truncated: false,
+        });
+      });
+
+      it('keeps a signed legacy acknowledgement that carries no approval flag', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ ...CONTRIBUTOR_ROW, signatureID: 'legacy-1', signatureApproved: undefined }] });
+
+        const result = await service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID);
+
+        expect(result.contributors.map((contributor) => contributor.signatureId)).toEqual(['legacy-1']);
+      });
+
+      it('reads a contributor field of the wrong type as empty rather than failing the list', async () => {
+        gatewayFetch.mockResolvedValue({ list: [{ ...CONTRIBUTOR_ROW, name: 7, email: ['contributor@example.org'] }] });
+
+        const result = await service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID);
+
+        expect(result.contributors[0]).toMatchObject({ name: '', email: '', lfUsername: 'contributor' });
+      });
+
+      it('flags the list as truncated when EasyCLA has another page', async () => {
+        gatewayFetch.mockResolvedValue({ list: [CONTRIBUTOR_ROW], nextKey: 'more' });
+
+        await expect(service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID)).resolves.toMatchObject({ truncated: true });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view project signatures', async () => {
+        canViewSignatures.mockResolvedValue(false);
+
+        await expect(service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 403 });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 on a malformed response rather than an empty list', async () => {
+        gatewayFetch.mockResolvedValue({ list: 'nope' });
+
+        await expect(service.listCclaContributors(req(), PROJECT_SFID, CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+    });
+
+    describe('signed CCLA downloads', () => {
+      it.each([
+        ['getCclaSignedDocument', () => service.getCclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)],
+        ['getCclaSignedPdfsZip', () => service.getCclaSignedPdfsZip(req(), CLA_GROUP_ID)],
+        ['getCclaSignaturesCsv', () => service.getCclaSignaturesCsv(req(), CLA_GROUP_ID)],
+        ['getCclaContributorsCsv', () => service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)],
+      ])('%s answers 403 with fixed copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
+        isLfStaff.mockResolvedValue(false);
+
+        await expect(call()).rejects.toMatchObject({ statusCode: 403, clientMessage: PROJECT_ICLA_SIGNATURE_ERRORS.staffOnly });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+        expect(gatewayFetchBinary).not.toHaveBeenCalled();
+      });
+
+      it('returns the signed document URL for LF staff when the signature is a CCLA of the CLA Group', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch
+          .mockResolvedValueOnce({ signatureID: SIGNATURE_ID, projectID: CLA_GROUP_ID, signatureType: 'ccla' })
+          .mockResolvedValueOnce({ signature_id: SIGNATURE_ID, signed_cla_url: 'https://files.example.org/ccla-signed.pdf' });
+
+        await expect(service.getCclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).resolves.toEqual({ url: 'https://files.example.org/ccla-signed.pdf' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/id/${SIGNATURE_ID}`);
+        expect(gatewayFetch.mock.calls[1][1]).toBe(`https://gw.example.org/cla-service/v4/signatures/${SIGNATURE_ID}/signed-document`);
+      });
+
+      it.each([
+        ['another CLA Group', { signatureID: SIGNATURE_ID, projectID: '00000000-0000-4000-8000-0000000000c2', signatureType: 'ccla' }],
+        ['an individual or employee signature', { signatureID: SIGNATURE_ID, projectID: CLA_GROUP_ID, signatureType: 'cla' }],
+        ['no signature type', { signatureID: SIGNATURE_ID, projectID: CLA_GROUP_ID }],
+        ['an empty body', null],
+      ])('answers 404 without fetching the document for %s', async (_case, signature) => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce(signature);
+
+        await expect(service.getCclaSignedDocument(req(), CLA_GROUP_ID, SIGNATURE_ID)).rejects.toMatchObject({
+          statusCode: 404,
+          code: PROJECT_CLA_ERROR_CODES.notFound,
+        });
+        expect(gatewayFetch).toHaveBeenCalledTimes(1);
+      });
+
+      it('returns the signed CCLA PDFs zip URL for LF staff, refusing one that is not https', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce({ url: 'https://files.example.org/ccla.zip' }).mockResolvedValueOnce({ url: 'http://files.example.org/ccla.zip' });
+
+        await expect(service.getCclaSignedPdfsZip(req(), CLA_GROUP_ID)).resolves.toEqual({ url: 'https://files.example.org/ccla.zip' });
+        expect(gatewayFetch.mock.calls[0][1]).toBe(`${SIGNATURES_URL}/ccla/pdfs`);
+        await expect(service.getCclaSignedPdfsZip(req(), CLA_GROUP_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+
+      it('returns the CCLA CSV for LF staff', async () => {
+        isLfStaff.mockResolvedValue(true);
+        const csv = Buffer.from('company\n');
+        gatewayFetchBinary.mockResolvedValue(csv);
+
+        await expect(service.getCclaSignaturesCsv(req(), CLA_GROUP_ID)).resolves.toBe(csv);
+        expect(gatewayFetchBinary.mock.calls[0][1]).toBe(`${SIGNATURES_URL}/ccla/csv`);
+      });
+
+      it('builds the contributors CSV from every page, leaving out invalidated and unsigned acknowledgements', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch
+          .mockResolvedValueOnce({
+            list: [CONTRIBUTOR_ROW, { ...CONTRIBUTOR_ROW, signatureID: 'x2', name: 'Removed Contributor', signatureApproved: false }],
+            nextKey: 'page-2',
+          })
+          .mockResolvedValueOnce({
+            list: [
+              { ...CONTRIBUTOR_ROW, signatureID: 'x3', name: 'Legacy Contributor', signatureApproved: undefined },
+              { ...CONTRIBUTOR_ROW, signatureID: 'x4', name: 'Unsigned Contributor', signatureSigned: false },
+            ],
+          });
+
+        const csv = (await service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).toString('utf8');
+
+        expect(gatewayFetchBinary).not.toHaveBeenCalled();
+        const firstPage = new URL(gatewayFetch.mock.calls[0][1] as string);
+        const secondPage = new URL(gatewayFetch.mock.calls[1][1] as string);
+        expect(`${firstPage.origin}${firstPage.pathname}`).toBe(CONTRIBUTORS_URL);
+        expect(firstPage.searchParams.get('nextKey')).toBeNull();
+        expect(secondPage.searchParams.get('nextKey')).toBe('page-2');
+        expect(csv.replace(/^\ufeff/, '').split('\r\n')).toEqual([
+          'Name,LF Username,GitHub Username,GitLab Username,Email,Date Signed',
+          'Sample Contributor,contributor,contributor-gh,,contributor@example.org,2026-05-04T11:00:00Z',
+          'Legacy Contributor,contributor,contributor-gh,,contributor@example.org,2026-05-04T11:00:00Z',
+        ]);
+      });
+
+      it('answers 502 rather than a partial contributors CSV when EasyCLA repeats its next key', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' }).mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'same' });
+
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it('answers 502 rather than a partial contributors CSV when the pages never end', async () => {
+        isLfStaff.mockResolvedValue(true);
+        for (let page = 1; page <= 100; page++) gatewayFetch.mockResolvedValueOnce({ list: [], nextKey: `page-${page}` });
+
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+        expect(gatewayFetch).toHaveBeenCalledTimes(100);
+      });
+
+      it('answers 502 on a malformed contributors page rather than a partial CSV', async () => {
+        isLfStaff.mockResolvedValue(true);
+        gatewayFetch.mockResolvedValueOnce({ list: [CONTRIBUTOR_ROW], nextKey: 'page-2' }).mockResolvedValueOnce({ list: 'nope' });
+
+        await expect(service.getCclaContributorsCsv(req(), CLA_GROUP_ID, COMPANY_ID)).rejects.toMatchObject({ statusCode: 502 });
+      });
+    });
+  });
+
+  describe('activity log (#7769)', () => {
+    const FOUNDATION_SFID = 'a0900000000FounAAA';
+    const SIBLING_SFID = 'a0900000000SiblAAA';
+    const EVENTS_URL = 'https://gw.example.org/cla-service/v4/events';
+    const EVENT = {
+      EventID: 'e-1',
+      EventTime: '2026-12-01T10:00:00Z',
+      UserName: 'Sample Admin',
+      LfUsername: 'sample-admin',
+      EventSummary: 'Sample Admin added a GitHub organization.',
+      EventData: 'Sample Admin added the GitHub organization example-org to the project.',
+      EventCompanyName: 'Example Corp',
+      EventProjectName: 'Sample Project',
+      EventCLAGroupName: 'Synthetic CLA Group',
+    };
+    const groupWith = (sfids: string[], overrides: Partial<EasyClaGroupSummary> = {}): EasyClaGroupSummary => ({
+      ...SUMMARY,
+      project_list: sfids.map((sfid) => ({ project_sfid: sfid })),
+      ...overrides,
+    });
+
+    function upstream(groups: EasyClaGroupSummary[], ...pages: unknown[]): void {
+      gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+        if (url.includes('/cla-groups')) return { list: groups };
+        if (pages.length === 0) throw new Error(`unexpected request ${url}`);
+        const page = pages.shift();
+        if (page instanceof Error) throw page;
+        return page;
+      });
+    }
+
+    function eventCalls(): URL[] {
+      return gatewayFetch.mock.calls.map((call) => new URL(call[1] as string)).filter((url) => url.pathname.includes('/v4/events/'));
+    }
+
+    describe('projectClaActivityScope', () => {
+      it('is foundation when the project is the foundation of one of its CLA Groups, cla-group otherwise', () => {
+        expect(projectClaActivityScope(FOUNDATION_SFID, [groupWith([], { foundation_sfid: FOUNDATION_SFID })])).toBe('foundation');
+        expect(projectClaActivityScope(PROJECT_SFID, [groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })])).toBe('cla-group');
+        expect(projectClaActivityScope(PROJECT_SFID, [])).toBe('cla-group');
+      });
+    });
+
+    describe('claGroupEventsProjectSfid', () => {
+      it('prefers the route project when it is enrolled, else the first enrolled project, else none', () => {
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, groupWith([SIBLING_SFID, PROJECT_SFID]))).toBe(PROJECT_SFID);
+        expect(claGroupEventsProjectSfid(FOUNDATION_SFID, groupWith(['', SIBLING_SFID, PROJECT_SFID]))).toBe(SIBLING_SFID);
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, groupWith([]))).toBeNull();
+        expect(claGroupEventsProjectSfid(PROJECT_SFID, { ...SUMMARY, project_list: undefined })).toBeNull();
+      });
+    });
+
+    describe('toProjectClaActivityEntry', () => {
+      it('maps the summary, actor, company, project and CLA Group, and never the full audit sentence', () => {
+        expect(toProjectClaActivityEntry(EVENT)).toEqual({
+          id: 'e-1',
+          when: '2026-12-01T10:00:00Z',
+          actor: 'Sample Admin',
+          summary: 'Sample Admin added a GitHub organization.',
+          companyName: 'Example Corp',
+          projectName: 'Sample Project',
+          claGroupName: 'Synthetic CLA Group',
+        });
+      });
+
+      it('falls back to the LF username and the Salesforce project name, and leaves an unknown actor null', () => {
+        expect(toProjectClaActivityEntry({ ...EVENT, UserName: ' ', EventProjectName: '', EventProjectSFName: 'Sample SF Project' })).toMatchObject({
+          actor: 'sample-admin',
+          projectName: 'Sample SF Project',
+        });
+        expect(toProjectClaActivityEntry({ ...EVENT, UserName: '', LfUsername: '' })?.actor).toBeNull();
+      });
+
+      it('drops a row without an event id', () => {
+        expect(toProjectClaActivityEntry({ ...EVENT, EventID: ' ' })).toBeNull();
+      });
+    });
+
+    describe('listProjectActivity', () => {
+      it('reads the foundation events of a parent project, 25 at a time, with the search term and next key', async () => {
+        upstream([groupWith([], { foundation_sfid: FOUNDATION_SFID })], { Events: [EVENT, { ...EVENT, EventID: '' }], NextKey: 'ab+cd/ef==' });
+
+        const page = await service.listProjectActivity(req(), FOUNDATION_SFID, { searchTerm: 'example', nextKey: 'k1==' });
+
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/foundation/${FOUNDATION_SFID}`);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ pageSize: '25', searchTerm: 'example', nextKey: 'k1==' });
+        expect(gatewayFetch.mock.calls.at(-1)?.[2]).toMatchObject({ redactResponseBodyFromLogs: true, bypassCache: true });
+        expect(page).toEqual({ scope: 'foundation', entries: [toProjectClaActivityEntry(EVENT)], nextKey: 'ab+cd/ef==' });
+      });
+
+      it('reads the project events of any other project, the CLA Group that covers it', async () => {
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })], { Events: [] });
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).resolves.toEqual({ scope: 'cla-group', entries: [], nextKey: null });
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/project/${PROJECT_SFID}`);
+        expect(Object.fromEntries(url.searchParams)).toEqual({ pageSize: '25' });
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view EasyCLA events', async () => {
+        canViewEvents.mockResolvedValue(false);
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it.each([[{}], [{ Events: null }], [{ Events: ['nope'] }], [{ Events: [], NextKey: 7 }], [null]])(
+        'answers 502 on a malformed response %j rather than an empty list',
+        async (body) => {
+          upstream([], body);
+
+          await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({
+            statusCode: 502,
+            clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+          });
+        }
+      );
+
+      it('maps an EasyCLA refusal to the lens error', async () => {
+        gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
+          if (url.includes('/cla-groups')) return { list: [] };
+          throw upstreamError(403);
+        });
+
+        await expect(service.listProjectActivity(req(), PROJECT_SFID, {})).rejects.toMatchObject({ statusCode: 403, code: PROJECT_CLA_ERROR_CODES.forbidden });
+      });
+
+      it('reads with the impersonated user’s token while impersonating', async () => {
+        isImpersonating.mockReturnValue(true);
+        upstream([], { Events: [] });
+
+        await service.listProjectActivity(req(), PROJECT_SFID, {});
+
+        expect(gatewayFetch.mock.calls.at(-1)?.[2]).toMatchObject({ bearerToken: 'v2-token' });
+      });
+    });
+
+    describe('listClaGroupActivity', () => {
+      it('reads the project events of the route project when it is enrolled', async () => {
+        upstream([], { Events: [EVENT] });
+
+        const page = await service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([SIBLING_SFID, PROJECT_SFID]), { searchTerm: 'example' });
+
+        const [url] = eventCalls();
+        expect(`${url.origin}${url.pathname}`).toBe(`${EVENTS_URL}/project/${PROJECT_SFID}`);
+        expect(url.searchParams.get('searchTerm')).toBe('example');
+        expect(page).toEqual({ scope: 'cla-group', entries: [toProjectClaActivityEntry(EVENT)], nextKey: null });
+      });
+
+      it('reads through the first enrolled project on a parent project that is not itself enrolled', async () => {
+        upstream([], { Events: [] });
+
+        await service.listClaGroupActivity(req(), FOUNDATION_SFID, groupWith([SIBLING_SFID]), {});
+
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${SIBLING_SFID}`);
+      });
+
+      it('answers an empty page, without asking EasyCLA, for a CLA Group with no enrolled project', async () => {
+        await expect(service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([]), {})).resolves.toEqual({ scope: 'cla-group', entries: [], nextKey: null });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 403, without asking EasyCLA, when ACS does not let the caller view EasyCLA events', async () => {
+        canViewEvents.mockResolvedValue(false);
+
+        await expect(service.listClaGroupActivity(req(), PROJECT_SFID, groupWith([PROJECT_SFID]), {})).rejects.toMatchObject({ statusCode: 403 });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('activity CSV', () => {
+      it.each([
+        ['getProjectActivityCsv', () => service.getProjectActivityCsv(req(), PROJECT_SFID)],
+        ['getClaGroupActivityCsv', () => service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))],
+      ])('%s answers 403 with its own copy, without asking EasyCLA, for a caller who is not LF staff', async (_name, call) => {
+        isLfStaff.mockResolvedValue(false);
+
+        await expect(call()).rejects.toMatchObject({ statusCode: 403, clientMessage: PROJECT_CLA_ACTIVITY_ERRORS.staffOnly });
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('builds a parent project’s CSV from every page, with the full audit sentence and a CLA Group column', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream(
+          [groupWith([], { foundation_sfid: FOUNDATION_SFID, foundation_name: 'Sample Foundation' })],
+          { Events: [EVENT], NextKey: 'page-2' },
+          { Events: [{ ...EVENT, EventID: '', EventData: '=HYPERLINK("x")', UserName: '', LfUsername: '', EventCompanyName: '' }] }
+        );
+
+        const { csv, name } = await service.getProjectActivityCsv(req(), FOUNDATION_SFID);
+
+        const [first, second] = eventCalls();
+        expect(first.pathname).toBe(`/cla-service/v4/events/foundation/${FOUNDATION_SFID}`);
+        expect(Object.fromEntries(first.searchParams)).toEqual({ returnAllEvents: 'true' });
+        expect(Object.fromEntries(second.searchParams)).toEqual({ returnAllEvents: 'true', nextKey: 'page-2' });
+        expect(name).toBe('Sample Foundation');
+        const text = csv.toString('utf8');
+        expect(text.startsWith('\ufeff')).toBe(true);
+        const lines = text.slice(1).split('\r\n');
+        expect(lines[0]).toBe('Date-Time,Activity,Performed By,Company Name,Project,CLA Group');
+        expect(lines[1]).toBe(
+          '2026-12-01T10:00:00Z,Sample Admin added the GitHub organization example-org to the project.,Sample Admin,Example Corp,Sample Project,Synthetic CLA Group'
+        );
+        expect(lines[2]).toBe(`2026-12-01T10:00:00Z,"'=HYPERLINK(""x"")",,,Sample Project,Synthetic CLA Group`);
+        expect(lines).toHaveLength(3);
+      });
+
+      it('names a sub-project’s CSV after the one CLA Group that covers it, without a CLA Group column', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: FOUNDATION_SFID })], { Events: [EVENT] });
+
+        const { csv, name } = await service.getProjectActivityCsv(req(), PROJECT_SFID);
+
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${PROJECT_SFID}`);
+        expect(name).toBe('Synthetic CLA Group');
+        expect(csv.toString('utf8').slice(1).split('\r\n')[0]).toBe('Date-Time,Activity,Performed By,Company Name,Project');
+      });
+
+      it('builds one CLA Group’s CSV through its enrolled project, and a header-only CSV when none is enrolled', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT] });
+
+        const csv = await service.getClaGroupActivityCsv(req(), FOUNDATION_SFID, groupWith([SIBLING_SFID]));
+        expect(eventCalls()[0].pathname).toBe(`/cla-service/v4/events/project/${SIBLING_SFID}`);
+        expect(csv.toString('utf8').slice(1).split('\r\n')).toHaveLength(2);
+
+        gatewayFetch.mockClear();
+        const empty = await service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([]));
+        expect(empty.toString('utf8').slice(1)).toBe('Date-Time,Activity,Performed By,Company Name,Project');
+        expect(gatewayFetch).not.toHaveBeenCalled();
+      });
+
+      it('answers 502 rather than a partial CSV when EasyCLA repeats its next key', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT], NextKey: 'same' }, { Events: [EVENT], NextKey: 'same' });
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
+        expect(eventCalls()).toHaveLength(2);
+      });
+
+      it('answers 502 rather than a partial CSV when the pages never end', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], ...Array.from({ length: 20 }, (_unused, page) => ({ Events: [], NextKey: `page-${page + 1}` })));
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
+        expect(eventCalls()).toHaveLength(20);
+      });
+
+      it.each([
+        ['getClaGroupActivityCsv', () => service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))],
+        ['getProjectActivityCsv', () => service.getProjectActivityCsv(req(), PROJECT_SFID)],
+      ])('%s answers 502 rather than a partial CSV when EasyCLA fails a later page', async (_name, call) => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([groupWith([PROJECT_SFID], { foundation_sfid: 'a0900000000FounAAA' })], { Events: [EVENT], NextKey: 'page-2' }, upstreamError(500));
+
+        await expect(call()).rejects.toMatchObject({
+          statusCode: 502,
+          code: PROJECT_CLA_ERROR_CODES.unavailable,
+          clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable,
+        });
+        expect(eventCalls()).toHaveLength(2);
+        expect(eventCalls()[1].searchParams.get('nextKey')).toBe('page-2');
+      });
+
+      it('answers 502 on a malformed page rather than a partial CSV', async () => {
+        isLfStaff.mockResolvedValue(true);
+        upstream([], { Events: [EVENT], NextKey: 'page-2' }, { Events: 'nope' });
+
+        await expect(service.getClaGroupActivityCsv(req(), PROJECT_SFID, groupWith([PROJECT_SFID]))).rejects.toMatchObject({ statusCode: 502 });
       });
     });
   });

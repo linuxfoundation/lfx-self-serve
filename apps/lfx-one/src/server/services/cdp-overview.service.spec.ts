@@ -183,8 +183,8 @@ describe('CdpOverviewService answers the response types of the account Overview'
     await service.getFoundationsAndProjects(req, CDP_ID, 'Acme');
 
     for (const [sql, binds] of execute.mock.calls) {
-      expect(sql).toMatch(/\.CDP_OVERVIEW_/);
-      expect(sql).not.toMatch(/PLATINUM_LFX_ONE\.(?!CDP_OVERVIEW_)/);
+      expect(sql).toMatch(/\.CDP_(OVERVIEW|PEOPLE)_/);
+      expect(sql).not.toMatch(/PLATINUM_LFX_ONE\.(?!CDP_(OVERVIEW|PEOPLE)_)/);
       expect(binds).toEqual([CDP_ID]);
     }
     for (const [key] of withCache.mock.calls) {

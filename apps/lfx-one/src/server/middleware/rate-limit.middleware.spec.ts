@@ -8,6 +8,7 @@ import {
   aiRateLimiter,
   apiRateLimiter,
   committeeMemberAccountLookupRateLimiter,
+  committeeMemberNameLookupRateLimiter,
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
@@ -31,6 +32,7 @@ import {
 import { COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/committees.constants';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
 import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
+import { MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/member-import.constants';
 import {
   MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
   MEETING_MESSAGE_RATE_LIMIT_MAX,
@@ -539,6 +541,24 @@ describe('publicApiRateLimiter skip (#5964)', () => {
     }
   });
 
+  it('does not count the server render reading a public event over loopback', async () => {
+    for (let attempt = 0; attempt <= PUBLIC_API_LIMIT; attempt++) {
+      expect(
+        (await request({ ip: '127.0.0.1', path: '/events/example-summit-2027', method: 'GET' }, publicApiRateLimiter)).allowed,
+        `event read ${attempt}`
+      ).toBe(true);
+    }
+  });
+
+  it('still counts public event reads from outside', async () => {
+    const ip = `${testIpv6Prefix()}:0001:0:0:0:1`;
+    const path = '/events/example-summit-2027';
+    for (let attempt = 0; attempt < PUBLIC_API_LIMIT; attempt++) {
+      expect((await request({ ip, path, method: 'GET' }, publicApiRateLimiter)).allowed, `event read ${attempt}`).toBe(true);
+    }
+    expect((await request({ ip, path, method: 'GET' }, publicApiRateLimiter)).allowed).toBe(false);
+  });
+
   it.each([
     ['POST', '/events/example-summit-2027/share-kit'],
     ['GET', '/events/example-summit-2027/share-kit/extra'],
@@ -640,5 +660,19 @@ describe('meeting message and bulk resend limiters (#6840)', () => {
     const rejected = await request({ sub, params: { uid: 'm-1' }, body: {} }, meetingInviteResendRateLimiter);
     expect([rejected.allowed, rejected.statusCode]).toEqual([false, 429]);
     expect((await request({ sub, params: { uid: 'm-2' }, body: {} }, meetingInviteResendRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('committeeMemberNameLookupRateLimiter (#7154)', () => {
+  it('allows the per-window budget per user, then rejects with 429', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, committeeMemberNameLookupRateLimiter)).allowed, `lookup ${attempt}`).toBe(true);
+    }
+
+    const rejected = await request({ sub }, committeeMemberNameLookupRateLimiter);
+
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
   });
 });

@@ -2,30 +2,31 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, input, linkedSignal, output, PLATFORM_ID, type Signal, signal } from '@angular/core';
+import { Component, computed, inject, input, output, PLATFORM_ID, type Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TableComponent } from '@components/table/table.component';
 import {
-  getYearForRange,
   HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED,
   HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT,
   HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS,
   HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED,
+  HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP,
   HEALTH_METRICS_EVENTS_QUERY_PARAMS,
-  HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
 import {
+  buildHealthMetricsEventsForecastLegend,
   buildHealthMetricsEventsForecastNote,
   buildHealthMetricsEventsForecastRowViews,
   buildHealthMetricsEventsForecastView,
   healthMetricsRowSortValue,
+  resolveHealthMetricsEventPhase,
   sortHealthMetricsRows,
+  toLocalDateOnlyString,
 } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { UiPaginationComponent } from '@shared/uikit/pagination/pagination.component';
 import { Skeleton } from 'primeng/skeleton';
 import { catchError, distinctUntilChanged, of, skip, switchMap, tap } from 'rxjs';
 
@@ -34,11 +35,13 @@ import { HealthMetricsThComponent } from '../../../components/health-metrics-th/
 import { HealthMetricsCellComponent } from '../../../components/health-metrics-cell/health-metrics-cell.component';
 import { HealthMetricsEventTrendComponent } from '../../../components/health-metrics-event-trend/health-metrics-event-trend.component';
 import { HealthMetricsFootnoteComponent } from '../../../components/health-metrics-footnote/health-metrics-footnote.component';
+import { HealthMetricsInfoTipComponent } from '../../../components/health-metrics-info-tip/health-metrics-info-tip.component';
 import { HealthMetricsMetricsRowComponent } from '../../../components/health-metrics-metrics-row/health-metrics-metrics-row.component';
 import { HealthMetricsProgressCellComponent } from '../../../components/health-metrics-progress-cell/health-metrics-progress-cell.component';
 import { HealthMetricsChromeService } from '../../../health-metrics-gate/health-metrics-chrome.service';
 
 import type {
+  HealthMetricsEventPhase,
   HealthMetricsEventsForecast,
   HealthMetricsEventsForecastCurve,
   HealthMetricsEventsForecastCurveQuery,
@@ -63,12 +66,12 @@ import type {
     HealthMetricsCellComponent,
     HealthMetricsEventTrendComponent,
     HealthMetricsFootnoteComponent,
+    HealthMetricsInfoTipComponent,
     HealthMetricsMetricsRowComponent,
     HealthMetricsProgressCellComponent,
     HealthMetricsThComponent,
     Skeleton,
     TableComponent,
-    UiPaginationComponent,
   ],
   templateUrl: './events-registration-forecast.component.html',
 })
@@ -89,16 +92,22 @@ export class EventsRegistrationForecastComponent {
   public readonly pickerChange = output<HealthMetricsEventsForecastPicker>();
   /**
    * Fires once the section settles, `true` when the foundation has no upcoming event; its height changes, moving
-   * every anchor below. A closed period gives no verdict, so its own note stands and the tab can go blank without it.
+   * every anchor below. A closed period gives no verdict: the tab hides the section then, and can still go blank without it.
    */
   public readonly settled = output<boolean | null>();
   /** Fires as a read starts, so the L2 shell knows this section's height is about to move again. */
   public readonly reading = output<void>();
 
+  /**
+   * The reader's own date, which tells a started event from one to come. Every read takes it afresh, so a tab left open
+   * past midnight places its events on the new day once the list is read again.
+   */
+  private readonly today = signal<string>(toLocalDateOnlyString(new Date()));
+
   /** The event a deep link named, which stands until the reader picks another. */
   private readonly linkedEventId = this.route.snapshot.queryParamMap.get(HEALTH_METRICS_EVENTS_QUERY_PARAMS.forecastEvent);
 
-  protected readonly pageSize = HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE;
+  protected readonly upcomingTip = HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP;
   protected readonly loading = signal<boolean>(true);
   protected readonly loadFailed = signal<boolean>(false);
   protected readonly curveLoading = signal<boolean>(true);
@@ -113,21 +122,27 @@ export class EventsRegistrationForecastComponent {
   protected readonly empty = computed(() => !this.closedPeriod() && !this.loading() && !this.loadFailed() && this.response().events.length === 0);
   protected readonly response: Signal<HealthMetricsEventsForecast> = this.initResponse();
 
-  protected readonly closedTitle = computed(() => `${getYearForRange(this.chrome.selectedRange())} is a closed period`);
-
   /** A picked or linked event that is no longer upcoming falls back to the soonest one. */
   protected readonly selectedEvent = computed<HealthMetricsEventsForecastEvent | null>(() => {
     const events = this.response().events;
     const wanted = this.pickedEventId() ?? this.linkedEventId;
     return events.find((event) => event.eventId === wanted) ?? events[0] ?? null;
   });
+  /** A started event shows its registrations against the goal in place of the forecast. */
+  protected readonly phase = computed<HealthMetricsEventPhase>(() => {
+    const event = this.selectedEvent();
+    return event ? resolveHealthMetricsEventPhase(event.eventStartDate, event.eventEndDate, this.today()) : 'upcoming';
+  });
   protected readonly view = computed<HealthMetricsEventsForecastView | null>(() => {
     const event = this.selectedEvent();
-    return event ? buildHealthMetricsEventsForecastView(event) : null;
+    return event ? buildHealthMetricsEventsForecastView(event, this.phase()) : null;
   });
 
-  /** With no forecast, Predicted reads "—" and the chart shows its empty message, so no curve is read. */
-  protected readonly noForecast = computed(() => this.selectedEvent()?.forecastAvg === null);
+  /**
+   * With no forecast, Predicted reads "—" and the chart shows its empty message, so no curve is read. A started event
+   * draws no forecast, so it still reads its curve.
+   */
+  protected readonly noForecast = computed(() => this.phase() === 'upcoming' && this.selectedEvent()?.forecastAvg === null);
 
   protected readonly curveQuery: Signal<HealthMetricsEventsForecastCurveQuery> = computed(() => ({
     foundationSlug: this.query().foundationSlug,
@@ -138,7 +153,15 @@ export class EventsRegistrationForecastComponent {
   // The registration trend takes the Overview event dialog's inputs.
   protected readonly trendEvent = computed<HealthMetricsEventTrendEvent | null>(() => {
     const event = this.selectedEvent();
-    return event ? { eventId: event.eventId, registrations: event.registrationsNow, registrationsGoal: event.goal } : null;
+    return event
+      ? {
+          eventId: event.eventId,
+          startDate: event.eventStartDate,
+          registrations: event.registrationsNow,
+          registrationsGoal: event.goal,
+          registrationRevenueUsd: null,
+        }
+      : null;
   });
   protected readonly trendReads = computed<HealthMetricsOverviewEventTrendReads>(() => ({ forecast: this.response(), curve: this.curve() }));
   protected readonly trendStatus = computed<HealthMetricsOverviewCardStatus>(() => {
@@ -148,11 +171,9 @@ export class EventsRegistrationForecastComponent {
 
   protected readonly sorting = injectHealthMetricsTableSort(HEALTH_METRICS_EVENTS_FORECAST_SORT_COLUMNS, HEALTH_METRICS_EVENTS_FORECAST_DEFAULT_SORT);
   protected readonly rowViews: Signal<HealthMetricsEventsForecastRowView[]> = computed(() =>
-    sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events), this.sorting.order(), healthMetricsRowSortValue)
+    sortHealthMetricsRows(buildHealthMetricsEventsForecastRowViews(this.response().events, this.today()), this.sorting.order(), healthMetricsRowSortValue)
   );
-  /** A new read or a new sort is a different order, so paging restarts. */
-  protected readonly page = linkedSignal({ source: () => ({ response: this.response(), sort: this.sorting.sort() }), computation: () => 0 });
-  protected readonly pageRows = computed(() => this.rowViews().slice(this.page() * this.pageSize, (this.page() + 1) * this.pageSize));
+  protected readonly legend = computed(() => buildHealthMetricsEventsForecastLegend(this.response().events, this.today()));
 
   private readonly picker = computed<HealthMetricsEventsForecastPicker>(() => {
     const showing = !this.closedPeriod() && !this.loading() && !this.loadFailed();
@@ -204,8 +225,9 @@ export class EventsRegistrationForecastComponent {
               return of(HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED);
             }),
             tap((response) => {
+              this.today.set(toLocalDateOnlyString(new Date()));
               this.loading.set(!foundationSeen);
-              this.countsChange.emit(this.loadFailed() ? '' : buildHealthMetricsEventsForecastNote(response.events));
+              this.countsChange.emit(this.loadFailed() ? '' : buildHealthMetricsEventsForecastNote(response.events, this.today()));
               // Held until a foundation is seen, so an unread section cannot release the shell's deep link.
               if (foundationSeen) this.settled.emit(closed ? null : !this.loadFailed() && response.events.length === 0);
             })

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { HealthMetricsEventsForecastEvent } from './health-metrics-events.interface';
+import type { HealthMetricsEventsForecastEvent, HealthMetricsEventsRevenueEvent } from './health-metrics-events.interface';
 
 /** Why a workspace block carries no data; the page renders it as an empty state, never as an error for the whole page. */
 export type EventWorkspaceBlockReason =
@@ -26,13 +26,13 @@ export interface EventWorkspaceFilledBlock<T> {
 
 export type EventWorkspaceBlock<T> = EventWorkspaceFilledBlock<T> | EventWorkspaceNullBlock;
 
-/** The event header: the same record Health Metrics > Events lists. */
+/** The event header: from Health Metrics' record, else the events table, else the event service. */
 export interface EventWorkspaceEvent {
   eventId: string;
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string;
-  /** `YYYY-MM-DD` last day, from the events table the events list reads; null when it has none. */
+  /** `YYYY-MM-DD` last day, from the events table (the event service for an event only it knows); null when there is none. */
   eventEndDate: string | null;
   city: string | null;
   isVirtual: boolean;
@@ -81,6 +81,8 @@ export interface EventWorkspaceAfterEvent {
   checkedIn: number | null;
   checkedInReason: EventWorkspaceBlockReason | null;
   sponsorshipUsd: number | null;
+  /** Why `sponsorshipUsd` is null: unmeasured, or a read that failed. */
+  sponsorshipReason: EventWorkspaceBlockReason | null;
   sponsorshipCount: number | null;
 }
 
@@ -105,6 +107,21 @@ export interface EventWorkspace {
 export interface EventWorkspaceQuery {
   foundationSlug: string;
   eventId: string;
+}
+
+/** Which sources a workspace read may fall back to. */
+export interface EventWorkspaceOptions {
+  /** Whether an event the warehouse does not give the foundation may open from the event service (the `event-company-codes` flag). */
+  servedOnly: boolean;
+}
+
+/** The event a workspace is built from. */
+export interface EventWorkspaceRecord {
+  event: HealthMetricsEventsRevenueEvent;
+  /** Set for an event taken from the event service, for the end date it gives. */
+  endDate?: string;
+  /** Health Metrics could not be read, so the sponsorship figure is unknown rather than unmeasured. */
+  revenueFailed?: boolean;
 }
 
 /** An event's sponsorship totals from the tier view that backs Health Metrics > Events > Snapshot. */

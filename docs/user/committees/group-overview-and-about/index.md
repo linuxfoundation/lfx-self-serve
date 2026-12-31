@@ -4,7 +4,7 @@ description: What the Overview and About tabs show on a group's page, including 
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, overview, about, charter, chairs, calendar]
-last_updated: 2026-10-30
+last_updated: 2026-12-31
 intercom_collection: Committees
 ---
 
@@ -26,7 +26,7 @@ When engagement metrics are turned on for your account and you have access to th
 
 ### Next Meeting and Past Meeting
 
-Two cards show the group's next upcoming meeting and its most recent one, each with **View All** to open the Meetings tab. Visitors see the cards only when the group's calendar is public, and without **View All**.
+Two cards show the group's next upcoming meeting and its most recent one, each with **View All** to open the Meetings tab. Visitors see the cards only when the group's calendar is public, and without **View All**. The past meeting's card also offers **Transcript** when it has one you can open.
 
 ### My Pending Actions
 
@@ -34,9 +34,15 @@ Members see open votes and surveys they still need to respond to, with **View Al
 
 ### Weekly brief
 
-Members with access to engagement data may also see an AI-written weekly brief card. It isn't available to everyone yet.
+Members with access to engagement data may also see an AI-written weekly brief card. It isn't available to everyone yet. The card is titled **Weekly brief**, carries an **AI-generated** label and shows when the brief was last updated. Review the text before sharing it.
 
-Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
+Above the text, a line read from the brief by AI gives a one-line headline. For a group whose project is in formation it starts with **On track**, **At risk** or **Off track** and the number of risks. For other groups it shows the number of risks and decisions instead, with no verdict. The line is left out if it can't be produced.
+
+When the brief has follow-ups, group managers also see an **Action items** card below it that lists them in two columns, **Linux Foundation** and **Community members**, by the suggested owner's role. They are suggestions: review them before assigning anything.
+
+Managers can generate or regenerate the brief (within a weekly limit), edit it, copy it, email it, share it to Slack where that's set up, and rate it. While you are viewing as someone else, generating and emailing are done as you, and Slack sharing and rating are turned off. The buttons follow the access of the person you are viewing as, and generating or emailing also needs that access on your own account.
+
+Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. While you are viewing as someone else, the email is sent as you and replies come to you. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
 
 ### Recent Activity
 

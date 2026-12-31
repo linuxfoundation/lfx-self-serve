@@ -4,6 +4,9 @@
 /** LaunchDarkly Boolean flag: native (in-LFX) event registration on or off as a whole (epic #6524, D2). */
 export const EVENT_REGISTRATION_FLAG = 'event-registration';
 
+/** LaunchDarkly boolean USER flag (default false): who sees the discount code box on the register page (#6555). Evaluated by the BFF. */
+export const EVENT_REGISTRATION_DISCOUNTS_FLAG = 'event-registration-discounts';
+
 /**
  * LaunchDarkly JSON flag, server-side SDKs only: the Stripe CHECKOUT config, per-event and keyed by event slug (price, ticket types and questions are
  * event-specific). The one deliberate exception to "LaunchDarkly decides who, never which events" (#7136); moving it to the event service is tracked in

@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (codes(); as rows) {
+  <lfx-event-workspace-panel title="Company codes" testId="event-workspace-company-codes">
+    @if (rows.length === 0) {
+      <p class="m-0 text-sm text-gray-500" data-testid="event-workspace-company-codes-none">No codes issued yet.</p>
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+          <thead>
+            <tr class="text-xs uppercase tracking-wide text-gray-600">
+              <th scope="col" class="py-2 pr-4 font-semibold">Company</th>
+              <th scope="col" class="py-2 pr-4 font-semibold">Discount</th>
+              <th scope="col" class="py-2 pr-4 font-semibold">Uses</th>
+              <th scope="col" class="py-2 pr-4 font-semibold">Expires</th>
+              <th scope="col" class="py-2 font-semibold">Issued by</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows; track row.uid) {
+              <tr class="border-t border-gray-200 align-top" data-testid="event-workspace-company-codes-row">
+                <td class="py-2.5 pr-4 font-semibold text-gray-900">{{ row.companyName }}</td>
+                <td class="py-2.5 pr-4 text-gray-900">
+                  @if (row.method === 'percent') {
+                    {{ row.value }}% off
+                  } @else {
+                    {{ row.value | currency: row.currency }} off
+                  }
+                </td>
+                <td class="whitespace-nowrap py-2.5 pr-4 text-gray-900">{{ row.used | number }} of {{ row.capacity | number }} used</td>
+                <td class="whitespace-nowrap py-2.5 pr-4 text-gray-900">{{ row.expiresOn | date: 'mediumDate' }}</td>
+                <td class="py-2.5 text-gray-600" data-testid="event-workspace-company-codes-issuer">{{ row.issuedBy ?? '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <div panelAction>
+      <lfx-button label="Issue code" size="small" (onClick)="issue()" data-testid="event-workspace-company-codes-issue" />
+    </div>
+  </lfx-event-workspace-panel>
+}

@@ -35,6 +35,10 @@ vi.mock('../services/microservice-proxy.service', () => ({
     public proxyRequestWithResponse = proxyRequestWithResponse;
   },
 }));
+// The company event codes routes answer 404 without their flag (#7721); on, they must refuse a family key like the rest.
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: vi.fn().mockResolvedValue(true) }) },
+}));
 vi.mock('../services/nats.service', () => ({
   NatsService: class {
     public request = vi.fn().mockRejectedValue(new Error('NATS is not available in route tests'));
@@ -104,6 +108,7 @@ const FAMILY_READ_ROUTES = new Set([
   '/:orgUid/lens/events/:eventId/speakers',
   '/:orgUid/lens/people/all',
   '/:orgUid/lens/people/former',
+  '/:orgUid/lens/audit-log',
 ]);
 
 const GATE_VERDICT_ROUTES = new Set(['/:orgUid/lens/read-check']);

@@ -4,6 +4,7 @@
 import type { ProjectFunding } from '../enums/project-funding.enum';
 import type { ProjectStage } from '../enums/project-stage.enum';
 import type { TagSeverity } from './components.interface';
+import type { FormationLeadContact } from './formation-sources.interface';
 
 export interface Project {
   uid: string;
@@ -115,6 +116,8 @@ export interface ProjectSettings {
   formation_committee_uid?: string | null;
   /** UID of the project's formation mailing list; absent or empty when not marked. */
   formation_mailing_list_uid?: string | null;
+  /** The project's Formation Lead (#7827); absent when not set. */
+  formation_lead?: FormationLeadContact | null;
   created_at: string;
   updated_at: string;
 }

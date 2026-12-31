@@ -37,7 +37,7 @@ describe('FoundationsStatStripComponent', () => {
     tile('governance').click();
     expect(opened).toEqual(['governance']);
     expect(tile('governance').getAttribute('aria-label')).toContain('Governance Roles: 6. Board members (2) · Committee individuals (4)');
-    expect(tile('governance').textContent).toContain('Someone in both groups counts in both.');
+    expect(tile('governance').textContent).not.toContain('Company-wide counts from People');
   });
 
   it('leaves a tile that cannot open as a plain figure', () => {

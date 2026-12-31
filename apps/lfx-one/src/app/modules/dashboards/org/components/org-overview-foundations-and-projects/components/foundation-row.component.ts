@@ -13,7 +13,7 @@ import { OrgLensNavigationService } from '@services/org-lens-navigation.service'
 import { foundationInitials, foundationLogoSquareClasses } from '../helpers/foundation-logo.helper';
 import { tierRibbonClasses } from '../helpers/tier-ribbon.helper';
 
-/** Presentational foundation row — owns the four-cell main `<tr>` (logo + tier ribbon + Org Role / Voting / Governance badges); inline detail lives in a parent-rendered sibling `<tr>`. */
+/** Presentational foundation row — owns the four-cell main `<tr>` (logo + tier ribbon + Governance / Voting / Participation badges); inline detail lives in a parent-rendered sibling `<tr>`. */
 @Component({
   selector: 'lfx-foundation-row',
   imports: [TagComponent, TooltipModule],
@@ -29,7 +29,7 @@ export class FoundationRowComponent {
   public readonly index = input<number>(0);
   /** False in the all employee view: the Memberships page is hidden, so the row is not a link and does not navigate. The expansion control stays. */
   public readonly navigable = input<boolean>(true);
-  /** True in the all employee view: the row shows Board member and Committee member (yes or no) in place of the role, voting and governance badges. */
+  /** True in the all employee view: the row shows Board member and Committee member (yes or no) in place of the governance, voting and participation badges. */
   public readonly employeeView = input<boolean>(false);
   public readonly membershipsLink = input<string[] | null>(null);
 
@@ -43,12 +43,8 @@ export class FoundationRowComponent {
   /** An LF foundation row of a company with no linked account: membership is not known, so the row says "Not available", never "Non-member". */
   protected readonly membershipUnknown = computed<boolean>(() => this.row().rowKind === 'lf_membership_unknown');
 
-  /** Company Role and Voting Status as rendered: `null` (membership not known) shows the non-member default dash. */
-  protected readonly orgRoleText = computed<string>(() => this.row().badges.orgRole ?? '—');
+  /** Voting Status as rendered: `null` (membership not known) shows the non-member default dash. */
   protected readonly votingStatusText = computed<string>(() => this.row().badges.votingStatus ?? '—');
-
-  protected readonly governanceHeaderTooltip =
-    'Average meeting attendance across governance, working groups, and project meetings. <33% Inactive · 33–66% Partial · >66% Active.';
 
   protected readonly logoSquareClasses = computed(() => foundationLogoSquareClasses(this.row().foundationId));
   protected readonly initials = computed(() => foundationInitials(this.row().foundationName));
@@ -68,7 +64,6 @@ export class FoundationRowComponent {
   protected readonly governanceTooltip = computed<string>(() => this.initGovernanceTooltip());
   protected readonly trClasses = computed<string>(() => this.initTrClasses());
 
-  protected readonly orgRoleClass = computed<string>(() => this.initOrgRoleClass());
   protected readonly votingStatusClass = computed<string>(() => this.initVotingStatusClass());
   protected readonly governanceClass = computed<string>(() => this.initGovernanceClass());
 
@@ -135,14 +130,6 @@ export class FoundationRowComponent {
   private initTrClasses(): string {
     const base = 'border-b border-gray-200 hover:bg-gray-50 transition-colors';
     return this.rowOpens() ? `${base} cursor-pointer` : `${base} cursor-default`;
-  }
-
-  private initOrgRoleClass(): string {
-    const badge = this.row().badges.orgRole;
-    if (badge === 'Director' || badge === 'Member') {
-      return 'bg-blue-100 text-blue-700 border-blue-200';
-    }
-    return 'bg-white text-gray-600 border-gray-300';
   }
 
   private initVotingStatusClass(): string {

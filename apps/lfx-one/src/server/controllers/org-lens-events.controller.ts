@@ -94,10 +94,10 @@ export class OrgLensEventsController {
         throw new AuthenticationError('User authentication required', { operation: 'get_org_lens_event_foundations' });
       }
 
-      const { scope } = parseOrgEventsFilters(req, 'get_org_lens_event_foundations');
+      const { scope, codeEventIds } = parseOrgEventsFilters(req, 'get_org_lens_event_foundations');
       const response = isOrgRollUpSegment(accountId)
         ? await this.service.getFamilyOrgEventFoundations(req, await this.familyScope(req, accountId, 'get_org_lens_event_foundations'), { scope })
-        : await this.service.getOrgEventFoundations(req, accountId, { scope });
+        : await this.service.getOrgEventFoundations(req, accountId, { scope, codeEventIds });
 
       logger.success(req, 'get_org_lens_event_foundations', startTime, { account_id: accountId, result_count: response.data.length });
 

@@ -120,7 +120,7 @@ export const FORMATION_SYSTEM_ACTOR_USERNAME = 'system';
 
 /**
  * Factory, not a shared object — it backs both a `toSignal` initial value and a `catchError`
- * fallback (same reason as `createEmptyFormationsQueueResponse`), so each consumer gets its own
+ * fallback, so each consumer gets its own
  * instance and nothing can mutate a module-level singleton.
  */
 export function createUnavailableFormationPeopleResponse(): FormationPeopleResponse {

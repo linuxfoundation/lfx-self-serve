@@ -11,6 +11,7 @@ Full API, examples and Pino configuration: `docs/architecture/backend/logging-mo
 - Log through `logger` from `logger.service.ts`. Never call `serverLogger` or `req.log` directly.
 - Pass `req` wherever one exists, so lines carry `request_id`. Pass `undefined` only for infrastructure (NATS, Snowflake pool, startup, shutdown).
 - Operation names are snake_case. Never log tokens, passwords or raw PII.
+- Keep usernames and email addresses out of logged URLs. When a new route includes either in its path, add a pattern to `apps/lfx-one/src/server/utils/redact-person-path.util.ts`.
 
 ## Who logs what
 

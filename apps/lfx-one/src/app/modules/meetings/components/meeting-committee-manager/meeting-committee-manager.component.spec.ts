@@ -1382,3 +1382,45 @@ describe('MeetingCommitteeManagerComponent — groups the caller can manage', ()
     expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
   });
 });
+
+describe('MeetingCommitteeManagerComponent — project the group options are fetched for', () => {
+  async function mountFor(activeProjectUid: string | null, projectUid?: string | null) {
+    const getCommitteesByProjectOrThrow = vi.fn().mockReturnValue(of([BOARD]));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ProjectContextService, useValue: { activeContextUid: () => activeProjectUid } },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow, getCommitteeMembers: vi.fn(() => of([])) } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(MeetingCommitteeManagerComponent);
+    fixture.componentRef.setInput('selectedCommittees', []);
+    fixture.componentRef.setInput('form', hostForm([]));
+    if (projectUid !== undefined) {
+      fixture.componentRef.setInput('projectUid', projectUid);
+    }
+    await fixture.whenStable();
+
+    return getCommitteesByProjectOrThrow;
+  }
+
+  it('fetches the draft project rather than the globally active one when projectUid is set', async () => {
+    const fetch = await mountFor('active-project', 'draft-project');
+
+    expect(fetch).toHaveBeenCalledWith('draft-project');
+    expect(fetch).not.toHaveBeenCalledWith('active-project');
+  });
+
+  it('falls back to the active project context when projectUid is unset', async () => {
+    const fetch = await mountFor('active-project');
+
+    expect(fetch).toHaveBeenCalledWith('active-project');
+  });
+
+  it('falls back to the active project context when projectUid is empty', async () => {
+    const fetch = await mountFor('active-project', '');
+
+    expect(fetch).toHaveBeenCalledWith('active-project');
+  });
+});

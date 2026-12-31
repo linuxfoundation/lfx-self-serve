@@ -17,7 +17,6 @@ import {
   LF_FOUNDATION_ROOT_SLUG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
-  MENTORSHIP_ENABLED_FLAG,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_TITLE,
@@ -26,6 +25,7 @@ import {
   ORG_EASYCLA_PATH,
   CF_ORG_DONATIONS_FLAG,
   ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
+  ORG_LENS_AUDIT_LOG_FLAG,
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
@@ -42,6 +42,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgClaOnlyAccessService } from '@services/org-cla-only-access.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
+import { canReadOrgAuditLog } from '../utils/org-audit-log-access.utils';
 import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.utils';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -90,8 +91,7 @@ export class SidebarNavService {
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
-  /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
-  private readonly isMentorshipEnabled = this.featureFlagService.getBooleanFlag(MENTORSHIP_ENABLED_FLAG, false);
+  private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — unlocks Marketing nav for marketing_auditor/campaign_manager grants (LFXV2-2235/LFXV2-2236). */
   private readonly isMarketingOpsFgaEnabled = this.featureFlagService.getBooleanFlag(MARKETING_OPS_FGA_ENABLED_FLAG, false);
   /**
@@ -245,10 +245,9 @@ export class SidebarNavService {
         // Documents (last of projectLensItems) and the Governance section in the project sidebar.
         const mktgOsItems = this.isMktgOsAgentsEnabled() ? [this.mktgOsAgentsNavItem] : [];
         // Initiatives (#347) follows canWrite — CF lists a project's initiatives to its writers only. So does Mentorship
-        // Programs (lfx-mentorship#398), right after it and dark-launched behind `mentorship-enabled`: the gateway lists a
-        // project's programs on `mentorship_program_creator`, which its writers hold.
-        const mentorshipItems = this.isMentorshipEnabled() ? [this.projectMentorshipProgramsNavItem] : [];
-        const writerItems = this.projectContextService.menuCanWrite() ? [this.projectInitiativesNavItem, ...mentorshipItems] : [];
+        // Programs (lfx-mentorship#398), right after it: the gateway lists a project's programs on
+        // `mentorship_program_creator`, which its writers hold.
+        const writerItems = this.projectContextService.menuCanWrite() ? [this.projectInitiativesNavItem, this.projectMentorshipProgramsNavItem] : [];
         // Newsletters sits directly under Mailing Lists rather than in a Communications section of its own.
         const coreItems = this.canSeeNewsletters() ? this.withProjectNewslettersNavItem(this.projectLensItems) : this.projectLensItems;
         // Participating companies (#2091) is shown only to callers the BFF will serve: LF staff, or an executive
@@ -346,7 +345,10 @@ export class SidebarNavService {
     // section, not a block of its own, so it keeps the section's row spacing instead of the wider gap between blocks.
     const roiItems = this.accountContext.isRollUp() ? [] : [this.orgRoiNavItem()];
     const withSectionTail = this.placeAfterOrgGroups(items, [...crowdfundingItems, ...roiItems]);
-    return withoutEmployeeViewHiddenPages(withSectionTail, this.orgLensViewMode.hiddenPages());
+    const showAuditLog =
+      this.isOrgAuditLogEnabled() && !this.accountContext.isRollUp() && canReadOrgAuditLog(this.orgRoleGrants, this.accountContext.selectedAccount().uid);
+    const withAuditLog = showAuditLog ? this.withOrgAuditLogNavItem(withSectionTail) : withSectionTail;
+    return withoutEmployeeViewHiddenPages(withAuditLog, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -687,11 +689,10 @@ export class SidebarNavService {
       );
 
       // CF lists a project's initiatives to its writers only (403 otherwise), so the entry follows canWrite (#347). So does
-      // Mentorship Programs (lfx-mentorship#398), right after it and dark-launched behind `mentorship-enabled`: the gateway
-      // lists a foundation's programs on `mentorship_program_creator`, which its writers hold.
+      // Mentorship Programs (lfx-mentorship#398), right after it: the gateway lists a foundation's programs on
+      // `mentorship_program_creator`, which its writers hold.
       if (this.projectContextService.menuCanWrite()) {
-        items.push(this.foundationInitiativesNavItem);
-        if (this.isMentorshipEnabled()) items.push(this.foundationMentorshipProgramsNavItem);
+        items.push(this.foundationInitiativesNavItem, this.foundationMentorshipProgramsNavItem);
       }
 
       if (this.isMktgOsAgentsEnabled()) {
@@ -1036,6 +1037,13 @@ export class SidebarNavService {
     testId: 'sidebar-org-easycla',
   }));
 
+  private readonly orgAuditLogNavItem: Signal<SidebarMenuItem> = computed(() => ({
+    label: 'Audit Log',
+    icon: 'fa-light fa-clock-rotate-left',
+    routerLink: this.orgLensNavigation.orgLensPath('audit-log'),
+    testId: 'sidebar-org-audit-log',
+  }));
+
   /**
    * Org Lens items address the selected organization (`/org/{segment}/{page}`, spec 050 US2) and
    * re-render on every switch; while nothing is selected they fall back to the legacy `/org/{page}`
@@ -1212,6 +1220,12 @@ export class SidebarNavService {
       { ...profile, dividerBefore: false },
       ...items.slice(profileIndex + 1),
     ];
+  }
+
+  private withOrgAuditLogNavItem(items: SidebarMenuItem[]): SidebarMenuItem[] {
+    const afterProfile = items.findIndex((item) => item.routerLink === this.orgLensNavigation.orgLensPath('profile')) + 1;
+    if (afterProfile === 0) return [...items, this.orgAuditLogNavItem()];
+    return [...items.slice(0, afterProfile), this.orgAuditLogNavItem(), ...items.slice(afterProfile)];
   }
 
   /**

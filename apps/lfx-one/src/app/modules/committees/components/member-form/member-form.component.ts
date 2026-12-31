@@ -17,8 +17,12 @@ import {
   LINKEDIN_PROFILE_PATTERN,
   MEMBER_FORM_VOTING_STATUSES,
   MEMBER_ROLES,
+  MEMBERSHIP_SEAT_COMPANY_NOTE,
+  NO_COMPANY_LABEL,
+  NO_COMPANY_ORGANIZATION,
   VOTING_STATUSES,
 } from '@lfx-one/shared/constants';
+import { CommitteeMemberAppointedBy } from '@lfx-one/shared/enums';
 import {
   Committee,
   CommitteeMember,
@@ -29,12 +33,12 @@ import {
   MemberFormVotingStatusOption,
   OrganizationResolveResult,
 } from '@lfx-one/shared/interfaces';
-import { buildCommitteeOrganizationPayload, formatDateToISOString, parseISODateString } from '@lfx-one/shared/utils';
+import { buildCommitteeOrganizationPayload, formatDateToISOString, isMembershipSeat, isNoCompanyOrganization, parseISODateString } from '@lfx-one/shared/utils';
 import { acceptedMemberVotingStatus, trimmedRequired } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, of, switchMap, take } from 'rxjs';
+import { catchError, of, startWith, switchMap, take } from 'rxjs';
 import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 
 @Component({
@@ -71,6 +75,12 @@ export class MemberFormComponent {
   public votingStatusOptions: MemberFormVotingStatusOption[];
   public appointedByOptions = APPOINTED_BY_OPTIONS;
   public permissionOptions = [...COMMITTEE_PERMISSION_OPTIONS];
+  protected readonly noCompanyLabel = NO_COMPANY_LABEL;
+  /** Mirrors the "Individual" checkbox; the company search is disabled while it is on. */
+  protected readonly noCompany = signal<boolean>(false);
+  protected readonly membershipSeatNote = MEMBERSHIP_SEAT_COMPANY_NOTE;
+  /** The seat comes from a company's membership in a group that requires a company, so "Individual" isn't offered. */
+  protected readonly membershipSeat = signal<boolean>(false);
 
   private resolvedOrganizationName: string | null = null;
 
@@ -103,6 +113,16 @@ export class MemberFormComponent {
           this.form().patchValue({ organization_id: null }, { emitEvent: false });
         }
       });
+
+    this.form()
+      .get('no_company')!
+      .valueChanges.pipe(startWith(this.form().get('no_company')!.value), takeUntilDestroyed())
+      .subscribe((noCompany: boolean) => this.applyNoCompany(noCompany));
+
+    this.form()
+      .get('appointed_by')!
+      .valueChanges.pipe(startWith(this.form().get('appointed_by')!.value), takeUntilDestroyed())
+      .subscribe((appointedBy: CommitteeMemberAppointedBy | '' | null) => this.applyMembershipSeat(appointedBy));
   }
 
   public clearRoleDates(): void {
@@ -251,14 +271,16 @@ export class MemberFormComponent {
   private initializeForm(): void {
     if (this.isEditing && this.member) {
       const member = this.member;
+      const noCompany = isNoCompanyOrganization(member.organization);
       this.form().patchValue({
         first_name: member.first_name,
         last_name: member.last_name,
         email: member.email,
         job_title: member.job_title,
         linkedin_profile: member.linkedin_profile,
-        organization: member.organization?.name,
-        organization_url: member.organization?.website,
+        organization: noCompany ? '' : member.organization?.name,
+        organization_url: noCompany ? '' : member.organization?.website,
+        no_company: noCompany,
         role: member.role?.name,
         voting_status: member.voting?.status,
         appointed_by: member.appointed_by,
@@ -331,7 +353,30 @@ export class MemberFormComponent {
   }
 
   private buildOrganizationPayload(formValue: MemberFormValue): CreateCommitteeMemberRequest['organization'] {
-    return buildCommitteeOrganizationPayload(formValue);
+    return formValue.no_company ? { ...NO_COMPANY_ORGANIZATION } : buildCommitteeOrganizationPayload(formValue);
+  }
+
+  /** Disabling the company controls drops their validators while "Individual" is on and keeps what was entered. */
+  private applyNoCompany(noCompany: boolean): void {
+    this.noCompany.set(noCompany);
+    for (const name of ['organization', 'organization_url']) {
+      const control = this.form().get(name)!;
+      if (noCompany) {
+        control.disable({ emitEvent: false });
+      } else {
+        control.enable({ emitEvent: false });
+      }
+    }
+  }
+
+  /** Where a company is required, a membership seat needs one, so it clears "Individual" and brings the company fields back. */
+  private applyMembershipSeat(appointedBy: CommitteeMemberAppointedBy | '' | null): void {
+    const companyRequired = !!(this.committee?.business_email_required || this.committee?.enable_voting);
+    const membershipSeat = companyRequired && isMembershipSeat({ appointed_by: appointedBy || null });
+    this.membershipSeat.set(membershipSeat);
+    if (membershipSeat && this.noCompany()) {
+      this.form().get('no_company')!.setValue(false);
+    }
   }
 
   private createMemberFormGroup(): FormGroup {
@@ -345,6 +390,7 @@ export class MemberFormComponent {
         organization: new FormControl('', this.committee?.business_email_required || this.committee?.enable_voting ? [Validators.required] : []),
         organization_url: new FormControl(''),
         organization_id: new FormControl<string | null>(null),
+        no_company: new FormControl<boolean>(false, { nonNullable: true }),
         role: new FormControl('', this.committee?.enable_voting ? [Validators.required] : []),
         voting_status: new FormControl('', this.committee?.enable_voting ? [Validators.required, acceptedMemberVotingStatus()] : []),
         appointed_by: new FormControl(''),
@@ -353,7 +399,7 @@ export class MemberFormComponent {
         voting_status_start: new FormControl(null),
         voting_status_end: new FormControl(null),
         permission: new FormControl<CommitteePermissionLevel>('member'),
-        send_notification: new FormControl<boolean>(false, { nonNullable: true }),
+        send_notification: new FormControl<boolean>(true, { nonNullable: true }),
       },
       {
         validators: this.committee?.enable_voting

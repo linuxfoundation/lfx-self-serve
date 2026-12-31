@@ -24,6 +24,7 @@ import {
   CommitteeMember,
 } from '@lfx-one/shared/interfaces';
 import { AKRITES_STEWARD_COMMITTEE_UID } from '@lfx-one/shared/constants';
+import { isNoCompanyOrganization } from '@lfx-one/shared/utils';
 import { UserService } from './user.service';
 
 @Injectable({
@@ -135,7 +136,7 @@ export class AkritesService {
               userId: m.username,
               username: m.username,
               displayName: `${m.first_name} ${m.last_name}`.trim() || m.username,
-              organization: m.organization?.name ?? null,
+              organization: isNoCompanyOrganization(m.organization) ? null : (m.organization?.name ?? null),
               status: m.status ?? '',
               initials,
             };

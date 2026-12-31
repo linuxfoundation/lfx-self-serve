@@ -223,6 +223,8 @@ export * from './health-metrics-engagement.interface';
 
 // Foundation lens event workspace (#6720) interfaces
 export * from './event-workspace.interface';
+export * from './event-company-codes.interface';
+export * from './event-service-event.interface';
 
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
@@ -381,6 +383,7 @@ export * from './crowdfunding.interface';
 export * from './mentorship.interface';
 export * from './mentorship-admin.interface';
 export * from './mentorship-activity.interface';
+export * from './mentorship-mentee-details.interface';
 export * from './mentorship-mentee.interface';
 export * from './mentorship-mentor.interface';
 export * from './mentorship-lfx-profile-card.interface';
@@ -434,7 +437,12 @@ export * from './weekly-brief.interface';
 export * from './profile-visibility.interface';
 
 // Org Lens ROI Metrics (LFXV2-2980) interfaces
+export * from './org-audit-log.interface';
+export * from './org-audit-log.internal.interface';
 export * from './org-lens-roi.interface';
+export * from './org-lens-employer-affiliation-probe.interface';
+export * from './org-lens-employer-affiliation.internal.interface';
+export * from './lookup-deadline.interface';
 export * from './org-lens-roi.internal.interface';
 // Brand Kit generation contract interfaces
 export * from './boilerplates.interface';
@@ -491,6 +499,7 @@ export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
 export * from './my-formations.interface';
 export * from './share-kit.interface';
+export * from './public-event.interface';
 
 // Company Lens — CDP companies (lfx-self-serve#2092)
 export * from './cdp-company.interface';
@@ -504,3 +513,5 @@ export * from './wallet-pass.interface';
 export * from './formation-companies.interface';
 export * from './meeting-export-document.interface';
 export * from './formation-sources.interface';
+export * from './formation-status-brief.interface';
+export * from './confirm-company.interface';

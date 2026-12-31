@@ -5,12 +5,15 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
+import { RadioButtonComponent } from '@components/radio-button/radio-button.component';
 import { ToggleComponent } from '@components/toggle/toggle.component';
 import {
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL,
   MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP,
   MENTORSHIP_ENROLL_DELETE_TERM_CONFIRM,
+  MENTORSHIP_ENROLL_IS_PAID_HELPER,
+  MENTORSHIP_ENROLL_IS_PAID_LABEL,
   MENTORSHIP_ENROLL_SETUP_INTRO,
   MENTORSHIP_ENROLL_SETUP_MENTOR_INFO,
   MENTORSHIP_ENROLL_SETUP_SKILLS_HELPER,
@@ -31,7 +34,7 @@ import { EnrollTermDialogComponent } from '../enroll-term-dialog/enroll-term-dia
 
 @Component({
   selector: 'lfx-mentorship-enroll-setup-step',
-  imports: [ButtonComponent, InfoTipComponent, SkillsPickerComponent, ToggleComponent],
+  imports: [ButtonComponent, InfoTipComponent, RadioButtonComponent, SkillsPickerComponent, ToggleComponent],
   templateUrl: './enroll-setup-step.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -50,6 +53,8 @@ export class EnrollSetupStepComponent {
   protected readonly mentorInfo = MENTORSHIP_ENROLL_SETUP_MENTOR_INFO;
   protected readonly termsHelper = MENTORSHIP_ENROLL_SETUP_TERMS_HELPER;
   protected readonly mentorDocsUrl = MENTORSHIP_MENTOR_DOCS_URL;
+  protected readonly isPaidLabel = MENTORSHIP_ENROLL_IS_PAID_LABEL;
+  protected readonly isPaidHelper = MENTORSHIP_ENROLL_IS_PAID_HELPER;
   protected readonly mentorRequestsLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_LABEL;
   protected readonly mentorRequestsTooltip = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_TOOLTIP;
   protected readonly mentorRequestsInfoLabel = MENTORSHIP_ACCEPT_MENTOR_REQUESTS_INFO_LABEL;

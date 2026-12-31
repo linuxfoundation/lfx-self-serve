@@ -1,30 +1,48 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import {
+  DEFAULT_EVENTS_PAGE_SIZE,
   EMPTY_ORG_EVENTS_RESPONSE,
   ORG_EVENTS_PARTICIPATION_UPCOMING_NOTE,
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
   ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
 } from '@lfx-one/shared/constants';
-import type { Account, OrgEvent, OrgEventsResponse, OrgEventsSummary, OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
+import type {
+  Account,
+  GetOrgEventsParams,
+  OrgCompanyCodeRow,
+  OrgCompanyCodeShare,
+  OrgEvent,
+  OrgEventsResponse,
+  OrgEventsSummary,
+  OrgLensEmptyStateName,
+} from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { EventsService } from '@services/events.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { IntercomService } from '@services/intercom.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventAttendeesDrawerComponent } from './components/event-attendees-drawer/event-attendees-drawer.component';
 import { EventSpeakersDrawerComponent } from './components/event-speakers-drawer/event-speakers-drawer.component';
+import { OrgEventsCodesService } from './org-events-codes.service';
 import { OrgEventsDashboardComponent } from './org-events-dashboard.component';
+
+/** The dashboard's state with no template, for tests that read no DOM (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-org-events-dashboard-state', template: '', providers: [OrgEventsCodesService, DialogService] })
+class OrgEventsDashboardStateComponent extends OrgEventsDashboardComponent {}
 
 const ROLL_UP_KEY = 'family-0010000000ROOTAAA';
 const ROLL_UP_ORGANIZATIONS = [
@@ -70,6 +88,12 @@ async function render(
     foundationsFail = false,
     rollUp = false,
     coverage = { complete: true, excludedCount: 0 },
+    codes = [] as OrgCompanyCodeRow[],
+    canShare = true,
+    upcoming = [] as OrgEvent[],
+    past = [] as OrgEvent[],
+    sharingAvailable = true,
+    host = OrgEventsDashboardComponent as Type<OrgEventsDashboardComponent>,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
@@ -82,9 +106,16 @@ async function render(
     ? { totalEvents: 0, upcomingEvents: 0, pastEvents: 0, organizations: ROLL_UP_ORGANIZATIONS, rollUp: coverage }
     : { totalEvents: 0, upcomingEvents: 0, pastEvents: 0 };
   const lists: Subject<OrgEventsResponse>[] = [];
+  const eventShares: OrgCompanyCodeShare[] = [];
   const eventsService = {
+    getOrgCompanyCodes: vi.fn(() => of({ codes, canShare, domains: ['acme.example'] })),
+    getOrgCompanyCode: vi.fn(() => of({ code: 'LFX-MOCKCODE' })),
+    getOrgCompanyCodeShares: vi.fn(() => of({ shares: [] as OrgCompanyCodeShare[] })),
+    getOrgEventShareSummary: vi.fn(() => of({ sharingAvailable, events: [] })),
+    getOrgEventShares: vi.fn(() => of({ shares: [...eventShares] })),
+    shareOrgEvent: vi.fn(),
     getOrgEventsSummary: vi.fn(() => summaries.shift() ?? (summaryFails ? throwError(() => new Error('summary down')) : of(summary))),
-    getOrgEvents: vi.fn((): Observable<OrgEventsResponse> => {
+    getOrgEvents: vi.fn((_accountId: string, params?: GetOrgEventsParams): Observable<OrgEventsResponse> => {
       if (listMode === 'manual') {
         const list = new Subject<OrgEventsResponse>();
         lists.push(list);
@@ -92,7 +123,8 @@ async function render(
       }
       if (listMode === 'pending') return NEVER;
       if (listMode === 'error') return throwError(() => new Error('list down'));
-      return of(EMPTY_ORG_EVENTS_RESPONSE);
+      const data = (params?.isPast ? past : upcoming).filter((event) => !params?.onlyCodeEvents || params.codeEvents?.includes(event.eventId));
+      return of(data.length ? { data, total: data.length, pageSize: 10, offset: 0 } : EMPTY_ORG_EVENTS_RESPONSE);
     }),
     getOrgEventFoundations: vi.fn(() => (foundationsFail ? throwError(() => new Error('foundations down')) : of({ data: foundations }))),
     getEventAttendees: vi.fn(() => of({ eventId: 'event-one', eventName: 'Open Source Summit', total: 0, data: [] })),
@@ -100,7 +132,7 @@ async function render(
   };
 
   await TestBed.configureTestingModule({
-    imports: [OrgEventsDashboardComponent],
+    imports: [host],
     providers: [
       provideNoopAnimations(),
       provideRouter([]),
@@ -108,13 +140,19 @@ async function render(
       { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(rollUp) } },
       { provide: EventsService, useValue: eventsService },
       MessageService,
+      { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
       { provide: IntercomService, useValue: { show: vi.fn() } },
-      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+      { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+      {
+        provide: OrgRoleGrantsService,
+        useValue: { correlationId: signal(null), loaded: signal(false), loadedAtMs: signal(null), editorSet: signal(new Set<string>()) },
+      },
       {
         provide: OrgLensEmptyStateService,
         useValue: {
           pageState,
           hasPageState: computed(() => pageState() !== null),
+          employerName: signal(null),
           pageReady: signal(true),
           settled: signal(settled),
           retrying: signal(false),
@@ -124,13 +162,37 @@ async function render(
     ],
   }).compileComponents();
 
-  const fixture = TestBed.createComponent(OrgEventsDashboardComponent);
+  const fixture = TestBed.createComponent(host);
   fixture.detectChanges();
   await fixture.whenStable();
   // The events pipeline starts one macrotask later (debounceTime(0) batches the filter signals into a single read).
   await new Promise((resolve) => setTimeout(resolve));
   fixture.detectChanges();
-  return { el: fixture.nativeElement as HTMLElement, eventsService, component: fixture.componentInstance, fixture, summary, lists };
+  const find = (testId: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+  };
+  await settle();
+  const dialog = fixture.debugElement.injector.get(DialogService);
+  const closed = new Subject<void>();
+  const open = vi.spyOn(dialog, 'open').mockReturnValue({ onClose: closed } as never);
+  return {
+    el: fixture.nativeElement as HTMLElement,
+    eventsService,
+    component: fixture.componentInstance,
+    fixture,
+    summary,
+    lists,
+    selectedAccount,
+    find,
+    settle,
+    open,
+    closed,
+    eventShares,
+  };
 }
 
 describe('OrgEventsDashboardComponent', () => {
@@ -146,6 +208,16 @@ describe('OrgEventsDashboardComponent', () => {
       range: '730d',
       company: '',
     });
+  });
+
+  it('asks for company codes for one company only, never a roll-up (#7721)', async () => {
+    const single = await render(null);
+    expect(single.eventsService.getOrgCompanyCodes).toHaveBeenCalledWith('acc-1');
+
+    TestBed.resetTestingModule();
+    const rollUp = await render(null, { rollUp: true });
+    expect(rollUp.eventsService.getOrgCompanyCodes).not.toHaveBeenCalled();
+    expect(rollUp.eventsService.getOrgEventShareSummary).not.toHaveBeenCalled();
   });
 
   it('replaces the page with the contractor-no-grant state and neither names the organization nor reads its events', async () => {
@@ -511,5 +583,171 @@ describe('OrgEventsDashboardComponent', () => {
 
       expect(el.querySelector('[data-testid="org-events-roll-up-notice"]')).toBeNull();
     });
+  });
+});
+
+const CODE: OrgCompanyCodeRow = {
+  uid: 'c1',
+  eventUid: 'event-one',
+  eventName: 'Open Source Summit',
+  eventSlug: 'oss',
+  method: 'percent',
+  value: 100,
+  currency: '',
+  capacity: 10,
+  used: 3,
+  expiresOn: '2999-03-01',
+  active: true,
+  codeHint: 'AB12',
+  sharedCount: 0,
+  startDate: '2999-03-01',
+};
+const UPCOMING: OrgEvent = { ...ROW, organization: undefined, eventStartDate: '2999-03-01' };
+const OTHER: OrgEvent = { ...UPCOMING, eventId: 'event-two', eventName: 'Japan Summit' };
+
+describe('OrgEventsDashboardComponent company codes (#7832)', () => {
+  it('counts the codes, shows the column and keeps coded events listed whatever "Show" says', async () => {
+    const { find, eventsService } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER] });
+
+    expect(find('org-events-code-strip')?.textContent).toContain('You have 1 event code');
+    expect(find('org-event-code-chip-event-one')?.textContent).toContain('Free · 7 of 10 left');
+    expect(find('org-event-code-event-two')?.textContent?.trim()).toBe('—');
+    expect(eventsService.getOrgEvents).toHaveBeenLastCalledWith('acc-1', expect.objectContaining({ codeEvents: ['event-one'] }));
+    expect(eventsService.getOrgEventsSummary).toHaveBeenLastCalledWith('acc-1', expect.objectContaining({ codeEvents: ['event-one'] }));
+    expect(eventsService.getOrgCompanyCode).not.toHaveBeenCalled();
+  });
+
+  it('narrows to the events with codes from the strip', async () => {
+    const { find, eventsService, settle } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER] });
+
+    find('org-events-code-filter')!.click();
+    await settle();
+
+    expect(eventsService.getOrgEvents).toHaveBeenLastCalledWith('acc-1', expect.objectContaining({ onlyCodeEvents: true }));
+  });
+
+  it('has no strip and no column without codes, and still offers Share', async () => {
+    const { find } = await render(null, { upcoming: [OTHER] });
+
+    expect(find('org-events-code-strip')).toBeNull();
+    expect(find('org-event-code-header')).toBeNull();
+    expect(find('org-event-share-event-two')).not.toBeNull();
+  });
+
+  it('counts a code on a past event only on the Past tab', async () => {
+    const pastCode = { ...CODE, startDate: '2020-03-01', expiresOn: '2020-03-01' };
+    const upcomingTab = await render(null, { codes: [pastCode], upcoming: [OTHER], past: [UPCOMING] });
+    expect(upcomingTab.find('org-events-code-strip')).toBeNull();
+    expect(upcomingTab.find('org-event-code-header')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const pastTab = await render(null, { codes: [pastCode], upcoming: [OTHER], past: [UPCOMING], query: { tab: 'past' } });
+    expect(pastTab.find('org-events-code-strip')?.textContent).toContain('You have 1 event code');
+    expect(pastTab.find('org-event-code-header')).not.toBeNull();
+    expect(pastTab.find('org-event-share-event-one')).toBeNull();
+  });
+
+  it('draws a coded event the list does not have from the code', async () => {
+    const { find } = await render(null, { codes: [{ ...CODE, eventUid: 'elsewhere', eventName: 'Unlisted Con' }], upcoming: [OTHER] });
+
+    expect(find('org-event-name-elsewhere')?.textContent).toContain('Unlisted Con');
+    expect(find('org-event-code-chip-elsewhere')).not.toBeNull();
+  });
+
+  it('keeps a row drawn from a code inside the pages of the list', async () => {
+    const unlisted = { ...CODE, eventUid: 'elsewhere', eventName: 'Unlisted Con' };
+    const full = Array.from({ length: DEFAULT_EVENTS_PAGE_SIZE }, (_, index) => ({ ...OTHER, eventId: `full-${index}` }));
+    const { find } = await render(null, { codes: [unlisted], upcoming: full });
+
+    // The first page is full, so the row is on the next one, and the paginator counts it.
+    expect(find('org-event-name-elsewhere')).toBeNull();
+    expect(find('org-events-panel-upcoming')?.textContent).toContain('Showing 1 to 10 of 11');
+  });
+
+  it('clears the codes-only filter with the other filters', async () => {
+    const { fixture, find, settle } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER] });
+    find('org-events-code-filter')!.click();
+    await settle();
+
+    (fixture.componentInstance as any).clearFilters();
+    await settle();
+
+    expect((fixture.componentInstance as any).onlyCodeEvents()).toBe(false);
+  });
+
+  it('shares an event without a code, then updates the row without a reload', async () => {
+    const { find, open, closed, settle, eventShares, eventsService } = await render(null, { upcoming: [OTHER] });
+
+    find('org-event-share-event-two')!.click();
+    const data = (open.mock.calls[0][1] as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ orgUid: 'acc-1', eventId: 'event-two', eventName: 'Japan Summit', canShare: true });
+    expect(data['codeUid']).toBeUndefined();
+
+    const reads = eventsService.getOrgEvents.mock.calls.length;
+    eventShares.push({ email: 'dana@acme.example', sentAt: '2026-12-28T10:00:00Z', sentByName: 'Sam', status: 'sent' });
+    closed.next();
+    await settle();
+
+    expect(find('org-event-code-shared-event-two')?.textContent).toContain('Shared with 1 person');
+    expect(eventsService.getOrgEvents.mock.calls.length).toBe(reads);
+  });
+
+  it('counts held uses against the uses left after a share', async () => {
+    const { find, open, closed, settle, eventsService } = await render(null, { codes: [CODE], upcoming: [UPCOMING] });
+    eventsService.getOrgCompanyCodeShares.mockReturnValue(
+      of({ shares: [{ email: 'dana@acme.example', sentAt: '2026-12-28T10:00:00Z', sentByName: 'Sam', status: 'sent' }] })
+    );
+
+    find('org-event-share-event-one')!.click();
+    expect((open.mock.calls[0][1] as { data: Record<string, unknown> }).data).toMatchObject({ codeUid: 'c1', usesLeft: 7 });
+    closed.next();
+    await settle();
+
+    expect(find('org-event-code-chip-event-one')?.textContent).toContain('6 of 10 left');
+    expect(find('org-event-code-shared-event-one')?.textContent).toContain('Shared with 1 person');
+  });
+
+  it('hides sharing without a code while the service cannot, and keeps code sharing', async () => {
+    const { find } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER], sharingAvailable: false });
+
+    expect(find('org-event-share-event-two')).toBeNull();
+    expect(find('org-event-share-event-one')).not.toBeNull();
+  });
+
+  it('gives a Viewer the column and no Share', async () => {
+    const { find } = await render(null, { codes: [CODE], upcoming: [UPCOMING, OTHER], canShare: false });
+
+    expect(find('org-event-code-header')).not.toBeNull();
+    expect(find('org-event-share-event-one')).toBeNull();
+    expect(find('org-event-share-event-two')).toBeNull();
+  });
+});
+
+describe('OrgEventsDashboardComponent company switch (#7837)', () => {
+  const PAGE_TWO = { offset: DEFAULT_EVENTS_PAGE_SIZE, pageSize: DEFAULT_EVENTS_PAGE_SIZE };
+
+  // A list answers total 0 for a page past its end, as the server does.
+  const paged = (total: number, params?: GetOrgEventsParams): OrgEventsResponse => {
+    const offset = params?.offset ?? 0;
+    const count = Math.max(0, Math.min(DEFAULT_EVENTS_PAGE_SIZE, total - offset));
+    const data = Array.from({ length: count }, (_, index) => ({ ...ROW, eventId: `event-${offset + index}` }));
+    return { data, total: count ? total : 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE, offset };
+  };
+
+  it.each(['upcoming', 'past'] as const)('goes back to page 1 of both tabs, read on the %s tab', async (tab) => {
+    const { component, eventsService, selectedAccount, settle } = await render(null, { query: { tab }, host: OrgEventsDashboardStateComponent });
+    eventsService.getOrgEvents.mockImplementation((accountId: string, params?: GetOrgEventsParams) => of(paged(accountId === 'acc-1' ? 25 : 3, params)));
+    component.onUpcomingPageChange(PAGE_TWO);
+    component.onPastPageChange(PAGE_TWO);
+    await settle();
+    eventsService.getOrgEvents.mockClear();
+
+    selectedAccount.set({ accountId: 'acc-2', accountName: 'Acme Robotics', membershipTier: '', uid: 'org-uid-2', slug: 'acme-robotics' });
+    await settle();
+
+    expect(component.upcomingEventsPage().offset).toBe(0);
+    expect(component.pastEventsPage().offset).toBe(0);
+    expect(eventsService.getOrgEvents.mock.calls.map(([accountId, params]) => [accountId, params?.offset])).toEqual([['acc-2', 0]]);
+    expect((tab === 'past' ? component.pastEvents() : component.upcomingEvents()).total).toBe(3);
   });
 });

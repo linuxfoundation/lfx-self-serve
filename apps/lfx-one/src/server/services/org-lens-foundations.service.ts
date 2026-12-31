@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_LENS_MEMBERSHIP_AVAILABLE, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { ORG_LENS_MEMBERSHIP_AVAILABLE, ORG_LENS_TAC_TOC_SEAT_FILTER, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import type { OrgLensFoundationsAndProjectsResponse, OrgLensFoundationsRawRow } from '@lfx-one/shared/interfaces';
 
 import { emptyOrgLensFoundationsResponse, shapeOrgLensFoundationsResponse } from '../helpers/org-lens-foundations-shape.helper';
 import { fetchLfProjectMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
+import { orgPeopleTable } from '../helpers/org-people-source.helper';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache } from './valkey.service';
 
@@ -28,11 +29,11 @@ export class OrgLensFoundationsService {
   }
 
   public async getFoundationsAndProjects(accountId: string): Promise<OrgLensFoundationsAndProjectsResponse> {
-    // Serve but never cache incomplete maintainer data. v8 drops the shared governance totals.
+    // Serve but never cache incomplete maintainer data. v9 adds the TAC/TOC seat flag.
     let rolesMissing = false;
     return withOrgCache(
       accountId,
-      'foundations:v8',
+      'foundations:v9',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFoundationsAndProjects(accountId);
@@ -114,9 +115,14 @@ export class OrgLensFoundationsService {
         p.COMMITS_COUNT DESC NULLS LAST
     `;
 
-    const [result, { roles, teamMembersUnavailable }] = await Promise.all([
+    const [result, { roles, teamMembersUnavailable }, tacToc] = await Promise.all([
       this.snowflakeService.execute<OrgLensFoundationsRawRow>(query, [accountId]),
       fetchLfProjectMaintainerRoles(this.snowflakeService, accountId),
+      this.snowflakeService.execute<{ FOUNDATION_ID: string }>(
+        `SELECT DISTINCT FOUNDATION_ID FROM ${orgPeopleTable('account', 'ORG_PEOPLE_COMMITTEE_MEMBERSHIP')}
+         WHERE ACCOUNT_ID = ? AND ${ORG_LENS_TAC_TOC_SEAT_FILTER}`,
+        [accountId]
+      ),
     ]);
     const rolesMissing = roles === null || teamMembersUnavailable;
 
@@ -124,6 +130,7 @@ export class OrgLensFoundationsService {
       return { response: emptyOrgLensFoundationsResponse(accountId, ORG_LENS_MEMBERSHIP_AVAILABLE), rolesMissing };
     }
 
-    return { response: shapeOrgLensFoundationsResponse(accountId, result.rows, roles, ORG_LENS_MEMBERSHIP_AVAILABLE), rolesMissing };
+    const tacTocFoundationIds = new Set(tacToc.rows.map((row) => row.FOUNDATION_ID));
+    return { response: shapeOrgLensFoundationsResponse(accountId, result.rows, roles, ORG_LENS_MEMBERSHIP_AVAILABLE, tacTocFoundationIds), rolesMissing };
   }
 }

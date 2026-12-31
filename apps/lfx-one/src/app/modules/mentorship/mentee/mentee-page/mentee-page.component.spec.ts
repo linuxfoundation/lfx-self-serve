@@ -106,6 +106,35 @@ describe('MenteePageComponent', () => {
     expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
   });
 
+  it('adds the Stipend tab last for an accepted or graduated mentee of a paid program', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ upstreamStatus: 'graduated', programIsPaid: true })] });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile', 'Stipend']);
+  });
+
+  it('hides the Stipend tab on an unpaid program, for a pending application, and when the read fails', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ upstreamStatus: 'accepted', programIsPaid: false })] });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+    await bootstrap({ applications: [menteeTestApplication({ programIsPaid: true })] });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+    await bootstrap({ fail: true });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+  });
+
+  it('hides the Stipend tab for a graduated mentee whose term ended long ago', async () => {
+    const term = { id: 'term-1', name: 'Spring 2020', endDate: '2020-05-31T23:59:59.999Z' };
+    await bootstrap({ applications: [menteeTestApplication({ upstreamStatus: 'graduated', programIsPaid: true, term })] });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+  });
+
+  it('resolves the stipend tab when the URL ends in /stipend, and End reaches it', async () => {
+    await bootstrap({ url: '/mentorship/mentee/stipend', applications: [menteeTestApplication({ upstreamStatus: 'accepted', programIsPaid: true })] });
+    expect(selectedTab()?.textContent?.trim()).toBe('Stipend');
+
+    navigateTo('/mentorship/mentee/overview');
+    tabButtons()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    expect(router.navigate).toHaveBeenCalledWith(['/mentorship/mentee', 'stipend']);
+  });
+
   it('resolves the overview tab as active by default', async () => {
     await bootstrap();
     expect(selectedTab()?.getAttribute('data-testid')).toBe('mentee-page-tab-overview');
@@ -183,6 +212,16 @@ describe('MenteePageComponent', () => {
     fixture.detectChanges();
     expect(findProgram()).toBeTruthy();
     expect(tasksTab()?.textContent).toContain('1 open');
+  });
+
+  it('re-reads the applications after a navigation, so a failed read recovers without a cache clear', async () => {
+    await bootstrap({ url: '/mentorship/mentee/profile', fail: true });
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile']);
+    menteeService.getMenteeApplications.mockReturnValue(of({ data: [menteeTestApplication({ upstreamStatus: 'accepted', programIsPaid: true })], total: 1 }));
+    navigateTo('/mentorship/mentee/overview');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(tabLabels()).toEqual(['Overview', 'My Tasks', 'Mentee Profile', 'Stipend']);
   });
 
   // ---- Keyboard navigation --------------------------------------------------

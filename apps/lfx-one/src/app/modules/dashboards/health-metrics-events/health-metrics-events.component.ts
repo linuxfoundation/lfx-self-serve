@@ -14,6 +14,7 @@ import {
   HEALTH_METRICS_EVENTS_REGISTRATIONS_GROWTH_METRIC_OPTIONS,
   HEALTH_METRICS_EVENTS_SECTIONS,
   HEALTH_METRICS_EVENTS_SECTION_ID_PREFIX,
+  HEALTH_METRICS_EVENTS_YTD_ONLY_SECTIONS,
 } from '@lfx-one/shared/constants';
 import { buildHealthMetricsEventsSubNavItems, parseHealthMetricsEventsOrganizationsSegment } from '@lfx-one/shared/utils';
 import { AnalyticsService } from '@services/analytics.service';
@@ -27,6 +28,7 @@ import { catchError, distinctUntilChanged, of, switchMap, tap } from 'rxjs';
 import { HealthMetricsL2SectionControlsDirective } from '../components/health-metrics-l2-shell/health-metrics-l2-section-controls.directive';
 import { HealthMetricsL2SectionDirective } from '../components/health-metrics-l2-shell/health-metrics-l2-section.directive';
 import { HealthMetricsL2ShellComponent } from '../components/health-metrics-l2-shell/health-metrics-l2-shell.component';
+import { HealthMetricsChromeService } from '../health-metrics-gate/health-metrics-chrome.service';
 import { EventsAtAGlanceComponent } from './components/events-at-a-glance/events-at-a-glance.component';
 import { EventsGeographyComponent } from './components/events-geography/events-geography.component';
 import { EventsOrganizationsComponent } from './components/events-organizations/events-organizations.component';
@@ -74,6 +76,7 @@ import type {
 })
 export class HealthMetricsEventsComponent {
   private readonly analyticsService = inject(AnalyticsService);
+  private readonly chrome = inject(HealthMetricsChromeService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly route = inject(ActivatedRoute);
@@ -82,6 +85,8 @@ export class HealthMetricsEventsComponent {
   protected readonly idPrefix = HEALTH_METRICS_EVENTS_SECTION_ID_PREFIX;
   protected readonly dataSections = HEALTH_METRICS_EVENTS_DATA_SECTIONS;
   protected readonly blank = HEALTH_METRICS_EVENTS_BLANK;
+  /** A completed year has nothing to forecast, so its sections and their sub-nav entries leave the page. */
+  protected readonly hiddenSections = computed<readonly string[]>(() => (this.chrome.selectedRange() === 'YTD' ? [] : HEALTH_METRICS_EVENTS_YTD_ONLY_SECTIONS));
 
   // Empty until the forecast reports, which renders no note rather than a premature one. It is the tab's only note.
   protected readonly forecastNote = signal<string>('');

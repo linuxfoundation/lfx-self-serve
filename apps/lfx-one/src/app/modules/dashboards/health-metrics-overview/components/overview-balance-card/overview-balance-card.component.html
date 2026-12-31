@@ -33,7 +33,10 @@
     </div>
 
     <div class="flex flex-col" role="table" aria-label="Outstanding balance by risk">
-      <div class="grid grid-cols-[1fr_auto_auto] gap-[14px] border-b border-gray-200 pb-[6px] text-[12px] text-gray-500" role="row">
+      <!-- Exact px, not rem: the design's 32px header band with 12px labels, as on the Events tab, and 6px at the row ends. -->
+      <div
+        class="grid grid-cols-[1fr_auto_auto] gap-[14px] min-h-[32px] items-center bg-gray-50 text-[12px] leading-[16px] font-medium text-gray-600 shadow-[inset_0_-1px_0_theme(colors.gray.200)] px-[6px]"
+        role="row">
         <span role="columnheader" [attr.aria-sort]="table.headers().risk.ariaSort">
           <lfx-health-metrics-th label="Risk" [sort]="table.headers().risk.state" (sorted)="table.toggle('risk')" data-testid="overview-balance-sort-risk" />
         </span>
@@ -54,7 +57,7 @@
       </div>
       @for (row of rows(); track row.key) {
         <div
-          class="grid grid-cols-[1fr_auto_auto] items-center gap-[14px] border-b border-gray-100 py-[9px] text-[13px]"
+          class="grid grid-cols-[1fr_auto_auto] items-center gap-[14px] border-b border-gray-100 px-[6px] py-[9px] text-[13px]"
           role="row"
           [attr.data-testid]="'overview-balance-' + row.key">
           <div class="flex flex-col gap-[1px]" role="cell">

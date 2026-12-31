@@ -4,12 +4,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
+import { provideRouter, Router } from '@angular/router';
+import { PROJECT_CLA_CREATE_COPY, PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { ProjectClaAccess, ProjectClaGroup, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
+import { UserService } from '@services/user.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,9 +18,9 @@ import { ProjectEasyclaComponent } from './project-easycla.component';
 
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 
-function access(claGroupView: boolean): ProjectClaAccess {
+function access(claGroupView: boolean, foundationEventsView = false, claGroupCreate = false, isLfStaff = false): ProjectClaAccess {
   const permissions = Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions;
-  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView }, isLfStaff: false };
+  return { projectUid: PROJECT_UID, permissions: { ...permissions, claGroupView, foundationEventsView, claGroupCreate }, isLfStaff };
 }
 
 const GROUP_A_ID = '11111111-1111-4111-8111-111111111111';
@@ -54,10 +55,12 @@ describe('ProjectEasyclaComponent', () => {
   const activeContextUid = signal('');
   const activeProjectStageResolved = signal(false);
   const activeProjectStage = signal<string | null>(null);
+  const impersonating = signal(false);
   let refreshActiveProject: ReturnType<typeof vi.fn>;
   let getAccess: ReturnType<typeof vi.fn>;
   let listClaGroups: ReturnType<typeof vi.fn>;
   let refreshAccess: ReturnType<typeof vi.fn>;
+  let listActivity: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<ProjectEasyclaComponent>;
 
   const query = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
@@ -75,10 +78,12 @@ describe('ProjectEasyclaComponent', () => {
     activeContextUid.set(PROJECT_UID);
     activeProjectStageResolved.set(true);
     activeProjectStage.set(ProjectStage.Active);
+    impersonating.set(false);
     refreshActiveProject = vi.fn();
     getAccess = vi.fn(() => of(access(true)));
     listClaGroups = vi.fn(() => of({ projectUid: PROJECT_UID, claGroups: [] }));
     refreshAccess = vi.fn();
+    listActivity = vi.fn(() => of({ projectUid: PROJECT_UID, claGroupId: null, scope: 'foundation', entries: [], nextKey: null }));
 
     await TestBed.configureTestingModule({
       imports: [ProjectEasyclaComponent],
@@ -87,7 +92,11 @@ describe('ProjectEasyclaComponent', () => {
           provide: ProjectContextService,
           useValue: { activeProject, activeContextUid, activeProjectStageResolved, activeProjectStage, refreshActiveProject },
         },
-        { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups, refreshAccess } },
+        {
+          provide: ProjectEasyclaService,
+          useValue: { getAccess, listClaGroups, refreshAccess, listActivity, activityCsvUrl: () => '/project-activity-csv' },
+        },
+        { provide: UserService, useValue: { impersonating } },
         { provide: PLATFORM_ID, useValue: 'browser' },
         provideRouter([]),
       ],
@@ -159,7 +168,7 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')).not.toBeNull();
   });
 
-  it('shows No CLA Groups Available, with no create button, for a project without CLA Groups', async () => {
+  it('shows No CLA Groups Available, with no create button for a user who may not create, for a project without CLA Groups', async () => {
     await render();
 
     expect(text('project-easycla-empty')).toContain(PROJECT_CLA_PAGE_COPY.emptyTitle);
@@ -167,7 +176,7 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-empty')?.querySelector('button')).toBeNull();
   });
 
-  it('lists every CLA Group of a project with CLA Groups, with no create, edit or delete action', async () => {
+  it('lists every CLA Group of a project with CLA Groups, with no create button for a user who may not create, and no edit or delete action', async () => {
     listClaGroups.mockReturnValue(
       of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA'), claGroup(GROUP_B_ID, 'Synthetic Corporate CLA')] })
     );
@@ -329,5 +338,133 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-cla-groups')).toBeNull();
     expect(getAccess).not.toHaveBeenCalled();
     expect(listClaGroups).not.toHaveBeenCalled();
+  });
+
+  describe('Create CLA Group, for LF staff only (#6858)', () => {
+    const withGroups = (): void => {
+      listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Synthetic Project CLA')] }));
+    };
+
+    it.each([
+      ['empty', 'Set up EasyCLA', false],
+      ['list', 'Add new CLA Group', true],
+    ])('opens the wizard for LF staff who may create, from the %s entry', async (place, label, groups) => {
+      getAccess.mockReturnValue(of(access(true, false, true, true)));
+      if (groups) withGroups();
+
+      await render();
+
+      expect(query(`project-easycla-create-${place}`)?.getAttribute('tabindex')).toBeNull();
+      const link = query(`project-easycla-create-${place}`)?.querySelector('a');
+      expect(link?.textContent).toContain(label);
+      expect(link?.getAttribute('href')).toBe('/project/easycla/cla-groups/new?project=synthetic-project');
+      expect(link?.getAttribute('aria-disabled')).toBeNull();
+      expect(query(`project-easycla-create-note-${place}`)).toBeNull();
+    });
+
+    it.each([
+      ['empty', 'Set up EasyCLA', false],
+      ['list', 'Add new CLA Group', true],
+    ])('shows the %s entry disabled with the staff-only note to a user who may create but is not LF staff', async (place, label, groups) => {
+      getAccess.mockReturnValue(of(access(true, false, true, false)));
+      if (groups) withGroups();
+
+      await render();
+
+      const button = query(`project-easycla-create-${place}`)?.querySelector('button');
+      expect(button?.textContent).toContain(label);
+      expect(button?.disabled).toBe(true);
+      expect(button?.getAttribute('aria-describedby')).toBe(`project-easycla-create-note-${place}`);
+      expect(query(`project-easycla-create-${place}`)?.querySelector('a')).toBeNull();
+      expect(text(`project-easycla-create-note-${place}`)).toBe(PROJECT_CLA_CREATE_COPY.staffOnly);
+      expect(query(`project-easycla-create-note-${place}`)?.id).toBe(`project-easycla-create-note-${place}`);
+    });
+
+    it('disables Create for LF staff while impersonating, as for every other write action', async () => {
+      getAccess.mockReturnValue(of(access(true, false, true, true)));
+      impersonating.set(true);
+      withGroups();
+
+      await render();
+
+      expect(query('project-easycla-create-list')?.querySelector('button')?.disabled).toBe(true);
+      expect(text('project-easycla-create-note-list')).toBe(PROJECT_CLA_CREATE_COPY.staffOnly);
+    });
+
+    it.each([
+      ['empty', false],
+      ['list', true],
+    ])('shows no %s entry to LF staff who may not create', async (place, groups) => {
+      getAccess.mockReturnValue(of(access(true, false, false, true)));
+      if (groups) withGroups();
+
+      await render();
+
+      expect(query(`project-easycla-create-${place}`)).toBeNull();
+      expect(query(`project-easycla-create-note-${place}`)).toBeNull();
+    });
+
+    it('keeps the no-access state for LF staff with no project role, without listing CLA Groups', async () => {
+      getAccess.mockReturnValue(of(access(false, false, false, true)));
+
+      await render();
+
+      expect(query('project-easycla-no-access')).not.toBeNull();
+      expect(query('project-easycla-create-empty')).toBeNull();
+      expect(listClaGroups).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Activity Log tab (#6715)', () => {
+    beforeEach(() => {
+      listClaGroups.mockReturnValue(of({ projectUid: PROJECT_UID, claGroups: [claGroup(GROUP_A_ID, 'Alpha CLA')] }));
+    });
+
+    it('offers CLA Groups and Activity Log tabs when ACS allows viewing EasyCLA events, on CLA Groups by default', async () => {
+      getAccess.mockReturnValue(of(access(true, true)));
+
+      await render();
+
+      expect(query('project-easycla-tab-cla-groups')?.getAttribute('aria-selected')).toBe('true');
+      expect(query('project-easycla-tab-activity')?.getAttribute('aria-selected')).toBe('false');
+      expect(query('project-easycla-cla-groups')?.getAttribute('role')).toBe('tabpanel');
+      expect(listActivity).not.toHaveBeenCalled();
+    });
+
+    it("opens the project page's log and keeps the tab in the address", async () => {
+      getAccess.mockReturnValue(of(access(true, true)));
+      await render();
+
+      query('project-easycla-tab-activity')?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(TestBed.inject(Router).url).toBe('/?tab=activity&project=synthetic-project');
+      expect(query('project-easycla-panel-activity')).not.toBeNull();
+      expect(query('project-easycla-cla-groups')).toBeNull();
+      expect(listActivity).toHaveBeenCalledWith(PROJECT_UID, null, { searchTerm: undefined });
+    });
+
+    it('opens on the Activity Log from the address', async () => {
+      getAccess.mockReturnValue(of(access(true, true)));
+      await TestBed.inject(Router).navigateByUrl('/?tab=activity');
+
+      await render();
+
+      expect(query('project-easycla-tab-activity')?.getAttribute('aria-selected')).toBe('true');
+      expect(query('project-easycla-panel-activity')).not.toBeNull();
+    });
+
+    it('shows the CLA Group list alone, even from an Activity Log address, without the events permission', async () => {
+      await TestBed.inject(Router).navigateByUrl('/?tab=activity');
+
+      await render();
+
+      expect(query('project-easycla-tabs')).toBeNull();
+      expect(query('project-easycla-cla-groups')?.getAttribute('aria-label')).toBe(PROJECT_CLA_PAGE_COPY.claGroupsLabel);
+      expect(query('project-easycla-panel-activity')).toBeNull();
+      expect(listActivity).not.toHaveBeenCalled();
+    });
   });
 });

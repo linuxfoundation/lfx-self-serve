@@ -8,17 +8,16 @@ import { UserService } from '@app/shared/services/user.service';
 import { CalendarComponent } from '@components/calendar/calendar.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
-import { TextareaComponent } from '@components/textarea/textarea.component';
 import { ACCOMMODATION_PAID_BY_OPTIONS, ATTENDEE_TYPE_OPTIONS, COUNTRIES } from '@lfx-one/shared/constants';
 import { AttendeeAccommodationPaidBy, AttendeeType, VisaRequestApplicantInfo } from '@lfx-one/shared/interfaces';
 import { toLocalDateOnlyString } from '@lfx-one/shared/utils';
-import { notFutureDateValidator, notPastDateValidator } from '@lfx-one/shared/validators';
+import { notFutureDateValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { startWith } from 'rxjs';
 import { OrgSearchFieldComponent } from '../org-search-field/org-search-field.component';
 
 @Component({
   selector: 'lfx-visa-request-apply-form',
-  imports: [ReactiveFormsModule, InputTextComponent, SelectComponent, TextareaComponent, CalendarComponent, OrgSearchFieldComponent],
+  imports: [ReactiveFormsModule, InputTextComponent, SelectComponent, CalendarComponent, OrgSearchFieldComponent],
   templateUrl: './visa-request-apply-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -32,22 +31,29 @@ export class VisaRequestApplyFormComponent {
   public readonly today = startOfDay(new Date());
 
   public readonly form = this.fb.group({
-    firstName: ['', Validators.required],
-    lastName: ['', Validators.required],
+    firstName: ['', [Validators.required, trimmedRequired()]],
+    lastName: ['', [Validators.required, trimmedRequired()]],
+    nameAsPerPassport: ['', [Validators.required, trimmedRequired()]],
     email: [''],
-    passportNumber: ['', Validators.required],
-    citizenshipCountry: ['', Validators.required],
-    passportExpiryDate: [null as Date | null, [Validators.required, notPastDateValidator(this.today)]],
+    passportNumber: ['', [Validators.required, trimmedRequired()]],
     birthDate: [null as Date | null, [Validators.required, notFutureDateValidator(this.today)]],
-    embassyCity: ['', Validators.required],
+    birthCountry: ['', Validators.required],
+    phone: ['', [Validators.required, trimmedRequired()]],
+    jobTitle: ['', [Validators.required, trimmedRequired()]],
     company: ['', Validators.required],
     organizationID: ['', Validators.required],
-    mailingAddress: ['', Validators.required],
+    addressLine1: ['', [Validators.required, trimmedRequired()]],
+    addressLine2: [''],
+    city: ['', [Validators.required, trimmedRequired()]],
+    state: ['', [Validators.required, trimmedRequired()]],
+    zip: ['', [Validators.required, trimmedRequired()]],
+    addressCountry: ['', Validators.required],
     attendeeType: ['' as AttendeeType, Validators.required],
     attendeeAccommodationPaidBy: ['' as AttendeeAccommodationPaidBy, Validators.required],
   });
 
-  public readonly countryOptions = [...COUNTRIES];
+  /** Valued by name, not ISO code: user-service and the events team's ticket keep the country as submitted */
+  public readonly countryOptions = COUNTRIES.map(({ label }) => ({ label, value: label }));
   public readonly attendeeTypeOptions = ATTENDEE_TYPE_OPTIONS;
   public readonly accommodationOptions = ACCOMMODATION_PAID_BY_OPTIONS;
 
@@ -72,13 +78,12 @@ export class VisaRequestApplyFormComponent {
     });
   }
 
-  // Send the picked calendar days, not local-midnight Dates: those serialize as UTC instants and shift the day.
+  // Send the picked calendar day, not a local-midnight Date: that serializes as a UTC instant and shifts the day.
   private buildFormValue(): VisaRequestApplicantInfo {
-    const { birthDate, passportExpiryDate, ...rest } = this.form.getRawValue();
+    const { birthDate, ...rest } = this.form.getRawValue();
     return {
       ...rest,
       birthDate: birthDate ? toLocalDateOnlyString(birthDate) : null,
-      passportExpiryDate: passportExpiryDate ? toLocalDateOnlyString(passportExpiryDate) : null,
     };
   }
 }

@@ -7,6 +7,7 @@ import { computed, DestroyRef, inject, Injectable, PLATFORM_ID, Signal, signal }
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   COMMITTEE_INVITE_CONCURRENCY,
+  IMPERSONATION_READ_ONLY_ERROR_CODE,
   MEMBER_IMPORT_BULK_CHUNK_SIZE,
   MEMBER_IMPORT_FATAL_HTTP_STATUSES,
   MEMBER_IMPORT_MAX_PAUSES,
@@ -22,7 +23,7 @@ import {
   MemberImportSettlement,
   MemberImportStagedRunInput,
 } from '@lfx-one/shared/interfaces';
-import { classifyMemberImportBulkResult, getMemberImportRetryDelayMs, isMemberImportRowRetryable } from '@lfx-one/shared/utils';
+import { classifyMemberImportBulkResult, getMemberImportRetryDelayMs, hasMemberNames, isMemberImportRowRetryable } from '@lfx-one/shared/utils';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import {
@@ -501,8 +502,9 @@ export class CommitteeMemberImportService {
         return EMPTY;
       }
       if (run.origin === 'wizard') this.wizardRetryDeadlines.delete(ref.committeeUid);
-      const sendable = rows.filter((row) => row.payload);
-      const missing = rows.filter((row) => !row.payload);
+      // Both names are required before a member is written (#6055).
+      const sendable = rows.filter((row) => hasMemberNames(row.payload));
+      const missing = rows.filter((row) => !hasMemberNames(row.payload));
       this.patchRows(ref, missing, { status: 'failed', reason: 'Not sent: missing member data.', retryable: false });
       this.addSettled(ref, missing.length);
       if (sendable.length === 0) {
@@ -765,7 +767,7 @@ export class CommitteeMemberImportService {
     if (err.status === 401) {
       return 'Your session has expired. Sign in again, then retry.';
     }
-    if (err.status === 403) {
+    if (err.status === 403 && err.error?.code !== IMPERSONATION_READ_ONLY_ERROR_CODE) {
       return 'You no longer have permission to manage this group.';
     }
     if (err.status === 404) {

@@ -373,4 +373,39 @@ describe('MeetingRsvpControlsComponent', () => {
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ id: 'synthetic-meeting' }), undefined, 'declined', 'all');
     });
   });
+
+  describe('needs-reconfirmation hint', () => {
+    const resets = [{ from_occurrence_id: String(START.getTime()), reset_at: '2026-09-30T12:00:00Z', ics_sequence: 3 }];
+    const stale = buildRsvp({ response_type: 'declined', ics_sequence: 2 });
+
+    it('shows what the viewer answered before a schedule change reset it', async () => {
+      const fixture = await render(buildRow(buildMeeting({ start_time: START.toISOString(), response_resets: resets, my_rsvps: [stale] }), { myRsvp: null }));
+      expect(query(fixture, 'meetings-home-rsvp-previous')?.textContent?.trim()).toBe('Needs reconfirmation · previously Declined');
+      expect(button(fixture, 'meetings-home-rsvp-accepted').getAttribute('aria-describedby')).toBe(query(fixture, 'meetings-home-rsvp-previous')?.id);
+    });
+
+    it('shows it under the full-width buttons too', async () => {
+      const fixture = TestBed.createComponent(MeetingRsvpControlsComponent);
+      fixture.componentRef.setInput(
+        'row',
+        buildRow(buildMeeting({ start_time: START.toISOString(), response_resets: resets, my_rsvps: [stale] }), { myRsvp: null })
+      );
+      fixture.componentRef.setInput('fullWidth', true);
+      await fixture.whenStable();
+      expect(query(fixture, 'meetings-home-rsvp-previous')).not.toBeNull();
+    });
+
+    it.each([
+      [
+        'the viewer has a current answer',
+        buildRow(buildMeeting({ start_time: START.toISOString(), response_resets: resets, my_rsvps: [stale] }), { myRsvp: buildRsvp({ ics_sequence: 3 }) }),
+      ],
+      ['the viewer never answered', buildRow(buildMeeting({ start_time: START.toISOString(), response_resets: resets, my_rsvps: [] }), { myRsvp: null })],
+      ['no schedule change reset the answer', buildRow(buildMeeting({ start_time: START.toISOString(), my_rsvps: [stale] }), { myRsvp: null })],
+    ])('stays hidden when %s', async (_name, row) => {
+      const fixture = await render(row);
+      expect(query(fixture, 'meetings-home-rsvp-previous')).toBeNull();
+      expect(button(fixture, 'meetings-home-rsvp-accepted')?.getAttribute('aria-describedby') ?? null).toBeNull();
+    });
+  });
 });

@@ -23,6 +23,7 @@
           [inputId]="inputId()"
           [describedBy]="describedBy()"
           [invalid]="invalid()"
+          [required]="required()"
           [maxLength]="maxLength()"
           optionLabel="name"
           optionValue="name"
@@ -82,7 +83,14 @@
             }
           }
           <div class="min-w-0 flex-1">
-            <lfx-input-text [form]="form()" [control]="nameControl()!" placeholder="Enter company name" styleClass="w-full" size="small" />
+            <lfx-input-text
+              [form]="form()"
+              [control]="nameControl()!"
+              [inputId]="inputId()"
+              placeholder="Enter company name"
+              styleClass="w-full"
+              size="small"
+              [required]="required()" />
           </div>
         </div>
       }
@@ -92,7 +100,7 @@
         <div class="flex flex-col gap-1">
           <label [for]="domainControl()! + '-input'" class="block text-sm font-medium text-gray-700">
             Company Website
-            @if (domainRequired()) {
+            @if (domainRequired() && !disabled()) {
               <span class="text-red-500"> *</span>
             }
           </label>
@@ -101,6 +109,7 @@
             [control]="domainControl()!"
             [id]="domainControl()! + '-input'"
             placeholder="https://example.com"
+            [required]="required() && !nameControl()"
             styleClass="w-full"
             size="small" />
           @if ((ctrl?.errors?.['required'] || ctrl?.errors?.['trimmedRequired']) && ctrl?.touched) {
@@ -112,7 +121,13 @@
         </div>
       }
 
-      <button type="button" class="text-xs text-primary hover:underline" (click)="switchToSearchMode()">← Back to search</button>
+      <button
+        type="button"
+        class="text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline"
+        [disabled]="disabled()"
+        (click)="switchToSearchMode()">
+        ← Back to search
+      </button>
     </div>
   }
 </div>

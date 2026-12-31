@@ -8,6 +8,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { MyVotesQuickFilter, PollStatus, VoteResponseStatus } from '@lfx-one/shared';
+import { VOTE_LIST_ROWS_PER_PAGE_OPTIONS } from '@lfx-one/shared/constants';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
@@ -225,6 +226,15 @@ describe('VotesTableComponent — personal summary filters', () => {
     fixture.componentRef.setInput('paginationLoading', false);
     await settle();
     expect(fixture.nativeElement.querySelector('.p-paginator')).toBeTruthy();
+  });
+
+  it('offers the shared page sizes, which also cap an outcomes request, once there is more than one short page (#7344)', async () => {
+    await render(true);
+    fixture.componentRef.setInput('lazy', true);
+    fixture.componentRef.setInput('totalRecords', 20);
+    expect(table['rppOptions']()).toEqual(VOTE_LIST_ROWS_PER_PAGE_OPTIONS);
+    fixture.componentRef.setInput('totalRecords', 10);
+    expect(table['rppOptions']()).toBeUndefined();
   });
 
   it('clears an unavailable group only after loading, preserving search and summary', async () => {

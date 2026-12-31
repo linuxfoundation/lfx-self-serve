@@ -156,12 +156,18 @@ const parseProgramFields = (raw: Record<string, unknown>, operation: string): Me
   }
   if (acceptMentorRequests !== undefined) request.acceptMentorRequests = acceptMentorRequests;
 
+  const isPaid = raw['isPaid'];
+  if (isPaid !== undefined && typeof isPaid !== 'boolean') {
+    throw ServiceValidationError.forField('isPaid', 'isPaid must be true or false.', { operation });
+  }
+  if (isPaid !== undefined) request.isPaid = isPaid;
+
   return request;
 };
 
 /**
  * Validates the body of `POST /api/mentorship/admin/programs`: the shared program fields, 1 to `MENTORSHIP_MAX_OPEN_TERMS` terms,
- * and accepted terms. A field inside a list is named by its index (`terms[1].startDate`).
+ * accepted terms, and an `isPaid` answer. A field inside a list is named by its index (`terms[1].startDate`).
  */
 export const parseMentorshipEnrollCreateRequest = (body: unknown, operation: string): MentorshipEnrollCreateRequest => {
   const raw = asRecord(body);
@@ -174,6 +180,11 @@ export const parseMentorshipEnrollCreateRequest = (body: unknown, operation: str
 
   if (raw['termsAccepted'] !== true) {
     throw ServiceValidationError.forField('termsAccepted', 'The terms must be accepted.', { operation });
+  }
+
+  // Upstream requires the answer on create, so a program is never stored as unpaid because nobody was asked.
+  if (fields.isPaid === undefined) {
+    throw ServiceValidationError.forField('isPaid', 'isPaid must be true or false.', { operation });
   }
 
   return {
@@ -258,6 +269,7 @@ export const toMentorshipUpstreamProgramUpdate = (request: MentorshipEnrollUpdat
     ? { terms: request.terms.map((term) => ({ ...(term.id ? { id: term.id } : {}), name: term.name, ...toMentorshipUpstreamTermDates(term) })) }
     : {}),
   ...(request.acceptMentorRequests !== undefined ? { accept_mentor_requests: request.acceptMentorRequests } : {}),
+  ...(request.isPaid !== undefined ? { is_paid: request.isPaid } : {}),
 });
 
 /** The id, slug and status the wizard keeps from an upstream create or update. A program with no slug falls back to its id. */
@@ -298,6 +310,7 @@ export const toMentorshipEnrollImport = (template: MentorshipUpstreamEnrollTempl
     ciiProjectId: program.cii_project_id ?? '',
     logoUrl: parseTrimmedString(program.logo_url) ?? '',
     acceptMentorRequests: program.accept_mentor_requests === true,
+    isPaid: program.is_paid === true,
     technologies: splitMentorshipTechnologies(program.industry),
     skills: [...(template.skills ?? [])],
     prerequisites: (template.prerequisites ?? []).map((item, index) => ({

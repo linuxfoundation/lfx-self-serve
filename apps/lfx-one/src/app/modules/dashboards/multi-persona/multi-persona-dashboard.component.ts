@@ -46,6 +46,7 @@ import { BehaviorSubject, catchError, combineLatest, filter, map, of, switchMap,
 
 import { CardComponent } from '@components/card/card.component';
 import { TableComponent } from '@components/table/table.component';
+import { ConfirmCompanyCardComponent } from '../components/confirm-company-card/confirm-company-card.component';
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
 import { MyMeetingsComponent } from '../components/my-meetings/my-meetings.component';
 import { PendingActionsComponent } from '../components/pending-actions/pending-actions.component';
@@ -54,6 +55,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 @Component({
   selector: 'lfx-multi-persona-dashboard',
   imports: [
+    ConfirmCompanyCardComponent,
     SkeletonModule,
     TooltipModule,
     MyMeetingsComponent,

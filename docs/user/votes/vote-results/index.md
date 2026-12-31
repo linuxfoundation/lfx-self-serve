@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, meek-stv, seats, tallies, voters, majority, quorum]
-last_updated: 2026-12-16
+last_updated: 2026-12-22
 intercom_collection: Votes
 ---
 
@@ -13,7 +13,7 @@ This article explains the vote's page, which shows how a vote is going and how i
 ## Open a vote's page
 
 - On the **Votes** dashboard, select **View** on an active vote you manage, or **Results** on an ended vote. Selecting the vote's name does the same.
-- In the **Me** lens list, select an ended vote. On an active vote, **Vote** and **Review** open the ballot drawer on the list instead.
+- In the **Me** lens list, select an ended vote. On an active vote, **Vote** and **Review** open the ballot drawer on the list instead. In the redesigned layout, **Change vote** does too.
 - A shared link to a vote (`/votes/:id`) opens its page. If you are invited and still have a ballot to cast, the cast drawer opens on top of it.
 
 The page header shows the vote's title, status and whether ballots are named or pseudo-anonymous. Select **Votes** at the top to go back to the list.
@@ -165,13 +165,13 @@ Totals, abstentions and comments stay hidden until the vote closes, and the page
 
 Voters see only their own response while the vote is open. Totals and comments appear after it closes.
 
-| Your situation                    | What the page shows                                                                                                                                                                                                                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| You haven't voted, vote is active | **Results available after voting closes**, a note that you haven't responded yet, and a **Cast vote** button.                                                                                                                                                                                                 |
-| You voted, vote is active         | **Your vote has been recorded** (or **Your responses to N questions have been recorded**) and your recorded ballot. This page has no ballot-changing controls. To check whether you can edit your own ballot, go to **Me → Votes → Review**. If **Update Vote** is available, select it after making changes. |
-| The vote has closed               | The final results for each question, abstentions, and comments without names. On a named vote, a note says **Your vote is included in these results.** If no one voted, it says **No votes were submitted.**                                                                                                  |
-| You aren't on the voter list      | **You're not a voter on this vote**. Only invited voters can cast a ballot, and results are shared with voters after the vote closes.                                                                                                                                                                         |
-| You were removed from the vote    | **You don't have access to this vote**.                                                                                                                                                                                                                                                                       |
+| Your situation                    | What the page shows                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| You haven't voted, vote is active | **Results available after voting closes**, a note that you haven't responded yet, and a **Cast vote** button.                                                                                                                                                                                                                                               |
+| You voted, vote is active         | **Your vote has been recorded** (or **Your responses to N questions have been recorded**) and your recorded ballot. This page has no ballot-changing controls. To check whether you can edit your own ballot, go to **Me → Votes → Review** (or **Change vote** in the redesigned layout). If **Update Vote** is available, select it after making changes. |
+| The vote has closed               | The final results for each question, abstentions, and comments without names. On a named vote, a note says **Your vote is included in these results.** If no one voted, it says **No votes were submitted.**                                                                                                                                                |
+| You aren't on the voter list      | **You're not a voter on this vote**. Only invited voters can cast a ballot, and results are shared with voters after the vote closes.                                                                                                                                                                                                                       |
+| You were removed from the vote    | **You don't have access to this vote**.                                                                                                                                                                                                                                                                                                                     |
 
 If the final results don't load, the page says **Couldn't load results. Try reloading this page.**
 

@@ -39,7 +39,6 @@ export class DocumentFormComponent {
   private readonly committeeService = inject(CommitteeService);
   private readonly projectService = inject(ProjectService);
   private readonly messageService = inject(MessageService);
-
   // === Constants ===
   public readonly acceptString = generateAcceptString();
   public readonly MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_BYTES;

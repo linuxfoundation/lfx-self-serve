@@ -93,6 +93,7 @@ import {
   getAttachmentScope,
   getMeetingSelfRemovalMessage,
   getUserTimezone,
+  getMeetingScheduledZoneLabel,
   getTimezoneAbbreviation,
   collectMeetingOrganizers,
   getMeetingOrganizerDisplayName,
@@ -228,7 +229,7 @@ export class MeetingJoinComponent implements OnInit {
   public joinIdentity: Signal<Pick<User, 'name' | 'email'> | null> = this.userService.meetingJoinIdentity;
   public joinForm: FormGroup;
   public project: Signal<PublicMeetingProject | null> = this.pageData.project;
-  public meeting: Signal<Meeting & { project: PublicMeetingProject }>;
+  public meeting: Signal<Meeting & { project: PublicMeetingProject | null }>;
   public currentOccurrence: Signal<MeetingOccurrence | null>;
   // Recurrence rule that drives the cadence badge: the displayed occurrence's own override when
   // present (cadence changed at/after it — LFXV2-2112), otherwise the series rule. NOTE: the
@@ -679,6 +680,15 @@ export class MeetingJoinComponent implements OnInit {
       )
       .subscribe(() => {
         this.optimisticInvited.set(false);
+        this.optimisticAdditional.set(0);
+        this.rosterCountBeforeAdd.set(null);
+      });
+
+    // The guest-add pad belongs to the date the guest was added on, and its baseline to that date's list. Subscribed before
+    // `initializeRegistrants`, so the new date's load never reconciles against them (#7450).
+    toObservable(computed(() => this.currentOccurrence()?.occurrence_id))
+      .pipe(distinctUntilChanged(), skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
         this.optimisticAdditional.set(0);
         this.rosterCountBeforeAdd.set(null);
       });
@@ -1736,16 +1746,16 @@ export class MeetingJoinComponent implements OnInit {
     });
   }
 
-  // Visible line naming the zone the meeting was scheduled in, shown only when it differs from the viewer's
-  // zone (title tooltips are unreachable on touch and by keyboard).
+  // Visible line naming the zone the meeting was scheduled in and the time there, shown only when it differs from the
+  // viewer's zone (title tooltips are unreachable on touch and by keyboard).
   private initializeMobileScheduledTimezoneLabel(): Signal<string> {
     return computed(() => {
       const startTime = this.currentOccurrence()?.start_time || this.meeting()?.start_time;
-      const scheduledZone = this.meeting()?.timezone;
-      if (!startTime || !scheduledZone || scheduledZone === this.userTimezone()) {
+      const viewerZone = this.userTimezone();
+      if (!startTime || !viewerZone) {
         return '';
       }
-      return `Scheduled in ${scheduledZone} (${getTimezoneAbbreviation(startTime, scheduledZone)})`;
+      return getMeetingScheduledZoneLabel(this.meeting()?.timezone, startTime, viewerZone) ?? '';
     });
   }
 

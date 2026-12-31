@@ -4,7 +4,7 @@ description: Find your groups, join or leave them, and create and manage project
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, governance, membership, management]
-last_updated: 2026-11-05
+last_updated: 2026-12-29
 intercom_collection: Committees
 ---
 
@@ -20,7 +20,7 @@ Groups is your personal membership inventory across foundations and projects. Co
 - **Foundation** and **Project** filters appear when your persona and available membership scopes support them. Selecting or removing a Foundation clears Project; removing Project keeps Foundation selected. Project choices are constrained to the selected Foundation.
 - Active filters appear as removable chips. Long labels wrap within the panel while their remove buttons remain available. Remove one to keep the others, or use **Clear all**. **Reset filters** in either view clears all filters when there are no matches. Summary totals remain based on all your memberships, not the filtered results.
 - Choose **List** or **Cards**. Your view choice is restored after reload. List rows stack on narrow screens; Cards reveal additional groups through **Show more**. Result-count updates remain available to screen readers, including the final reveal when the partial count is no longer visible. Filters are not newly preserved when returning from group details.
-- Group names are primary, with your role and owning-project context nearby when available. **Public**/**Private** describes visibility. Public groups offer a separate copy-link control.
+- Group names are primary, with your role and owning-project context nearby when available. If you're on the LF formation team, groups of a project in formation show your role as **Manager**, as the group page does. **Public**/**Private** describes visibility. Public groups offer a separate copy-link control.
 - Voting **Enabled** or **Disabled** describes the group's capability, not your eligibility to vote or the presence of an active ballot. **Unavailable** means capability data is missing or unusable.
 - Mailing-list and chat controls open only real destinations, including HTTP(S) URLs with uppercase or mixed-case schemes. Chat identifiers such as `#general` appear as informational text rather than links; long identifiers wrap within Cards. **Mailing list associated** without an address is also informational. **No channels** means no chat value, mailing-list address, or mailing-list association was returned.
 
@@ -31,7 +31,7 @@ If your inventory is empty, there is no filter panel or reset action; invitation
 - Find the groups you belong to, and any invitations or applications that are waiting ([Groups](#groups))
 - Join an open group, apply to one, accept an invitation, or leave ([Join, Apply to, and Leave a Group](join-and-leave-a-group/))
 - Create a group with the four-step wizard ([Create a Group](create-committee/))
-- Edit a group, manage its members and import a CSV, and delete it ([Manage Groups](manage-committees/))
+- Edit a group, manage and import its members, and delete it ([Manage Groups](manage-committees/))
 - Read a group's Overview and About tabs ([Group Overview and About](group-overview-and-about/))
 - Change a group's join mode, visibility, mailing lists, chat channel, and features ([Group Settings](group-settings/))
 

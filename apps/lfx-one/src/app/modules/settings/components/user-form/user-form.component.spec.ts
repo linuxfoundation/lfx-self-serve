@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -30,7 +32,7 @@ describe('UserFormComponent', () => {
   let confirm: ReturnType<typeof vi.spyOn>;
   let close: ReturnType<typeof vi.fn>;
 
-  async function mount(data: Record<string, unknown> = {}): Promise<void> {
+  async function mount(data: Record<string, unknown> = {}, impersonating = false): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [UserFormComponent],
       providers: [
@@ -41,6 +43,7 @@ describe('UserFormComponent', () => {
         { provide: PermissionsService, useValue: { addUserToProject, updateUserRole } },
         { provide: MessageService, useValue: { add: messageAdd } },
         ConfirmationService,
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(UserFormComponent);
@@ -57,6 +60,19 @@ describe('UserFormComponent', () => {
     updateUserRole = vi.fn(() => of(undefined));
     messageAdd = vi.fn();
     close = vi.fn();
+  });
+
+  describe('while viewing as someone else', () => {
+    it('keeps submit enabled and adds the user', async () => {
+      await mount({}, true);
+      component.form().patchValue({ email: 'someone@example.com', role: 'manage' });
+
+      component.onSubmit();
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.textContent).not.toContain('Editing is not available');
+      expect(addUserToProject).toHaveBeenCalledWith('project-1', { email: 'someone@example.com', role: 'manage' });
+    });
   });
 
   describe('adding a user', () => {

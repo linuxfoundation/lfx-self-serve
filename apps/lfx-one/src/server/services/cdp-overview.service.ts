@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_ERROR_CODES, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_ERROR_CODES, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT, ORG_LENS_TAC_TOC_SEAT_FILTER, VALKEY_CACHE } from '@lfx-one/shared/constants';
 
 import type {
   CdpCompanyServiceResult,
@@ -22,6 +22,7 @@ import type {
 import type { Request } from 'express';
 
 import { emptyOrgLensFoundationsResponse, shapeOrgLensFoundationsResponse } from '../helpers/org-lens-foundations-shape.helper';
+import { orgPeopleTableName } from '../helpers/org-people-source.helper';
 import { isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpCompanyService } from './cdp-company.service';
@@ -140,7 +141,7 @@ export class CdpOverviewService {
     cdpId: string,
     companyName: string
   ): Promise<CdpCompanyServiceResult<OrgLensFoundationsAndProjectsResponse>> {
-    const [entry, roles] = await Promise.all([this.foundationsRows(cdpId), this.maintainerRoles(cdpId)]);
+    const [entry, roles, tacToc] = await Promise.all([this.foundationsRows(cdpId), this.maintainerRoles(cdpId), this.tacTocSeats(cdpId)]);
     // A table not built yet is not "no foundations": the table shows its error state, never an empty claim.
     if (entry.missing) {
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_LOAD, outcome: 'could_not_load' };
@@ -174,7 +175,12 @@ export class CdpOverviewService {
       roles === null
         ? null
         : new Map(roles.flatMap((row) => (row.IS_LF_PROJECT === true && row.PROJECT_ID ? [[row.PROJECT_ID, Number(row.MAINTAINER_ROLES ?? 0)] as const] : [])));
-    return { ok: true, value: shapeOrgLensFoundationsResponse(cdpId, rows, lfRoles, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT), outcome: 'ok' };
+    const tacTocFoundationIds = new Set((tacToc ?? []).map((row) => row.FOUNDATION_ID));
+    return {
+      ok: true,
+      value: shapeOrgLensFoundationsResponse(cdpId, rows, lfRoles, ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT, tacTocFoundationIds),
+      outcome: 'ok',
+    };
   }
 
   /** The company's maintainer roles per project over the last 2 years; `null` when the table is missing or the read fails. */
@@ -185,6 +191,17 @@ export class CdpOverviewService {
       'CDP_OVERVIEW_MAINTAINER_ROLES',
       'project_id, is_lf_project, maintainer_roles',
       'ORDER BY project_id'
+    );
+  }
+
+  /** The foundations the company holds a TAC or TOC seat on, current or ended as its board seats are counted; `null` when unreadable. */
+  private tacTocSeats(cdpId: string): Promise<{ FOUNDATION_ID: string }[] | null> {
+    return this.cachedRows<{ FOUNDATION_ID: string }>(
+      cdpId,
+      'tac-toc-seats',
+      orgPeopleTableName('cdp', 'ORG_PEOPLE_COMMITTEE_MEMBERSHIP'),
+      'DISTINCT foundation_id',
+      `AND ${ORG_LENS_TAC_TOC_SEAT_FILTER} ORDER BY foundation_id`
     );
   }
 
@@ -262,7 +279,7 @@ export class CdpOverviewService {
   }
 
   /**
-   * One bound read of a served `CDP_OVERVIEW_*` table for one CDP id, cached per figure: only the contract's columns.
+   * One bound read of a served CDP table for one CDP id, cached per figure: only the contract's columns.
    * `null` when the table does not exist yet (not counted toward the shared Snowflake circuit breaker) or the read
    * fails; `null` is never stored. `[]` is a successful read with no rows.
    */

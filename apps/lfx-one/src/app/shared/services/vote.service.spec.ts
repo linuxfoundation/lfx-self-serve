@@ -334,6 +334,14 @@ describe('VoteService', () => {
       expect(merged[0].status).toBe(PollStatus.DISABLED);
     });
 
+    it('keeps the uid in openedVoteUids after the carry is evicted (#7445)', () => {
+      service.markVoteOpened('v1');
+      service.evictRecentlyOpenedVote('v1');
+
+      expect(service.getLiveRecentlyOpenedVotes().size).toBe(0);
+      expect([...service.openedVoteUids()]).toEqual(['v1']);
+    });
+
     it('lets a converged non-disabled row flow through and evicts the carry', () => {
       service.markVoteOpened('v1');
 

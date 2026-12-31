@@ -40,7 +40,7 @@
           [occurrence]="item.occurrence"
           [cardLabel]="upcomingLabel()"
           cardVariant="accent"
-          viewAllRouterLink="/meetings"
+          [viewAllRouterLink]="viewAllLink()"
           [overlappingCount]="overlappingNextCount()"
           [pagerIndex]="upcomingPosition()"
           [pagerTotal]="upcomingWindow().length"
@@ -96,7 +96,7 @@
           [detailUrl]="'/meetings/' + meeting.id"
           cardLabel="LAST MEETING"
           cardVariant="neutral"
-          viewAllRouterLink="/meetings"
+          [viewAllRouterLink]="viewAllLink()"
           [viewAllQueryParams]="{ time: 'past' }"
           [pastMeeting]="true" />
       } @else if (pastError()) {

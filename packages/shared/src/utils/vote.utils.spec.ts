@@ -77,9 +77,11 @@ import {
   isMyVotesResponseTab,
   isRankedPollType,
   isVoteAwaitingMyBallot,
+  isVoteBallotChangeable,
   isVoteBallotReviewable,
   isVoteChangeAllowed,
   isVoteClosingSoon,
+  isVoteOpenForBallotChange,
   isVoteSort,
   mapFiltersToEligibility,
   mapMyBallotToCastForm,
@@ -319,6 +321,45 @@ describe('canChangeSubmittedBallot (#4723)', () => {
     ['removed voter', { ...base, voterRemoved: true }, false],
   ])('falls back when ITX omits can_change_vote: %s', (_label, input, expected) => {
     expect(canChangeSubmittedBallot(input)).toBe(expected);
+  });
+});
+
+describe('ballot change eligibility on My Votes rows (#7280)', () => {
+  const nowMs = Date.parse('2026-06-01T12:00:00Z');
+  const open: Vote = {
+    uid: 'synthetic-vote',
+    name: 'Synthetic election',
+    project_uid: 'synthetic-project',
+    status: PollStatus.ACTIVE,
+    end_time: '2026-06-02T12:00:00Z',
+    allow_vote_change: true,
+  };
+  const confirmed: Vote = { ...open, response_status: VoteResponseStatus.RESPONDED, response_can_change: true };
+
+  const voteCases: [string, Partial<Vote>, boolean][] = [
+    ['open and allowed', {}, true],
+    ['mixed-case active status', { status: 'Active' as PollStatus }, true],
+    ['setting off', { allow_vote_change: false }, false],
+    ['setting missing', { allow_vote_change: undefined }, false],
+    ['ended', { status: PollStatus.ENDED }, false],
+    ['draft', { status: PollStatus.DISABLED }, false],
+    ['deadline past', { end_time: '2026-06-01T11:59:59Z' }, false],
+    ['deadline equal to now', { end_time: '2026-06-01T12:00:00Z' }, false],
+    ['deadline unparseable', { end_time: 'not-a-date' }, false],
+  ];
+
+  it.each(voteCases)('isVoteOpenForBallotChange: %s', (_label, overrides, expected) => {
+    expect(isVoteOpenForBallotChange({ ...open, ...overrides }, nowMs)).toBe(expected);
+  });
+
+  it.each<[string, Partial<Vote>, boolean]>([
+    ...voteCases,
+    ['awaiting response', { response_status: VoteResponseStatus.AWAITING_RESPONSE }, false],
+    ['response unknown', { response_status: undefined }, false],
+    ['server confirmation missing', { response_can_change: undefined }, false],
+    ['server confirmation false', { response_can_change: false }, false],
+  ])('isVoteBallotChangeable: %s', (_label, overrides, expected) => {
+    expect(isVoteBallotChangeable({ ...confirmed, ...overrides }, nowMs)).toBe(expected);
   });
 });
 

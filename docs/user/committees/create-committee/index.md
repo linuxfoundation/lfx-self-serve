@@ -4,7 +4,7 @@ description: How to create a group (committee) in LFX Self Serve with the four-s
 audience: [maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, create, wizard, join-mode, governance]
-last_updated: 2026-12-04
+last_updated: 2026-12-30
 intercom_collection: Committees
 ---
 
@@ -24,6 +24,8 @@ Switch to the **Foundation** or **Project** lens that should own the group. **Cr
 ### Step 1: Group Type
 
 Choose the type that best describes the group, such as Technical Steering Committee, Working Group, Special Interest Group, or Other. The list depends on your role; maintainers see a shorter list than executive directors (for example, Board and Maintainers aren't offered). The type organizes and identifies the group within the project. You can change it later in [Group Settings](../group-settings/). The step bar labels this step **Category**.
+
+Choose **Formation Group** for a group that organizes people during a project's formation, before launch.
 
 Choose **Newsletter** for a group that receives a newsletter. A newsletter can only be sent to a group of this type, and its members are the recipients. See [Newsletters](../../mailing-lists/newsletters/).
 
@@ -48,7 +50,7 @@ Choose **Newsletter** for a group that receives a newsletter. A newsletter can o
   - **Show Meeting Attendees**: lets guests see who else is invited to the group's meetings. Board meetings never share their guest list.
   - **Members Can View Social Listening**: lets the board's members view [Social Listening](../../social-listening/) for the whole foundation. Shown for Board groups only. Off by default. Applies to the foundation's own board, not its projects' groups.
 
-  With **Business Email Required** or **Enable Voting** on, members joining the group must give a company name and URL.
+  With **Business Email Required** or **Enable Voting** on, members joining the group must give a company name and URL. When you add someone yourself, you can select **Individual** if they don't have one.
 
 Select **Create Group**. The group is saved at this point, before you add members.
 
@@ -56,9 +58,9 @@ Select **Create Group**. The group is saved at this point, before you add member
 
 ### Step 4: Add Members
 
-Add the first members, or skip this step. You can invite by email, add people with details, or import a CSV. See [Import members from a CSV](../manage-committees/#import-members-from-a-csv). Nothing you stage here is saved until you select **Done**.
+Add the first members, or skip this step. You can invite by email, add people with details, or import members. Importing takes a CSV file (**Upload CSV**) or a list of addresses (**Paste emails**). See [Import members from a CSV](../manage-committees/#import-members-from-a-csv). Nothing you stage here is saved until you select **Done**.
 
-**Add with details** and CSV imports require a first and last name for each new member; empty or whitespace-only names are not accepted. CSV files must include the `first_name` and `last_name` columns. **Invite by email** does not require names because it stages invitations rather than creating members immediately.
+**Add with details**, pasted emails and CSV imports require a first and last name for each new member; empty or whitespace-only names are not accepted. CSV files must include the `first_name` and `last_name` columns. **Invite by email** does not require names because it stages invitations rather than creating members immediately.
 
 Creating a group doesn't make you a member of it. To join, select **Add myself**, to the right of the add buttons. It stages you as a member using the name and email from your profile, and it's saved with the others when you select **Done** (or **Update Group** when editing). If the group has voting or requires a business email, or your profile is missing your first or last name, **Add myself** opens **Add with details** with your name and email already filled in, so you can complete the remaining fields. You don't get a notification email about adding yourself; if you edit the staged row to another person's email, they receive the normal notification instead. If an invitation to the group is still pending for you, it's withdrawn once you're saved as a member. The button disappears once you're on the member list or have a staged invitation. It's also available in **Edit Group** on the **Add Members** step.
 

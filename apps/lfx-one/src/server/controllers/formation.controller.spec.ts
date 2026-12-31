@@ -4,11 +4,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getFormationPeople, getFormationsQueue, getMyFormations, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(
+const { getFormationPeople, getMyFormations, getStatusBrief, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(
   () => ({
+    getStatusBrief: vi.fn(),
     getMyFormations: vi.fn(),
     getFormationPeople: vi.fn(),
-    getFormationsQueue: vi.fn(),
     updateFormationItem: vi.fn(),
     updateFormationItemAssignment: vi.fn(),
     updateFormationItemStatus: vi.fn(),
@@ -16,40 +16,21 @@ const { getFormationPeople, getFormationsQueue, getMyFormations, updateFormation
 );
 
 // The `@lfx-one/shared/*` path alias isn't wired into the server-side vitest config.
-vi.mock('@lfx-one/shared/constants', () => ({ FORMATION_QUEUE_SUB_STAGES: ['exploratory', 'engaged', 'on_hold'] }));
+vi.mock('@lfx-one/shared/constants', () => ({}));
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 
 // validation.helper.ts pulls in @lfx-one/shared/utils, which transitively drags in @angular/common
-// (JIT-compilation failure under vitest's node environment) — mock it wholesale, same as
-// committee.controller.spec.ts, reimplementing only the `foundation_uid` behavior under test.
-vi.mock('../helpers/validation.helper', async () => {
-  const { ServiceValidationError } = await import('../errors');
-  return {
-    validateUidParameter: vi.fn(() => true),
-    validateItemKeyParameter: vi.fn(() => true),
-    validateFoundationUidParameter: vi.fn((value: unknown, req: any, next: any, options: any) => {
-      if (value === undefined) {
-        return true;
-      }
-      if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
-        next(
-          new ServiceValidationError(
-            [{ field: 'foundation_uid', message: 'foundation_uid must be a valid project uid', code: 'VALIDATION_ERROR' }],
-            'Validation failed',
-            { operation: options.operation, path: req.path }
-          )
-        );
-        return false;
-      }
-      return true;
-    }),
-  };
-});
+// (JIT-compilation failure under vitest's node environment) — mock it wholesale.
+vi.mock('../helpers/validation.helper', () => ({
+  validateUidParameter: vi.fn(() => true),
+  validateItemKeyParameter: vi.fn(() => true),
+}));
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief } }));
 vi.mock('../services/formation.service', () => ({
-  formationService: { getFormationPeople, getFormationsQueue, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus },
+  formationService: { getFormationPeople, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus },
 }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -66,7 +47,7 @@ vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
 
 import {
   getFormationPeople as getFormationPeopleController,
-  getFormationsQueue as getFormationsQueueController,
+  getFormationStatusBrief as getFormationStatusBriefController,
   getMyFormations as getMyFormationsController,
   updateFormationItem as updateFormationItemController,
   updateFormationItemAssignment as updateFormationItemAssignmentController,
@@ -89,43 +70,6 @@ function buildWriteReq(ifMatch: string | undefined, body: unknown = {}): any {
 function buildRes(): any {
   return { json: vi.fn(), set: vi.fn() };
 }
-
-describe('formation.controller — getFormationsQueue foundation_uid handling (GH-2367)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getFormationsQueue.mockResolvedValue({ rows: [], tiles: {} });
-  });
-
-  it('passes undefined when foundation_uid is absent', async () => {
-    await getFormationsQueueController(buildReq(), buildRes(), vi.fn());
-
-    expect(getFormationsQueue).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined);
-  });
-
-  it('forwards a valid foundation_uid to the service', async () => {
-    await getFormationsQueueController(buildReq({ foundation_uid: 'aaif-uid-1' }), buildRes(), vi.fn());
-
-    expect(getFormationsQueue).toHaveBeenCalledWith(expect.anything(), undefined, undefined, 'aaif-uid-1');
-  });
-
-  it('rejects a malformed foundation_uid via next() instead of silently widening to root scope', async () => {
-    const next = vi.fn();
-
-    await getFormationsQueueController(buildReq({ foundation_uid: 'has a space' }), buildRes(), next);
-
-    expect(getFormationsQueue).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'ServiceValidationError' }));
-  });
-
-  it('rejects a non-string foundation_uid (e.g. a repeated query param) via next()', async () => {
-    const next = vi.fn();
-
-    await getFormationsQueueController(buildReq({ foundation_uid: ['a', 'b'] }), buildRes(), next);
-
-    expect(getFormationsQueue).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'ServiceValidationError' }));
-  });
-});
 
 describe('formation.controller — getFormationPeople (#2724)', () => {
   beforeEach(() => {
@@ -268,5 +212,34 @@ describe('formation.controller — getMyFormations (#7028)', () => {
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'AuthenticationError' }));
     expect(getMyFormations).not.toHaveBeenCalled();
+  });
+});
+
+describe('formation.controller — getFormationStatusBrief (#7896)', () => {
+  const req = (): any => ({ params: { projectUid: 'project-1' }, path: '/api/formations/project-1/status-brief', log: {} });
+  const res = (): any => ({ json: vi.fn(), setHeader: vi.fn() });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('keeps the brief out of shared caches', async () => {
+    getStatusBrief.mockResolvedValue({ committee_state: 'none' });
+    const response = res();
+
+    await getFormationStatusBriefController(req(), response, vi.fn());
+
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(response.json).toHaveBeenCalledWith({ committee_state: 'none' });
+  });
+
+  it('passes a refusal to the error handler without answering', async () => {
+    const refusal = Object.assign(new Error('refused'), { statusCode: 403 });
+    getStatusBrief.mockRejectedValue(refusal);
+    const response = res();
+    const next = vi.fn();
+
+    await getFormationStatusBriefController(req(), response, next);
+
+    expect(next).toHaveBeenCalledWith(refusal);
+    expect(response.json).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,7 @@ import { Lens } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 import { routes } from './app.routes';
+import { OrgAuditLogComponent } from './modules/dashboards/org/org-audit-log/org-audit-log.component';
 import { OrgRollUpUnavailableComponent } from './modules/dashboards/org/org-rollup-unavailable/org-rollup-unavailable.component';
 import { HealthMetricsTrainingComponent } from './modules/dashboards/health-metrics-training/health-metrics-training.component';
 import { MyNewsletterFoundationsComponent } from './modules/newsletters/my-newsletter-foundations/my-newsletter-foundations.component';
@@ -27,6 +28,7 @@ import { MyNewslettersComponent } from './modules/newsletters/my-newsletters/my-
 import { NewsletterSharePreviewComponent } from './modules/newsletters/newsletter-share-preview/newsletter-share-preview.component';
 import { NEWSLETTER_ROUTES } from './modules/newsletters/newsletters.routes';
 import { EventRegisterComponent } from './modules/events/event-register/event-register.component';
+import { PublicEventPageComponent } from './modules/events/public-event/public-event-page/public-event-page.component';
 import { VoteDetailComponent } from './modules/votes/vote-detail/vote-detail.component';
 import { authGuard } from './shared/guards/auth.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
@@ -34,6 +36,8 @@ import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { newsletterAccessGuard } from './shared/guards/newsletter-access.guard';
+import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
+import { orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
@@ -493,6 +497,29 @@ describe('Org Lens Profile route in the all employee view', () => {
   });
 });
 
+describe('Company Lens Audit Log route', () => {
+  const org = shellRoute.children!.find((route) => route.path === ORG_LENS_URL_ROOT)!;
+  const addressed = org.children!.find((route) => route.path === `:${ORG_SEGMENT_PARAM}`)!;
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('sits right after Profile behind the flag, the roll-up redirect and the access guard (%s mount)', (_mount, children) => {
+    const pages = children.filter((route) => route.path === 'audit-log');
+
+    expect(pages).toHaveLength(1);
+    expect(children.indexOf(pages[0])).toBe(children.findIndex((route) => route.path === 'profile') + 1);
+    expect(pages[0].canMatch).toEqual([orgAuditLogFlagGuard]);
+    expect(pages[0].canActivate).toEqual([orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard]);
+  });
+
+  it('lazy-loads the Audit Log page', async () => {
+    const page = addressed.children!.find((route) => route.path === 'audit-log')!;
+
+    expect(await page.loadComponent?.()).toBe(OrgAuditLogComponent);
+  });
+});
+
 // #6418 (epic #6417): the meeting join and meeting not-found pages never read writer grants, so their four top-level
 // routes (redesigned and legacy) defer WriterGrantsService's lookup. Any other route carrying the flag would keep its
 // lens set narrow until the next navigation, so pin that only these four do — lazily loaded child routes included.
@@ -611,5 +638,23 @@ describe('retired formation checklist page (#7028)', () => {
   it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
     const overview = findRoute(routes, 'project/overview');
     expect(overview?.canActivate).toEqual([projectQueryParamGuard]);
+  });
+});
+
+describe('Public event page route (#7936)', () => {
+  const publicPage = routes.find((route) => route.path === 'events/:slug')!;
+
+  it('is a full one-segment match outside the shell, with no guard', async () => {
+    expect(publicPage).toMatchObject({ pathMatch: 'full' });
+    expect(publicPage.canActivate).toBeUndefined();
+    expect(routes.indexOf(publicPage)).toBeLessThan(routes.indexOf(shellRoute));
+    expect(await publicPage.loadComponent!()).toBe(PublicEventPageComponent);
+  });
+
+  it('leaves the register and share-kit URLs to their own routes', () => {
+    // A `full` match on two segments cannot take a three-segment URL, so the router goes on to these.
+    expect(shellRoute.children!.some((route) => route.path === 'events/:slug/register')).toBe(true);
+    expect(routes.some((route) => route.path === 'events/:eventSlug/share-kit')).toBe(true);
+    expect(publicPage.path!.split('/')).toHaveLength(2);
   });
 });

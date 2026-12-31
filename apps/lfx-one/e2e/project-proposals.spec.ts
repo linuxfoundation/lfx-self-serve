@@ -204,13 +204,6 @@ test.describe('Project proposals — formation team queue (#3037)', () => {
         }),
       })
     );
-    await page.route('**/api/formations?*', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ rows: [], tiles: { total: 0, foundations: 0, projects: 0, ready: 0, blocked: 0, blocked_items: 0, on_hold: 0, unmapped: 0 } }),
-      })
-    );
     const state = await mockProjectApplicationApis(page, [proposal], isFormationTeam);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);

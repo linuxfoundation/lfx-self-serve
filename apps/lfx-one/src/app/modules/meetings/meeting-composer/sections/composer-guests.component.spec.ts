@@ -73,7 +73,7 @@ describe('ComposerGuestsComponent', () => {
         ConfirmationService,
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: CommitteeService, useValue: {} },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: () => of([]) } },
         { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
         { provide: UserService, useValue: { getMeetingSelfGuest: () => selfGuest$ } },
         {
@@ -337,6 +337,14 @@ describe('ComposerGuestsComponent', () => {
       formService.setGuests([{ ...savedGroupGuest, tempId: 'temp_1' }]);
 
       expect(rows()[0].trackId).toBe('registrant-1');
+    });
+
+    it('leaves the no-company marker out of the second line', () => {
+      formService.setGuests([{ ...savedGroupGuest, org_name: 'Individual - No Account' }]);
+      expect(rows()[0].secondaryLine).toBe('member@example.com');
+
+      formService.setGuests([{ ...savedGroupGuest, org_name: 'Example Org' }]);
+      expect(rows()[0].secondaryLine).toBe('member@example.com · Example Org');
     });
 
     it('names the guest in the remove button', () => {
@@ -1059,7 +1067,7 @@ describe('ComposerGuestsComponent — guest search copy', () => {
         ConfirmationService,
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
-        { provide: CommitteeService, useValue: {} },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: () => of([]) } },
         { provide: SearchService, useValue: { searchUsers: () => of([]) } },
         { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
         { provide: UserService, useValue: { getMeetingSelfGuest: () => of(null) } },

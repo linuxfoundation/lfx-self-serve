@@ -7,6 +7,7 @@ import type {
   MentorshipMenteeApplyUpstreamErrorState,
   MentorshipMenteeDemographicRow,
   MentorshipMenteeRegisterFieldErrors,
+  MentorshipMenteeStipendStep,
 } from '../interfaces/mentorship-mentee.interface';
 import type { MentorshipRegisterFailureOptions } from '../interfaces/mentorship.interface';
 import { COUNTRIES } from './countries.constants';
@@ -19,6 +20,10 @@ export const MENTORSHIP_MENTEE_REGISTER_TITLE = 'Become a Mentee';
  */
 export const MENTORSHIP_MENTEE_REGISTER_SUBTITLE_PREFIX = 'Register as a mentee to apply for LFX mentorship programs. Fields marked ';
 export const MENTORSHIP_MENTEE_REGISTER_SUBTITLE_SUFFIX = ' are required.';
+
+/** Tells the mentee who can see their details, on the register form and in the profile edit drawer. */
+export const MENTORSHIP_MENTEE_PROFILE_NOTICE =
+  'Program Admins and mentors of the programs you apply to can see your mentee profile, email, country of residence and the other programs you applied to. If you are accepted, your name, picture, Introduction, skills and profile links are shown on the public site. Your mentee profile is separate from your LFX profile.';
 
 export const MENTORSHIP_MENTEE_INTRODUCTION_INTRO =
   'This information is displayed on your mentee profile page. Your name, email and avatar come from your LFX profile.';
@@ -42,7 +47,8 @@ export const MENTORSHIP_MENTEE_ADDITIONAL_NOTES_PLACEHOLDER = 'Share any other c
 
 /** The Country card: on register, in the profile edit drawer, and on the profile details card. */
 export const MENTORSHIP_MENTEE_COUNTRY_TITLE = 'Country';
-export const MENTORSHIP_MENTEE_COUNTRY_INTRO = 'Tell us the country you live in. The Linux Foundation HR team uses it to verify stipend eligibility.';
+export const MENTORSHIP_MENTEE_COUNTRY_INTRO =
+  'Tell us the country you live in. The Linux Foundation HR team uses it to set your stipend amount on programs that pay one. Program Admins and mentors of the programs you apply to can see it.';
 export const MENTORSHIP_MENTEE_COUNTRY_LABEL = 'Country of residence';
 export const MENTORSHIP_MENTEE_COUNTRY_PLACEHOLDER = 'Select your country';
 export const MENTORSHIP_MENTEE_COUNTRY_REQUIRED_MESSAGE = 'Select your country of residence.';
@@ -212,6 +218,40 @@ export const MENTORSHIP_MENTEE_TABS = [
   { value: 'tasks' as const, label: 'My Tasks' },
   { value: 'profile' as const, label: 'Mentee Profile' },
 ] as const;
+
+/**
+ * The Stipend tab (linuxfoundation/lfx-mentorship#521), last in the row and shown only to a mentee with an accepted or graduated
+ * application on a program that pays a stipend. Graduated counts because the second installment is claimed after graduation.
+ */
+export const MENTORSHIP_MENTEE_STIPEND_TAB = { value: 'stipend' as const, label: 'Stipend' } as const;
+
+/** How many months after the term's end month the Stipend tab stays (linuxfoundation/lfx-mentorship#551). */
+export const MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS = 6;
+
+// ---------------------------------------------------------------------------
+// Stipend tab — the same text for every paid program: no amounts, dates or payment status
+// ---------------------------------------------------------------------------
+
+export const MENTORSHIP_MENTEE_STIPEND_TITLE = 'Your program pays a stipend';
+export const MENTORSHIP_MENTEE_STIPEND_INTRO = 'You claim it yourself in Expensify, the tool the Linux Foundation uses to pay stipends.';
+export const MENTORSHIP_MENTEE_STIPEND_STEPS_TITLE = 'How to claim your stipend';
+/** The claim steps, in order. The step with `linksGetPaid` ends with a link to the Get Paid guide. */
+export const MENTORSHIP_MENTEE_STIPEND_STEPS: readonly MentorshipMenteeStipendStep[] = [
+  { title: 'Get a satisfactory evaluation', description: 'You claim each installment after a satisfactory evaluation.' },
+  { title: 'Submit an expense report in Expensify', description: 'One report per installment.', linksGetPaid: true },
+  { title: 'Your Program Admin approves it', description: 'Then the Linux Foundation pays you.' },
+];
+export const MENTORSHIP_MENTEE_STIPEND_GUIDES_TITLE = 'Guides';
+export const MENTORSHIP_MENTEE_STIPEND_CONTACT = 'Questions about the stipend of your program? Contact your Program Admin.';
+export const MENTORSHIP_MENTEE_STIPEND_EXPENSIFY_LABEL = 'Open Expensify';
+export const MENTORSHIP_EXPENSIFY_URL = 'https://www.expensify.com';
+export const MENTORSHIP_MENTEE_STIPEND_GET_PAID_LABEL = 'Get Paid';
+export const MENTORSHIP_MENTEE_STIPEND_GET_PAID_DESCRIPTION = 'Step-by-step guide to the expense report';
+export const MENTORSHIP_MENTEE_STIPEND_AMOUNTS_LABEL = 'Stipend Amounts by Country';
+export const MENTORSHIP_MENTEE_STIPEND_AMOUNTS_DESCRIPTION = 'Guideline amounts by country of residence';
+/** Paths of the stipend guides on the mentorship site, joined to its base with `buildMentorshipDocsUrl`. */
+export const MENTORSHIP_STIPEND_GET_PAID_PATH = '/docs/stipends/get-paid';
+export const MENTORSHIP_STIPEND_AMOUNTS_PATH = '/docs/stipends/stipend-amounts';
 
 // ---------------------------------------------------------------------------
 // Shell labels
@@ -734,8 +774,6 @@ export const MENTORSHIP_MENTEE_APPLY_UPSTREAM_ERROR_STATES: readonly MentorshipM
  * "Edit Mentee Profile" button. Drawer-only labels: the Become a Mentee register form keeps its
  * own intro / skill copy. Introduction uses the register rich editor and its introduction rule.
  */
-export const MENTORSHIP_MENTEE_PROFILE_EDIT_SUBTITLE =
-  'Your mentee profile is shared with mentors reviewing your applications. It is separate from your LFX profile.';
 export const MENTORSHIP_MENTEE_PROFILE_ABOUT_INTRO = 'Your background, goals, and what makes you a good fit for a mentorship. Answer the following:';
 export const MENTORSHIP_MENTEE_PROFILE_SKILLS_INTRO =
   'Enter your current skills as well as skills you would like to improve, so mentors can match you with the right program.';

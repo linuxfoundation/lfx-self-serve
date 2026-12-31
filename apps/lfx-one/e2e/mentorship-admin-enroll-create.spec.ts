@@ -15,14 +15,19 @@
  *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD (tests skip otherwise)
  */
 
+import { MENTORSHIP_ENROLL_IS_PAID_REQUIRED } from '@lfx-one/shared/constants';
 import { expect, Page, Route, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profile.helper';
 import {
+  addEnrollTerm,
+  answerEnrollIsPaid,
+  completeEnrollDetailsStep,
   ENROLL_CREATED_PROGRAM,
   ENROLL_IMPORT_TEMPLATE,
   ENROLL_NEW_TERM,
+  enrollIsPaidOption,
   fillEnrollWizardToSubmit,
   stubEnrollCreateWrites,
   stubEnrollImportReads,
@@ -73,6 +78,7 @@ test.describe('Admin enroll wizard — create a program', () => {
       industry: ENROLL_IMPORT_TEMPLATE.technologies.join(', '),
       skills: ENROLL_IMPORT_TEMPLATE.skills,
       termsAccepted: true,
+      isPaid: true,
       terms: [
         {
           name: ENROLL_NEW_TERM.name,
@@ -81,6 +87,25 @@ test.describe('Admin enroll wizard — create a program', () => {
         },
       ],
     });
+  });
+
+  test('asks whether the program pays a stipend with nothing pre-selected, and stays on Program Setup until it is answered', async ({ page }) => {
+    await openWizard(page);
+    // The imported program pays a stipend, and the new one still starts unanswered.
+    await completeEnrollDetailsStep(page, PROGRAM_NAME);
+    await addEnrollTerm(page);
+    await expect(enrollIsPaidOption(page, 'Yes')).not.toBeChecked();
+    await expect(enrollIsPaidOption(page, 'No')).not.toBeChecked();
+
+    await submitButton(page).click();
+
+    await expect(page.getByTestId('mentorship-enroll-is-paid-error')).toHaveText(MENTORSHIP_ENROLL_IS_PAID_REQUIRED);
+    await expect(page.getByTestId('mentorship-enroll-setup')).toBeVisible();
+
+    await answerEnrollIsPaid(page, 'No');
+    await submitButton(page).click();
+
+    await expect(page.getByTestId('mentorship-enroll-prerequisites')).toBeVisible();
   });
 
   test('keeps the saved program when the logo fails, and Retry uploads only the logo', async ({ page }) => {

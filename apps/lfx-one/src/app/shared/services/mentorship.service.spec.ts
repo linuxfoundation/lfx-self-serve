@@ -279,3 +279,20 @@ describe('MentorshipService — task file download', () => {
     expect(logged).toHaveBeenCalledWith('[MentorshipService] downloadTaskFile failed', { status: 403, statusText: 'Forbidden' });
   });
 });
+
+describe('MentorshipService — mentee details', () => {
+  it('reads one application’s mentee details and lets a 403 reach the page', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    TestBed.configureTestingModule({ providers: [MentorshipService, provideHttpClient(), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    let status = 0;
+
+    TestBed.inject(MentorshipService)
+      .getMenteeDetails('app 1')
+      .subscribe({ error: (error: { status: number }) => (status = error.status) });
+    http.expectOne('/api/mentorship/applications/app%201/mentee-details').flush('no', { status: 403, statusText: 'Forbidden' });
+
+    expect(status).toBe(403);
+    http.verify();
+  });
+});

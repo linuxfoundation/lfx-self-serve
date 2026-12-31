@@ -905,7 +905,8 @@ describe('members churn', () => {
     lostCount: 12,
     openingCount: 120,
     duesLostUsd: 1_500_000,
-    duesLostPriorUsd: 900_000,
+    valueLostUsd: 1_800_000,
+    valueLostPriorUsd: 900_000,
     revenueNotRenewedRate: 16,
     logoChurnRate: 10,
     ...overrides,
@@ -945,14 +946,15 @@ describe('members churn', () => {
     vi.useRealTimers();
   });
 
-  it('reads revenue churn with its change, logo churn with its memberships, and the dues lost for the running year', () => {
+  it('reads revenue churn with its change, logo churn with its memberships, and the value lost for the running year', () => {
     const view = buildHealthMetricsMembersChurnView(CHURN, 'YTD');
 
     expect(view).toMatchObject({ measured: true, yearMeasured: true, year: 2026 });
     expect(view.metrics).toEqual([
       { key: 'revenue', label: 'Revenue churn', value: '16.0%', descriptionLead: '+4.6pp', descriptionLeadTone: 'down', description: ' vs 2025' },
       { key: 'logo', label: 'Logo churn', value: '10%', description: '12 of 120 memberships' },
-      { key: 'dues', label: 'Dues lost this year', value: '$1.5M', description: '$900K last year' },
+      // Value lost, as on the Overview, not the dues that did not renew ($1.5M).
+      { key: 'dues', label: 'Dues lost this year', value: '$1.8M', description: '$900K last year' },
     ]);
   });
 
@@ -1056,7 +1058,10 @@ describe('members churn', () => {
 
   it('reads 0% for a year that lost nothing, and an unread year as unmeasured', () => {
     const quiet: HealthMetricsMembersChurn = {
-      years: [churnYear(2026, { lostCount: 0, revenueNotRenewedRate: 0, logoChurnRate: 0, duesLostUsd: 0 }), churnYear(2025, { revenueNotRenewedRate: 0 })],
+      years: [
+        churnYear(2026, { lostCount: 0, revenueNotRenewedRate: 0, logoChurnRate: 0, duesLostUsd: 0, valueLostUsd: 0 }),
+        churnYear(2025, { revenueNotRenewedRate: 0 }),
+      ],
       // The view keeps a zero row per tier for a year that lost nothing.
       tiers: [tier(2026, 'Gold', 1, 0, 0, 0, 0), tier(2026, 'Silver', 2, 0, 0, 0, 0)],
     };

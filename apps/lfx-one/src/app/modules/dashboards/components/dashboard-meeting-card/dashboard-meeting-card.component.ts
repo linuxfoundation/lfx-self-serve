@@ -6,10 +6,12 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, input, output, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Params, RouterLink } from '@angular/router';
+import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { ButtonComponent } from '@components/button/button.component';
 import {
   buildJoinUrlWithParams,
   canJoinMeeting,
+  getPastMeetingResourceId,
   getUpcomingMeetingStartTime,
   resolveUpcomingMeetingDurationMinutes,
   Meeting,
@@ -17,6 +19,7 @@ import {
   MeetingOccurrence,
   MeetingRecurrence,
   MeetingTypeBadge,
+  PastMeeting,
   PastMeetingRecording,
   resolveOccurrenceRecurrence,
   resolveShownOccurrenceId,
@@ -26,9 +29,11 @@ import { RecurrenceSummaryPipe } from '@pipes/recurrence-summary.pipe';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, combineLatest, map, of, startWith, switchMap } from 'rxjs';
 
@@ -44,6 +49,8 @@ export class DashboardMeetingCardComponent {
   private readonly inviteResend = inject(MeetingInviteResendService);
   private readonly userService = inject(UserService);
   private readonly confirmationService = inject(ConfirmationService);
+  private readonly dialogService = inject(DialogService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly toast = inject(UiToastService);
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,6 +117,15 @@ export class DashboardMeetingCardComponent {
   public readonly canResendInvite: Signal<boolean> = this.initCanResendInvite();
   public readonly resendingInvite: Signal<boolean> = computed(() => this.inviteResend.isResendingOwn(this.meeting().id));
 
+  /** Set only by past-meeting reads that asked for artifacts. */
+  public readonly hasTranscriptLink: Signal<boolean> = computed(() => {
+    if (!this.pastMeeting()) return false;
+    const meeting = this.meeting() as PastMeeting;
+    // A change made this session outranks a read the index has not caught up with.
+    const change = this.transcriptState.changeOf(getPastMeetingResourceId(meeting));
+    return change ? change === 'restored' : meeting.has_transcript === true;
+  });
+
   // New signals for the Figma card design
   public readonly meetingDay: Signal<string> = this.initMeetingDay();
   public readonly meetingMonth: Signal<string> = this.initMeetingMonth();
@@ -159,6 +175,19 @@ export class DashboardMeetingCardComponent {
     if (this.pagerIndex() < this.pagerTotal() - 1) {
       this.pagerNext.emit();
     }
+  }
+
+  public openTranscript(): void {
+    const meeting = this.meeting() as PastMeeting;
+    this.dialogService.open(TranscriptModalComponent, {
+      header: 'Transcript',
+      width: '700px',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      // View only: deleting stays on the meeting's own pages.
+      data: { pastMeetingUid: getPastMeetingResourceId(meeting), meetingTitle: this.meetingTitle(), canDelete: false },
+    });
   }
 
   /** Asks before resending, the same way Remove Myself asks before removing; nothing is sent unless the user confirms. */

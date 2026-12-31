@@ -309,6 +309,22 @@ describe('VisaLetterService', () => {
       expect(mocks.texts[mocks.texts.indexOf('Title:') + 1]).toBe(' ');
     });
 
+    it.each([
+      ['IN', 'India'],
+      ['India', 'India'],
+    ])('prints a stored country of %s as its full name', async (stored, printed) => {
+      const request = letter();
+      const attendee = request['attendee'] as Record<string, unknown>;
+      attendee['birthCountry'] = stored;
+      attendee['Address'] = { Street: '1 Main St', Country: stored };
+      mockLetters(request);
+
+      await service.generateVisaLetter(req, EVENT_ID);
+
+      expect(mocks.texts[mocks.texts.indexOf('Country of Birth:') + 1]).toBe(printed);
+      expect(mocks.texts[mocks.texts.indexOf('Address:') + 1]).toBe(`1 Main St\n${printed}`);
+    });
+
     it('uses the default entity and US dates outside Europe, India and China', async () => {
       mockLetters(letter());
 

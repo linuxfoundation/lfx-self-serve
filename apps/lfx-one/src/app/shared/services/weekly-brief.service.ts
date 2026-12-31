@@ -7,6 +7,7 @@ import {
   GenerateWeeklyBriefRequest,
   GenerateWeeklyBriefResponse,
   GetWeeklyBriefActionItemsResponse,
+  GetWeeklyBriefStatusLineResponse,
   PaginatedResponse,
   RateWeeklyBriefRequest,
   RateWeeklyBriefResponse,
@@ -60,6 +61,16 @@ export class WeeklyBriefService {
   public getWeeklyBrief(committeeId: string, options: { includeCurrentActivity?: boolean } = {}): Observable<WeeklyBriefCurrentResponse> {
     const params = options.includeCurrentActivity === false ? { includeCurrentActivity: 'false' } : undefined;
     return this.http.get<WeeklyBriefCurrentResponse>(`/api/committees/${encodeURIComponent(committeeId)}/weekly-briefs/current`, { params });
+  }
+
+  /** The status line of the current brief (#7927). Any failure hides the line. */
+  public getStatusLine(committeeId: string): Observable<GetWeeklyBriefStatusLineResponse> {
+    return this.http.get<GetWeeklyBriefStatusLineResponse>(`/api/committees/${encodeURIComponent(committeeId)}/weekly-briefs/status-line`).pipe(
+      catchError((err) => {
+        console.error('Failed to load weekly-brief status line', err);
+        return of({ status_line: null });
+      })
+    );
   }
 
   /**

@@ -11,8 +11,8 @@ import {
   VOTE_DEADLINE_SOON_DAYS,
   VOTE_DEADLINE_TONE,
   VOTE_DEADLINE_URGENT_HOURS,
+  VOTE_LIST_BALLOT_CHANGEABLE_LABEL,
   VOTE_LIST_BALLOT_DATE_FORMAT,
-  VOTE_LIST_CHECK_BALLOT_EDIT_LABEL,
   VOTE_LIST_DEADLINE_DATE_FORMAT,
   VOTE_LIST_GROUP_LABELS,
   VOTE_LIST_NEW_WINDOW_HOURS,
@@ -28,6 +28,7 @@ import {
   VOTE_LIST_YOU_DIDNT_VOTE_SUFFIX,
   VOTE_LIST_YOU_VOTED_LABEL,
   VOTE_LIST_YOU_VOTED_SUFFIX,
+  VOTE_RESULTS_READY_DAYS,
   VOTE_STATUS_GROUP,
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
@@ -36,6 +37,7 @@ import type {
   Vote,
   VoteDeadlineGroupKey,
   VoteDeadlineLabel,
+  VoteDraftSummary,
   VoteListGroup,
   VoteListGroupingContext,
   VoteListGroupKey,
@@ -46,12 +48,14 @@ import type {
   VoteListRowOutcome,
   VoteListRowQuorum,
   VoteQuorumProgress,
+  VoteRecentlyClosedSummary,
   VoteRowParticipation,
+  VoteSummaryFollowUps,
 } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
 import { getVoteQuorumProgress } from './vote-quorum.utils';
-import { isVoteAwaitingMyBallot, isVoteBallotReviewable, isVoteChangeAllowed, voteActualClosureMs } from './vote.utils';
+import { isVoteAwaitingMyBallot, isVoteBallotChangeable, isVoteBallotReviewable, voteActualClosureMs } from './vote.utils';
 
 /**
  * Deadline group of a vote on the redesigned votes list (#6220), in the viewer's time zone.
@@ -141,14 +145,14 @@ export function isVoteNew(vote: Vote, nowMs: number): boolean {
  * state, the project and foundation lenses show turnout.
  * @description A draft reads "Not sent yet". In the Me lens an open vote awaiting the viewer's ballot reads "Waiting for your vote",
  * with "X of Y members have voted" when counts are known; one the viewer voted on reads "You voted" with the ballot date in
- * `timeZone` and, when the vote allows changes, where to check editing availability. Otherwise known counts read "X of Y voted",
+ * `timeZone` and, when the ballot is confirmed as changeable at `nowMs` (#7280), "you can change it". Otherwise known counts read "X of Y voted",
  * with a turnout bar only for a manager's open vote, and unknown counts fall back to the participation label (e.g. "Unavailable").
  * That bar carries quorum progress (#6781) only when `nowMs` is given and the viewer can manage this vote (`writer === true`) and
  * it is a Majority vote with a quorum: "N more for quorum" or "Quorum met", amber below quorum within `VOTE_DEADLINE_SOON_DAYS`,
  * green once met, and a marker at the quorum. Every other row has `quorum: null`, so the Me lens never shows quorum data.
  * @param participation - The row's `computeVoteRowParticipation` summary, which owns the count rules
- * @param ballotReadOnly - Suppress edit guidance for read-only viewers, including Admin Mode impersonation
- * @param nowMs - Evaluation instant in epoch ms for the quorum's closing-soon rule; without it no quorum is shown
+ * @param ballotReadOnly - Suppress "you can change it" for read-only viewers, including Admin Mode impersonation
+ * @param nowMs - Evaluation instant in epoch ms for the quorum's closing-soon rule and the ballot-change deadline; without it neither is shown
  */
 export function getVoteListRowMiddle(
   vote: Vote,
@@ -174,7 +178,7 @@ export function getVoteListRowMiddle(
       ...plain,
       kind: VOTE_LIST_ROW_MIDDLE_KIND.VOTED,
       primary: VOTE_LIST_YOU_VOTED_LABEL,
-      secondary: votedSecondaryLine(vote, timeZone, ballotReadOnly),
+      secondary: votedSecondaryLine(vote, timeZone, ballotReadOnly, nowMs),
     };
   }
 
@@ -226,9 +230,9 @@ export function getVoteListRowOutcome(
 /**
  * Primary action button of a redesigned votes-list row (#7201).
  * @description Managers: a draft is Edit, an open vote View, anything else Results. Voters: a closed vote is Results; in the Me lens an
- * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Review.
- * The list does not know the voter's edit eligibility. The drawer checks the ballot response. Other open votes are View; a draft or
- * unknown status has no action.
+ * open vote awaiting the viewer's ballot is Vote (View for a read-only viewer, who can't cast it); a submitted ballot is Change vote when
+ * `isVoteBallotChangeable` confirms it at the list clock (#7280), and Review when it is locked, unknown or read-only. Both open the
+ * ballot drawer, which rechecks eligibility. Other open votes are View; a draft or unknown status has no action.
  */
 export function getVoteListRowAction(vote: Vote, context: VoteListRowActionContext): VoteListRowActionKind {
   const status = normalizePollStatus(vote.status);
@@ -241,7 +245,9 @@ export function getVoteListRowAction(vote: Vote, context: VoteListRowActionConte
   if (status === PollStatus.ENDED) return VOTE_LIST_ROW_ACTION.RESULTS;
   if (status !== PollStatus.ACTIVE) return VOTE_LIST_ROW_ACTION.NONE;
   if (context.meLens && isVoteAwaitingMyBallot(vote)) return context.ballotReadOnly ? VOTE_LIST_ROW_ACTION.VIEW : VOTE_LIST_ROW_ACTION.VOTE;
-  if (context.meLens && isVoteBallotReviewable(vote)) return VOTE_LIST_ROW_ACTION.REVIEW;
+  if (context.meLens && isVoteBallotReviewable(vote)) {
+    return !context.ballotReadOnly && isVoteBallotChangeable(vote, context.nowMs) ? VOTE_LIST_ROW_ACTION.CHANGE_VOTE : VOTE_LIST_ROW_ACTION.REVIEW;
+  }
   return VOTE_LIST_ROW_ACTION.VIEW;
 }
 
@@ -283,6 +289,42 @@ export function formatVoteListDeadlineDate(ms: number | null, timeZone: string):
 export function formatVoteListBallotDate(iso: string | undefined, timeZone: string): string | null {
   const ms = Date.parse(iso ?? '');
   return Number.isFinite(ms) ? formatInZone(ms, timeZone, VOTE_LIST_BALLOT_DATE_FORMAT) : null;
+}
+
+/**
+ * A closed vote's `recently_closed_votes` entry (#7445), or null when it is not one: it must have ended, with a trusted closure
+ * (`voteActualClosureMs`, the rule of the Closed tab) later than `VOTE_RESULTS_READY_DAYS` before `nowMs`.
+ */
+export function toVoteRecentlyClosedSummary(vote: Vote, nowMs: number): VoteRecentlyClosedSummary | null {
+  if (normalizePollStatus(vote.status) !== PollStatus.ENDED) return null;
+  const closedMs = voteActualClosureMs(vote, nowMs);
+  if (closedMs === null || closedMs <= nowMs - VOTE_RESULTS_READY_DAYS * MS_IN_DAY) return null;
+  return { uid: vote.uid, name: vote.name, closed_at: new Date(closedMs).toISOString() };
+}
+
+/** A draft's `draft_votes` entry (#7445): saved at its last change, else its creation, else unknown. */
+export function toVoteDraftSummary(vote: Vote): VoteDraftSummary {
+  // Upstream can store an unset time as year 1, which parses to a negative epoch.
+  const savedAt = [vote.last_modified_time, vote.creation_time].find((value) => Date.parse(value ?? '') > 0);
+  return { uid: vote.uid, name: vote.name, saved_at: savedAt ?? null };
+}
+
+/** Drafts and recently closed votes of the votes summary's scope (#7445), sorted for the next-step banner; uid breaks ties. */
+export function collectVoteSummaryFollowUps(votes: readonly Vote[], nowMs: number): VoteSummaryFollowUps {
+  const drafts = votes.filter((vote) => normalizePollStatus(vote.status) === PollStatus.DISABLED).map(toVoteDraftSummary);
+  const recentlyClosed = votes.flatMap((vote) => toVoteRecentlyClosedSummary(vote, nowMs) ?? []);
+  const savedMs = (draft: VoteDraftSummary): number => (draft.saved_at === null ? Number.MAX_SAFE_INTEGER : Date.parse(draft.saved_at));
+  drafts.sort((a, b) => savedMs(a) - savedMs(b) || compareUids(a, b));
+  recentlyClosed.sort((a, b) => Date.parse(b.closed_at) - Date.parse(a.closed_at) || compareUids(a, b));
+  return { drafts, recentlyClosed };
+}
+
+/** How long ago a draft was saved (#7445): "saved today" on the viewer's local day in `timeZone`, else "saved N days ago"; null when unknown. */
+export function getVoteSavedLabel(savedAt: string | null, nowMs: number, timeZone: string): string | null {
+  const savedMs = Date.parse(savedAt ?? '');
+  if (!Number.isFinite(savedMs)) return null;
+  if (savedMs >= nowMs || getStartOfNextDayInTimezone(savedMs, timeZone) === getStartOfNextDayInTimezone(nowMs, timeZone)) return 'saved today';
+  return `saved ${formatDays(Math.max(1, Math.round((nowMs - savedMs) / MS_IN_DAY)))} ago`;
 }
 
 /** The turnout bar's quorum label, tone and marker (#6781). */
@@ -339,14 +381,17 @@ function formatInZone(ms: number, timeZone: string, format: string): string | nu
   }
 }
 
-/** The recorded ballot date and, when applicable, where to check edit eligibility. */
-function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean): string | null {
+/** The recorded ballot date and, when the ballot is confirmed as changeable at `nowMs`, that the viewer can change it (#7280). */
+function votedSecondaryLine(vote: Vote, timeZone: string, ballotReadOnly: boolean, nowMs: number | undefined): string | null {
   const date = formatVoteListBallotDate(vote.response_submitted_at, timeZone);
-  const changeAllowed = !ballotReadOnly && isVoteChangeAllowed(vote);
-  if (date && changeAllowed) return `${date} · ${VOTE_LIST_CHECK_BALLOT_EDIT_LABEL}`;
-  if (date) return date;
-  if (changeAllowed) return VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.charAt(0).toUpperCase() + VOTE_LIST_CHECK_BALLOT_EDIT_LABEL.slice(1);
-  return null;
+  const changeable = !ballotReadOnly && nowMs !== undefined && isVoteBallotChangeable(vote, nowMs);
+  if (!changeable) return date;
+  if (date) return `${date} · ${VOTE_LIST_BALLOT_CHANGEABLE_LABEL}`;
+  return VOTE_LIST_BALLOT_CHANGEABLE_LABEL.charAt(0).toUpperCase() + VOTE_LIST_BALLOT_CHANGEABLE_LABEL.slice(1);
+}
+
+function compareUids(a: { uid: string }, b: { uid: string }): number {
+  return a.uid < b.uid ? -1 : Number(a.uid > b.uid);
 }
 
 function formatDays(days: number): string {

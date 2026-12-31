@@ -56,7 +56,8 @@ describe('shapeOrgLensFoundationsResponse', () => {
       'acct',
       [raw({ IS_MEMBER: true, ROW_KIND: 'member', MEMBERSHIP_TIER_CLASS: 'Gold', ORG_ROLE: 'Member', VOTING_STATUS: 'Observer' })],
       new Map([['p1', 2]]),
-      ORG_LENS_MEMBERSHIP_AVAILABLE
+      ORG_LENS_MEMBERSHIP_AVAILABLE,
+      new Set()
     );
 
     expect(response.membership).toEqual({ available: true });
@@ -70,7 +71,8 @@ describe('shapeOrgLensFoundationsResponse', () => {
       'cdp',
       [raw({ IS_MEMBER: null, ROW_KIND: 'lf_membership_unknown', ORG_ROLE: null, VOTING_STATUS: null })],
       null,
-      ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT
+      ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT,
+      new Set()
     );
 
     expect(response.membership).toEqual({ available: false, reason: 'no-linked-account' });
@@ -88,11 +90,24 @@ describe('shapeOrgLensFoundationsResponse', () => {
       'cdp',
       [raw({ ORG_ROLE: 'Member', VOTING_STATUS: 'Voting' })],
       new Map(),
-      ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT
+      ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT,
+      new Set()
     );
 
     expect(response.rows[0].badges.orgRole).toBeNull();
     expect(response.rows[0].badges.votingStatus).toBeNull();
+  });
+
+  it('marks a TAC/TOC seat only on the foundations named as holding one', () => {
+    const response = shapeOrgLensFoundationsResponse(
+      'acct',
+      [raw({ FOUNDATION_ID: 'f1' }), raw({ FOUNDATION_ID: 'f2' })],
+      null,
+      ORG_LENS_MEMBERSHIP_AVAILABLE,
+      new Set(['f2'])
+    );
+
+    expect(response.rows.map((row) => row.governanceSeats.tacTocMember)).toEqual([false, true]);
   });
 
   it('an empty response is a 200 with no rows; its membership total is null when unknown', () => {
@@ -106,7 +121,7 @@ describe('shapeOrgLensFoundationsResponse', () => {
       raw({ FOUNDATION_ID: 'f2', MEETINGS_THIS_WEEK_TECHNICAL: 4 }),
       raw({ FOUNDATION_ID: 'out', ROW_KIND: 'outside_lf', MEETINGS_THIS_WEEK_BOARD: 9 }),
     ];
-    const result = shapeOrgLensFoundationsResponse('key', rows, null, ORG_LENS_MEMBERSHIP_AVAILABLE);
+    const result = shapeOrgLensFoundationsResponse('key', rows, null, ORG_LENS_MEMBERSHIP_AVAILABLE, new Set());
     expect(result.rows.map((r) => r.meetingsThisWeek?.total)).toEqual([3, 4, 0]);
     expect(result.statStrip.meetingsThisWeek.total).toBe(7);
   });

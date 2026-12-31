@@ -33,6 +33,7 @@ import {
   MeetingRegistrationRemovalResult,
   MeetingRsvp,
   MeetingSelfGuest,
+  OrgLensEmployerAffiliation,
   PasswordResetLinkResponse,
   PastMeeting,
   ProfileAuthStatus,
@@ -102,6 +103,12 @@ export class UserService {
   public impersonating: WritableSignal<boolean> = signal<boolean>(false);
   public impersonator: WritableSignal<Impersonator | null> = signal<Impersonator | null>(null);
   public canImpersonate: WritableSignal<boolean> = signal<boolean>(false);
+  /**
+   * Bumped by every successful work-experience write below. Anything derived from the caller's own
+   * employer — the Org Lens `affiliated-non-member` state (#4314) — keys off it so an edit made on the
+   * profile page invalidates that derived answer, instead of it surviving until a full reload.
+   */
+  public readonly workExperienceRevision: WritableSignal<number> = signal<number>(0);
   public readonly userInitials: Signal<string> = this.initUserInitials();
   /**
    * The current user's uploaded avatar (Auth0 user_metadata.picture), null until either the
@@ -599,7 +606,7 @@ export class UserService {
   /**
    * Gets past meetings for the current authenticated user.
    * Call refreshUserPastMeetings() to re-fetch.
-   * @param options - `includeArtifactsAndAttendance` adds `has_recording` / `recording_share_url` / `has_ai_summary`, and
+   * @param options - `includeArtifactsAndAttendance` adds `has_recording` / `recording_share_url` / `has_ai_summary` / `has_transcript`, and
    *   `attendance_summary` on meetings the viewer organizes, cached apart from the plain feed
    */
   public getUserPastMeetings(options?: { includeArtifactsAndAttendance?: boolean }): Observable<PastMeeting[]> {
@@ -809,6 +816,14 @@ export class UserService {
   }
 
   /**
+   * The signed-in user's current employer (current jobs only). Unlike {@link getCurrentEmployerName}, a failed read
+   * errors, so a caller can tell "no employer" from "could not find out".
+   */
+  public getEmployerAffiliation(): Observable<OrgLensEmployerAffiliation> {
+    return this.http.get<OrgLensEmployerAffiliation>('/api/profile/employer-affiliation', { params: { membership: 'false' } });
+  }
+
+  /**
    * Get user's work experiences from CDP
    */
   public getWorkExperiences(): Observable<WorkExperienceEntry[]> {
@@ -907,21 +922,21 @@ export class UserService {
    * Delete a work experience via CDP
    */
   public deleteWorkExperience(id: string): Observable<{ success: boolean }> {
-    return this.http.delete<{ success: boolean }>(`/api/profile/work-experiences/${id}`);
+    return this.http.delete<{ success: boolean }>(`/api/profile/work-experiences/${id}`).pipe(tap(() => this.bumpWorkExperienceRevision()));
   }
 
   /**
    * Update an existing work experience via CDP
    */
   public updateWorkExperience(id: string, body: WorkExperienceCreateUpdateBody): Observable<{ success: boolean }> {
-    return this.http.put<{ success: boolean }>(`/api/profile/work-experiences/${id}`, body);
+    return this.http.put<{ success: boolean }>(`/api/profile/work-experiences/${id}`, body).pipe(tap(() => this.bumpWorkExperienceRevision()));
   }
 
   /**
    * Create a new work experience via CDP
    */
   public createWorkExperience(body: WorkExperienceCreateUpdateBody): Observable<{ success: boolean }> {
-    return this.http.post<{ success: boolean }>('/api/profile/work-experiences', body);
+    return this.http.post<{ success: boolean }>('/api/profile/work-experiences', body).pipe(tap(() => this.bumpWorkExperienceRevision()));
   }
 
   /**
@@ -1048,6 +1063,11 @@ export class UserService {
       const last = parts.length > 1 ? (parts[parts.length - 1][0] ?? '') : '';
       return (first + last).toUpperCase();
     });
+  }
+
+  /** Marks the caller's work history as changed; see {@link workExperienceRevision}. */
+  private bumpWorkExperienceRevision(): void {
+    this.workExperienceRevision.update((revision) => revision + 1);
   }
 
   /** One source of {@link getMeetingSelfGuest}: first value only, time-bounded, `null` on failure. */

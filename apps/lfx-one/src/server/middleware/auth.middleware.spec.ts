@@ -54,6 +54,15 @@ describe('authMiddleware route classification', () => {
     expect(req.bearerToken).toBe('tok');
   });
 
+  it('extracts the bearer token for a register link built from an LFX event ID with an underscore (#7822)', async () => {
+    const req = buildReq({ path: '/events/event_2027/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBe('tok');
+  });
+
   it('does not treat a differently cased register segment as the register page', async () => {
     const req = buildReq({ path: '/events/summit-2026/Register', authenticated: true });
     (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
@@ -90,6 +99,40 @@ describe('authMiddleware route classification', () => {
     } else {
       expect(next).not.toHaveBeenCalledWith();
     }
+  });
+
+  it.each([
+    ['active', 60_000],
+    ['expired', -60_000],
+  ])('logs no username or email for a permission path under an %s impersonation (#7869)', async (_state, expiresIn) => {
+    const req = buildReq({ path: '/api/projects/p-1/permissions/synthetic-user', method: 'DELETE', authenticated: true });
+    req.appSession = {
+      impersonationToken: 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0YXJnZXQifQ.',
+      impersonationExpiresAt: Date.now() + expiresIn,
+      impersonator: { sub: 'auth0|admin', email: 'admin@example.com' },
+      impersonationUser: { sub: 'auth0|target', email: 'target@example.com' },
+    };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    const logged = JSON.stringify(Object.values(req.log).flatMap((log) => vi.mocked(log as () => void).mock.calls));
+    expect(logged).toContain('/api/projects/p-1/permissions/[person]');
+    expect(logged).not.toMatch(/synthetic-user|example\.com/);
+  });
+
+  it('logs no username after `next()` while a prefix mount still has the path shortened (#7869)', async () => {
+    const req = buildReq({ path: '/api/projects/p-1/permissions/synthetic-user', method: 'PUT', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    // As `app.use('/api/', ...)` leaves it until the body parser finishes: the `/api` prefix is gone.
+    const next = vi.fn(() => {
+      (req as { path: string }).path = '/projects/p-1/permissions/synthetic-user';
+    }) as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    const logged = JSON.stringify(Object.values(req.log).flatMap((log) => vi.mocked(log as () => void).mock.calls));
+    expect(logged).toContain('Authentication decision made');
+    expect(logged).not.toContain('synthetic-user');
   });
 
   it('captures impersonation as immutable request state during authentication', async () => {
@@ -480,6 +523,51 @@ describe('authMiddleware route classification', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(next).toHaveBeenCalledWith();
     expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it('allows an anonymous GET to the public event page for any key the event service accepts', async () => {
+    const req = buildReq({ path: '/events/Evt_123--B' });
+    const res = buildRes();
+    const next = vi.fn();
+
+    await createAuthMiddleware()(req, res, next);
+
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('allows an anonymous GET to the public event page with matrix parameters, which the router drops', async () => {
+    const req = buildReq({ path: '/events/test-one-page-form-2027;source=mail' });
+    const res = buildRes();
+    const next = vi.fn();
+
+    await createAuthMiddleware()(req, res, next);
+
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('allows an anonymous GET to the public event page (/events/:slug)', async () => {
+    const req = buildReq({ path: '/events/test-one-page-form-2027' });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalledWith();
+    expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a nested path', '/events/example-summit-2027/extra'],
+    ['an encoded slash in the slug', '/events/example%2Fsummit'],
+    ['the register page', '/events/example-summit-2027/register'],
+  ])('does not treat %s as the public event page (%s)', async (_label, path) => {
+    const req = buildReq({ path });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledTimes(1);
   });
 
   it.each([

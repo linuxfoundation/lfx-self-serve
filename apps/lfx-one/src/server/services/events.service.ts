@@ -12,6 +12,7 @@ import {
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   GITHUB_PRIMARY_SUB_PREFIX,
+  FOUNDATION_EVENTS_LISTED_STATUSES,
   MY_EVENT_STATUS,
   ORG_SEARCH_CREATE_ORG_DEFAULTS,
   SALESFORCE_ID_NOT_FOUND_ERROR,
@@ -29,6 +30,7 @@ import {
   VIRTUAL_REGISTRATION_COLUMN,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
+  getCountryByCode,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -115,7 +117,7 @@ export class EventsService {
   }
 
   /**
-   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that belong to a project the user contributes to.
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT open upcoming Cvent events, not yet registered, that belong to a project the user contributes to.
    * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name.
    * One warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
@@ -135,10 +137,10 @@ export class EventsService {
           ]
         : []),
     ];
-    // Gatewaze/warehouse twins (same project, dates and city, one Gatewaze id and one not) are one event. The keys are nullable, so they
-    // are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project. A registration on either
-    // twin excludes the event (below); the collapse itself runs in QUALIFY, after the scope filter, so a Gatewaze row is dropped only when its
-    // warehouse twin is itself a candidate and not when the twin is out of scope.
+    // Only open Cvent events are recommended (#7701): a `Pending` Cvent event can repeat a live one with other dates, and no column flags test
+    // events, so other sources (Bevy community meetups, where sample rows live) stay out. Neither rule compares names.
+    // A registration can still sit on the Gatewaze twin of a Cvent event (same project, dates and city), so it excludes the event too. The keys are
+    // nullable, so they are compared with EQUAL_NULL (two NULLs match) rather than `=`, which would never match a NULL city or project.
     const twinMatch = (alias: string): string => `(
       ((${alias}.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!') <> (D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'))
       AND EQUAL_NULL(${alias}.PROJECT_NAME, D.PROJECT_NAME)
@@ -176,7 +178,8 @@ export class EventsService {
         NULL AS TRAVEL_FUND_END_TS,
         1 AS TOTAL_RECORDS
       FROM ANALYTICS.SILVER_DIM.EVENTS D
-      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+      WHERE D.EVENT_STATUS = 'Active'
+        AND D.SOURCE = 'cvent'
         AND D.EVENT_IS_PAST = FALSE
         AND (${sources.join(' OR ')})
         AND NOT EXISTS (
@@ -186,12 +189,6 @@ export class EventsService {
             AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
         )
       QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
-        AND NOT (
-          D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
-          AND SUM(IFF(D.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!', 0, 1)) OVER (
-            PARTITION BY D.PROJECT_NAME, D.EVENT_START_DATE, D.EVENT_END_DATE, LOWER(D.EVENT_CITY)
-          ) > 0
-        )
       ORDER BY D.EVENT_START_DATE ASC, D.EVENT_ID ASC
       LIMIT ${RECOMMENDED_EVENTS_LIMIT}
     `;
@@ -652,7 +649,7 @@ export class EventsService {
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
     const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
     // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
-    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // query, so page size and total stay right. The warehouse row is the one that can have Health Metrics data, so the Gatewaze row
     // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
     // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
     // event differently. A Gatewaze row with no twin stays.
@@ -707,7 +704,7 @@ export class EventsService {
       LEFT JOIN (SELECT EVENT_ID, COUNT(REGISTRATION_ID) AS ATTENDEES
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS WHERE IS_PAST_EVENT = TRUE AND USER_ATTENDED = TRUE GROUP BY EVENT_ID) EA
         ON E.EVENT_ID = EA.EVENT_ID
-      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+      WHERE EVENT_STATUS IN (${FOUNDATION_EVENTS_LISTED_STATUSES.map((value) => `'${value}'`).join(', ')})
         ${isPastFilter}
         ${eventIdFilter}
         ${projectNamesFilter}
@@ -1009,20 +1006,35 @@ export class EventsService {
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/visaletterrequests`;
 
+    // The body is client JSON, so a non-string or blank value counts as missing.
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+    // user-service requires few of these; the rest are required here, as in myprofile, so the letter is complete.
+    const letterFields = {
+      firstName: text(applicantInfo.firstName),
+      lastName: text(applicantInfo.lastName),
+      nameAsPerPassport: text(applicantInfo.nameAsPerPassport),
+      passportNumber: text(applicantInfo.passportNumber),
+      birthCountry: text(applicantInfo.birthCountry),
+      phone: text(applicantInfo.phone),
+      jobTitle: text(applicantInfo.jobTitle),
+      addressLine1: text(applicantInfo.addressLine1),
+      city: text(applicantInfo.city),
+      state: text(applicantInfo.state),
+      zip: text(applicantInfo.zip),
+      addressCountry: text(applicantInfo.addressCountry),
+    };
+    const addressLine2 = text(applicantInfo.addressLine2);
+
     // Converted up front so an impossible date (e.g. 1990-02-31) fails here instead of reaching user-service as null.
     const birthDate = this.toUpstreamCalendarDate(req, 'birthDate', applicantInfo.birthDate);
-    const passportExpiryDate = this.toUpstreamCalendarDate(req, 'passportExpiryDate', applicantInfo.passportExpiryDate);
 
-    const missingFields: string[] = [];
+    const missingFields: string[] = Object.entries(letterFields)
+      .filter(([, value]) => !value)
+      .map(([field]) => field);
     if (!applicantInfo.attendeeType) missingFields.push('attendeeType');
     if (!applicantInfo.attendeeAccommodationPaidBy) missingFields.push('attendeeAccommodationPaidBy');
     if (!birthDate) missingFields.push('birthDate');
-    if (!applicantInfo.citizenshipCountry) missingFields.push('citizenshipCountry');
-    if (!applicantInfo.passportNumber) missingFields.push('passportNumber');
     if (!applicantInfo.organizationID) missingFields.push('organizationID');
-    if (!applicantInfo.embassyCity) missingFields.push('embassyCity');
-    // Optional, but a supplied value that doesn't convert is rejected rather than sent as null.
-    if (applicantInfo.passportExpiryDate && !passportExpiryDate) missingFields.push('passportExpiryDate');
     if (missingFields.length > 0) {
       throw new MicroserviceError(`Missing or invalid visa request fields: ${missingFields.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_visa_request_application',
@@ -1044,22 +1056,27 @@ export class EventsService {
       onBehalfRequest: false, // We're not including this in the form so we just default it
       attendeeAccommodationPaidBy: applicantInfo.attendeeAccommodationPaidBy,
       attendeeType: applicantInfo.attendeeType,
-      birthCountry: applicantInfo.citizenshipCountry,
+      // user-service stores countries as submitted, so a code is sent as its full name.
+      birthCountry: getCountryByCode(letterFields.birthCountry),
       birthDate,
       email: applicantInfo.email,
       eventID: eventID,
-      firstName: applicantInfo.firstName,
-      lastName: applicantInfo.lastName,
-      nameAsPerPassport: `${applicantInfo.firstName} ${applicantInfo.lastName}`,
+      firstName: letterFields.firstName,
+      lastName: letterFields.lastName,
+      nameAsPerPassport: letterFields.nameAsPerPassport,
+      contactNumber: letterFields.phone,
+      jobTitle: letterFields.jobTitle,
       organizationID: applicantInfo.organizationID,
-      passportNumber: applicantInfo.passportNumber,
+      passportNumber: letterFields.passportNumber,
       requestingUserID: serverUserId,
       userID: serverUserId,
       username: applicantInfo.email,
-      City: applicantInfo.embassyCity,
-      ...(applicantInfo.company && { jobTitle: applicantInfo.company }),
-      ...(applicantInfo.mailingAddress && { addressLine01: applicantInfo.mailingAddress }),
-      ...(passportExpiryDate && { passportExpiryDate }),
+      addressLine01: letterFields.addressLine1,
+      ...(addressLine2 && { addressLine02: addressLine2 }),
+      City: letterFields.city,
+      State: letterFields.state,
+      PostalCode: letterFields.zip,
+      Country: getCountryByCode(letterFields.addressCountry),
     };
 
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {

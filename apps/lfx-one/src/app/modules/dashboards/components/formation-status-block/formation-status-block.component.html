@@ -4,7 +4,21 @@
 <section class="flex flex-col gap-6" data-testid="formation-status-block">
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-3">
-      <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
+      <div class="flex items-center gap-1">
+        <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
+        @if (canEditRecord() && isCurrentProject()) {
+          <button
+            type="button"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            aria-label="Edit formation details"
+            data-testid="formation-card-edit-button"
+            pTooltip="Edit formation details"
+            tooltipPosition="top"
+            (click)="onEditDetails()">
+            <i class="fa-light fa-pencil text-xs" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
       <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-status-block-stage" />
     </div>
     @if (summaryFailed()) {
@@ -20,10 +34,15 @@
         @if (showLaunch()) {
           <div class="flex flex-col gap-1" data-testid="formation-status-block-launch">
             <dt class="text-gray-500">Expected launch</dt>
-            <dd class="m-0 flex items-center gap-2">
-              <span>{{ launch().dateLabel }}</span>
+            <dd class="m-0 flex flex-col gap-0.5">
+              <span [class]="launch().soon || launch().overdue ? 'text-amber-700' : ''">{{ launch().dateLabel }}</span>
               @if (launch().relativeLabel) {
-                <span class="text-gray-500">{{ launch().relativeLabel }}</span>
+                <span
+                  class="text-xs"
+                  [class]="launch().soon || launch().overdue ? 'text-amber-700' : 'text-gray-500'"
+                  data-testid="formation-status-block-launch-relative">
+                  {{ launch().relativeLabel }}
+                </span>
               }
             </dd>
           </div>
@@ -43,9 +62,25 @@
       </dl>
     }
     <lfx-formation-stage-strip [stage]="stage()" />
-    <lfx-formation-card [actionsOnly]="true" [canEditRecord]="canEditRecord()" class="empty:hidden" data-testid="formation-status-block-actions" />
+    @if (isFormationTeam() && isCurrentProject() && projectUid(); as uid) {
+      <lfx-formation-brief-card
+        [projectUid]="uid"
+        [projectSlug]="projectSlug()"
+        [canEditRecord]="canEditRecord()"
+        [reloadKey]="briefReloadKey()"
+        (editDetailsRequested)="onEditDetails()" />
+    }
+    @if (isCurrentProject()) {
+      <lfx-formation-card
+        #formationCard
+        [actionsOnly]="true"
+        (formationLeadSaved)="onLeadSaved($event)"
+        (sourcesSaved)="onSourcesSaved()"
+        class="empty:hidden"
+        data-testid="formation-status-block-actions" />
+    }
   </div>
-  @if (isFormationTeam() && projectUid(); as uid) {
+  @if (isFormationTeam() && isCurrentProject() && projectUid(); as uid) {
     <lfx-formation-companies-section [projectUid]="uid" />
   }
 </section>

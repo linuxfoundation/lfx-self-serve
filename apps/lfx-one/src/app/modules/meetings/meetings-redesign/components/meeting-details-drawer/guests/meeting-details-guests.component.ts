@@ -448,6 +448,9 @@ export class MeetingDetailsGuestsComponent {
       if (!this.selfSubmitting() && this.selfInvite.isPending(this.context.meeting().id)) return false;
       const meetingId = this.context.meeting().id;
       if (!this.selfSubmitting() && !this.meetingService.removedRegistrationMeetingIds().has(meetingId)) {
+        // Eligibility is meeting-wide, so an add to one date counts on the others too, where its row is not listed (#7450).
+        const removed = this.context.removedRegistrantUids();
+        if (this.addedRegistrants().some((registrant) => !removed.has(registrant.uid))) return false;
         if (this.source.selfInviteOf?.(meetingId) !== undefined) return false;
         // The host feed can confirm the invite before this drawer's older roster catches up.
         const hosted = this.source.upcomingRows?.().find((row) => row.meeting.id === meetingId)?.meeting;
@@ -755,12 +758,12 @@ export class MeetingDetailsGuestsComponent {
       });
   }
 
-  /** Merge successful adds into the meeting-wide roster, preferring indexed rows once they arrive. */
+  /** Merge successful adds into the shown date's roster, preferring indexed rows once they arrive; an add to another date waits for it (#7450). */
   private withAddedRegistrants(rows: MeetingGuestRow[]): MeetingGuestRow[] {
     if (this.ended() || this.meetingService.removedRegistrationMeetingIds().has(this.context.meeting().id)) return rows;
     const occurrenceId = this.context.shownRow().occurrenceId;
     const missing = filterUnindexedMeetingRegistrants(
-      this.addedRegistrants(),
+      this.addedRegistrants().filter((registrant) => isMeetingMessageGuestOfOccurrence(registrant, occurrenceId)),
       rows.flatMap((row) => (row.registrant && !this.context.removedRegistrantUids().has(row.uid) ? [row.registrant] : []))
     );
     if (!missing.length) return rows;
@@ -842,6 +845,7 @@ export class MeetingDetailsGuestsComponent {
             this.context.removedRegistrantUids.update((uids) => this.withUid(uids, uid, true));
             this.shareChanges();
             this.showSuccess(`${this.registrantLabel(registrant, 'The guest')} removed from the meeting`);
+            this.context.refreshGuestTotal();
             this.context.refreshList();
           } else {
             this.showError(response.failures[0]?.error?.message || 'Failed to remove guest');

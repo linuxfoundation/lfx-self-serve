@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import {
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
   MENTORSHIP_MENTOR_REQUESTS_OFF_MESSAGE,
@@ -85,6 +86,8 @@ describe('ProgramDetailComponent', () => {
       lens?: 'me' | 'project';
       activityFlag?: boolean;
       canViewActivity?: boolean;
+      /** The URL's `?tab=`. */
+      tab?: string;
       /** Mounts the empty-template page, for a test that asserts on state only. */
       stateOnly?: boolean;
     } = {}
@@ -120,7 +123,13 @@ describe('ProgramDetailComponent', () => {
         },
         // The tab's task writes go through the shared mentorship service; no test here sends one.
         { provide: MentorshipService, useValue: { createTasks: vi.fn(), updateTask: vi.fn() } },
-        { provide: ActivatedRoute, useValue: { paramMap: routeParams as never, snapshot: { data: { lens: options.lens ?? 'me' } } } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: routeParams as never,
+            snapshot: { data: { lens: options.lens ?? 'me' }, queryParamMap: convertToParamMap(options.tab ? { tab: options.tab } : {}) },
+          },
+        },
         { provide: ProjectContextService, useValue: { activeContext: () => ({ uid: 'project-uid', slug: 'gridflow' }) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(options.activityFlag ?? false) } },
       ],
@@ -159,6 +168,55 @@ describe('ProgramDetailComponent', () => {
       element().querySelector<HTMLButtonElement>('[data-testid="mentorship-program-detail-edit"] button')!.click();
 
       expect(navigate).toHaveBeenCalledWith(['/project/mentorship', 'enroll'], { queryParams: { project: 'gridflow', programId: 'mp_example_fall26' } });
+    });
+  });
+
+  describe('the tab in the URL', () => {
+    const activeTab = (): string => fixture.componentInstance['activeTab']();
+
+    it('opens on the tab the URL names, so Back from a mentee’s details returns to it', () => {
+      buildWith({ tab: 'past-mentees' });
+      expect(activeTab()).toBe('past-mentees');
+    });
+
+    it('opens on the first tab when the URL names one the program does not show', () => {
+      buildWith({ tab: 'activity' });
+      expect(activeTab()).toBe('current-mentees');
+    });
+
+    it('opens on Activity once its access read answers', () => {
+      buildWith({ tab: 'activity', activityFlag: true, canViewActivity: true });
+      expect(activeTab()).toBe('activity');
+    });
+
+    it('puts a picked tab into the URL', () => {
+      buildWith({ lens: 'project', tab: 'past-mentees' });
+      const replaceState = vi.spyOn(TestBed.inject(Location), 'replaceState').mockImplementation(() => undefined);
+
+      showTab('terms');
+
+      expect(activeTab()).toBe('terms');
+      expect(replaceState.mock.lastCall?.[0]).toContain('tab=terms');
+    });
+
+    it('stays on the open tab when a refresh first shows the one the URL named, and still opens that one on a click', () => {
+      buildWith({ tab: 'mentors', page: of({ ...programPage(), program: { ...programPage().program, status: 'pending-review' } }) });
+      expect(activeTab()).toBe('terms');
+
+      getProgram.mockReturnValue(of(programPage()));
+      fixture.componentInstance['refreshCounts']();
+      fixture.detectChanges();
+      expect(activeTab()).toBe('terms');
+
+      showTab('mentors');
+      expect(activeTab()).toBe('mentors');
+    });
+
+    it('sends a mentee’s name to their details with the tab and the project to come back to', () => {
+      buildWith({ lens: 'project' });
+      expect(element().querySelector('[data-testid="mentorship-current-mentee-link-app_2"]')?.getAttribute('href')).toBe(
+        '/project/mentorship/mp_example_fall26/applications/app_2?project=gridflow&tab=current-mentees'
+      );
     });
   });
 

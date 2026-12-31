@@ -1,0 +1,71 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- data-dd-privacy="mask": the dialog mounts outside the masked list and shows the contributor and the typed reason. -->
+<div class="flex flex-col gap-4 pt-5" data-dd-privacy="mask" data-dd-action-name="Invalidate ICLA dialog" data-testid="project-icla-invalidate-dialog">
+  <h2 [id]="headingId" class="m-0 text-base font-semibold text-gray-900">{{ copy.title }}</h2>
+  <p class="m-0 text-sm text-gray-700">{{ copy.prompt }}</p>
+
+  @if (signature; as record) {
+    <div class="overflow-x-auto rounded-md border border-gray-200">
+      <table class="w-full text-left text-sm" data-testid="project-icla-invalidate-dialog-record">
+        <thead class="bg-gray-50 text-xs font-medium text-gray-500">
+          <tr>
+            <th scope="col" class="px-3 py-2">{{ columns.nameColumn }}</th>
+            <th scope="col" class="px-3 py-2">{{ columns.emailColumn }}</th>
+            <th scope="col" class="px-3 py-2">{{ columns.dateSignedColumn }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="border-t border-gray-100">
+            <td class="px-3 py-2 text-gray-900">{{ record.name || record.docusignName }}</td>
+            <td class="px-3 py-2 text-gray-700">{{ record.email }}</td>
+            <td class="px-3 py-2 text-gray-700">{{ signedOnLabel }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <div class="flex flex-col gap-1">
+    <label for="project-icla-invalidate-dialog-reason" class="text-sm font-medium text-gray-900">
+      {{ copy.reasonLabel }} <span class="text-red-600" aria-hidden="true">*</span>
+    </label>
+    <lfx-textarea
+      [form]="form"
+      control="reason"
+      inputId="project-icla-invalidate-dialog-reason"
+      [rows]="4"
+      [maxlength]="maxLength"
+      [required]="true"
+      [invalid]="showTooShort()"
+      ariaDescribedBy="project-icla-invalidate-dialog-reason-hint"
+      [describedBy]="showTooShort() ? 'project-icla-invalidate-dialog-reason-error' : undefined"
+      styleClass="w-full"
+      dataTest="project-icla-invalidate-dialog-reason" />
+    <div class="flex items-start justify-between gap-3">
+      <p id="project-icla-invalidate-dialog-reason-hint" class="m-0 text-xs text-gray-500">{{ copy.reasonHint }}</p>
+      <span class="shrink-0 text-xs text-gray-500" data-testid="project-icla-invalidate-dialog-count">{{ reasonLength() }}/{{ maxLength }}</span>
+    </div>
+    @if (showTooShort()) {
+      <p id="project-icla-invalidate-dialog-reason-error" class="m-0 text-xs text-red-600" data-testid="project-icla-invalidate-dialog-too-short">
+        {{ copy.reasonTooShort }}
+      </p>
+    }
+  </div>
+
+  <div class="flex gap-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" data-testid="project-icla-invalidate-dialog-email-notice">
+    <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+    <p class="m-0">{{ copy.emailNotice }}</p>
+  </div>
+
+  <div class="flex justify-end gap-2">
+    <lfx-button [label]="copy.cancel" severity="secondary" [outlined]="true" (onClick)="onCancel()" data-testid="project-icla-invalidate-dialog-cancel" />
+    <lfx-button
+      [label]="copy.confirm"
+      severity="danger"
+      [disabled]="!signature || reason() === null"
+      (onClick)="onConfirm()"
+      data-testid="project-icla-invalidate-dialog-confirm" />
+  </div>
+</div>

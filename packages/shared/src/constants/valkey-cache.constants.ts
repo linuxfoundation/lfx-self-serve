@@ -49,6 +49,38 @@ export const VALKEY_CACHE = {
   ORG_ACCESS_LIST_NAMESPACE: 'org-access-list:v1',
 
   /**
+   * Domain + schema-version segment for the employer name-key -> account lookup behind the
+   * `affiliated-non-member` empty state (#4314). Deliberately NOT principal-bound: the entry answers
+   * "which accounts does this set of name keys resolve to", which depends on the keys alone and
+   * carries no caller identity — the key is a hash of the key set, and the value is account id, name
+   * and dbt's `IS_MEMBER`. The caller's own employer spelling never enters either. One entry is
+   * therefore shared by every employee of the same company, which is the point: the query cannot
+   * prune (the match key is computed over the column) so it scans, and the alternative is that scan
+   * on every grant-less page load.
+   */
+  ORG_EMPLOYER_AFFILIATION_NAMESPACE: 'org-employer-affiliation:v1',
+
+  /**
+   * TTL for the employer name-key lookup. Short for a company-grain fact, because the claim it feeds
+   * is a definitive "not a member" shown to that company's own employee: five minutes bounds how long
+   * a company that has just joined keeps being described as a non-member, while still collapsing the
+   * repeat loads this exists for.
+   */
+  ORG_EMPLOYER_AFFILIATION_TTL_SECONDS: 300,
+
+  /** Domain + schema-version segment for the CDP company-by-email-domain cache (#7794): one entry per domain, hits and misses, shared across callers. */
+  CDP_ORG_DOMAIN_NAMESPACE: 'cdp-org-domain:v1',
+
+  /** Freshness window for a CDP company-by-domain answer (24 hours, misses included). */
+  CDP_ORG_DOMAIN_TTL_SECONDS: 86400,
+
+  /** Domain + schema-version segment for a person's current profile employer (#7800): one entry per username (hashed), "none" included. */
+  CDP_PROFILE_EMPLOYER_NAMESPACE: 'cdp-profile-employer:v1',
+
+  /** Freshness window for a profile employer (15 minutes). */
+  CDP_PROFILE_EMPLOYER_TTL_SECONDS: 900,
+
+  /**
    * Domain + schema-version segment for the per-user org People directory cache. Each entry is keyed by
    * one scope — `roster` (the unranged ORG_PEOPLE_ALL roster the reassign pickers read) or
    * `{range}:{projectScope}` — placed before the principal, so the redacted key and the cache family stay
@@ -136,7 +168,10 @@ export const VALKEY_CACHE = {
   WEEKLY_BRIEF_RATING_NAMESPACE: 'weekly-brief-rating:v1',
 
   /** Domain + schema-version segment for the per-brief-revision AI-extracted weekly-brief action-items cache (LFXV2-3043). Keyed by brief uid + revision, so a regenerated/re-edited brief naturally misses and re-extracts — no explicit invalidation needed. */
-  WEEKLY_BRIEF_ACTION_ITEMS_NAMESPACE: 'weekly-brief-action-items:v1',
+  WEEKLY_BRIEF_ACTION_ITEMS_NAMESPACE: 'weekly-brief-action-items:v2',
+
+  /** Per-brief-revision cache of the AI-read status line (#7927), keyed like the action items. */
+  WEEKLY_BRIEF_STATUS_NAMESPACE: 'weekly-brief-status:v2',
 
   /** Domain + schema-version segment for the per-foundation Snowflake-backed Social Listening cache (filter options + analytics; shared across callers, since the data is foundation-scoped rather than per-user). `v2`: tag options folded to lowercase, author options guarded + newly cached, mentions-count resource added — stale `v1` entries must never be served as the new shapes. */
   SOCIAL_LISTENING_NAMESPACE: 'social-listening-sf:v2',
@@ -287,7 +322,7 @@ export const VALKEY_CACHE = {
     // lf-dbt#3166 dev build: largest value 4.57 MB (largest org, All time). `v7` (lfx-self-serve#4287) reads training
     // foundation labels from people-list rows only, a few labels fewer at most, and also keys the unranged roster
     // (`v7:roster`, formerly `v4:roster`); the cap carries over. `v8` reads the renamed `IS_ON_PEOPLE_LIST` column, same rows.
-    'org-lens-sf:v1:people-all:v8': 6 * 1_048_576,
+    'org-lens-sf:v1:people-all:v9': 6 * 1_048_576,
     // `people-former` is stored as named-key JSON rows (`withOrgCache`, not columnar). `v3` measured 2026-10-27
     // on the dev build (lf-dbt#3118) as the JSON of the cached rows: largest `all`-range value 1,444,402 bytes
     // (largest org measured, 2,707 rows); the top three orgs exceed the 1 MiB default.
@@ -318,7 +353,9 @@ export const VALKEY_CACHE = {
     // subset of `all`), so no value is larger than `v4`; the cap carries over. `v6` (lfx-self-serve#5315) reads Self-reported
     // only through dbt's person-level ORG_EVENT_PARTICIPATION_RANGED (still a subset of `all`); same rows otherwise, the cap carries over.
     // `v7` (lfx-self-serve-ops#1441) reads Employee match only, the `verified` rows of `v6`, so no value is larger; the cap carries over.
-    'org-lens-sf:v1:people-event-attendees:v7': 2 * 1_048_576,
+    // `v8` (lfx-self-serve#5582) keeps only registrations and speaker records made with a company email, a subset of `v7`'s rows,
+    // so no value is larger; the cap carries over.
+    'org-lens-sf:v1:people-event-attendees:v8': 2 * 1_048_576,
     // `v4` (lfx-self-serve#4159) is read per range over enrollments of any age (lf-dbt#3118 lifted the 12-month cap).
     // Measured 2026-10-27 on the dev build with the same SQL size estimate and × 1.06 calibration as `people-all:v4`:
     // largest value 6,782,106 bytes (largest org measured, All time; the next two 5.39 MB and 3.20 MB). Only All time on those three

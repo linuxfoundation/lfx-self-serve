@@ -25,9 +25,12 @@
             [step]="step"
             [nowMs]="listNowMs()"
             [timeZone]="viewerTimezone"
+            [outcomes]="nextStepOutcomes()"
             (startVoting)="onNextStepStartVoting($event)"
             (remind)="onNextStepRemind($event)"
             (extend)="onNextStepExtend($event)"
+            (reviewDrafts)="onNextStepReviewDrafts()"
+            (seeResults)="onNextStepSeeResults($event)"
             (retry)="retryManagementSummary()"
             data-testid="votes-next-step-banner" />
         }

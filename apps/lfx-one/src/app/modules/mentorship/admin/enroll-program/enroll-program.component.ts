@@ -141,6 +141,7 @@ export class EnrollProgramComponent {
     prerequisites: new FormControl<MentorshipPrerequisite[]>(createEmptyMentorshipEnrollForm().prerequisites, { nonNullable: true }),
     termsAccepted: new FormControl(false, { nonNullable: true }),
     acceptMentorRequests: new FormControl(false, { nonNullable: true }),
+    isPaid: new FormControl<boolean | null>(null),
   });
 
   /** What an untouched form reads as, the loaded program's answers in an edit; Cancel only asks when the answers differ from it. */

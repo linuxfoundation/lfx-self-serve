@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-17
+last_updated: 2026-12-31
 intercom_collection: Dashboards
 ---
 
@@ -13,6 +13,16 @@ Each lens opens on a **Dashboard**, and what it shows depends on the lens and yo
 ## Home dashboard (Me lens)
 
 The Me lens is labelled **Home** in the sidebar. Its dashboard opens at `/` and looks different depending on whether LFX detects one role for you or more than one.
+
+### Confirm your name and company
+
+If your work history has no current job, a **Confirm your name and company** card appears at the top of the Home dashboard. It never blocks the page.
+
+- Check your first and last name, search for your company, and enter your job title and start date. **Save** adds it to your [work history](../../account/work-history/) as your current job.
+- If you have no company, select **Individual / no company**, then **Save**. Only your name is saved, and the card does not come back.
+- **Not now** hides the card for 30 days. **Don't ask again** hides it for good.
+
+These choices are remembered in your browser, so the card can appear again on another device. The card does not appear while someone is impersonating you.
 
 ### If you have one role
 
@@ -78,12 +88,12 @@ While a project is in formation, its Projects dashboard shows a **Project in for
 The block shows:
 
 - The project's formation stage, such as **Engaged**, and the stage strip beneath it.
-- **Expected launch**, when you are allowed to read the project's settings.
+- **Expected launch**, when you are allowed to read the project's settings, with how far away it is under the date, such as **In 14 weeks**. It turns amber within 30 days, and reads **Overdue** for a past date on an **Engaged** project.
 - **Formation Lead**, for the formation team and Linux Foundation staff only.
 
 Some parts depend on who you are:
 
-- The formation team sees a company list under the block, and **Edit formation stage and legal entity** when they can also edit the project. The same drawer sets which committee and mailing list the company list reads.
+- The formation team sees a [Formation status](../formation-pipeline/#formation-status) card with the formation committee's weekly brief and its action items (where the Weekly Brief is available; those who can edit the group can generate and email the brief there), a company list under the block, and, when they can also edit the project, a pencil icon (**Edit formation details**) next to the block's heading. It changes the stage, Formation Lead and legal entity, and sets which committee and mailing list the company list reads.
 - People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress

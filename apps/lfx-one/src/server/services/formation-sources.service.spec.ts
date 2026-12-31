@@ -109,6 +109,7 @@ describe('FormationSourcesService', () => {
       expect(result).toEqual({
         formation_committee_uid: COMMITTEE_A,
         formation_mailing_list_uid: null,
+        formation_lead: null,
         committees: [
           { uid: COMMITTEE_A, name: 'formation' },
           { uid: COMMITTEE_B, name: 'Technical Committee' },
@@ -134,6 +135,62 @@ describe('FormationSourcesService', () => {
     });
   });
 
+  describe('Formation Lead (#7827)', () => {
+    const LEAD = { name: 'Pat Lead', email: 'pat.lead@example.test' };
+    const STORED = {
+      uid: PROJECT,
+      announcement_date: '2026-10-25',
+      mission_statement: 'Synthetic mission',
+      writers: [{ name: 'Wren Writer', email: 'wren@example.test', username: 'wren' }],
+      auditors: [],
+      meeting_coordinators: [],
+      executive_director: { name: 'Eli Director', email: 'eli@example.test', username: 'eli' },
+      formation_lead: { name: 'Sam Old', email: 'sam.old@example.test' },
+      formation_committee_uid: COMMITTEE_A,
+    };
+
+    beforeEach(() => fetchWithETag.mockResolvedValue({ data: STORED, etag: '11' }));
+
+    it('returns the stored lead', async () => {
+      proxyRequest.mockResolvedValue(STORED);
+
+      expect((await service.getSources(req, PROJECT)).formation_lead).toEqual(STORED.formation_lead);
+    });
+
+    it('writes the lead under the ETag and leaves every other stored field as it was', async () => {
+      const result = await service.updateSources(req, PROJECT, { formation_lead: LEAD });
+
+      expect(updateWithETag).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        `/projects/${PROJECT}/settings`,
+        '11',
+        { ...STORED, formation_lead: LEAD },
+        'update_formation_sources'
+      );
+      expect(result.formation_lead).toEqual(LEAD);
+      expect(getCommittees).not.toHaveBeenCalled();
+    });
+
+    it('clears the lead with {} and reports it as not set', async () => {
+      const result = await service.updateSources(req, PROJECT, { formation_lead: {} });
+
+      expect(updateWithETag.mock.calls[0][4]).toEqual({ ...STORED, formation_lead: {} });
+      expect(result.formation_lead).toBeNull();
+    });
+
+    it('refuses a non-member before reading or writing', async () => {
+      checkSingleAccess.mockResolvedValue(false);
+
+      await expect(service.updateSources(req, PROJECT, { formation_lead: LEAD })).rejects.toMatchObject({
+        statusCode: 403,
+        code: FORMATION_TEAM_REQUIRED_CODE,
+      });
+      expect(fetchWithETag).not.toHaveBeenCalled();
+      expect(updateWithETag).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateSources', () => {
     it('reads the stored settings, changes only the picked marker and writes the whole document back under the ETag', async () => {
       const result = await service.updateSources(req, PROJECT, { formation_committee_uid: COMMITTEE_A });
@@ -146,7 +203,7 @@ describe('FormationSourcesService', () => {
         expect.objectContaining({ uid: PROJECT, writers: [], formation_committee_uid: COMMITTEE_A }),
         'update_formation_sources'
       );
-      expect(result).toEqual({ formation_committee_uid: COMMITTEE_A, formation_mailing_list_uid: null });
+      expect(result).toEqual({ formation_committee_uid: COMMITTEE_A, formation_mailing_list_uid: null, formation_lead: null });
     });
 
     it('accepts a numeric mailing list id, which is what lists synced from v1 carry', async () => {

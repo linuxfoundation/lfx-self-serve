@@ -36,6 +36,7 @@ export interface ProjectMembershipDoc {
   project_slug?: string;
   status?: string;
   start_date?: string;
+  purchase_date?: string;
   /** Member company domain (single value) recorded on the membership. */
   company_domain?: string;
   company_name?: string;

@@ -14,13 +14,18 @@ import { OrganizationSearchComponent } from '@components/organization-search/org
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
+  ADD_MEMBER_DIRECT_ADD_MAX_EMAILS,
+  ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS,
   ADD_MEMBER_SEARCH_LOOKUP_HELP,
   ADD_MEMBER_SEARCH_PLACEHOLDER,
   ADD_MEMBER_SEARCH_PLACEHOLDER_MANAGER,
   COMMITTEE_INVITE_ACCOUNT_RECONCILE_MAX_ITEMS,
   COMMITTEE_INVITE_CONCURRENCY,
   MEMBER_FORM_VOTING_STATUSES,
+  MEMBER_IMPORT_NAME_SOURCE_LABELS,
   MEMBER_ROLES,
+  NO_COMPANY_LABEL,
+  NO_COMPANY_ORGANIZATION,
   PEOPLE_SEARCH_EMPTY_ADD_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_INVITE_BY_EMAIL,
   PEOPLE_SEARCH_EMPTY_NO_ACCOUNT_NOTE,
@@ -31,12 +36,14 @@ import {
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   AddMemberDialogMode,
+  AddMemberNameControls,
   CategorizedCommitteeEmails,
   Committee,
   CommitteeInvite,
   CommitteeInviteAccountReconcileResponse,
   CommitteeInviteResult,
   CommitteeMember,
+  CommitteeMemberNameLookupResult,
   CommitteeOrganizationReference,
   CreateCommitteeInviteRequest,
   CreateCommitteeMemberRequest,
@@ -44,6 +51,9 @@ import {
   EmailListParseResult,
   MeetingRegistrant,
   MeetingSelectOption,
+  MemberImportNameColumn,
+  MemberImportPastePrefill,
+  MemberImportRecord,
   OrganizationResolveResult,
   UserSearchResult,
 } from '@lfx-one/shared/interfaces';
@@ -59,15 +69,19 @@ import {
   isEmailShape,
   isInviteExpired,
   normalizeToUrl,
-  parseEmailList,
+  parseMemberEmailList,
+  parsePastedMembers,
   rankUserSearchResults,
 } from '@lfx-one/shared/utils';
 import { maxCodePointsValidator, trimmedRequired } from '@lfx-one/shared/validators';
 import { UserAvatarColorPipe } from '@pipes/user-avatar-color.pipe';
 import { UserInitialsPipe } from '@pipes/user-initials.pipe';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { SearchService } from '@services/search.service';
+import { UserService } from '@services/user.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -75,9 +89,12 @@ import { SkeletonModule } from 'primeng/skeleton';
 import {
   catchError,
   debounceTime,
+  defaultIfEmpty,
   distinctUntilChanged,
   EMPTY,
   expand,
+  filter,
+  finalize,
   forkJoin,
   from,
   map,
@@ -85,6 +102,7 @@ import {
   Observable,
   of,
   startWith,
+  Subject,
   switchMap,
   take,
   tap,
@@ -107,6 +125,13 @@ interface DirectAddResult {
  *
  * The typeahead is a convenience for finding people already known to v2 and appending
  * their email — never a gate.
+ *
+ * In direct-add, names for typed addresses come from `Name <email>` in the box, then from LFX records through the
+ * writer-only name lookup (#7799). A name typed into a field is never replaced.
+ *
+ * In direct-add, more than ADD_MEMBER_DIRECT_ADD_MAX_EMAILS addresses are handed to the Import members
+ * preview, which looks up names and writes them in bulk (#7154). A group that requires a company keeps
+ * adding one person at a time, since a pasted list can't carry one.
  */
 @Component({
   selector: 'lfx-add-member-dialog',
@@ -132,6 +157,9 @@ export class AddMemberDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly searchService = inject(SearchService);
   private readonly messageService = inject(MessageService);
+  private readonly importDialogService = inject(CommitteeMemberImportDialogService);
+  private readonly importService = inject(CommitteeMemberImportService);
+  private readonly userService = inject(UserService);
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly config = inject(DynamicDialogConfig);
   private readonly destroyRef = inject(DestroyRef);
@@ -142,6 +170,18 @@ export class AddMemberDialogComponent {
   private cancelled = false;
   /** Account identities known from search picks, not from manually entered addresses. */
   private readonly pickedUsernamesByEmail = new Map<string, string>();
+  /** Fires on every change to the list; the lookup runs once it settles. */
+  private readonly nameLookup$ = new Subject<void>();
+  /** Counts list changes, so a failed lookup knows whether one settled while it was in flight. */
+  private listVersion = 0;
+  /** Addresses already asked about, so none is looked up twice. */
+  private readonly askedNameEmails = new Set<string>();
+  /** Lookup hits by lowercased address, to refill a row that leaves the list and comes back. */
+  private readonly foundNames = new Map<string, CommitteeMemberNameLookupResult>();
+  /** Name fields whose value came from the lookup. */
+  private readonly lookupFilled = new WeakSet<FormControl<string>>();
+  /** Name fields whose value came from `Name <email>` in the box, to clear when it leaves the box. */
+  private readonly boxFilled = new WeakSet<FormControl<string>>();
 
   public readonly committee: Committee | null = this.config.data?.committee ?? null;
   public readonly mode: AddMemberDialogMode = this.config.data?.mode ?? 'direct-add';
@@ -197,14 +237,13 @@ export class AddMemberDialogComponent {
     organization: new FormControl(''),
     organization_url: new FormControl(''),
     organization_id: new FormControl<string | null>(null),
-    send_notification: new FormControl<boolean>(false, { nonNullable: true }),
+    no_company: new FormControl<boolean>(false, { nonNullable: true }),
+    send_notification: new FormControl<boolean>(true, { nonNullable: true }),
   });
   public readonly searchForm = new FormGroup({ query: new FormControl('') });
   /** Picker for "import registrants from a meeting" (LFXV2-2607). */
   public readonly importForm = new FormGroup({ meeting: new FormControl<string | null>(null) });
-  public readonly memberNamesForm = new FormArray<FormGroup<{ email: FormControl<string>; first_name: FormControl<string>; last_name: FormControl<string> }>>(
-    []
-  );
+  public readonly memberNamesForm = new FormArray<FormGroup<AddMemberNameControls>>([]);
 
   public submitting = signal(false);
   public searchLoading = signal(false);
@@ -212,6 +251,10 @@ export class AddMemberDialogComponent {
   /** Human-readable outcome of the last import, shown under the picker. */
   public importSummary = signal<string | null>(null);
   private readonly orgSubmitAttempted = signal(false);
+  /** Where each row's name came from, by address, labelled as the import preview labels it. */
+  public readonly nameSourceLabels = signal<Record<string, string>>({});
+  /** Name lookups in flight. */
+  public readonly pendingNameLookups = signal(0);
 
   private readonly rawEmails = toSignal(this.form.get('emails')!.valueChanges.pipe(startWith(this.form.get('emails')!.value)), { initialValue: '' });
   private readonly memberNamesStatus = toSignal(this.memberNamesForm.statusChanges, { initialValue: this.memberNamesForm.status });
@@ -220,12 +263,20 @@ export class AddMemberDialogComponent {
   public readonly selectedMeetingId = toSignal(this.importForm.get('meeting')!.valueChanges.pipe(startWith(this.importForm.get('meeting')!.value)), {
     initialValue: null as string | null,
   });
+  protected readonly noCompanyLabel = NO_COMPANY_LABEL;
+  private readonly noCompanyChecked = toSignal(this.form.controls.no_company.valueChanges, { initialValue: false });
+  /** The person being added explicitly has no company. Offered only where a company is otherwise required. */
+  public readonly noCompany = computed(() => this.organizationRequiredForDirectAdd() && this.noCompanyChecked());
   private readonly orgFormValues = this.initOrgFormValues();
   private readonly orgUrlStatus = toSignal(this.form.get('organization_url')!.statusChanges.pipe(startWith(this.form.get('organization_url')!.status)), {
     initialValue: this.form.get('organization_url')!.status,
   });
 
-  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseEmailList(this.rawEmails()));
+  /** The box read with its `Name <email>` names, by address. */
+  private readonly typedEntries: Signal<Map<string, MemberImportRecord>> = computed(
+    () => new Map(parsePastedMembers(this.rawEmails()).records.map((record) => [record.cells.email ?? '', record]))
+  );
+  public readonly parsed: Signal<EmailListParseResult> = computed(() => parseMemberEmailList(this.rawEmails()));
   public readonly categorized: Signal<CategorizedCommitteeEmails> = computed(() => {
     const result: CategorizedCommitteeEmails = { toInvite: [], alreadyMembers: [], alreadyInvited: [] };
     const skipPendingInvites = this.isDirectAdd();
@@ -242,6 +293,10 @@ export class AddMemberDialogComponent {
   });
   /** Org-required direct-add uses one shared organization field — bulk add would mis-assign employers. */
   public readonly directAddRequiresSingleEmail = computed(() => this.organizationRequiredForDirectAdd() && this.categorized().toInvite.length > 1);
+  /** True when this list goes to the Import members preview instead of one request per address. */
+  public readonly handsOffToImport: Signal<boolean> = this.initHandsOffToImport();
+  /** A retained run would be shown instead of the list: says what has to happen first, or null when nothing blocks. */
+  public readonly importBlockedNote: Signal<string | null> = this.initImportBlockedNote();
   /** Blocks submit while an import is in flight — otherwise submitting closes the dialog,
    * destroying the import's subscription and silently dropping the selected meeting's
    * registrants before they're appended to the textarea. */
@@ -250,7 +305,8 @@ export class AddMemberDialogComponent {
       !this.submitting() &&
       !this.importing() &&
       this.categorized().toInvite.length > 0 &&
-      (!this.isDirectAdd() || this.collectOnly || this.memberNamesStatus() === 'VALID') &&
+      (!this.isDirectAdd() || this.collectOnly || this.handsOffToImport() || this.memberNamesStatus() === 'VALID') &&
+      !this.importBlockedNote() &&
       !this.directAddRequiresSingleEmail() &&
       !(this.showOrganizationField() && this.orgInvalid())
   );
@@ -264,10 +320,13 @@ export class AddMemberDialogComponent {
     if (this.collectOnly) {
       return 'Add to invitations';
     }
+    if (this.handsOffToImport()) {
+      return `Review ${this.parsed().valid.length} addresses`;
+    }
     return this.isDirectAdd() ? 'Add Members' : 'Send Invites';
   });
   public readonly submitIcon = computed(() => {
-    if (this.collectOnly) {
+    if (this.collectOnly || this.handsOffToImport()) {
       return 'fa-light fa-list-check';
     }
     return this.isDirectAdd() ? 'fa-light fa-user-plus' : 'fa-light fa-paper-plane';
@@ -299,6 +358,7 @@ export class AddMemberDialogComponent {
   public readonly votingStatusOptions = [...MEMBER_FORM_VOTING_STATUSES];
 
   public constructor() {
+    this.initNameLookup();
     this.form.controls.emails.valueChanges.pipe(startWith(''), takeUntilDestroyed()).subscribe(() => {
       if (this.pickedUsernamesByEmail.size) {
         const listedEmails = new Set(this.parsed().valid);
@@ -422,7 +482,11 @@ export class AddMemberDialogComponent {
       return;
     }
 
-    if (this.isDirectAdd() && !this.collectOnly && this.memberNamesForm.invalid) {
+    const handOff = this.handsOffToImport();
+    if (handOff && this.importBlockedNote()) {
+      return;
+    }
+    if (this.isDirectAdd() && !this.collectOnly && !handOff && this.memberNamesForm.invalid) {
       this.memberNamesForm.markAllAsTouched();
       return;
     }
@@ -443,7 +507,7 @@ export class AddMemberDialogComponent {
       return;
     }
 
-    if (this.showOrganizationField()) {
+    if (this.showOrganizationField() && !this.noCompany()) {
       this.orgSubmitAttempted.set(true);
       this.form.get('organization')?.markAsTouched();
       if (this.organizationSearch()?.manualMode()) {
@@ -477,12 +541,22 @@ export class AddMemberDialogComponent {
         return;
       }
 
+      if (handOff) {
+        this.handOffToImport(committeeId!, role);
+        return;
+      }
+
       if (this.isDirectAdd()) {
         this.fanOutDirectAdd(committeeId!, members, role, organization, votingStatus);
         return;
       }
       this.fanOutInvites(committeeId!, emails, role, organization);
     };
+
+    if (this.noCompany()) {
+      complete({ ...NO_COMPANY_ORGANIZATION });
+      return;
+    }
 
     if (this.showOrganizationField()) {
       const orgSearch = this.organizationSearch();
@@ -506,6 +580,81 @@ export class AddMemberDialogComponent {
     }
 
     complete(undefined);
+  }
+
+  /**
+   * Closes only once the preview's data is read, so a failed read keeps the typed list. The preview opens after this
+   * dialog is destroyed, so this dialog's leave animation can't release the preview's scroll lock.
+   */
+  private handOffToImport(committeeId: string, role: string | null): void {
+    const names: NonNullable<MemberImportPastePrefill['names']> = {};
+    for (const { email, first_name, last_name } of this.memberNamesForm.getRawValue()) {
+      const controls = this.nameRow(email)!.controls;
+      // Looked-up names stay behind: the preview runs its own lookup, and would label these as typed.
+      const reviewed = (column: MemberImportNameColumn, value: string): string => (this.isLookupValue(controls[column]) ? '' : value.trim());
+      const pair = { first_name: reviewed('first_name', first_name), last_name: reviewed('last_name', last_name) };
+      if (pair.first_name || pair.last_name) {
+        names[email] = pair;
+      }
+    }
+    const prefill: MemberImportPastePrefill = {
+      text: this.form.controls.emails.value,
+      names,
+      ...(role && { role }),
+    };
+
+    this.importDialogService
+      .preparePastedList({ ...this.committee!, uid: committeeId }, prefill)
+      .pipe(defaultIfEmpty(undefined), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          // The page was left during the read: nothing is in the way, so there is nothing to say.
+          if (data === undefined) {
+            this.submitting.set(false);
+            return;
+          }
+          if (!data) {
+            this.submitting.set(false);
+            this.warnImportNotOpened('Import members could not open, so your list is still here. Close or dismiss any import for this group, then try again.');
+            return;
+          }
+          // The service holds this: it outlives the component, and leaving the page cancels it.
+          this.importDialogService.openWhenClosed(data, this.dialogRef.onDestroy, () =>
+            this.warnImportNotOpened('Your list was not carried over. Open Import members and paste it again.')
+          );
+          this.dialogRef.close(false);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.submitting.set(false);
+          console.error('Failed to open the member import preview', { status: error.status });
+          this.warnImportNotOpened('Could not load members and pending invitations. Please try again.');
+        },
+      });
+  }
+
+  private warnImportNotOpened(detail: string): void {
+    this.messageService.add({ severity: 'error', summary: 'Unable to Open Import', detail, life: 6000 });
+  }
+
+  private initImportBlockedNote(): Signal<string | null> {
+    return computed(() => {
+      const run = this.handsOffToImport() && this.committee?.uid ? this.importService.getRun(this.committee.uid) : undefined;
+      if (!run) return null;
+      // A run in progress has no report to dismiss yet.
+      if (run.status === 'importing') return 'An import is running for this group; wait for it to finish.';
+      return 'This group has an import report. Dismiss it on the Members tab first.';
+    });
+  }
+
+  private initHandsOffToImport(): Signal<boolean> {
+    return computed(
+      () =>
+        this.isDirectAdd() &&
+        !this.collectOnly &&
+        !this.organizationRequiredForDirectAdd() &&
+        this.parsed().valid.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS &&
+        this.categorized().toInvite.length > 0
+    );
   }
 
   private fanOutDirectAdd(
@@ -745,7 +894,7 @@ export class AddMemberDialogComponent {
 
   private initOrgInvalid(): Signal<boolean> {
     return computed(() => {
-      if (!this.showOrganizationField()) {
+      if (!this.showOrganizationField() || this.noCompany()) {
         return false;
       }
 
@@ -820,30 +969,140 @@ export class AddMemberDialogComponent {
     const existing = new Map(this.memberNamesForm.controls.map((form) => [form.controls.email.value, form]));
     this.memberNamesForm.clear({ emitEvent: false });
     for (const email of this.categorized().toInvite) {
-      const form =
-        existing.get(email) ??
-        new FormGroup({
-          email: new FormControl(email, { nonNullable: true }),
-          first_name: new FormControl('', {
-            nonNullable: true,
-            validators: [Validators.required, trimmedRequired(), maxCodePointsValidator(100, { trim: true })],
-          }),
-          last_name: new FormControl('', {
-            nonNullable: true,
-            validators: [Validators.required, trimmedRequired(), maxCodePointsValidator(100, { trim: true })],
-          }),
-        });
+      const form = existing.get(email) ?? this.createNameRow(email);
       this.memberNamesForm.push(form, { emitEvent: false });
+      this.fillNames(form);
     }
     this.memberNamesForm.updateValueAndValidity();
+    this.refreshNameSources();
+    this.listVersion++;
+    this.nameLookup$.next();
+  }
+
+  private createNameRow(email: string): FormGroup<AddMemberNameControls> {
+    const nameControl = (): FormControl<string> =>
+      new FormControl('', { nonNullable: true, validators: [Validators.required, trimmedRequired(), maxCodePointsValidator(100, { trim: true })] });
+    const form = new FormGroup<AddMemberNameControls>({
+      email: new FormControl(email, { nonNullable: true }),
+      first_name: nameControl(),
+      last_name: nameControl(),
+    });
+    form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.refreshNameSources());
+    return form;
+  }
+
+  private nameRow(email: string): FormGroup<AddMemberNameControls> | undefined {
+    return this.memberNamesForm.controls.find((row) => row.controls.email.value === email);
+  }
+
+  /** A field the manager edited is left alone; else `Name <email>` in the box wins, and the lookup only fills a blank. */
+  private fillNames(form: FormGroup<AddMemberNameControls>): void {
+    const email = form.controls.email.value;
+    const typed = this.typedEntries().get(email)?.cells;
+    const found = this.foundNames.get(email);
+    for (const column of ['first_name', 'last_name'] as const) {
+      const control = form.controls[column];
+      if (control.dirty) continue;
+      const fromBox = typed?.[column];
+      if (fromBox) {
+        this.lookupFilled.delete(control);
+        this.boxFilled.add(control);
+        if (control.value !== fromBox) control.setValue(fromBox);
+        continue;
+      }
+      if (this.boxFilled.delete(control)) control.setValue('');
+      if (found && !control.value.trim()) {
+        this.lookupFilled.add(control);
+        control.setValue(found[column]);
+      }
+    }
+  }
+
+  private isLookupValue(control: FormControl<string>): boolean {
+    return !control.dirty && this.lookupFilled.has(control);
+  }
+
+  private refreshNameSources(): void {
+    const labels: Record<string, string> = {};
+    for (const { controls } of this.memberNamesForm.controls) {
+      const email = controls.email.value;
+      const fields = [controls.first_name, controls.last_name];
+      const typed = this.typedEntries().get(email)?.cells;
+      const found = this.foundNames.get(email);
+      if (typed?.first_name || typed?.last_name || fields.some((field) => field.dirty && field.value.trim())) {
+        labels[email] = MEMBER_IMPORT_NAME_SOURCE_LABELS.typed;
+      } else if (found && fields.some((field) => this.isLookupValue(field))) {
+        labels[email] = MEMBER_IMPORT_NAME_SOURCE_LABELS[found.source];
+      }
+    }
+    this.nameSourceLabels.set(labels);
+  }
+
+  private initNameLookup(): void {
+    this.nameLookup$
+      .pipe(
+        debounceTime(ADD_MEMBER_NAME_LOOKUP_DEBOUNCE_MS),
+        map(() => this.takeEmailsToLookUp()),
+        filter((emails) => emails.length > 0),
+        tap(() => this.pendingNameLookups.update((count) => count + 1)),
+        mergeMap((emails) => {
+          const version = this.listVersion;
+          return this.committeeService.lookupMemberNames(this.committee!.uid, emails).pipe(
+            catchError((error: unknown) => {
+              // The fields stay empty and required. A change to the list asks again, including one made while this was in flight.
+              emails.forEach((email) => this.askedNameEmails.delete(email.toLowerCase()));
+              if (version !== this.listVersion) this.nameLookup$.next();
+              // The status only, since the request holds addresses.
+              console.error('Member name lookup failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
+              return of({ results: [] as CommitteeMemberNameLookupResult[] });
+            }),
+            finalize(() => this.pendingNameLookups.update((count) => count - 1))
+          );
+        }),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ results }) => {
+        for (const result of results) {
+          this.foundNames.set(result.email.toLowerCase(), result);
+        }
+        this.memberNamesForm.controls.forEach((form) => this.fillNames(form));
+        this.refreshNameSources();
+      });
+  }
+
+  /**
+   * The direct-add addresses still missing a name and not asked about yet, spelled as typed (the record search is
+   * case-sensitive). None for a list bound for the import preview or with more new people than direct-add takes, for a
+   * non-writer, or while impersonating.
+   */
+  private takeEmailsToLookUp(): string[] {
+    const tooMany = this.handsOffToImport() || this.categorized().toInvite.length > ADD_MEMBER_DIRECT_ADD_MAX_EMAILS;
+    if (!this.canLookupAccounts() || this.userService.impersonating() || tooMany) {
+      return [];
+    }
+    const emails: string[] = [];
+    for (const { controls } of this.memberNamesForm.controls) {
+      const email = controls.email.value;
+      if (this.askedNameEmails.has(email) || (controls.first_name.value.trim() && controls.last_name.value.trim())) continue;
+      this.askedNameEmails.add(email);
+      emails.push(this.typedEntries().get(email)?.pastedEmail ?? email);
+    }
+    return emails;
   }
 
   private prefillMemberNames(email: string, firstName?: string | null, lastName?: string | null): void {
-    const form = this.memberNamesForm.controls.find((row) => row.controls.email.value === email.trim().toLowerCase());
+    const form = this.nameRow(email.trim().toLowerCase());
     if (!form) return;
-    // Imported or searched names fill gaps only; never overwrite a person's reviewed details.
-    if (!form.controls.first_name.value.trim()) form.controls.first_name.setValue(firstName?.trim() ?? '');
-    if (!form.controls.last_name.value.trim()) form.controls.last_name.setValue(lastName?.trim() ?? '');
+    // Imported or searched names fill gaps and replace looked-up values; never a person's reviewed details.
+    for (const [control, name] of [
+      [form.controls.first_name, firstName?.trim() ?? ''],
+      [form.controls.last_name, lastName?.trim() ?? ''],
+    ] as const) {
+      if (!control.value.trim() || (name && this.isLookupValue(control))) {
+        this.lookupFilled.delete(control);
+        control.setValue(name);
+      }
+    }
   }
 
   /**

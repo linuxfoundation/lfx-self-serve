@@ -63,7 +63,7 @@ export class PastMeetingController {
    * page, so callers that never show the label (e.g. stats paging) must not pay for it.
    *
    * `include` (comma-separated, opt-in) adds the meetings home fields: `artifacts` sets `has_recording` /
-   * `recording_share_url` / `has_ai_summary`, `attendance` sets `attendance_summary` on the meetings the viewer organizes.
+   * `recording_share_url` / `has_ai_summary` / `has_transcript`, `attendance` sets `attendance_summary` on the meetings the viewer organizes.
    */
   public async getPastMeetings(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_past_meetings', {
@@ -893,7 +893,8 @@ export class PastMeetingController {
 
       logger.success(req, 'get_past_meeting_mailing_list_materials', startTime, {
         past_meeting_id: uid,
-        material_count: materials.length,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
       });
 
       res.json(materials);

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { IndexedVoteResponse, QueryServiceResponse } from '@lfx-one/shared/interfaces';
+import { ApiRequestOptions, IndexedVoteResponse, QueryServiceResponse } from '@lfx-one/shared/interfaces';
 import { maskIdentifierForLogs } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
@@ -25,6 +25,8 @@ export interface FetchCurrentUserVoteResponsesOptions {
   failOnPartial?: boolean;
   /** Notifies callers that keep usable rows but cannot treat a partial feed as a complete total. */
   onPartial?: () => void;
+  /** Per-request options applied to every page request, e.g. a `deadlineAt` shared with the caller's other reads (#7344). */
+  requestOptions?: ApiRequestOptions;
 }
 
 /**
@@ -96,15 +98,29 @@ export async function fetchCurrentUserVoteResponses(
   if (rawEmail && rawEmail !== email) filtersOr.push(`user_email:${rawEmail}`);
   if (username) filtersOr.push(`username:${username}`);
 
+  const { requestOptions } = options;
   const rows = await fetchAllQueryResources<IndexedVoteResponse>(
     req,
-    (pageToken) =>
-      proxy.proxyRequest<QueryServiceResponse<IndexedVoteResponse>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+    (pageToken) => {
+      const query = {
         type: 'vote_response',
         ...(options.filters?.length && { filters: options.filters }),
         filters_or: filtersOr,
         ...(pageToken && { page_token: pageToken }),
-      }),
+      };
+      return requestOptions
+        ? proxy.proxyRequest<QueryServiceResponse<IndexedVoteResponse>>(
+            req,
+            'LFX_V2_SERVICE',
+            '/query/resources',
+            'GET',
+            query,
+            undefined,
+            undefined,
+            requestOptions
+          )
+        : proxy.proxyRequest<QueryServiceResponse<IndexedVoteResponse>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', query);
+    },
     { failOnPartial: options.failOnPartial, onPartial: options.onPartial }
   );
 

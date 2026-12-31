@@ -1,13 +1,19 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_WORKSPACE_EVENT_ID_PATTERN, EVENT_WORKSPACE_FLAG, HEALTH_METRICS_PROJECT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import {
+  EVENT_COMPANY_CODES_FLAG,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
+  EVENT_WORKSPACE_FLAG,
+  HEALTH_METRICS_PROJECT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { EventWorkspaceService } from '../services/event-workspace.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+import { isImpersonating } from '../utils/auth-helper';
 
 /**
  * Foundation lens event workspace (#6720): `GET /api/foundations/:foundationSlug/events/:eventId/workspace`.
@@ -30,6 +36,12 @@ export class EventWorkspaceController {
 
       const enabled = await this.flags.isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false);
       if (!enabled) {
+        // The answer reads like a missing event, so the log says it was the flag, and whose evaluation it was (#7893).
+        logger.info(req, operation, 'Event workspace not offered: the flag is off for this request', {
+          flag: EVENT_WORKSPACE_FLAG,
+          impersonating: isImpersonating(req),
+          flags_ready: this.flags.isReady?.(),
+        });
         throw new ResourceNotFoundError('Event workspace', undefined, { operation, service: 'event_workspace_controller', path: req.path });
       }
 
@@ -42,7 +54,9 @@ export class EventWorkspaceController {
         throw ServiceValidationError.forField('eventId', 'Invalid eventId format', { operation });
       }
 
-      const workspace = await this.eventWorkspaceService.getWorkspace(req, { foundationSlug, eventId });
+      // Event-service-only events are listed behind the company codes flag, so their workspace opens behind it too.
+      const servedOnly = await this.flags.isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false);
+      const workspace = await this.eventWorkspaceService.getWorkspace(req, { foundationSlug, eventId }, { servedOnly });
 
       logger.success(req, operation, startTime, {
         foundation_slug: foundationSlug,

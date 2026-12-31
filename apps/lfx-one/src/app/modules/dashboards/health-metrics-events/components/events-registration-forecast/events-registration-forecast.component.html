@@ -4,12 +4,7 @@
 <!-- Exact px sizes from the design; the 14px root makes the rem scale undershoot them. -->
 <div class="flex flex-col gap-[16px]" data-testid="events-registration-forecast">
   @if (closedPeriod()) {
-    <lfx-empty-state
-      variant="compact"
-      icon="fa-light fa-calendar-check"
-      [title]="closedTitle()"
-      subtitle="There is nothing left to forecast for a period that has already ended."
-      data-testid="events-registration-forecast-closed" />
+    <!-- Nothing: a completed year hides the whole section (the tab's hiddenSections). -->
   } @else if (loadFailed()) {
     <lfx-empty-state
       variant="compact"
@@ -36,18 +31,35 @@
         [event]="event"
         [reads]="trendReads()"
         [status]="trendStatus()"
+        [phase]="phase()"
         [showKpis]="false"
         data-testid="events-registration-forecast-trend" />
     }
 
-    <h3 class="m-0 mt-[4px] text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500" data-testid="events-registration-forecast-upcoming-heading">
-      All upcoming events
-    </h3>
+    <!-- The legend sits on the title line, top right, and wraps under the title on a narrow card. -->
+    <div class="mt-[4px] flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px]">
+      <!-- The tip sits beside the heading, not in it, so the heading's name stays its title alone. -->
+      <div class="inline-flex items-center gap-[6px]">
+        <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500" data-testid="events-registration-forecast-upcoming-heading">
+          All upcoming events
+        </h3>
+        <lfx-health-metrics-info-tip [text]="upcomingTip" testId="events-registration-forecast-upcoming-tip" />
+      </div>
+      @if (legend().length) {
+        <div class="flex flex-wrap items-center gap-x-[12px] gap-y-[4px]" data-testid="events-registration-forecast-legend">
+          @for (item of legend(); track item.key) {
+            <span class="inline-flex items-center gap-[6px] text-[12px] text-gray-500"
+              ><span class="h-[8px] w-[8px] rounded-full" [class]="item.dotClass" aria-hidden="true"></span>{{ item.label }}</span
+            >
+          }
+        </div>
+      }
+    </div>
     <!-- The design's 520px minimum; a narrower card scrolls the table sideways. -->
     <lfx-table
       styleClass="hm-table"
       [rowHover]="false"
-      [value]="pageRows()"
+      [value]="rowViews()"
       [paginator]="false"
       [tableStyle]="{ 'min-width': '520px' }"
       data-testid="events-registration-forecast-table">
@@ -97,6 +109,5 @@
         </tr>
       </ng-template>
     </lfx-table>
-    <lfx-ui-pagination [total]="rowViews().length" [pageSize]="pageSize" [(page)]="page" />
   }
 </div>

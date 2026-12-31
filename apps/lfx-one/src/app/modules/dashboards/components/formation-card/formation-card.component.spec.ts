@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { FormationCardRecord, Project, ProjectSettings } from '@lfx-one/shared/interfaces';
+import { FormationCardRecord, FormationSourceMarkers, Project, ProjectSettings, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 import { getFormationSubStageLabel } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -197,10 +197,10 @@ describe('FormationCardComponent', () => {
       fixture.detectChanges();
     }
 
-    it('formation team (writer and auditor): edit and the admin-tool link, nothing else', async () => {
+    it('formation team (writer and auditor): the admin-tool link only, since the block offers the edit in its heading', async () => {
       await renderActions(true, true);
 
-      expect(edit()).not.toBeNull();
+      expect(edit()).toBeNull();
       expect(actions()).not.toBeNull();
       expect(text()).not.toContain('Slug');
       expect(fixture.nativeElement.querySelector('h2')).toBeNull();
@@ -292,7 +292,7 @@ describe('FormationCardComponent', () => {
     let messageAdd: ReturnType<typeof vi.fn>;
     let putRequest: Subject<Project>;
     let updateFormationSources: ReturnType<typeof vi.fn>;
-    let sourcesRequest: Subject<{ formation_committee_uid: string | null; formation_mailing_list_uid: string | null }>;
+    let sourcesRequest: Subject<FormationSourceMarkers>;
 
     async function renderWithInput(value: FormationCardRecord, admin: { sfid?: string | null; auditor?: boolean } = {}): Promise<void> {
       TestBed.resetTestingModule();
@@ -301,7 +301,7 @@ describe('FormationCardComponent', () => {
       refreshActiveProject = vi.fn();
       putRequest = new Subject<Project>();
       updateFormationRecord = vi.fn(() => putRequest);
-      sourcesRequest = new Subject<{ formation_committee_uid: string | null; formation_mailing_list_uid: string | null }>();
+      sourcesRequest = new Subject<FormationSourceMarkers>();
       updateFormationSources = vi.fn(() => sourcesRequest);
       messageAdd = vi.fn();
       getProjectSpy = vi.fn(() => of(project('Formation - Engaged', { auditor: admin.auditor ?? false })));
@@ -348,24 +348,24 @@ describe('FormationCardComponent', () => {
         expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
       });
 
-      it('renders only the edit action, with no heading, slug or read-only copy, in actionsOnly mode', async () => {
+      it('renders no edit button, heading, slug or read-only copy in actionsOnly mode', async () => {
         await renderWithInput(formation());
         fixture.componentRef.setInput('canEditRecord', true);
         fixture.componentRef.setInput('actionsOnly', true);
         fixture.detectChanges();
 
-        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
+        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).toBeNull();
         expect(fixture.nativeElement.querySelector('h2')).toBeNull();
         expect(fixture.nativeElement.textContent).not.toContain('Slug');
       });
 
       it('keeps the read-only copy when editing is not allowed, and drops it when it is', async () => {
         await renderWithInput(formation());
-        expect(text()).toContain('Stage and legal entity are set by the formation team');
+        expect(text()).toContain('Stage, legal entity and Formation Lead are set by the formation team');
 
         fixture.componentRef.setInput('canEditRecord', true);
         fixture.detectChanges();
-        expect(text()).not.toContain('Stage and legal entity are set by the formation team');
+        expect(text()).not.toContain('Stage, legal entity and Formation Lead are set by the formation team');
       });
 
       it('does not offer the edit button without a project uid', async () => {
@@ -381,7 +381,7 @@ describe('FormationCardComponent', () => {
       data: {
         projectUid: string;
         save: (changes: { legal_entity_name: string }) => Observable<void>;
-        saveSources: (changes: { formation_committee_uid?: string; formation_mailing_list_uid?: string }) => Observable<void>;
+        saveSources: (changes: UpdateFormationSourcesRequest) => Observable<void>;
       };
       canClose: () => boolean;
     }
@@ -425,11 +425,26 @@ describe('FormationCardComponent', () => {
       config.data.saveSources({ formation_committee_uid: 'committee-1' }).subscribe(outcome);
       expect(updateFormationSources).toHaveBeenCalledWith('child-uid', { formation_committee_uid: 'committee-1' });
 
-      sourcesRequest.next({ formation_committee_uid: 'committee-1', formation_mailing_list_uid: null });
+      sourcesRequest.next({ formation_committee_uid: 'committee-1', formation_mailing_list_uid: null, formation_lead: null });
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
       expect(refreshActiveProject).not.toHaveBeenCalled();
       expect(saved).not.toHaveBeenCalled();
       expect(outcome).toHaveBeenCalledOnce();
+    });
+
+    it('tells the host which Formation Lead was saved, and only when the lead was part of the write (#7827)', async () => {
+      const config = await openEditDrawer();
+      const leadSaved = vi.fn();
+      fixture.componentInstance.formationLeadSaved.subscribe(leadSaved);
+      const lead = { name: 'Pat Lead', email: 'pat.lead@example.test' };
+
+      config.data.saveSources({ formation_committee_uid: '' }).subscribe();
+      sourcesRequest.next({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
+      expect(leadSaved).not.toHaveBeenCalled();
+
+      config.data.saveSources({ formation_lead: lead }).subscribe();
+      sourcesRequest.next({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: lead });
+      expect(leadSaved).toHaveBeenCalledWith({ projectUid: 'child-uid', lead });
     });
 
     it('completes the markers write even if the drawer is destroyed mid-PUT', async () => {
@@ -439,7 +454,7 @@ describe('FormationCardComponent', () => {
       drawerClosed.next(undefined);
       expect(sourcesRequest.observed).toBe(true);
 
-      sourcesRequest.next({ formation_committee_uid: null, formation_mailing_list_uid: null });
+      sourcesRequest.next({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
       expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
     });
 

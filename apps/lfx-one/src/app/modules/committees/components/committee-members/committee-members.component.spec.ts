@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Clipboard } from '@angular/cdk/clipboard';
 // Members tab entry points for adding people, including the CSV import (GH-3849) and its retained
 // progress/report banner (#5731). Synthetic data only.
 
@@ -8,7 +9,7 @@ import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP } from '@lfx-one/shared/constants';
+import { COMMITTEE_INHERITED_PERMISSION_TOOLTIP, NO_COMPANY_ORGANIZATION } from '@lfx-one/shared/constants';
 import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -210,7 +211,11 @@ describe('CommitteeMembersComponent add-people actions', () => {
     it('opens a new preview through the shared opener with the complete group snapshot', () => {
       query('import-members-csv-btn')?.querySelector('button')?.click();
 
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: WRITER_GROUP,
+        existingMembers: MEMBERS,
+        existingInvites: INVITES,
+      });
       expect(importDialog.openRun).not.toHaveBeenCalled();
       expect(dialogService.open).not.toHaveBeenCalled();
     });
@@ -237,7 +242,11 @@ describe('CommitteeMembersComponent add-people actions', () => {
 
       expect(button.disabled).toBe(false);
       button.click();
-      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: component.committee(), existingMembers: members, existingInvites: invites });
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({
+        committee: component.committee(),
+        existingMembers: members,
+        existingInvites: invites,
+      });
     });
 
     describe('retained import', () => {
@@ -877,6 +886,57 @@ describe('CommitteeMembersComponent add-people actions', () => {
         expect(tag?.hasAttribute('tabindex')).toBe(false);
         expect(tag?.hasAttribute('role')).toBe(false);
       }
+    });
+  });
+
+  describe('company link (#7730)', () => {
+    const website = 'https://company.example';
+
+    async function renderMember(organization: CommitteeMember['organization']): Promise<HTMLElement> {
+      await setup(WRITER_GROUP, { members: [{ ...MEMBERS[0], organization }] });
+      return fixture.nativeElement;
+    }
+
+    it('links a real company to its website', async () => {
+      const element = await renderMember({ name: 'Example Company', website });
+      expect(element.querySelector(`a[href="${website}"]`)?.textContent?.trim()).toBe('Example Company');
+    });
+
+    it.each(['Individual', 'Individual - No Account'])('shows Individual without a link for a placeholder account stored as "%s"', async (name) => {
+      const element = await renderMember({ ...NO_COMPANY_ORGANIZATION, name, website });
+      expect(element.querySelector(`a[href="${website}"]`)).toBeNull();
+      expect(Array.from(element.querySelectorAll('td')).map((cell) => cell.textContent?.trim())).toContain('Individual');
+    });
+  });
+
+  describe('copy email (#7743)', () => {
+    const spies = () => ({
+      copy: vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true),
+      toast: vi.spyOn(TestBed.inject(MessageService), 'add'),
+    });
+
+    it('offers Copy email after Send Message in the manager member menu', async () => {
+      await setup(WRITER_GROUP);
+      const { copy, toast } = spies();
+
+      component.toggleMemberActionMenu(new Event('click'), MEMBERS[0], { toggle: vi.fn() } as never);
+      const items = component.memberActionMenuItems;
+      expect(items.slice(0, 2).map((item) => item.label)).toEqual(['Send Message', 'Copy email']);
+      items[1].command!({});
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Email copied to clipboard.' }));
+    });
+
+    it('offers Copy email beside Send Message to members', async () => {
+      await setup({ ...WRITER_GROUP, writer: false } as Committee);
+      const { copy, toast } = spies();
+      copy.mockReturnValue(false);
+
+      query('member-copy-email')!.querySelector('button')!.click();
+
+      expect(copy).toHaveBeenCalledWith('ada@example.com');
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     });
   });
 });

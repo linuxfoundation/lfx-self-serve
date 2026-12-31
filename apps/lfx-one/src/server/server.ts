@@ -72,6 +72,8 @@ import publicNewslettersRouter from './routes/public-newsletters.route';
 import publicVotesRouter from './routes/public-votes.route';
 import publicProfileRouter from './routes/public-profile.route';
 import publicProjectsRouter from './routes/public-projects.route';
+import { publicEventReferrerPolicy } from './middleware/public-event-page.middleware';
+import publicEventsRouter from './routes/public-events.route';
 import publicShareKitsRouter from './routes/public-share-kits.route';
 import rewardsRouter from './routes/rewards.route';
 import searchRouter from './routes/search.route';
@@ -110,6 +112,7 @@ import { initializeServerConsoleOverride } from './utils/console-override';
 import { checkBrowserBundleReady } from './utils/readiness';
 import { isShuttingDown, markShuttingDown, runShutdownHooks } from './utils/shutdown';
 import { resolvePersonaForSsr } from './utils/persona-helper';
+import { redactPersonPath } from './utils/redact-person-path.util';
 
 if (process.env['NODE_ENV'] !== 'production') {
   try {
@@ -334,6 +337,8 @@ app.use(auth(authConfig));
 // Public pages are optional-auth; silent login picks up any existing SSO session.
 app.use('/meetings/', attemptSilentLogin());
 app.use('/groups/', attemptSilentLogin());
+// The public event page (#7936) takes no silent login: its redirect would keep the page from crawlers and other clients without cookies.
+app.use(publicEventReferrerPolicy);
 
 // Must precede the /login handler below, which always ends the response.
 app.use('/login', authRateLimiter);
@@ -384,6 +389,7 @@ app.use('/public/api/groups', publicGroupsRouter);
 app.use('/public/api/profile', publicProfileRouter);
 app.use('/public/api/projects', publicProjectsRouter);
 app.use('/public/api/events', publicShareKitsRouter);
+app.use('/public/api/events', publicEventsRouter);
 
 app.use('/api/projects', projectsRouter);
 app.use('/api/committees', committeesRouter);
@@ -607,7 +613,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
       logger.error(req, 'ssr_render', ssrStartTime, error, {
         error_message: error.message,
         code: error.code,
-        url: redactLoggedUrl(req.url, 'http://localhost').slice(0, LOGGED_URL_MAX_LENGTH),
+        url: redactPersonPath(redactLoggedUrl(req.originalUrl, 'http://localhost')).slice(0, LOGGED_URL_MAX_LENGTH),
         method: req.method,
         user_agent: req.get('User-Agent'),
       });

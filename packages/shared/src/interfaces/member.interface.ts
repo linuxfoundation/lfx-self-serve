@@ -19,6 +19,8 @@ export interface CommitteeMember {
   committee_category?: string;
   /** Member's username/handle */
   username?: string;
+  /** Set by the BFF on the roster read: manages the group through the formation team's global grant (#7742) */
+  inherited_manager?: boolean;
   /** Member's email address */
   email: string;
   /** Member's first name */
@@ -229,6 +231,8 @@ export interface MemberFormValue {
   organization: string;
   organization_url: string;
   organization_id: string | null;
+  /** The person explicitly has no company, so the company fields are ignored. */
+  no_company: boolean;
   role: CommitteeMemberRole | '';
   voting_status: CommitteeMemberVotingStatus | '';
   appointed_by: CommitteeMemberAppointedBy | '';

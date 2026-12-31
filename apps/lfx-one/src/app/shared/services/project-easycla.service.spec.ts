@@ -7,7 +7,7 @@ import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { ProjectClaAccess, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
+import type { ProjectClaAccess, ProjectClaPermissions, ProjectIclaSignature } from '@lfx-one/shared/interfaces';
 import { concat, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -156,6 +156,148 @@ describe('ProjectEasyclaService', () => {
     service.listGerritInstances('project/1 a', 'group/1').subscribe();
 
     expect(http.expectOne('/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/gerrit/instances').request.method).toBe('GET');
+  });
+
+  describe('CCLA signatures (#6714)', () => {
+    const CCLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/ccla';
+
+    it('lists a page with the search term and a base64 next key, keeping its + and / on the wire', () => {
+      const service = setUp();
+      service.listCclaSignatures('project/1 a', 'group/1', { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' }).subscribe();
+
+      const request = http.expectOne((req) => req.url === `${CCLA_URL}/signatures`).request;
+      expect(request.method).toBe('GET');
+      expect(request.urlWithParams).toContain('searchTerm=Example%20Corp');
+      expect(request.urlWithParams).toContain('nextKey=ab%2Bcd%2Fef%3D%3D');
+    });
+
+    it('sends no empty params for the first unsearched page', () => {
+      const service = setUp();
+      service.listCclaSignatures('project/1 a', 'group/1', {}).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${CCLA_URL}/signatures`).request.params.keys()).toEqual([]);
+    });
+
+    it('reads the contributors of a company and builds the download addresses under the encoded ids', () => {
+      const service = setUp();
+      service.listCclaContributors('project/1 a', 'group/1', 'company/1').subscribe();
+      service.getCclaSignedDocument('project/1 a', 'group/1', 'sig/1').subscribe();
+      service.getCclaSignedPdfs('project/1 a', 'group/1').subscribe();
+
+      expect(http.expectOne(`${CCLA_URL}/companies/company%2F1/contributors`).request.method).toBe('GET');
+      expect(http.expectOne(`${CCLA_URL}/signatures/sig%2F1/document`).request.method).toBe('GET');
+      expect(http.expectOne(`${CCLA_URL}/pdfs`).request.method).toBe('GET');
+      expect(service.cclaCsvUrl('project/1 a', 'group/1')).toBe(`${CCLA_URL}/csv`);
+      expect(service.cclaContributorsCsvUrl('project/1 a', 'group/1', 'company/1')).toBe(`${CCLA_URL}/companies/company%2F1/contributors/csv`);
+    });
+  });
+
+  describe('activity log (#6715)', () => {
+    const PROJECT_URL = '/api/projects/project%2F1%20a/easycla';
+
+    it("reads the project page's log, then a CLA Group's, with the search term and a base64 next key kept intact", () => {
+      const service = setUp();
+      service.listActivity('project/1 a', null, { searchTerm: 'Example Corp', nextKey: 'ab+cd/ef==' }).subscribe();
+      service.listActivity('project/1 a', 'group/1', {}).subscribe();
+
+      const projectRequest = http.expectOne((req) => req.url === `${PROJECT_URL}/activity`).request;
+      expect(projectRequest.method).toBe('GET');
+      expect(projectRequest.urlWithParams).toContain('searchTerm=Example%20Corp');
+      expect(projectRequest.urlWithParams).toContain('nextKey=ab%2Bcd%2Fef%3D%3D');
+      expect(http.expectOne((req) => req.url === `${PROJECT_URL}/cla-groups/group%2F1/activity`).request.params.keys()).toEqual([]);
+    });
+
+    it('builds the CSV addresses under the encoded ids', () => {
+      const service = setUp();
+
+      expect(service.activityCsvUrl('project/1 a', null)).toBe(`${PROJECT_URL}/activity/csv`);
+      expect(service.activityCsvUrl('project/1 a', 'group/1')).toBe(`${PROJECT_URL}/cla-groups/group%2F1/activity/csv`);
+    });
+  });
+
+  describe('ICLA signatures (#6713)', () => {
+    const ICLA_URL = '/api/projects/project%2F1%20a/easycla/cla-groups/group%2F1/icla';
+
+    it('lists a page with the search term and next key as query params', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', { searchTerm: 'contributor@example.org', nextKey: 'k1' }).subscribe();
+
+      const request = http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request;
+      expect(request.method).toBe('GET');
+      expect(request.params.get('searchTerm')).toBe('contributor@example.org');
+      expect(request.params.get('nextKey')).toBe('k1');
+    });
+
+    it('sends no empty params for the first unsearched page', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', {}).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request.params.keys()).toEqual([]);
+    });
+
+    it('invalidates with the reason in the body only', () => {
+      const service = setUp();
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
+
+      const request = http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).request;
+      expect(request.method).toBe('PUT');
+      expect(request.body).toEqual({ reason: 'Covered by the company CCLA' });
+    });
+
+    it('keeps a plus-addressed search term intact on the wire', () => {
+      const service = setUp();
+      service.listIclaSignatures('project/1 a', 'group/1', { searchTerm: 'jane+cla@example.org' }).subscribe();
+
+      expect(http.expectOne((req) => req.url === `${ICLA_URL}/signatures`).request.urlWithParams).toContain('searchTerm=jane%2Bcla%40example.org');
+    });
+
+    it('counts an invalidation as in flight until it settles, then applies it to later pages', () => {
+      const service = setUp();
+      const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
+      expect([...service.iclaInvalidationsInFlight('group/1')]).toEqual(['user/1']);
+      expect(service.withIclaInvalidations('group/1', [listed])[0].status).toBe('active');
+
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush(null);
+
+      expect(service.iclaInvalidationsInFlight('group/1').size).toBe(0);
+      expect(service.withIclaInvalidations('group/1', [listed])[0]).toMatchObject({ status: 'invalidated', invalidationReason: 'Covered by the company CCLA' });
+      expect(service.withIclaInvalidations('group/2', [listed])[0]).toBe(listed);
+    });
+
+    it('leaves an ICLA the contributor signs after the invalidation active', () => {
+      const service = setUp();
+      const resigned = { signatureId: 'sig-2', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service.invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA').subscribe();
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush(null);
+
+      expect(service.withIclaInvalidations('group/1', [resigned])[0]).toBe(resigned);
+    });
+
+    it('records nothing when the invalidation fails', () => {
+      const service = setUp();
+      const listed = { signatureId: 'sig-1', userId: 'user/1', status: 'active' } as ProjectIclaSignature;
+
+      service
+        .invalidateIcla('project/1 a', 'group/1', { userId: 'user/1', signatureId: 'sig-1' }, 'Covered by the company CCLA')
+        .subscribe({ error: () => undefined });
+      http.expectOne(`${ICLA_URL}/users/user%2F1/invalidate`).flush({}, { status: 400, statusText: 'Bad Request' });
+
+      expect(service.iclaInvalidationsInFlight('group/1').size).toBe(0);
+      expect(service.withIclaInvalidations('group/1', [listed])[0]).toBe(listed);
+    });
+
+    it('builds the download routes with each segment encoded', () => {
+      const service = setUp();
+      service.getIclaSignedDocument('project/1 a', 'group/1', 'sig/1').subscribe();
+      service.getIclaSignedPdfs('project/1 a', 'group/1').subscribe();
+
+      expect(http.expectOne(`${ICLA_URL}/signatures/sig%2F1/document`).request.method).toBe('GET');
+      expect(http.expectOne(`${ICLA_URL}/pdfs`).request.method).toBe('GET');
+      expect(service.iclaCsvUrl('project/1 a', 'group/1')).toBe(`${ICLA_URL}/csv`);
+    });
   });
 
   it('unlinks a Gerrit instance by its id, counting it as in flight until it settles (#7435)', () => {
@@ -401,6 +543,63 @@ describe('ProjectEasyclaService', () => {
 
       http.expectNone(ACCESS_URL);
       expect(service.menuEntryVisible()).toBe(false);
+    });
+  });
+
+  describe('Create CLA Group wizard (#6716)', () => {
+    const WIZARD_URL = `/api/projects/${PROJECT_UID}/easycla/cla-group-wizard`;
+
+    it('reads the wizard context of the project', () => {
+      const service = setUp();
+      const answers: unknown[] = [];
+      service.getClaGroupWizard(PROJECT_UID).subscribe((context) => answers.push(context));
+
+      const request = http.expectOne(WIZARD_URL);
+      expect(request.request.method).toBe('GET');
+      request.flush({ projectUid: PROJECT_UID });
+      expect(answers).toEqual([{ projectUid: PROJECT_UID }]);
+    });
+
+    it('sends a plus sign and a space in a name so the server reads them back', () => {
+      const service = setUp();
+      service.checkClaGroupName(PROJECT_UID, 'Synthetic + CLA').subscribe();
+
+      const request = http.expectOne((candidate) => candidate.url === `${WIZARD_URL}/name-check`);
+      expect(request.request.urlWithParams).toBe(`${WIZARD_URL}/name-check?name=Synthetic%20%2B%20CLA`);
+      request.flush({ status: 'available', message: null });
+    });
+
+    it('creates the CLA Group with one POST of the entries', () => {
+      const service = setUp();
+      const body = {
+        name: 'Synthetic CLA',
+        description: '',
+        iclaEnabled: true,
+        cclaEnabled: false,
+        templateId: 'synthetic-template',
+        contactEmail: 'cla@project.example',
+        projectUids: [PROJECT_UID],
+      };
+      const answers: unknown[] = [];
+      service.createClaGroup(PROJECT_UID, body).subscribe((created) => answers.push(created));
+
+      const request = http.expectOne(`/api/projects/${PROJECT_UID}/easycla/cla-groups`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      request.flush({ claGroupId: '11111111-1111-4111-8111-111111111111', missingDocuments: [] }, { status: 201, statusText: 'Created' });
+      expect(answers).toEqual([{ claGroupId: '11111111-1111-4111-8111-111111111111', missingDocuments: [] }]);
+    });
+
+    it('asks for a preview with a POST, so the contact email is not in the address, and reads a blob', () => {
+      const service = setUp();
+      const body = { templateId: 'synthetic-template', contactEmail: 'cla@project.example' };
+      service.getClaGroupTemplatePreview(PROJECT_UID, 'ccla', body).subscribe();
+
+      const request = http.expectOne(`${WIZARD_URL}/previews/ccla`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.responseType).toBe('blob');
+      request.flush(new Blob(['%PDF-synthetic']));
     });
   });
 });

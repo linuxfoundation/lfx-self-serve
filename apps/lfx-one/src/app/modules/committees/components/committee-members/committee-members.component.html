@@ -290,16 +290,17 @@
               <!-- Organization -->
               <td>
                 @if (row.rowType === 'member') {
-                  @if (row.data.organization?.website) {
-                    <a
-                      [href]="row.data.organization.website"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-primary hover:text-primary-600 text-sm font-inter">
-                      {{ row.data.organization.name }}
-                    </a>
+                  @if (row.data.organization | companyName; as company) {
+                    <!-- Only a real company links out: a member with no company can carry a placeholder website. -->
+                    @if (company !== noCompanyLabel && (row.data.organization?.website | safeUrl); as websiteUrl) {
+                      <a [href]="websiteUrl" target="_blank" rel="noopener noreferrer" class="text-primary hover:text-primary-600 text-sm font-inter">
+                        {{ company }}
+                      </a>
+                    } @else {
+                      <span class="text-sm font-inter text-gray-500">{{ company }}</span>
+                    }
                   } @else {
-                    <span class="text-sm font-inter text-gray-500">{{ row.data.organization?.name || '-' }}</span>
+                    <span class="text-sm font-inter text-gray-500">-</span>
                   }
                 } @else {
                   <span class="text-sm font-inter text-gray-500">{{ row.data.organization?.name || '—' }}</span>
@@ -398,6 +399,19 @@
                       [href]="'mailto:' + row.data.email"
                       pTooltip="Send Message">
                     </lfx-button>
+                    @if (row.data.email) {
+                      <lfx-button
+                        icon="fa-light fa-copy"
+                        [text]="true"
+                        [rounded]="true"
+                        size="small"
+                        severity="secondary"
+                        pTooltip="Copy email"
+                        ariaLabel="Copy email"
+                        data-testid="member-copy-email"
+                        (onClick)="copyEmail(row.data.email)">
+                      </lfx-button>
+                    }
                   }
                 } @else if (canManageMembers()) {
                   <lfx-menu #inviteActionMenu [model]="inviteActionMenuItems" [popup]="true" appendTo="body"></lfx-menu>

@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import type { GroupsIOMailingList, MyDocumentItem } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -33,13 +35,16 @@ describe('MailingListDocumentsComponent', () => {
   const deleteArtifact = vi.fn();
   const add = vi.fn();
   const open = vi.fn();
+  const impersonating = signal(false);
 
   beforeEach(() => {
     vi.clearAllMocks();
+    impersonating.set(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: MailingListService, useValue: { getArtifacts, deleteArtifact } },
         { provide: MessageService, useValue: { add } },
+        { provide: UserService, useValue: { impersonating } },
         provideRouter([]),
         provideNoopAnimations(),
       ],
@@ -171,5 +176,16 @@ describe('MailingListDocumentsComponent', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
 
     expect(component.filteredDocuments().map((doc) => doc.name)).toEqual(['Meeting minutes']);
+  });
+
+  it('sends a delete while viewing as someone else', async () => {
+    impersonating.set(true);
+    getArtifacts.mockReturnValue(of([row('a1')]));
+    deleteArtifact.mockReturnValue(of(undefined));
+    const { component } = await mount();
+
+    component.onDocumentDelete(component.documents()[0]);
+
+    expect(deleteArtifact).toHaveBeenCalledOnce();
   });
 });

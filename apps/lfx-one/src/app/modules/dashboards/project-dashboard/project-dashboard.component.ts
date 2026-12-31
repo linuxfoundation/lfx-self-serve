@@ -64,7 +64,7 @@ export class ProjectDashboardComponent {
   private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
   protected readonly isFormationTeam = computed(() => this.access()?.isFormationTeam === true);
   protected readonly canReadSummary = computed(() => this.isFormationTeam() || this.access()?.isLfStaff === true);
-  /** Edit formation stage and legal entity: the project's writer flag and formation-team membership, the pair the BFF re-checks on the write. */
+  /** Edit formation details: the project's writer flag and formation-team membership, the pair the BFF re-checks on the write. */
   protected readonly canEditFormation = computed(() => this.projectContextService.canWrite() && this.isFormationTeam());
   protected readonly isConfidential = this.projectContextService.isActiveProjectConfidential;
 
@@ -75,6 +75,9 @@ export class ProjectDashboardComponent {
   protected readonly announcementDateLabel: Signal<string> = computed(() =>
     formatAnnouncementDateLabel(this.projectContextService.activeProjectAnnouncementDate())
   );
+
+  /** The record on screen is older than the last refresh asked for, after a transient failure (#7120). */
+  protected readonly refreshFailed = this.projectContextService.activeProjectRefreshFailed;
 
   public readonly pendingActions: Signal<PendingActionItem[]>;
 
@@ -88,6 +91,10 @@ export class ProjectDashboardComponent {
     // A forced refresh must not reuse the cached list.
     this.pendingActionsService.invalidate();
     this.refresh$.next();
+  }
+
+  protected onRetryRefresh(): void {
+    this.projectContextService.retryActiveProjectRefresh();
   }
 
   protected handleVoteSubmitted(): void {

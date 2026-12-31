@@ -37,7 +37,9 @@
         [id]="section.id"
         tabindex="-1"
         [attr.aria-labelledby]="section.headingId + '-title'"
-        class="flex flex-col gap-[16px] rounded-[12px] border border-gray-200 bg-white p-[20px] scroll-mt-[var(--l2-sticky-top)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-50"
+        [class.flex]="!hiddenKeys().has(section.key)"
+        [class.hidden]="hiddenKeys().has(section.key)"
+        class="flex-col gap-[16px] rounded-[12px] border border-gray-200 bg-white p-[20px] scroll-mt-[var(--l2-sticky-top)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-50"
         [attr.data-testid]="testIdPrefix() + '-section-' + section.key">
         <!-- The design's card header: the title block takes 1 1 260px, the controls wrap on its right, and the header wraps
              with a 12px gap. On phones, a header holding a select gives the controls the full width and the select fills it. -->

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * WG Weekly Brief — AI Assistant Card E2E Tests
+ * WG Weekly Brief — Weekly brief Card E2E Tests
  *
- * Covers the AI Assistant card mounted on committee-overview:
+ * Covers the Weekly brief card mounted on committee-overview:
  * - Feature-flag gating (wg-weekly-brief OFF → card hidden; paired with a positive
  *   control proving the same fixture renders when LD is reachable)
  * - Empty state render + Generate action, and its disabled state once the weekly

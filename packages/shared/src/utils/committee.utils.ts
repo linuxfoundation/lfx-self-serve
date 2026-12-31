@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
-import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
+import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type {
   Committee,
   CommitteeFoundationGroup,
@@ -38,6 +38,7 @@ import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP,
   COMMITTEE_INHERITED_PERMISSION_TOOLTIP,
   COMMITTEE_SETTINGS_FEATURES,
   FILTERED_COMMITTEE_CATEGORIES,
@@ -60,7 +61,7 @@ import { composeFullName } from './identity.utils';
 import { slugify } from './string.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { normalizeToUrl, toAppUrl } from './url.utils';
-import { committeeOrganizationFormComplete } from './invitation.utils';
+import { committeeCompanyRequirementMet, getCommitteeCompanyName, isNoCompanyOrganization } from './invitation.utils';
 
 /**
  * Determine the behavioral class for a given committee category.
@@ -380,7 +381,8 @@ export function matchesCommitteeUser(member: Pick<CommitteeMember, 'username' | 
  * Manager rather than a plain member (LFXV2-2059). Manager outranks Reviewer at every level.
  *
  * `inherited` is true only when the member has no direct committee role but matches an inherited
- * grant — it drives the "(inherited)" label suffix.
+ * grant — it drives the "(inherited)" label suffix. A formation team member who is not a direct writer is
+ * an inherited Manager whatever direct Reviewer role they hold.
  */
 export function resolveCommitteeMemberPermission(committee: Committee | null | undefined, member: CommitteeMember): CommitteeMemberPermissionInfo {
   if (!committee) return { level: 'member', inherited: false };
@@ -388,6 +390,10 @@ export function resolveCommitteeMemberPermission(committee: Committee | null | u
   const matches = (candidate: { username?: string; email?: string }): boolean => matchesCommitteeUser(member, candidate);
   const hasDirectRole = !!committee.writers?.some(matches) || !!committee.auditors?.some(matches);
 
+  // The formation team's global grant is in no writer list, so the BFF marks it on the member (#7742).
+  if (member.inherited_manager && !committee.writers?.some(matches)) {
+    return { level: 'manage', inherited: true, ...(!committee.inherited_writers?.some(matches) && { formationTeam: true }) };
+  }
   if (committee.writers?.some(matches) || committee.inherited_writers?.some(matches)) {
     return { level: 'manage', inherited: !hasDirectRole };
   }
@@ -442,6 +448,7 @@ export function getCommitteeMemberPermissionLabel(permission: CommitteePermissio
  * or a plain member.
  */
 export function getCommitteeMemberPermissionTooltip(info: CommitteeMemberPermissionInfo): string {
+  if (info.formationTeam) return COMMITTEE_FORMATION_TEAM_PERMISSION_TOOLTIP;
   return info.inherited ? COMMITTEE_INHERITED_PERMISSION_TOOLTIP : '';
 }
 
@@ -497,7 +504,7 @@ function getCommitteeTableRowSortValue(row: CommitteeTableRow, field: CommitteeM
     case 'email':
       return member.email?.trim() ?? '';
     case 'organization':
-      return member.organization?.name?.trim() ?? '';
+      return getCommitteeCompanyName(member.organization).trim();
     case 'role':
       return member.role?.name && member.role.name !== CommitteeMemberRole.NONE ? member.role.name.trim() : '';
     case 'votingStatus':
@@ -540,16 +547,32 @@ export function selfMemberNeedsDetails(
   return !request.first_name?.trim() || !request.last_name?.trim() || !!requirements.business_email_required || !!requirements.enable_voting;
 }
 
+/**
+ * Whether a member's seat comes from a company's membership. Where a group requires a company, the holder of such a seat
+ * can't be recorded as having none (#7730). Mirrors committee-service and PCC.
+ */
+export function isMembershipSeat(member: Pick<CreateCommitteeMemberRequest, 'appointed_by'>): boolean {
+  return member.appointed_by === CommitteeMemberAppointedBy.MEMBERSHIP_ENTITLEMENT;
+}
+
+/** Whether a staged member still needs a company: none given where one is required, or "Individual" on a membership seat. */
+export function isCommitteeMemberCompanyMissing(
+  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'appointed_by'>,
+  requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
+): boolean {
+  if (!requirements.business_email_required && !requirements.enable_voting) {
+    return false;
+  }
+  return !committeeCompanyRequirementMet(member.organization) || (isNoCompanyOrganization(member.organization) && isMembershipSeat(member));
+}
+
 /** Required group details still missing from a staged addition under the settings being saved. */
 export function getMissingCommitteeMemberRequirements(
-  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'role' | 'voting'>,
+  member: Pick<CreateCommitteeMemberRequest, 'organization' | 'role' | 'voting' | 'appointed_by'>,
   requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
 ): string[] {
   const missing: string[] = [];
-  if (
-    (requirements.business_email_required || requirements.enable_voting) &&
-    !committeeOrganizationFormComplete({ organization: member.organization?.name ?? '', organization_url: member.organization?.website ?? '' })
-  ) {
+  if (isCommitteeMemberCompanyMissing(member, requirements)) {
     missing.push('company name and HTTPS website');
   }
   if (requirements.enable_voting) {
@@ -561,7 +584,7 @@ export function getMissingCommitteeMemberRequirements(
 
 /** What a member staged before the group exists still needs: a first and last name, then what the group requires. */
 export function getMissingStagedMemberDetails(
-  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting'>,
+  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting' | 'appointed_by'>,
   requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
 ): string[] {
   const names = member.first_name?.trim() && member.last_name?.trim() ? [] : ['first and last name'];
@@ -626,38 +649,6 @@ export function resolveGroupsCardRoleSeverity(role: CommitteeMemberRole | 'Membe
       return 'contrast';
     default:
       return 'secondary';
-  }
-}
-
-/**
- * Maps a committee member role to a Tailwind `bgColor`/`color` pair for the inline role chip —
- * styled the same way as the behavioral-class chip (rounded-full pill with coloured background).
- *
- * Returns `null` when the role is absent, `'None'`, or an empty string so the template can use
- * `@if (committee.roleChip)` to hide the chip cleanly.
- */
-export function resolveRoleChip(role: CommitteeMemberRole | 'Member' | null | undefined): { bgColor: string; color: string } | null {
-  if (!role || role === CommitteeMemberRole.NONE) return null;
-  switch (role) {
-    case CommitteeMemberRole.CHAIR:
-      return { bgColor: 'bg-purple-100', color: 'text-purple-700' };
-    case CommitteeMemberRole.VICE_CHAIR:
-      return { bgColor: 'bg-indigo-100', color: 'text-indigo-700' };
-    case CommitteeMemberRole.LF_STAFF:
-      return { bgColor: 'bg-sky-100', color: 'text-sky-700' };
-    case CommitteeMemberRole.DIRECTOR:
-    case CommitteeMemberRole.TAC_TOC_REPRESENTATIVE:
-      return { bgColor: 'bg-blue-100', color: 'text-blue-700' };
-    case CommitteeMemberRole.LEAD:
-      return { bgColor: 'bg-teal-100', color: 'text-teal-700' };
-    case CommitteeMemberRole.SECRETARY:
-    case CommitteeMemberRole.TREASURER:
-      return { bgColor: 'bg-amber-100', color: 'text-amber-700' };
-    case CommitteeMemberRole.DEVELOPER_SEAT:
-      return { bgColor: 'bg-cyan-100', color: 'text-cyan-700' };
-    default:
-      // 'Member' and any unrecognised value
-      return { bgColor: 'bg-gray-100', color: 'text-gray-600' };
   }
 }
 
@@ -913,6 +904,11 @@ export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefin
   return role === CommitteeMemberRole.NONE ? 'Member' : role;
 }
 
+/** The role the Groups lists show the viewer: **Manager** for a formation team member on a project in formation (#7894). */
+export function getViewerGroupRoleLabel(group: Pick<Committee, 'my_role' | 'viewer_is_formation_manager'>): string {
+  return group.viewer_is_formation_manager ? 'Manager' : getGroupRoleLabel(group.my_role);
+}
+
 /** Splits a group name before its last word, trimmed; a one-word name is all `nameLast`. */
 export function splitGroupName(name: string): GroupNameParts {
   const trimmed = name.trim();
@@ -986,13 +982,13 @@ export function toGroupRosterRow(
   const role = member.role?.name ?? '';
   const status = member.voting?.status ?? '';
   const classification = dataAvailable ? (engagement?.row?.classification ?? null) : null;
-  const website = member.organization?.website ?? '';
+  const website = isNoCompanyOrganization(member.organization) ? '' : (member.organization?.website ?? '');
   return {
     uid: member.uid,
     member,
     name: composeFullName(member.first_name, member.last_name) || '-',
     email: member.email ?? '',
-    company: member.organization?.name ?? '',
+    company: getCommitteeCompanyName(member.organization),
     // Only web links: a stored javascript: or data: value never becomes an href.
     companyUrl: /^https?:\/\//i.test(website) ? website : null,
     role: role === CommitteeMemberRole.NONE ? '' : role,

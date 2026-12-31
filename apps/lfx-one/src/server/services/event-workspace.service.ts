@@ -6,9 +6,12 @@ import type {
   EventWorkspaceAfterEvent,
   EventWorkspaceBlock,
   EventWorkspaceBlockReason,
+  EventServiceListedEvent,
   EventWorkspaceEvent,
+  EventWorkspaceOptions,
   EventWorkspacePacing,
   EventWorkspaceQuery,
+  EventWorkspaceRecord,
   EventWorkspaceSponsorship,
   HealthMetricsEventsEventSponsorship,
   HealthMetricsEventsForecastCurve,
@@ -18,8 +21,12 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
-import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-events.utils';
+import { EVENT_WORKSPACE_NOT_LISTED_CODE } from '@lfx-one/shared/constants';
+
+import { eventServiceToday, toEventServiceSummary } from '@lfx-one/shared/utils/event-service-event.utils';
+import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-event-status.utils';
 import { ResourceNotFoundError } from '../errors';
+import { EventServiceEventsService } from './event-service-events.service';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
 
@@ -34,40 +41,18 @@ function empty<T>(reason: EventWorkspaceBlockReason): EventWorkspaceBlock<T> {
 /**
  * The Foundation lens event workspace (#6720). Every number is read through `HealthMetricsEventsService`, the one
  * reader behind Health Metrics > Events, so the two pages cannot disagree; nothing here queries a view of its own.
+ * Every event in the foundation's events list opens one (#7809), with or without Health Metrics data.
  * A block the data layer cannot fill is null with a reason, so one gap never fails the page.
  */
 export class EventWorkspaceService {
   private readonly healthMetricsEventsService = new HealthMetricsEventsService();
-
-  /**
-   * The ids the workspace can open for, in one read: the foundation's event list in Health Metrics, the very list
-   * `getWorkspace` checks an id against, so a row marked here never opens the unavailable page. A failed read is
-   * an empty set (no row links), not an error for the events list.
-   */
-  public async listWorkspaceEventIds(req: Request, foundationSlug: string): Promise<ReadonlySet<string>> {
-    try {
-      const revenue = await this.healthMetricsEventsService.getRevenue(req, { foundationSlug });
-      return new Set(revenue.events.map((event) => event.eventId));
-    } catch (error) {
-      logger.warning(req, 'list_workspace_event_ids', 'The workspace event list could not be read; no row will link', { err: error });
-      return new Set();
-    }
-  }
+  private readonly eventServiceEventsService = new EventServiceEventsService();
 
   /** Read uncached, like Health Metrics > Events, so the two pages always show the same numbers. */
-  public async getWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
+  public async getWorkspace(req: Request, query: EventWorkspaceQuery, options: EventWorkspaceOptions = { servedOnly: false }): Promise<EventWorkspace> {
     const { foundationSlug, eventId } = query;
 
-    // The revenue read is the foundation's event list in Health Metrics; an id outside it is another foundation's or unknown.
-    const revenue = await this.healthMetricsEventsService.getRevenue(req, { foundationSlug });
-    const revenueEvent = revenue.events.find((event) => event.eventId === eventId);
-    if (!revenueEvent) {
-      throw new ResourceNotFoundError('Event', eventId, {
-        operation: 'get_event_workspace',
-        service: 'event_workspace',
-        path: `/foundations/${foundationSlug}/events/${eventId}/workspace`,
-      });
-    }
+    const { event: revenueEvent, endDate: servedEndDate, revenueFailed } = await this.findEvent(req, query, options);
 
     const isPast = revenueEvent.isPastEvent;
     const [forecastEvent, pastEvent, eventSponsorship, endDate, history] = await Promise.all([
@@ -81,19 +66,88 @@ export class EventWorkspaceService {
     ]);
 
     const workspace: EventWorkspace = {
-      event: this.mapEvent(revenueEvent, forecastEvent && 'value' in forecastEvent ? forecastEvent.value : null, 'value' in endDate ? endDate.value : null),
+      event: this.mapEvent(
+        revenueEvent,
+        forecastEvent && 'value' in forecastEvent ? forecastEvent.value : null,
+        servedEndDate ?? ('value' in endDate ? endDate.value : null)
+      ),
       pacing: this.buildPacing(isPast, forecastEvent),
-      sponsorship: this.buildSponsorship(revenueEvent, eventSponsorship),
+      sponsorship: revenueFailed ? empty('source-unavailable') : this.buildSponsorship(revenueEvent, eventSponsorship),
       // No per-event company-by-sponsorship join exists in the views Health Metrics reads.
       unsponsoredCompanies: empty('not-available-in-data-layer'),
       // Plausible has no server-side reader yet; the panel waits for one (and a share-kit slug to event id mapping).
       shareKit: empty('not-yet-integrated'),
       speakers: empty('not-yet-integrated'),
-      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, revenueEvent.sponsorshipUsd, history),
+      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, revenueEvent.sponsorshipUsd, history, revenueFailed),
       asOf: new Date().toISOString(),
     };
 
     return workspace;
+  }
+
+  /**
+   * The event behind the page (#7809): Health Metrics' record when it has one; else the foundation's row in the events
+   * table; else, with `servedOnly`, what the event service lists for the foundation, even where the events table has the
+   * ID under another project or status. An ID none of them has is a 404.
+   * Each source is scoped to the path's foundation. A failed Health Metrics read is thrown only when the events table
+   * has no row either.
+   */
+  private async findEvent(req: Request, query: EventWorkspaceQuery, options: EventWorkspaceOptions): Promise<EventWorkspaceRecord> {
+    const { foundationSlug, eventId } = query;
+    let revenueError: unknown;
+
+    try {
+      const revenue = await this.healthMetricsEventsService.getRevenue(req, { foundationSlug });
+      const listed = revenue.events.find((event) => event.eventId === eventId);
+      if (listed) return { event: listed };
+    } catch (error) {
+      revenueError = error;
+      logger.warning(req, 'get_event_workspace', 'A workspace block could not be read', { block: 'revenue', event_id: eventId, err: error });
+    }
+
+    const row = await this.healthMetricsEventsService.getFoundationEvent(req, query);
+    if (row) return { event: row, revenueFailed: !!revenueError };
+    if (revenueError) throw revenueError;
+
+    const served = options.servedOnly ? await this.eventServiceEventsService.find(req, foundationSlug, eventId) : undefined;
+    if (served) return this.servedRecord(eventId, served);
+
+    // `served_lookup` false means the company codes flag kept the event service from being asked (#7893).
+    logger.info(req, 'get_event_workspace', 'Event not listed for this foundation', { event_id: eventId, served_lookup: options.servedOnly });
+
+    throw new ResourceNotFoundError('Event', eventId, {
+      code: EVENT_WORKSPACE_NOT_LISTED_CODE,
+      operation: 'get_event_workspace',
+      service: 'event_workspace',
+      path: `/foundations/${foundationSlug}/events/${eventId}/workspace`,
+    });
+  }
+
+  /** An event taken from the event service, in the shape the page's blocks are built from. Undated reads as upcoming. */
+  private servedRecord(eventId: string, served: EventServiceListedEvent): EventWorkspaceRecord {
+    const summary = toEventServiceSummary(served.details);
+    const lastDay = summary?.endDate ?? summary?.startDate;
+
+    return {
+      endDate: summary?.endDate,
+      event: {
+        eventId,
+        eventName: summary?.name ?? served.keys?.[0] ?? eventId,
+        eventStartDate: summary?.startDate ?? null,
+        registrationUsd: null,
+        sponsorshipUsd: null,
+        registrationGoal: null,
+        sponsorshipGoal: null,
+        hasUnconverted: false,
+        registrationGoalWithheld: false,
+        sponsorshipGoalWithheld: false,
+        isPastEvent: !!lastDay && lastDay < eventServiceToday(summary?.timezone),
+        goalMet: null,
+        ranges: [],
+        city: summary?.location ?? null,
+        isVirtual: false,
+      },
+    };
   }
 
   /** One block's read: a failure is logged (the error's message can name a view) and reads as unavailable. */
@@ -207,7 +261,8 @@ export class EventWorkspaceService {
     pastRead: { value: HealthMetricsEventsPastEvent | null } | { failed: true } | null,
     sponsorshipRead: { value: HealthMetricsEventsEventSponsorship | null } | { failed: true },
     sponsorshipUsd: number | null,
-    historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null
+    historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null,
+    revenueFailed?: boolean
   ): EventWorkspaceBlock<EventWorkspaceAfterEvent> {
     if (!isPast) return empty('not-applicable');
     if (!pastRead || 'failed' in pastRead) return empty('source-unavailable');
@@ -215,6 +270,9 @@ export class EventWorkspaceService {
     if (!past || past.registrations === null) return empty('not-measured');
 
     const sponsorship = 'failed' in sponsorshipRead ? null : sponsorshipRead.value;
+
+    let sponsorshipReason: EventWorkspaceBlockReason | null = null;
+    if (sponsorshipUsd === null) sponsorshipReason = revenueFailed ? 'source-unavailable' : 'not-measured';
 
     return filled({
       registered: past.registrations,
@@ -224,6 +282,7 @@ export class EventWorkspaceService {
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
       sponsorshipUsd,
+      sponsorshipReason,
       sponsorshipCount: sponsorship?.count ?? null,
     });
   }

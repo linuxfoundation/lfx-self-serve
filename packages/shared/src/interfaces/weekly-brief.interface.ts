@@ -348,6 +348,8 @@ export interface WeeklyBriefActionItem {
   text: string;
   /** Suggested owner role/persona, when the model could infer one */
   suggested_owner_role?: string;
+  /** Which side the suggested owner role is on; an item without one is shown with the community's */
+  owner_group?: WeeklyBriefOwnerGroup;
   /** The brief this item was extracted from */
   source_brief_uid: string;
   /** The committee the brief belongs to */
@@ -380,4 +382,21 @@ export interface GroupWeeklyBriefShareRequest {
   channel: 'email' | 'slack';
   committeeUid: string;
   revision: number;
+}
+
+/** The side an action item's suggested owner is on (#7927). */
+export type WeeklyBriefOwnerGroup = 'linux_foundation' | 'community';
+
+/** The AI-read verdict on a brief (#7927). */
+export interface WeeklyBriefStatusLine {
+  status: 'on_track' | 'at_risk' | 'off_track';
+  risk_count: number;
+  /** Decisions the brief reports or asks for (#7928); shown where there is no verdict. */
+  decision_count: number;
+  headline: string;
+}
+
+/** `GET /api/committees/:committeeId/weekly-briefs/status-line`. `null` when there is no brief to read or the extraction failed. */
+export interface GetWeeklyBriefStatusLineResponse {
+  status_line: WeeklyBriefStatusLine | null;
 }

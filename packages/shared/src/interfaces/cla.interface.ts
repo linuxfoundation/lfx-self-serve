@@ -16,6 +16,7 @@ import type {
   ORG_CLA_MANAGER_REFUSALS,
   ORG_CLA_PERMISSION_ACTIONS,
   PROJECT_CLA_DETAIL_TABS,
+  PROJECT_CLA_PAGE_TABS,
   PROJECT_REPOSITORIES_TABS,
 } from '../constants/cla.constants';
 import type { TagSeverity } from './components.interface';
@@ -1735,6 +1736,182 @@ export interface ProjectGerritInstancesReadyState {
 
 export type ProjectGerritInstancesState = { kind: 'loading' } | { kind: 'no-access' } | { kind: 'unavailable' } | ProjectGerritInstancesReadyState;
 
+export type ProjectIclaSignatureStatus = 'active' | 'invalidated';
+
+export interface ProjectIclaSignature {
+  signatureId: string;
+  userId: string;
+  lfUsername: string;
+  githubUsername: string;
+  gitlabUsername: string;
+  name: string;
+  docusignName: string;
+  email: string;
+  signedOn: string;
+  status: ProjectIclaSignatureStatus;
+  invalidatedAt: string | null;
+  /** LF username of whoever invalidated the ICLA, as EasyCLA stores it. */
+  invalidatedBy: string | null;
+  /** The free-text note given at the invalidation, else a label for EasyCLA's reason code. */
+  invalidationReason: string | null;
+}
+
+export interface ProjectIclaSignaturePage {
+  projectUid: string;
+  claGroupId: string;
+  signatures: ProjectIclaSignature[];
+  /** Pass back as `nextKey` for the following page; `null` on the last page. EasyCLA gives no total. */
+  nextKey: string | null;
+}
+
+export interface ProjectIclaSignatureQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectIclaInvalidate {
+  reason: string;
+}
+
+export interface ProjectClaDownloadLink {
+  url: string;
+}
+
+export type ProjectIclaSignaturesStatus = 'loading' | 'no-access' | 'unavailable' | 'ready';
+
+/** The Signatures tab's first page of a search, or the state shown instead of one. */
+export interface ProjectIclaFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  signatures: ProjectIclaSignature[];
+  nextKey: string | null;
+}
+
+/** A row of the Signatures table, with the display values computed once rather than per render. */
+export interface ProjectIclaSignatureRow {
+  signature: ProjectIclaSignature;
+  handle: string;
+  signedOnLabel: string;
+}
+
+/** An invalidation confirmed in this session, applied over list pages that EasyCLA may not have caught up with. */
+export interface ProjectIclaInvalidation {
+  signatureId: string;
+  reason: string;
+  invalidatedAt: string;
+}
+
+export interface ProjectIclaInvalidateDialogData {
+  signature: ProjectIclaSignature;
+}
+
+/** What the invalidate dialog closes with on confirm; it closes with `null` on cancel or dismiss. */
+export interface ProjectIclaInvalidateDialogResult {
+  reason: string;
+}
+
+export interface ProjectCclaManager {
+  name: string;
+  lfUsername: string;
+  email: string;
+}
+
+export interface ProjectCclaApprovalCriterion {
+  kind: OrgClaApprovalCriteriaKind;
+  value: string;
+}
+
+export interface ProjectCclaSignature {
+  signatureId: string;
+  companyId: string;
+  companyName: string;
+  signedOn: string;
+  managers: ProjectCclaManager[];
+  approvalCriteria: ProjectCclaApprovalCriterion[];
+}
+
+export interface ProjectCclaSignaturePage {
+  projectUid: string;
+  claGroupId: string;
+  signatures: ProjectCclaSignature[];
+  nextKey: string | null;
+}
+
+export interface ProjectCclaSignatureQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectCclaContributor {
+  signatureId: string;
+  name: string;
+  lfUsername: string;
+  githubUsername: string;
+  gitlabUsername: string;
+  email: string;
+  signedOn: string;
+}
+
+export type ProjectClaSignatureType = 'icla' | 'ccla';
+
+export interface ProjectClaSignatureTypeOption {
+  label: string;
+  value: ProjectClaSignatureType;
+}
+
+export interface ProjectCclaFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  signatures: ProjectCclaSignature[];
+  nextKey: string | null;
+}
+
+export type ProjectCclaPanel = 'managers' | 'criteria' | 'contributors';
+
+export interface ProjectCclaExpandedRow {
+  signatureId: string;
+  companyId: string;
+  panel: ProjectCclaPanel;
+}
+
+export interface ProjectCclaManagerRow {
+  manager: ProjectCclaManager;
+  mailto: string | null;
+}
+
+export interface ProjectCclaCriterionRow {
+  label: string;
+  value: string;
+}
+
+export interface ProjectCclaSignatureRow {
+  signature: ProjectCclaSignature;
+  signedOnLabel: string;
+  managers: ProjectCclaManagerRow[];
+  criteria: ProjectCclaCriterionRow[];
+  contributorsCsvUrl: string;
+}
+
+export interface ProjectCclaContributorRow {
+  contributor: ProjectCclaContributor;
+  handle: string;
+  signedOnLabel: string;
+}
+
+export interface ProjectCclaReadyContributors {
+  status: 'ready';
+  contributors: ProjectCclaContributorRow[];
+  truncated: boolean;
+}
+
+export type ProjectCclaContributorsState = { status: 'loading' } | { status: 'no-access' } | { status: 'unavailable' } | ProjectCclaReadyContributors;
+
+export interface ProjectCclaContributorList {
+  projectUid: string;
+  claGroupId: string;
+  companyId: string;
+  contributors: ProjectCclaContributor[];
+  truncated: boolean;
+}
+
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'
@@ -1763,14 +1940,16 @@ export type ProjectClaPermissionKey =
 
 export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
 
+export type ProjectClaCreateState = 'enabled' | 'staff-only' | 'hidden';
+
 export type ProjectEasyclaPageState =
   | { kind: 'loading' }
   | { kind: 'not-active'; detail: string }
   | { kind: 'not-available' }
   | { kind: 'no-access' }
   | { kind: 'unavailable' }
-  | { kind: 'empty'; detail: string }
-  | { kind: 'ready'; claGroups: ProjectClaGroup[] };
+  | { kind: 'empty'; detail: string; create: ProjectClaCreateState }
+  | { kind: 'ready'; claGroups: ProjectClaGroup[]; canViewActivity: boolean; isLfStaff: boolean; create: ProjectClaCreateState };
 
 export type ProjectClaDetailTab = (typeof PROJECT_CLA_DETAIL_TABS)[number]['id'];
 
@@ -1782,6 +1961,7 @@ export interface ProjectClaGroupDetailReadyState {
   kind: 'ready';
   group: ProjectClaGroupDetail;
   isLfStaff: boolean;
+  canViewActivity: boolean;
 }
 
 export type ProjectClaGroupDetailPageState =
@@ -1800,3 +1980,182 @@ export interface ProjectClaCachedAccess {
   request: Observable<ProjectClaAccess>;
   expiresAt: number;
 }
+
+export type ProjectClaActivityScope = 'foundation' | 'cla-group';
+
+export interface ProjectClaActivityEntry {
+  id: string;
+  when: string;
+  actor: string | null;
+  summary: string;
+  companyName: string;
+  projectName: string;
+  claGroupName: string;
+}
+
+export interface ProjectClaActivityQuery {
+  searchTerm?: string;
+  nextKey?: string;
+}
+
+export interface ProjectClaActivityPage {
+  projectUid: string;
+  claGroupId: string | null;
+  scope: ProjectClaActivityScope;
+  entries: ProjectClaActivityEntry[];
+  nextKey: string | null;
+}
+
+export type ProjectEasyclaPageTab = (typeof PROJECT_CLA_PAGE_TABS)[number]['id'];
+
+export interface ProjectClaActivityRow {
+  entry: ProjectClaActivityEntry;
+  whenLabel: string;
+  actor: string;
+  summary: string;
+  companyName: string;
+  projectName: string;
+  claGroupName: string;
+}
+
+export interface ProjectClaActivityFirstPage {
+  status: ProjectIclaSignaturesStatus;
+  scope: ProjectClaActivityScope;
+  entries: ProjectClaActivityEntry[];
+  nextKey: string | null;
+}
+
+/** The legal entity printed on a new CLA Group's documents, or why it cannot be named. */
+export type ProjectClaWizardEntity = { status: 'ok'; name: string } | { status: 'missing-name'; legalProjectName: string } | { status: 'not-found' };
+
+export interface ProjectClaWizardTemplate {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** `children-covered` is for a top-level project the wizard was opened on: a project under it already has a CLA Group. */
+export type ProjectClaWizardRowState = 'free' | 'taken' | 'unavailable' | 'children-covered';
+
+export interface ProjectClaWizardProjectRow {
+  projectUid: string;
+  name: string;
+  /** 0 is the project the wizard was opened on, 1 a project directly under it. */
+  level: 0 | 1;
+  /** Active projects directly under the row. Counted for level 0 only. */
+  activeChildren: number | null;
+  state: ProjectClaWizardRowState;
+  /** The CLA Group a `taken` row belongs to. */
+  claGroupName: string | null;
+}
+
+export type ProjectClaWizardBlockReason = 'project-in-cla-group' | 'projects-in-cla-groups' | 'no-active-projects';
+
+export interface ProjectClaWizardContext {
+  projectUid: string;
+  projectName: string;
+  /** The project has no parent, or its parent is The Linux Foundation: a CLA Group that holds it is at Project Group level. */
+  topLevel: boolean;
+  entity: ProjectClaWizardEntity;
+  templates: ProjectClaWizardTemplate[];
+  rows: ProjectClaWizardProjectRow[];
+  blocked: ProjectClaWizardBlockReason | null;
+}
+
+export type ProjectClaGroupTextError = 'required' | 'first-character' | 'length' | 'characters';
+
+export type ProjectClaWizardSelectionError = 'empty' | 'unknown-project' | 'not-free' | 'siblings' | 'both-levels';
+
+/** The project a new CLA Group is filed under: the project the wizard was opened on, or its parent. */
+export type ProjectClaWizardFilingParent = 'project' | 'parent';
+
+export interface ProjectClaNameCheck {
+  status: 'available' | 'taken';
+  message: string | null;
+}
+
+export interface ProjectClaPreviewRequest {
+  templateId: string;
+  contactEmail: string;
+}
+
+export interface ProjectClaGroupCreate {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+  projectUids: string[];
+}
+
+export interface ProjectClaGroupCreated {
+  claGroupId: string;
+  /** Chosen CLA types EasyCLA returned no document for. Empty in the normal case. */
+  missingDocuments: ProjectClaTemplateType[];
+}
+
+export type ProjectClaWizardStep = 'details' | 'template' | 'projects';
+
+export type ProjectClaWizardPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'blocked'; reason: ProjectClaWizardBlockReason }
+  /** The server refused this project for good and says why; trying again gets the same answer. */
+  | { kind: 'refused'; detail: string }
+  | { kind: 'ready'; context: ProjectClaWizardContext };
+
+/** The wizard's entries. Nothing is stored: they live in the page's form until Finish. */
+export interface ProjectClaWizardFormValue {
+  name: string;
+  description: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  templateId: string;
+  contactEmail: string;
+  /** One entry per listed project, by uid: ticked or not. */
+  projects: Record<string, boolean>;
+}
+
+/** Step 1 reads the form as one snapshot. `nameDirty` tells a name that was removed from one never typed. */
+export interface ProjectClaWizardDetailsSnapshot {
+  value: ProjectClaWizardFormValue;
+  nameDirty: boolean;
+}
+
+/** `refused`: the name passes the lens's rules but not EasyCLA's own; asking again gets the same answer. */
+export type ProjectClaNameLookupStatus = 'idle' | 'checking' | 'available' | 'taken' | 'refused' | 'unavailable';
+
+/** `name` is the name the answer is for, so an answer is never read for a newer name. `message` is EasyCLA's sentence for `taken`. */
+export interface ProjectClaNameLookup {
+  status: ProjectClaNameLookupStatus;
+  name: string;
+  message: string | null;
+}
+
+/** `url` is a blob address the page made from the PDF bytes; it is released when replaced. */
+export type ProjectClaPreviewState = { kind: 'loading' } | { kind: 'ready'; url: string } | { kind: 'failed' };
+
+export interface ProjectClaWizardPreview {
+  claType: ProjectClaTemplateType;
+  state: ProjectClaPreviewState;
+}
+
+export type ProjectClaTypeWarning = 'none' | 'ccla-only' | 'icla-only';
+
+/** Why a row of step 3 cannot be ticked now. The first three are the row's own state; the last two lift when the other row is unticked. */
+export type ProjectClaWizardRowLock = Exclude<ProjectClaWizardRowState, 'free'> | 'sibling-ticked' | 'other-level-ticked';
+
+export type ProjectClaWizardSubmitPhase = 'idle' | 'submitting' | 'done';
+
+/**
+ * What the page does with a refused or failed create. `projects-changed`: the projects on the screen are out of date, so they are
+ * read again. Both it and `failed` carry the text shown above the project table.
+ */
+export type ProjectClaWizardCreateFailure =
+  | { kind: 'name-taken' }
+  | { kind: 'projects-changed'; message: string }
+  | { kind: 'no-access' }
+  | { kind: 'failed'; message: string };

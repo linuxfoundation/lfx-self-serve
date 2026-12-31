@@ -44,6 +44,8 @@ export class AutocompleteComponent {
   public styleClass = input<string>();
   public inputStyleClass = input<string>();
   public panelStyleClass = input<string>();
+  /** Fixed Datadog RUM action name for every suggestion row, as on `lfx-select`: keeps a sensitive answer out of the action name. */
+  public optionActionName = input<string>();
   public delay = input<number>(300);
   public minLength = input<number>(1);
   public dataTestId = input<string>();
@@ -80,6 +82,10 @@ export class AutocompleteComponent {
   // way it wires a text input's.
   public describedBy = input<string | undefined>();
   public invalid = input<boolean>(false);
+  /** Sets `aria-required`; the visible mark belongs to the caller's label. */
+  public required = input<boolean>(false);
+
+  private markedRequired = false;
 
   public readonly completeMethod = output<AutoCompleteCompleteEvent>();
   public readonly onSelect = output<AutoCompleteSelectEvent>();
@@ -90,6 +96,9 @@ export class AutocompleteComponent {
   public readonly computedStyleClass: Signal<string> = this.initComputedStyleClass();
   // The caller's overlay options, with baseZIndex added when it is set
   public readonly computedOverlayOptions: Signal<OverlayOptions | undefined> = this.initComputedOverlayOptions();
+
+  // PrimeNG pass-through that puts the action name on the row, the element it takes the click on
+  protected readonly optionPt: Signal<{ option: Record<string, string> } | undefined> = this.initOptionPt();
 
   public constructor() {
     // PrimeNG styles an invalid autocomplete (`[invalid]`, below) but sets neither aria attribute
@@ -116,6 +125,15 @@ export class AutocompleteComponent {
         this.renderer.setAttribute(inputElement, 'aria-invalid', 'true');
       } else {
         this.renderer.removeAttribute(inputElement, 'aria-invalid');
+      }
+
+      // Removes only what it set: the organization and user search wrappers write this attribute themselves.
+      if (this.required()) {
+        this.renderer.setAttribute(inputElement, 'aria-required', 'true');
+        this.markedRequired = true;
+      } else if (this.markedRequired) {
+        this.renderer.removeAttribute(inputElement, 'aria-required');
+        this.markedRequired = false;
       }
     });
 
@@ -173,6 +191,13 @@ export class AutocompleteComponent {
       }
 
       return classes.join(' ');
+    });
+  }
+
+  private initOptionPt(): Signal<{ option: Record<string, string> } | undefined> {
+    return computed(() => {
+      const name = this.optionActionName();
+      return name ? { option: { 'data-dd-action-name': name } } : undefined;
     });
   }
 

@@ -694,6 +694,12 @@ export function buildWeeklyBriefActionItemsCacheKey(committeeId: string, briefUi
   return `${keyPrefix()}:${VALKEY_CACHE.WEEKLY_BRIEF_ACTION_ITEMS_NAMESPACE}:${committeeId}:${briefUid}:${revision}`;
 }
 
+/** Status-line cache key (#7927), scoped like the action items: one entry per committee, brief and revision. */
+export function buildWeeklyBriefStatusCacheKey(committeeId: string, briefUid: string, revision: number): string | null {
+  if (!isFilterSafeIdentifier(committeeId) || !isFilterSafeIdentifier(briefUid)) return null;
+  return `${keyPrefix()}:${VALKEY_CACHE.WEEKLY_BRIEF_STATUS_NAMESPACE}:${committeeId}:${briefUid}:${revision}`;
+}
+
 /**
  * Per-caller weekly-brief rating cache key (LFXV2-3042) — one entry per (committee_uid, brief_uid,
  * revision, username), so a new revision (post-regenerate) never inherits the prior revision's
@@ -823,6 +829,44 @@ export function withOrgCache<T>(
   storable?: (value: T) => boolean
 ): Promise<T> {
   return valkeyService.withCache(buildOrgCacheKey(accountId, subResource), ttlSeconds, fetcher, accept, storable);
+}
+
+/**
+ * Employer name-key lookup cache key (#4314): the match keys are sha256-hashed as a set, so neither a
+ * profile-supplied company name nor its length can shape the key. No principal segment, by design —
+ * see `ORG_EMPLOYER_AFFILIATION_NAMESPACE`: the answer is a property of the key set, not of the caller.
+ */
+function buildEmployerAffiliationCacheKey(matchKeys: readonly string[]): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([...matchKeys].sort()))
+    .digest('hex')
+    .slice(0, 16);
+  return `${keyPrefix()}:${VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_NAMESPACE}:${digest}`;
+}
+
+/** Read-through helper for the employer name-key lookup (#4314). */
+export function withEmployerAffiliationCache<T>(matchKeys: readonly string[], fetcher: () => Promise<T>, accept?: (value: unknown) => boolean): Promise<T> {
+  return valkeyService.withCache(buildEmployerAffiliationCacheKey(matchKeys), VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_TTL_SECONDS, fetcher, accept);
+}
+
+/**
+ * Read-through helper for the CDP company-by-email-domain lookup (#7794). The domain is sha256-hashed into the key, and the
+ * answer is a property of the domain, so there is no principal segment.
+ */
+export function withCdpOrgDomainCache<T>(domain: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T> {
+  const digest = createHash('sha256').update(domain).digest('hex').slice(0, 32);
+  const key = `${keyPrefix()}:${VALKEY_CACHE.CDP_ORG_DOMAIN_NAMESPACE}:${digest}`;
+  return valkeyService.withCache(key, VALKEY_CACHE.CDP_ORG_DOMAIN_TTL_SECONDS, fetcher, accept);
+}
+
+/**
+ * Read-through helper for a person's current profile employer (#7800). The username is sha256-hashed into the key, and the
+ * answer is a property of that person, so there is no principal segment; the caller authorizes before reading.
+ */
+export function withCdpProfileEmployerCache<T>(username: string, fetcher: () => Promise<T>, accept: (value: unknown) => boolean): Promise<T> {
+  const digest = createHash('sha256').update(username).digest('hex').slice(0, 32);
+  const key = `${keyPrefix()}:${VALKEY_CACHE.CDP_PROFILE_EMPLOYER_NAMESPACE}:${digest}`;
+  return valkeyService.withCache(key, VALKEY_CACHE.CDP_PROFILE_EMPLOYER_TTL_SECONDS, fetcher, accept);
 }
 
 /** Read-through helper for a per-org Snowflake-backed cache whose stored form differs from the caller's (GH-1906); a null key (unsafe account id) fetches directly. */

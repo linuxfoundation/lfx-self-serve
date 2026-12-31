@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { DOCUMENT_ROOT_FOLDER_VALUE } from '@lfx-one/shared/constants';
@@ -41,7 +42,7 @@ describe('DocumentUpdateDialogComponent', () => {
 
   let config: { data: DocumentUpdateDialogData; closable?: boolean };
 
-  function create(data: Partial<DocumentUpdateDialogData> = {}) {
+  function create(data: Partial<DocumentUpdateDialogData> = {}, impersonating = false) {
     config = { data: { ...baseData, ...data } };
     TestBed.configureTestingModule({
       imports: [DocumentUpdateDialogStateComponent],
@@ -52,6 +53,7 @@ describe('DocumentUpdateDialogComponent', () => {
         { provide: CommitteeService, useValue: { updateCommitteeDocument } },
         { provide: ProjectService, useValue: { updateProjectDocument } },
         { provide: MailingListService, useValue: { updateArtifact } },
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
       ],
     });
     const fixture = TestBed.createComponent(DocumentUpdateDialogStateComponent);
@@ -64,6 +66,18 @@ describe('DocumentUpdateDialogComponent', () => {
     updateCommitteeDocument.mockReset().mockReturnValue(of({ id: 'd-1' }));
     updateProjectDocument.mockReset().mockReturnValue(of({ uid: 'd-1' }));
     updateArtifact.mockReset().mockReturnValue(of({ artifact_id: 'art-1', name: 'Bylaws' }));
+  });
+
+  it.each([
+    ['project', { entityType: 'project', entityId: 'p-1' }, () => updateProjectDocument],
+    ['mailing list', { entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file' }, () => updateArtifact],
+    ['group', {}, () => updateCommitteeDocument],
+  ] as const)('saves a %s document while viewing as someone else', (_label, data, save) => {
+    const cmp = create(data, true);
+    cmp.form.controls.name.setValue('Bylaws');
+    cmp.onSubmit();
+
+    expect(save()).toHaveBeenCalled();
   });
 
   it('has nothing to save until the name differs', () => {

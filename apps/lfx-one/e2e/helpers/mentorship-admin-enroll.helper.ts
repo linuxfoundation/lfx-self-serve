@@ -66,11 +66,13 @@ export const ENROLL_IMPORT_TEMPLATE = {
   ],
   logoUrl: '',
   acceptMentorRequests: false,
+  // Import leaves the stipend answer out, so a new program starts unanswered even from a paid one.
+  isPaid: true,
 };
 
 /** The program the edit specs open (linuxfoundation/lfx-mentorship#265), and the template the BFF returns for it. */
 export const ENROLL_EDIT_PROGRAM_ID = '7d3c2b1a-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
-export const ENROLL_EDIT_TEMPLATE = { ...ENROLL_IMPORT_TEMPLATE, name: 'Example Edited Program', logoUrl: '', acceptMentorRequests: true };
+export const ENROLL_EDIT_TEMPLATE = { ...ENROLL_IMPORT_TEMPLATE, name: 'Example Edited Program', logoUrl: '', acceptMentorRequests: true, isPaid: true };
 
 /** One open term whose dates have passed, which an edit may keep, and one closed term, which it only lists. */
 const ENROLL_EDIT_TERMS = [
@@ -232,10 +234,25 @@ export async function completeEnrollDetailsStep(page: Page, programName: string)
   await expect(page.getByTestId('mentorship-enroll-setup')).toBeVisible();
 }
 
-/** Takes a fresh wizard to Submit: the details step as `completeEnrollDetailsStep` fills it, `ENROLL_NEW_TERM`, and the terms accepted. */
+/** The Yes or No option of the required "This program pays a stipend" question on Program Setup. */
+export function enrollIsPaidOption(page: Page, answer: 'Yes' | 'No'): Locator {
+  return page.getByTestId('mentorship-enroll-is-paid').getByRole('radio', { name: answer });
+}
+
+/** Answers "This program pays a stipend" on Program Setup. */
+export async function answerEnrollIsPaid(page: Page, answer: 'Yes' | 'No'): Promise<void> {
+  await page.getByTestId('mentorship-enroll-is-paid').getByText(answer, { exact: true }).click();
+  await expect(enrollIsPaidOption(page, answer)).toBeChecked();
+}
+
+/**
+ * Takes a fresh wizard to Submit: the details step as `completeEnrollDetailsStep` fills it, `ENROLL_NEW_TERM`, Yes to "This program
+ * pays a stipend", and the terms accepted.
+ */
 export async function fillEnrollWizardToSubmit(page: Page, programName: string): Promise<void> {
   await completeEnrollDetailsStep(page, programName);
   await addEnrollTerm(page);
+  await answerEnrollIsPaid(page, 'Yes');
 
   const next = page.getByTestId('mentorship-enroll-next').getByRole('button');
   await next.click();

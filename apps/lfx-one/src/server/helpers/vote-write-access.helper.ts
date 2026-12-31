@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { AccessCheckRequest, ApiRequestOptions } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -33,14 +34,20 @@ export async function hasVoteWrite(req: Request, voteUid: string, operation: str
 
 /**
  * Batch sibling of {@link hasVoteWrite} (#6221): one strict `vote#writer` lookup covers every uid, and the result is keyed
- * by uid. A uid with no tuple reads as `false`; a thrown lookup is the same 503 `ACCESS_CHECK_UNAVAILABLE`.
+ * by uid. A uid with no tuple reads as `false`; a thrown lookup, including one that runs past a `requestOptions.deadlineAt`
+ * (#7344), is the same 503 `ACCESS_CHECK_UNAVAILABLE`.
  */
-export async function getVoteWriteAccess(req: Request, voteUids: readonly string[], operation: string): Promise<Map<string, boolean>> {
+export async function getVoteWriteAccess(
+  req: Request,
+  voteUids: readonly string[],
+  operation: string,
+  requestOptions?: ApiRequestOptions
+): Promise<Map<string, boolean>> {
   try {
-    const access = await accessCheckService.checkAccessStrict(
-      req,
-      voteUids.map((id) => ({ resource: 'vote', id, access: 'writer' }))
-    );
+    const checks = voteUids.map((id): AccessCheckRequest => ({ resource: 'vote', id, access: 'writer' }));
+    const access = await (requestOptions
+      ? accessCheckService.checkAccessStrict(req, checks, requestOptions)
+      : accessCheckService.checkAccessStrict(req, checks));
     return new Map(voteUids.map((uid) => [uid, access.get(`${uid}#writer`) === true]));
   } catch (error) {
     throw accessCheckUnavailable(

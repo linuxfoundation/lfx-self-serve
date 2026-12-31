@@ -93,8 +93,9 @@
         -->
         <div #table class="@container/evtbl min-w-0" data-testid="overview-events-table">
           <div class="flex min-w-0 flex-col" role="table" [attr.aria-label]="view.listTitle">
+            <!-- Exact px, not rem: the design's 32px header band with 12px labels, as on the Events tab, and 6px at the row ends. -->
             <div
-              class="border-b border-gray-200 pb-[8px] text-[12px] text-gray-500 whitespace-nowrap"
+              class="min-h-[32px] items-center bg-gray-50 text-[12px] leading-[16px] font-medium text-gray-600 shadow-[inset_0_-1px_0_theme(colors.gray.200)] -mx-[12px] px-[12px] whitespace-nowrap @[912px]/evtbl:mx-0 @[912px]/evtbl:px-[6px]"
               [class]="gridClasses + ' hidden @[561px]/evtbl:grid'"
               role="row">
               <span role="columnheader" [attr.aria-sort]="sorting.headers().event.ariaSort">
@@ -127,25 +128,33 @@
             </div>
             @for (row of visibleRows(); track row.eventId) {
               <div
-                class="relative -mx-[12px] cursor-pointer items-stretch border-b border-gray-100 px-[12px] py-[16px] transition-colors @[561px]/evtbl:items-center @[561px]/evtbl:py-[12px] hover:bg-[var(--ui-neutral-alpha-50)] @[912px]/evtbl:mx-0 @[912px]/evtbl:cursor-auto @[912px]/evtbl:px-0 @[912px]/evtbl:hover:bg-transparent"
+                class="relative -mx-[12px] cursor-pointer items-stretch border-b border-gray-100 px-[12px] py-[16px] transition-colors @[561px]/evtbl:items-center @[561px]/evtbl:py-[12px] hover:bg-[var(--ui-neutral-alpha-50)] @[912px]/evtbl:mx-0 @[912px]/evtbl:cursor-auto @[912px]/evtbl:px-[6px] @[912px]/evtbl:hover:bg-transparent"
                 [class]="gridClasses"
                 role="row"
                 [attr.data-testid]="'overview-events-row-' + row.eventId">
                 <!-- Stacked rows put the event across both halves, 4px over its figures. -->
                 <div class="col-span-2 mb-[4px] flex min-w-0 flex-col gap-[2px] @[561px]/evtbl:col-span-1 @[561px]/evtbl:mb-0" role="cell">
-                  <!-- A narrow table's whole row opens the trend: the name becomes a button whose hit area and focus ring cover the row. -->
-                  @if (narrow()) {
-                    <button
-                      type="button"
-                      class="m-0 border-0 bg-transparent p-0 text-left text-[13px] font-semibold leading-[1.35] text-gray-900 outline-none after:absolute after:inset-0 after:z-[1] after:rounded-[4px] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-blue-500"
-                      aria-haspopup="dialog"
-                      [attr.data-testid]="'overview-events-row-' + row.eventId + '-open'"
-                      (click)="openEvent(row, 'trend')">
-                      {{ row.name }}
-                    </button>
-                  } @else {
-                    <span class="text-[13px] font-semibold leading-[1.35] text-gray-900">{{ row.name }}</span>
-                  }
+                  <!-- The design's year badge follows the name, wrapping under it when the name runs long. -->
+                  <div class="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
+                    <!-- A narrow table's whole row opens the event, on its trend or, with no registration data, on Snapshot: the name becomes a button whose hit area and focus ring cover the row. -->
+                    @if (narrow()) {
+                      <button
+                        type="button"
+                        class="m-0 border-0 bg-transparent p-0 text-left text-[13px] font-semibold leading-[1.35] text-gray-900 outline-none after:absolute after:inset-0 after:z-[1] after:rounded-[4px] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-blue-500"
+                        aria-haspopup="dialog"
+                        [attr.data-testid]="'overview-events-row-' + row.eventId + '-open'"
+                        (click)="openEvent(row, row.openTab)">
+                        {{ row.name }}
+                      </button>
+                    } @else {
+                      <span class="text-[13px] font-semibold leading-[1.35] text-gray-900">{{ row.name }}</span>
+                    }
+                    @if (row.yearBadge; as yearBadge) {
+                      <lfx-ui-badge class="flex-none" variant="line" size="sm" [attr.data-testid]="'overview-events-row-' + row.eventId + '-year'">{{
+                        yearBadge
+                      }}</lfx-ui-badge>
+                    }
+                  </div>
                   <span class="text-[12px] text-gray-500">{{ row.meta }}</span>
                 </div>
 
@@ -305,7 +314,7 @@
 
 <!-- The status legend's items, shown in the footer, or under the list title on a phone. -->
 <ng-template #legendItems>
-  @for (item of legend; track item.key) {
+  @for (item of view()?.legend ?? []; track item.key) {
     <span class="inline-flex items-center gap-[6px] text-[12px] text-gray-500"
       ><span class="h-[8px] w-[8px] rounded-full" [class]="item.dotClass" aria-hidden="true"></span>{{ item.label }}</span
     >

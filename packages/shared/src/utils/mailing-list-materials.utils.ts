@@ -1,19 +1,41 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GroupsIOMessageQueryResult, MailingListMaterialsWindow } from '../interfaces/my-document.interface';
+import { formatInTimeZone } from 'date-fns-tz';
+
+import { MAILING_LIST_ARTIFACT_IMPORT_END, MAILING_LIST_ARTIFACT_IMPORT_START } from '../constants/mailing-list-materials.constants';
+import type {
+  GroupsIOArtifactQueryResult,
+  GroupsIOMessageQueryResult,
+  MailingListArtifactMatch,
+  MailingListMaterialsWindow,
+} from '../interfaces/my-document.interface';
 
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 
+const MONTH_NAME =
+  '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MINUTES_PATTERN = /(?<![a-z])minutes(?![a-z])/i;
+const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/g;
+const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
+const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
+const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
+// A range of days joined by a dash ("2026 October 1-2") names no single date, so it is left unread.
+const YEAR_MONTH_DAY_PATTERN = new RegExp(
+  `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–—]\\s*\\d{1,2}(?!\\d))`,
+  'gi'
+);
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
 /**
  * The window of an occurrence: after the previous occurrence started, up to when this one starts.
  *
- * `occurrenceStarts` is every known start of the series, past and scheduled, in any order; the occurrence itself may be
- * among them. A series with nothing earlier gets a window reaching {@link MAILING_LIST_MATERIALS_LOOKBACK_MS} back, so a
+ * `occurrenceStarts` is every start that can end the previous window, in any order; the occurrence itself may be among
+ * them. These are the series' own, past and scheduled, and for a series with nothing earlier also those of the board's
+ * other meetings. With nothing earlier at all, the occurrence gets a window reaching {@link MAILING_LIST_MATERIALS_LOOKBACK_MS} back, so a
  * first meeting does not claim everything the list has ever received. Returns null for an unreadable `startIso`.
  */
 export function getMailingListMaterialsWindow(startIso: string, occurrenceStarts: readonly string[]): MailingListMaterialsWindow | null {
@@ -38,6 +60,131 @@ export function isInMailingListMaterialsWindow(arrivalIso: string | undefined, w
   }
   const ms = Date.parse(arrivalIso);
   return !Number.isNaN(ms) && ms > window.from && ms <= window.to;
+}
+
+/**
+ * The email that puts an artifact in a window, or null when none does.
+ *
+ * An artifact records the first time it was emailed (`created_at`) and the latest (`last_posted_at`), and counts for a
+ * window holding either, so something sent again shows with the meeting it was first sent for and the one it was most
+ * recently sent for. When the window holds both, the latest is the one reported. Sends in between are not recorded on
+ * the artifact.
+ *
+ * An imported artifact's `created_at` is when it was imported, not when it was sent, so only `last_posted_at` counts,
+ * and without one its date is unknown. It is recognized by a `created_at` in the first import, or later than the latest
+ * send.
+ */
+export function matchMailingListArtifact(
+  artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>,
+  window: MailingListMaterialsWindow
+): MailingListArtifactMatch | null {
+  const { created_at: createdAt, last_posted_at: lastPosted } = artifact;
+  if (lastPosted && isInMailingListMaterialsWindow(lastPosted, window)) {
+    return { received_at: lastPosted, latest_send: true };
+  }
+  return !isImported(artifact) && isInMailingListMaterialsWindow(createdAt, window) ? { received_at: createdAt, latest_send: false } : null;
+}
+
+/** The most recent email of an artifact whose send date is known, for one placed by something other than that date. */
+export function latestMailingListSend(artifact: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>): MailingListArtifactMatch | null {
+  if (artifact.last_posted_at) {
+    return { received_at: artifact.last_posted_at, latest_send: true };
+  }
+  return artifact.created_at && !isImported(artifact) ? { received_at: artifact.created_at, latest_send: false } : null;
+}
+
+/**
+ * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes, holds
+ * no full date, or holds different ones, as a revision stamp beside the meeting date gives no way to tell which is which.
+ * A link is read by its file name when that names minutes and holds a date, and otherwise by its whole address. A numeric
+ * date with the year last is read month first unless only day first makes sense.
+ */
+export function parseMinutesDate(name: string): string | null {
+  const text = toReadableName(name);
+  if (!MINUTES_PATTERN.test(text)) {
+    return null;
+  }
+  // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
+  const fileName = /^https?:/i.test(name) ? toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, '')) : '';
+  const fileDates = MINUTES_PATTERN.test(fileName) ? findDates(fileName) : [];
+  const dates = new Set(fileDates.length ? fileDates : findDates(text));
+  return dates.size === 1 ? [...dates][0] : null;
+}
+
+/** The calendar date (`YYYY-MM-DD`) of an instant where the meeting is held, in UTC when its zone is missing or unknown. */
+export function toMeetingDate(iso: string, timezone?: string): string | null {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) {
+    return null;
+  }
+  try {
+    const date = formatInTimeZone(ms, timezone || 'UTC', 'yyyy-MM-dd');
+    if (date) {
+      return date;
+    }
+  } catch {
+    // An unknown zone name throws; the UTC date below stands in for it.
+  }
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function isImported({ created_at: createdAt, last_posted_at: lastPosted }: Pick<GroupsIOArtifactQueryResult, 'created_at' | 'last_posted_at'>): boolean {
+  const created = Date.parse(createdAt);
+  return (
+    (created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END)) ||
+    (!!lastPosted && created > Date.parse(lastPosted))
+  );
+}
+
+/**
+ * The name with URL escapes decoded, and underscores and every kind of space as plain spaces, so none runs into the digits
+ * of a date. Each run of escapes is decoded on its own, so a malformed one becomes a space without affecting the rest.
+ */
+function toReadableName(name: string): string {
+  const decoded = name.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return ' ';
+    }
+  });
+  return decoded.replace(/[_\s]/g, ' ');
+}
+
+/** Every full date (`YYYY-MM-DD`) written in the text. */
+function findDates(text: string): string[] {
+  const found = [
+    ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
+    ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),
+    ...[...text.matchAll(DAY_MONTH_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[2]), Number(m[1]))),
+    ...[...text.matchAll(YEAR_MONTH_DAY_PATTERN)].map((m) => toDateString(Number(m[1]), toMonth(m[2]), Number(m[3]))),
+    ...[...text.matchAll(YEAR_LAST_PATTERN)].map((m) => {
+      const [first, second, year] = [Number(m[1]), Number(m[3]), Number(m[4])];
+      return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
+    }),
+  ];
+  return found.filter((date): date is string => !!date);
+}
+
+function toMonth(name: string): number {
+  return MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+}
+
+function toDateString(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
+}
+
+/**
+ * At most `limit` of the entries: files before links, so links repeated in signatures cannot crowd out documents, and
+ * within each the most recent first. The result is in the order received.
+ */
+export function capMailingListMaterials<T extends { type?: string; received_at: string }>(entries: readonly T[], limit: number): T[] {
+  const rank = (entry: T): number => (entry.type === 'link' ? 1 : 0);
+  return [...entries]
+    .sort((a, b) => rank(a) - rank(b) || Date.parse(b.received_at) - Date.parse(a.received_at))
+    .slice(0, limit)
+    .sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at));
 }
 
 /**

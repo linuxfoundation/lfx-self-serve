@@ -24,11 +24,13 @@ import { expect, Page, Route, test } from '@playwright/test';
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profile.helper';
 import {
+  answerEnrollIsPaid,
   ENROLL_EDIT_PROGRAM_ID,
   ENROLL_EDIT_TEMPLATE,
   ENROLL_IMPORT_SOURCE_ID,
   ENROLL_IMPORT_SOURCE_NAME,
   ENROLL_IMPORT_TEMPLATE,
+  enrollIsPaidOption,
   stubEnrollEditReads,
   stubEnrollImportReads,
   stubEnrollWizardReads,
@@ -211,5 +213,25 @@ test.describe('Admin enroll wizard — edit a program', () => {
 
     await expect(page).toHaveURL(new RegExp(`/mentorship/admin/${ENROLL_EDIT_PROGRAM_ID}$`));
     expect(bodies).toEqual([expect.objectContaining({ acceptMentorRequests: false })]);
+  });
+
+  test("loads the program's stipend answer on Program Setup and saves a change", async ({ page }) => {
+    const bodies: unknown[] = [];
+    await page.route(`**/api/mentorship/admin/programs/${ENROLL_EDIT_PROGRAM_ID}`, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      return fulfillJson(route, { id: ENROLL_EDIT_PROGRAM_ID, slug: 'example', status: 'published' });
+    });
+    const next = page.getByTestId('mentorship-enroll-next').getByRole('button');
+    await nameChecked;
+
+    await next.click();
+    await expect(enrollIsPaidOption(page, 'Yes')).toBeChecked();
+    await answerEnrollIsPaid(page, 'No');
+    await next.click();
+    await next.click();
+
+    await expect(page).toHaveURL(new RegExp(`/mentorship/admin/${ENROLL_EDIT_PROGRAM_ID}$`));
+    expect(bodies).toEqual([expect.objectContaining({ isPaid: false })]);
   });
 });

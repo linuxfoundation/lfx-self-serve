@@ -37,6 +37,7 @@ import type {
 import {
   getLatestResetSequence,
   resolveRsvpFreshnessOccurrenceId,
+  getMeetingPreviousRsvpHint,
   selectMeetingPreviousRsvp,
   selectMeetingRsvp,
   buildCommitteeCadenceSummary,
@@ -77,6 +78,7 @@ import {
   isUnresolvableParticipantName,
   isBatchRegistrantOperationResponse,
   isVoteCalendarEventPast,
+  describeGuestsWithoutGroup,
   mergeBatchRegistrantResponses,
   organizerDisplayName,
   normalizeIndexedMeetingAiSummary,
@@ -2169,6 +2171,51 @@ describe('mergeBatchRegistrantResponses', () => {
     expect(merged.failures[0].error.message).toBe('Forbidden');
     expect(merged.summary).toEqual({ total: 6, successful: 3, failed: 3 });
   });
+
+  it('concatenates without_group across chunks and leaves it off when no chunk reports one', () => {
+    const guest = (email: string) => ({ email, committee_uid: 'c-1', committee_name: 'TSC' });
+    const empty = { successes: [], failures: [], summary: { total: 0, successful: 0, failed: 0 } };
+
+    const merged = mergeBatchRegistrantResponses<string>([
+      { ...empty, without_group: [guest('a@example.com')] },
+      empty,
+      { ...empty, without_group: [guest('b@example.com')] },
+    ]);
+    expect(merged.without_group?.map((g) => g.email)).toEqual(['a@example.com', 'b@example.com']);
+
+    expect('without_group' in mergeBatchRegistrantResponses<string>([empty, empty])).toBe(false);
+  });
+});
+
+describe('describeGuestsWithoutGroup', () => {
+  const guest = (email: string, uid = 'c-1', name?: string) => ({
+    email,
+    committee_uid: uid,
+    ...(name !== undefined || uid === 'c-1' ? { committee_name: name ?? 'TSC' } : {}),
+  });
+
+  it('returns null when there is nothing to report', () => {
+    expect(describeGuestsWithoutGroup(undefined)).toBeNull();
+    expect(describeGuestsWithoutGroup([])).toBeNull();
+  });
+
+  it('names the group and its guests', () => {
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com')]);
+    expect(message).toContain('(TSC: a@example.com, b@example.com)');
+    expect(message).toContain('direct guests');
+  });
+
+  it('lists each group separately and falls back to a generic name', () => {
+    const message = describeGuestsWithoutGroup([guest('a@example.com'), guest('b@example.com', 'c-2', undefined)]);
+    expect(message).toContain('TSC: a@example.com; a group: b@example.com');
+  });
+
+  it('truncates a long guest list to a count and does not repeat an email', () => {
+    const emails = Array.from({ length: 8 }, (_, i) => `g${i}@example.com`);
+    const message = describeGuestsWithoutGroup([...emails.map((e) => guest(e)), guest('g0@example.com')]);
+    expect(message).toContain('g0@example.com, g1@example.com, g2@example.com, g3@example.com, g4@example.com and 3 more');
+    expect(message).not.toContain('g5@example.com');
+  });
 });
 
 describe('isBatchRegistrantOperationResponse', () => {
@@ -2354,6 +2401,53 @@ describe('one-off meeting RSVP freshness', () => {
   it('keeps an answer to the updated invite', () => {
     expect(selectMeetingRsvp(oneOff, undefined, [answer(5)])?.id).toBe('a5');
     expect(selectMeetingPreviousRsvp(oneOff, undefined, [answer(5)])).toBeNull();
+  });
+});
+
+describe('getMeetingPreviousRsvpHint', () => {
+  const start = '2026-12-20T15:00:00Z';
+  const startMs = String(Date.parse(start));
+  const resets = [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5 }];
+  const answer = (response_type: MeetingRsvp['response_type'], ics_sequence: number): MeetingRsvp => ({
+    id: `a-${response_type}`,
+    meeting_id: 'm-1',
+    registrant_id: 'r-1',
+    username: 'alice',
+    email: 'alice@example.com',
+    response_type,
+    scope: 'all',
+    created_at: '2026-12-15T23:46:15Z',
+    ics_sequence,
+  });
+  const meeting = (overrides: Partial<Meeting>) => buildMeetingFixture({ id: 'm-1', start_time: start, response_resets: resets, ...overrides });
+
+  it.each([
+    ['a stale accepted answer', meeting({ my_rsvps: [answer('accepted', 4)] }), 'previously Accepted'],
+    ['a stale declined answer', meeting({ my_rsvps: [answer('declined', 4)] }), 'previously Declined'],
+    ['a stale maybe answer', meeting({ my_rsvps: [answer('maybe', 4)] }), 'previously Maybe'],
+    ['an answer to the updated invite', meeting({ my_rsvps: [answer('accepted', 5)] }), ''],
+    ['no answer at all', meeting({ my_rsvps: [] }), ''],
+    ['no reset recorded', meeting({ my_rsvps: [answer('accepted', 1)], response_resets: undefined }), ''],
+  ])('returns the right hint for %s', (_name, subject, expected) => {
+    expect(getMeetingPreviousRsvpHint(subject, undefined)).toBe(expected);
+  });
+
+  it('falls back to the single previous answer when the answer history is not loaded', () => {
+    expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: answer('declined', 4) }), undefined)).toBe('previously Declined');
+    expect(getMeetingPreviousRsvpHint(meeting({ my_rsvps: undefined, my_previous_rsvp: undefined }), undefined)).toBe('');
+  });
+
+  it('judges the fallback answer against the requested date', () => {
+    const laterMs = String(Date.parse(start) + 7 * 24 * 60 * 60 * 1000);
+    const singleReset = [{ from_occurrence_id: startMs, reset_at: '2026-12-16T00:10:40Z', ics_sequence: 5, single_occurrence: true }];
+    const recurring = meeting({
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      response_resets: singleReset,
+      my_rsvps: undefined,
+      my_previous_rsvp: answer('declined', 4),
+    });
+    expect(getMeetingPreviousRsvpHint(recurring, startMs)).toBe('previously Declined');
+    expect(getMeetingPreviousRsvpHint(recurring, laterMs)).toBe('');
   });
 });
 

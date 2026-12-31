@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-18
+last_updated: 2026-12-22
 intercom_collection: Votes
 ---
 
@@ -16,7 +16,7 @@ The Votes section lets you create and manage votes for formal project governance
 
 - View all votes for your project or foundation
 - [Create a vote](create-vote/) with one or more questions, comment questions, and an optional abstain choice
-- Cast your vote on an open vote: select **Vote**, or **Review** once you have voted
+- Cast your vote on an open vote: select **Vote**, or **Review** once you have voted (in the redesigned layout, **Change vote** when you can still change your ballot)
 - [See results](vote-results/): a vote's page shows the tallies, abstentions, comments, and who has voted
 - [Manage votes](manage-votes/): edit or delete drafts, cancel or close active votes, send reminders, and copy a link from the **⋮** row menu
 - [Present, extend, clone, or send a summary](present-extend-clone/) from the same row menu
@@ -28,7 +28,7 @@ To view and cast votes, select **Votes** from the left navigation sidebar in the
 - If you see **Needs your vote**, Votes opens on that tab. Use **Open**, **Closed**, or **All** to see your other votes. If LFX can't confirm your response to an open vote, select **View** to open its page.
 - If you see **Active**, Votes opens on that tab. Use **All** or **Ended** to see your other votes. The **Voted** tab shows submitted ballots (including abstentions), and **Not Voted** shows votes you didn't respond to. Both tabs can include active and ended votes, and neither includes votes with an unknown response. If LFX can't confirm your response to an active vote, select **View details** to open its page.
 
-Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
+Select **Vote** to open an unanswered ballot. For an open vote you've already voted on, select **Review** to see your recorded ballot. If **Update Vote** is available, make your changes and select it to resubmit. Otherwise the drawer is read-only. In the redesigned layout, the button reads **Change vote** instead of **Review** when you can still change your ballot, and the row says "you can change it". It opens the same drawer. You can also use your personalized ballot link when it allows changes. Select **Results** for an ended vote.
 
 To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar (route: `/project/votes` or `/foundation/votes`). The dashboard opens on **Open** or **Active**, depending on the layout. Use **Closed** or **Ended** for ended votes and **All** for every status. In the redesigned layout, **Drafts** is only available if you can manage votes. In the legacy layout, the tab is called **Draft**.
 

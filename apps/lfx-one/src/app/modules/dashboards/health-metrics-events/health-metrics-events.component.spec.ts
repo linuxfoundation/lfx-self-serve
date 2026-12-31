@@ -26,7 +26,7 @@ import { HealthMetricsEventsComponent } from './health-metrics-events.component'
 
 import type { HealthMetricsEventsAtAGlance, HealthMetricsEventsAtAGlanceStatus, HealthMetricsEventsForecastPicker } from '@lfx-one/shared/interfaces';
 
-const GLANCE: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: 4, hasEvents: true };
+const GLANCE: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: 4, upcomingEventsAnyYear: 4, hasEvents: true };
 
 /** Stands in for the at-a-glance section, whose projection its own spec covers; the test reads its inputs. */
 @Component({ selector: 'lfx-events-at-a-glance', template: '<div data-testid="events-kpi-stub"></div>' })
@@ -252,6 +252,28 @@ describe('HealthMetricsEventsComponent', () => {
       expect(fixture.nativeElement.querySelector(`[data-testid="events-sub-nav-${section.key}"]`).textContent).toContain(section.label);
     }
     expect(nav.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('hides the forecast section and its sub-nav item for a completed year, and brings them back for year to date', async () => {
+    await setup();
+    const chrome = TestBed.inject(HealthMetricsChromeService);
+    const forecastSection = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="events-section-forecast"]');
+    const forecastItem = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="events-sub-nav-forecast"]');
+
+    chrome.selectedRange.set('COMPLETED_YEAR');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(forecastSection().classList).toContain('hidden');
+    expect(forecastSection().classList).not.toContain('flex');
+    expect(forecastItem()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="events-sub-nav-past"]')).not.toBeNull();
+
+    chrome.selectedRange.set('YTD');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(forecastSection().classList).toContain('flex');
+    expect(forecastSection().classList).not.toContain('hidden');
+    expect(forecastItem()).not.toBeNull();
   });
 
   it('shows the note the forecast reports on its sub-nav item', async () => {

@@ -8,6 +8,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
 import { ButtonComponent } from '@components/button/button.component';
+import { browserSessionStorage } from '@shared/utils/browser-storage.util';
 import {
   MyEvent,
   TravelFundAboutMe,
@@ -41,12 +42,7 @@ import {
   TRAVEL_FUND_STEP_ORDER,
   TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE,
 } from '@lfx-one/shared/constants';
-import {
-  browserSessionStorage,
-  buildTravelFundGithubConnectUrl,
-  savePendingTravelFundApplication,
-  toPendingAboutMe,
-} from '../../utils/pending-travel-fund-application.util';
+import { buildTravelFundGithubConnectUrl, savePendingTravelFundApplication, toPendingAboutMe } from '../../utils/pending-travel-fund-application.util';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({

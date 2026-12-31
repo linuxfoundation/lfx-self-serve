@@ -3,8 +3,10 @@
 
 <p-table
   [value]="displayValue()"
+  [frozenValue]="loading() ? undefined : frozenValue()"
   [columns]="columns()"
   [dataKey]="dataKey()"
+  [rowTrackBy]="rowTrackBy()"
   [style]="style()"
   [rowHover]="rowHover() && !isEmpty()"
   (click)="onHostClick($event)"
@@ -120,6 +122,13 @@
       } @else if (bodyTemplate) {
         <ng-container *ngTemplateOutlet="bodyTemplate; context: { $implicit: rowData, columns: columns, rowIndex: rowIndex }"> </ng-container>
       }
+    </ng-template>
+  }
+
+  <!-- Frozen rows are drawn by the same body template -->
+  @if (bodyTemplate && frozenValue()?.length && !loading()) {
+    <ng-template #frozenbody let-rowData let-columns="columns" let-rowIndex="rowIndex">
+      <ng-container *ngTemplateOutlet="bodyTemplate; context: { $implicit: rowData, columns: columns, rowIndex: rowIndex }"> </ng-container>
     </ng-template>
   }
 

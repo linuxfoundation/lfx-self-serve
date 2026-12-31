@@ -99,6 +99,13 @@ describe('UiGaugeComponent', () => {
     expect(arc()?.getAttribute('class')).toContain('stroke-ui-danger-600');
   });
 
+  it('uses the neutral grey for the muted tone, whatever the level', async () => {
+    await set('tone', 'muted');
+    await set('level', 'high');
+
+    expect(arc()?.getAttribute('class')).toContain('stroke-ui-neutral-400');
+  });
+
   it('uses the accent for the accent tone', async () => {
     await set('tone', 'accent');
 

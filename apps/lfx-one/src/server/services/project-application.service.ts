@@ -217,8 +217,9 @@ export class ProjectApplicationService {
   }
 
   /**
-   * project-service `POST /projects` with the caller's token. `X-Sync` waits for the indexer, so the project is
-   * searchable (e.g. as a parent in the accept dialog) as soon as the accept returns.
+   * project-service `POST /projects` with the caller's token. The project service ignores `X-Sync` (it is deprecated
+   * there), so the new project can take a moment to become searchable (e.g. as a parent in the accept dialog) after the
+   * accept returns.
    */
   private async createProject(req: Request, uid: string, body: CreateProjectRequest): Promise<Project> {
     const operation = 'create_project_from_application';

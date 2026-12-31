@@ -122,6 +122,9 @@ can view the meeting list the guests. Both endpoints first call
 username, like the `invited` flag) pass only when
 `show_meeting_attendees` is on and the meeting isn't Board (`isMeetingAttendeeListShared`; a restricted meeting shares when the organizer opted in, #5438). Everyone else gets `[]`. `my-meeting-registrants` applies the same
 rule. Invitees still see the invited count, from `registrant_count` on the public meeting response.
+When a request names an `occurrence_id`, the registrant listing and `my-meeting-registrants` return only that
+date's guests: those invited to every date, plus those invited to that date alone. The filter runs in
+`MeetingService.getMeetingRegistrants`, after the access checks above (#7449).
 Group attribution (each guest's committee, role, voting status and appointment) is committee
 membership rather than the guest list, so both endpoints add it for organizers only: the tolerant
 listing through `assertCommitteeAttributionAllowed`, and `my-meeting-registrants` through the

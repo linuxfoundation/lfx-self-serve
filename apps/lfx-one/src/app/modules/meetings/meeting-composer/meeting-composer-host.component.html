@@ -260,6 +260,18 @@
             <lfx-meeting-composer-rail [compact]="true" />
           </div>
 
+          @if (formService.duplicateSettingsUnverified()) {
+            <div
+              class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3"
+              role="status"
+              data-testid="meeting-composer-duplicate-settings-notice">
+              <i class="fa-light fa-triangle-exclamation mt-0.5 text-amber-600" aria-hidden="true"></i>
+              <p class="m-0 text-sm text-amber-800">
+                We couldn't read the original meeting's recurrence, AI summary or YouTube upload settings, so they are off here. Check them before saving.
+              </p>
+            </div>
+          }
+
           @switch (composer.activeSection()) {
             @case ('details-access') {
               <lfx-composer-details-access

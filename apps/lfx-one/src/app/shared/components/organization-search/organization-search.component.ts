@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterEveryRender, Component, computed, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, output, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { normalizeToUrl, OrganizationResolveResult, OrganizationSuggestion } from '@lfx-one/shared';
@@ -40,12 +40,9 @@ export class OrganizationSearchComponent {
   public invalid = input<boolean>(false);
   /** Forwarded to the search box as its native `maxlength`. */
   public maxLength = input<number | null>(null);
-  /**
-   * Marks the search box mandatory for assistive tech (`aria-required`). Unset renders no attribute, so
-   * existing consumers are unchanged. Applied after render because `lfx-autocomplete` has no way to
-   * forward it without adding `aria-required="false"` to every other consumer.
-   */
+  /** Forwarded to the search box as `aria-required`; off by default, so no attribute renders. */
   public required = input<boolean>(false);
+  /** Disables the search box, the manual-mode controls and the parent's name and website controls, keeping their values. */
   public disabled = input<boolean>(false);
   /** When false, the field keeps the user-selected name instead of being overwritten with the
    *  CDP canonical name returned by /api/organizations/resolve. Defaults to true for backward
@@ -76,7 +73,7 @@ export class OrganizationSearchComponent {
   public resolveOnSelect = input<boolean>(true);
   /** When true, the search also lists CDP companies matched on part of their name (`cdp_partial=true`), under
    *  their CDP name with a CDP id and no domain, so a pick takes the resolved-id path with no website prompt. Only
-   *  the work-history dialogs set it: they store the id. Defaults to false, which leaves every other consumer's
+   *  forms that store the id set it (the work-history dialogs, the dashboard's confirm-company card). Defaults to false, which leaves every other consumer's
    *  request unchanged. */
   public includeCdpPartial = input<boolean>(false);
 
@@ -91,6 +88,7 @@ export class OrganizationSearchComponent {
   // Resolve state signals
   public resolvingOrg = signal(false);
   public resolvedOrg = signal<OrganizationResolveResult | null>(null);
+  private readonly locked = computed(() => this.resolvingOrg() || this.disabled());
 
   // Search term signal for footer "create" button
   public searchTerm = signal('');
@@ -145,15 +143,6 @@ export class OrganizationSearchComponent {
   });
 
   public constructor() {
-    afterEveryRender(() => {
-      if (!this.required()) {
-        return;
-      }
-      const input = this.host.nativeElement.querySelector('input');
-      if (input && input.getAttribute('aria-required') !== 'true') {
-        input.setAttribute('aria-required', 'true');
-      }
-    });
     const searchControl = this.organizationForm.get('organizationSearch')!;
 
     // Track search term for footer display. Skip PrimeNG's per-keystroke `undefined` write (see
@@ -251,16 +240,17 @@ export class OrganizationSearchComponent {
     // directly to the parent form and bypass the staleness-invalidation listener above) while a
     // resolve is in flight. Without this, editing the org during a pending resolveOrg()/
     // resolveCurrentEntry() call lets its stale result land on whatever is now displayed.
-    toObservable(this.resolvingOrg)
+    // `disabled` shares the lock, so a resolve finishing (or the first run) never re-enables a disabled field.
+    toObservable(this.locked)
       .pipe(takeUntilDestroyed())
-      .subscribe((isResolving) => {
+      .subscribe((locked) => {
         const parentForm = this.form();
         const nameControlName = this.nameControl();
         const domainControlName = this.domainControl();
 
         const toggle = (ctrl: AbstractControl | null | undefined): void => {
           if (!ctrl) return;
-          if (isResolving) {
+          if (locked) {
             ctrl.disable({ emitEvent: false });
           } else {
             ctrl.enable({ emitEvent: false });

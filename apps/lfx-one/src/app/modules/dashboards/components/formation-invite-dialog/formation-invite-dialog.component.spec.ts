@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -31,7 +33,10 @@ describe('FormationInviteDialogComponent', () => {
   const serverError = (status: number) => new HttpErrorResponse({ status, error: { error: 'boom' } });
   const directoryMiss = () => new HttpErrorResponse({ status: 404, error: { code: ERROR_CODES.NOT_FOUND, error: 'User not found' } });
 
+  const impersonating = signal(false);
+
   beforeEach(async () => {
+    impersonating.set(false);
     close = vi.fn();
     addUserToProject = vi.fn(() => of(undefined));
     invalidateProjectSettings = vi.fn();
@@ -48,6 +53,7 @@ describe('FormationInviteDialogComponent', () => {
         { provide: PermissionsService, useValue: { addUserToProject, invalidateProjectSettings } },
         { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
         { provide: MessageService, useValue: { add: toast } },
+        { provide: UserService, useValue: { impersonating } },
       ],
     }).compileComponents();
 
@@ -110,6 +116,16 @@ describe('FormationInviteDialogComponent', () => {
     type: 'committee_member',
     username: 'kim.park',
   };
+
+  it('sends the invite while viewing as someone else', async () => {
+    impersonating.set(true);
+    fill('Kim Park', 'kim.park@partner-corp.example');
+
+    await submit();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
+    expect(addUserToProject).toHaveBeenCalledOnce();
+  });
 
   it('defaults the role to view, and opens on the search path', () => {
     expect(component.form.controls.role.value).toBe('view');

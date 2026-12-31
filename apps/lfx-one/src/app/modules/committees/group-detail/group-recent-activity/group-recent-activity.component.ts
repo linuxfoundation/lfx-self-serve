@@ -154,7 +154,6 @@ export class GroupRecentActivityComponent {
     });
   }
 
-  // shortcut: the v1 overview on this tab fetches the same list. revisit: when the Activity tab drops the v1 overview.
   private initPastMeetingsById(): Signal<ReadonlyMap<string, PastMeeting>> {
     return toSignal(
       toObservable(computed(() => this.committee().uid)).pipe(

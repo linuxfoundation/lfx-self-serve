@@ -9,6 +9,7 @@ import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +68,7 @@ describe('MyMeetingsComponent', () => {
           },
         },
         { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open: vi.fn() } },
       ],
     });
 
@@ -265,5 +267,35 @@ describe('MyMeetingsComponent', () => {
       expect(testId('dashboard-next-meeting-column')?.className).not.toMatch(/\border-\d/);
       expect(testId('dashboard-last-meeting-column')?.className).not.toMatch(/\border-\d/);
     });
+  });
+
+  // #7120: a viewer without the project lens keeps their own lens on a project's Dashboard, which must still list the project's meetings.
+  it('lists the project meetings when project scoped, whatever the lens', async () => {
+    fixture.destroy();
+    activeContext.set({ uid: 'uid-cascade', name: 'Cascade Data Alliance', slug: 'cascade-data-alliance' });
+    getUserMeetings.mockClear();
+    fixture = TestBed.createComponent(MyMeetingsComponent);
+    fixture.componentRef.setInput('projectScoped', true);
+    await fixture.whenStable();
+
+    expect(getUpcomingMeetingsByProject).toHaveBeenCalledWith('uid-cascade');
+    expect(getPastMeetingsByProject).toHaveBeenCalledWith('uid-cascade', { includeArtifacts: true });
+    expect(getUserMeetings).not.toHaveBeenCalled();
+    expect(testId('dashboard-next-meeting-empty')?.textContent).toContain('No upcoming meetings found.');
+  });
+
+  // `/meetings` follows the viewer's own lens, so for one who is not on the project lens it would list their meetings, not the project's.
+  it.each<[Lens, string]>([
+    ['me', ''],
+    ['project', '/meetings'],
+  ])('links "View all" from a project scoped section on the %s lens as "%s"', async (lens, link) => {
+    fixture.destroy();
+    activeLens.set(lens);
+    activeContext.set({ uid: 'uid-cascade', name: 'Cascade Data Alliance', slug: 'cascade-data-alliance' });
+    fixture = TestBed.createComponent(MyMeetingsComponent);
+    fixture.componentRef.setInput('projectScoped', true);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance['viewAllLink']()).toBe(link);
   });
 });

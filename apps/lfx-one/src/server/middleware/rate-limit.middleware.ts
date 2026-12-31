@@ -10,6 +10,8 @@ import {
   COMMITTEE_INVITE_ACCOUNT_RECONCILE_RATE_LIMIT_WINDOW_MS,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_MAX,
   COMMITTEE_MEMBER_ACCOUNT_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_MAX,
   ORG_SEARCH_CREATE_ORG_RATE_LIMIT_WINDOW_MS,
   EMAIL_SEND_CODE_RATE_LIMIT_WINDOW_MS,
@@ -33,6 +35,7 @@ import {
   SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
   VOTE_LINK_RATE_LIMIT_MAX,
   VOTE_LINK_RATE_LIMIT_WINDOW_MS,
+  PUBLIC_EVENT_READ_PATTERN,
   SHARE_KIT_PUBLIC_READ_PATTERN,
   VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
@@ -61,6 +64,11 @@ export const apiRateLimiter = rateLimit({
   message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
 });
 
+// The server render's own reads. With `trust proxy` set, a request through the ingress carries the client's address instead.
+function isLoopback(ip: string | undefined): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 /**
  * Rate limiter for public API routes (unauthenticated access).
  *
@@ -73,6 +81,9 @@ export const apiRateLimiter = rateLimit({
  * Also skips the share kit read (`GET /events/:eventSlug/share-kit`): the page's SSR fetch arrives over loopback, so
  * every visitor would share one 127.0.0.1 budget and a busy launch would render the kit unavailable for everyone.
  * The read is an in-memory lookup of repo-owned content.
+ *
+ * Skips the public event read (`GET /events/:eventSlug`, #7936) for the same reason, but only over loopback: it calls the event
+ * service, so callers from outside keep the limit.
  */
 export const publicApiRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
@@ -81,7 +92,8 @@ export const publicApiRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) =>
     VOTE_LINK_RATE_LIMITED_REQUESTS.some((request) => request === `${req.method} ${req.path}`) ||
-    ((req.method === 'GET' || req.method === 'HEAD') && SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path)),
+    ((req.method === 'GET' || req.method === 'HEAD') &&
+      (SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path) || (PUBLIC_EVENT_READ_PATTERN.test(req.path) && isLoopback(req.ip)))),
 });
 
 /**
@@ -183,9 +195,10 @@ export const voteWriteRateLimiter = rateLimit({
  *
  * Applied per-route to `GET /api/votes/outcomes`. One request carries up to `VOTE_LIST_OUTCOMES_MAX` ids and each id costs
  * about three upstream calls (vote read, voter-response lookup, results read) plus one batched access check, so the global
- * 500/min/IP `apiRateLimiter` would still allow 25,000+ upstream calls per minute from one session. A list page needs one
- * request, so 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the
- * fallback. Per-pod MemoryStore, like `voteWriteRateLimiter`.
+ * 500/min/IP `apiRateLimiter` would still allow about 75,000 upstream calls per minute from one session. A server-paged list
+ * needs one request per page, the Me lens one per `VOTE_LIST_OUTCOMES_MAX` closed votes and the next-step banner one more, so
+ * 30/min per user is far above human paging. Keyed on the authenticated user with the /56-masked IP as the fallback. Per-pod
+ * MemoryStore, like `voteWriteRateLimiter`.
  */
 export const voteOutcomesRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
@@ -447,6 +460,20 @@ export const committeeMemberAccountLookupRateLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for the pasted-email name lookup (`POST /api/committees/:id/members/name-lookup`, #7154). One call can
+ * resolve up to `MEMBER_NAME_LOOKUP_MAX_EMAILS` addresses, so it is throttled per signed-in user, per pod.
+ */
+export const committeeMemberNameLookupRateLimiter = rateLimit({
+  windowMs: MEMBER_NAME_LOOKUP_RATE_LIMIT_WINDOW_MS,
+  max: MEMBER_NAME_LOOKUP_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many lookups. Please wait a moment and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
  * Rate limiter for the Add Member dialog's invite account reconcile
  * (`POST /api/committees/:id/invites/account-reconcile`, #7277).
  *
@@ -513,4 +540,18 @@ export const shareKitMemberRateLimiter = rateLimit({
   skip: (req) => !req.oidc?.user?.['sub'],
   keyGenerator: (req) => String(req.oidc?.user?.['sub']),
   message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
+});
+
+/**
+ * Limits company code shares per authenticated user (#7814): each one emails up to 20 addresses.
+ * The default MemoryStore is per pod, so the effective ceiling is `limit × pods`.
+ */
+export const companyCodeShareRateLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many tries. Wait a minute and try again.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });

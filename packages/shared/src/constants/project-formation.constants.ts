@@ -104,7 +104,7 @@ export const FORMATION_RECORD_ERROR_MESSAGES = {
   generic: "Couldn't save. Try again.",
 } as const;
 
-/** Keys `PUT /api/formations/:projectUid/sources` accepts (#7190). An empty string clears a marker. */
+/** The marker keys of `PUT /api/formations/:projectUid/sources` (#7190); `formation_lead` is accepted and validated separately. An empty string clears a marker. */
 export const FORMATION_SOURCES_EDITABLE_KEYS = ['formation_committee_uid', 'formation_mailing_list_uid'] as const;
 
 /**
@@ -122,14 +122,33 @@ export const FORMATION_SOURCE_UID_SHAPE: Record<(typeof FORMATION_SOURCES_EDITAB
 /** `code` on the 400 when a picked committee or mailing list is not one of the project's own. */
 export const INVALID_FORMATION_SOURCE_CODE = 'INVALID_FORMATION_SOURCE';
 
-/** Success toast copy for the formation committee / mailing list markers (#7190). */
-export const FORMATION_SOURCES_SUCCESS_MESSAGE = 'Formation committee and mailing list updated.';
+/** Success toast copy for the settings write: the Formation Lead and the formation committee / mailing list markers. */
+export const FORMATION_SOURCES_SUCCESS_MESSAGE = 'Formation details updated.';
 
-/** User-facing copy for the formation sources write (#7190). The permission and conflict copy is shared with the record edit. */
+/** Name shape of the Formation Lead fields; the email pattern is the one project-service validates `formation_lead.email` with. */
+export const FORMATION_LEAD_NAME_MAX_LENGTH = 200;
+export const FORMATION_LEAD_EMAIL_MAX_LENGTH = 254;
+export const FORMATION_LEAD_EMAIL_REGEX = /^[a-zA-Z0-9._%+'-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+/** User-facing copy for the settings write (#7190, #7827). The permission and conflict copy is shared with the record edit. */
 export const FORMATION_SOURCES_ERROR_MESSAGES = {
   invalidSource: "That committee or mailing list isn't on this project. Pick one from the list.",
-  loadFailed: "Couldn't load this project's committees and mailing lists. The fields above can still be saved.",
-  notFormationTeam: 'Only the formation team can change the formation committee and mailing list.',
-  savedRecordOnly: "The stage and legal entity were saved, but the formation committee and mailing list weren't.",
-  savedSourcesOnly: "The formation committee and mailing list were saved, but the stage and legal entity weren't.",
+  invalidLead: 'Enter both a name and a valid email address for the Formation Lead.',
+  unselectedLead: 'Pick someone from the list, or choose "Enter details manually".',
+  loadFailed: "Couldn't load the Formation Lead, committees and mailing lists. The fields above can still be saved.",
+  notFormationTeam: {
+    lead: 'Only the formation team can change the Formation Lead.',
+    markers: 'Only the formation team can change the formation committee and mailing list.',
+    both: 'Only the formation team can change the Formation Lead, formation committee and mailing list.',
+  },
+  savedRecordOnly: {
+    lead: "The stage and legal entity were saved, but the Formation Lead wasn't.",
+    markers: "The stage and legal entity were saved, but the formation committee and mailing list weren't.",
+    both: "The stage and legal entity were saved, but the Formation Lead, formation committee and mailing list weren't.",
+  },
+  savedSourcesOnly: {
+    lead: "The Formation Lead was saved, but the stage and legal entity weren't.",
+    markers: "The formation committee and mailing list were saved, but the stage and legal entity weren't.",
+    both: "The Formation Lead, formation committee and mailing list were saved, but the stage and legal entity weren't.",
+  },
 } as const;

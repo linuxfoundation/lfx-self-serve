@@ -111,10 +111,15 @@ export interface OrgLensFoundationRow {
     /** 0..1; null on outside-lf rows (no LF governance to participate in). */
     governanceAttendancePct: number | null;
   };
-  /** Whether the company holds at least one seat of each kind on the foundation. A yes or no only: the all employee view shows these instead of the badges, and no seat holder is named. */
+  /**
+   * Whether the company holds at least one seat of each kind on the foundation. A yes or no only, and no seat holder is named.
+   * The Governance column shows `boardMember` and `tacTocMember`; the all employee view shows `boardMember` and `committeeMember`.
+   */
   governanceSeats: {
     boardMember: boolean;
     committeeMember: boolean;
+    /** A seat on the foundation's own Technical Oversight or Technical Advisory Committee. */
+    tacTocMember: boolean;
   };
   /** Meetings this week on the foundation by type; zero on Outside LF rows. These add up to the Meetings This Week tile. Absent is the same as zero. */
   meetingsThisWeek?: OrgLensMeetingTypeCounts;
@@ -167,7 +172,7 @@ export interface OrgLensFoundationsAndProjectsResponse {
   /** The company the rows are for: its account id, or the CDP id of a company with no linked account. */
   accountId: string;
   accountName: string;
-  /** Whether the membership figures (member-foundations count, Company Role, Voting Status) are known for the company. */
+  /** Whether the membership figures (member-foundations count, Voting Status) are known for the company. */
   membership: OrgLensMembershipAvailability;
   statStrip: OrgLensFoundationsStatStrip;
   /** Render-ordered: member tier-ranked → non-member (and membership-unknown) by project count → outside-lf last. */

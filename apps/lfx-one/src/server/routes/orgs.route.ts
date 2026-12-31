@@ -15,9 +15,12 @@ import { CdpProjectsController } from '../controllers/cdp-projects.controller';
 import { CdpTrainingController } from '../controllers/cdp-training.controller';
 import { OrgIdentityController } from '../controllers/org-identity.controller';
 import { MicroserviceError } from '../errors/microservice.error';
+import { companyCodeShareRateLimiter } from '../middleware/rate-limit.middleware';
 import { blockEmployeeView } from '../middleware/block-employee-view.middleware';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { OrgCompanyCodesController } from '../controllers/org-company-codes.controller';
 import { OrgLensAccessController } from '../controllers/org-lens-access.controller';
+import { OrgLensAuditLogController } from '../controllers/org-lens-audit-log.controller';
 import { OrgLensBoardCommitteeController } from '../controllers/org-lens-board-committee.controller';
 import { OrgLensContributionsController } from '../controllers/org-lens-contributions.controller';
 import { OrgLensDocumentsController } from '../controllers/org-lens-documents.controller';
@@ -101,6 +104,7 @@ function buildOrgsRouter(): Router {
   const orgLensPeopleController = new OrgLensPeopleController();
   const orgLensKeyContactsController = new OrgLensKeyContactsController();
   const orgLensAccessController = new OrgLensAccessController();
+  const orgLensAuditLogController = new OrgLensAuditLogController();
   const orgLensGroupsController = new OrgLensGroupsController();
   const orgLensTrainingController = new OrgLensTrainingController();
   const orgLensContributionsController = new OrgLensContributionsController();
@@ -109,6 +113,7 @@ function buildOrgsRouter(): Router {
   const orgLensRoiController = new OrgLensRoiController();
   const orgLensProjectDetailController = new OrgLensProjectDetailController();
   const orgIdentityController = new OrgIdentityController();
+  const orgCompanyCodesController = new OrgCompanyCodesController();
   const cdpOverviewController = new CdpOverviewController();
   const cdpProfileController = new CdpProfileController();
   const cdpProjectsController = new CdpProjectsController();
@@ -273,6 +278,11 @@ function buildOrgsRouter(): Router {
     cdpPeopleByOrgUidParam((req, res, next) => cdpPeopleController.getEmployeeDetail(req, res, next))
   );
 
+  // Company event codes (#7721): the `event-company-codes` flag answers 404 ahead of every access check below.
+  router.use(['/:orgUid/lens/events/company-codes', '/:orgUid/lens/events/shares', '/:orgUid/lens/events/:eventId/shares'], (req, res, next) =>
+    orgCompanyCodesController.requireOffered(req, res, next)
+  );
+
   // Org-membership read gate for the whole lens family. Previously only the meetings, ROI and
   // groups handlers called `assertOrgLensRead`; every other route let the caller-supplied `:orgUid`
   // both select and authorize the data, which is the ADR-0038 failure. Mounting it on the shared
@@ -286,6 +296,7 @@ function buildOrgsRouter(): Router {
   router.use('/:orgUid/lens/people', blockEmployeeView);
   router.use('/:orgUid/lens/access', blockEmployeeView);
   router.get('/:orgUid/lens/governance-roles', blockEmployeeView, (req, res, next) => orgLensPeopleController.getGovernanceRoles(req, res, next));
+  router.get('/:orgUid/lens/audit-log', blockEmployeeView, (req, res, next) => orgLensAuditLogController.getAuditLog(req, res, next));
 
   // #2961 — the gate above is the whole check; this only reports that it passed (204), so the page can
   // ask "may this caller read this organization?" with the server's own answer.
@@ -299,6 +310,24 @@ function buildOrgsRouter(): Router {
   // Spec (LFXV2-1898) — Events page keys off the Salesforce accountId (not the b2b_org uuid), so these routes
   // intentionally use `:accountId`. /events is an exact path and won't capture /events/summary or the per-event
   // /attendees and /speakers paths, so ordering isn't strictly required; they're grouped here for readability.
+  // Company event codes (#7721, #7814), on top of the lens read gate: admins and Viewers read the list and the share
+  // history; only admins reveal a code or share it, never while impersonating. Each code is revealed on its own, as its menu opens.
+  const companyCodesViewers = [blockEmployeeView, orgCompanyCodesController.requireViewer.bind(orgCompanyCodesController)];
+  const companyCodesAdmins = [blockDuringImpersonation, blockEmployeeView, orgCompanyCodesController.requireAdmin.bind(orgCompanyCodesController)];
+  router.get('/:orgUid/lens/events/company-codes', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.list(req, res, next));
+  router.get('/:orgUid/lens/events/company-codes/:codeUid/code', ...companyCodesAdmins, (req, res, next) => orgCompanyCodesController.reveal(req, res, next));
+  router.get('/:orgUid/lens/events/company-codes/:codeUid/shares', ...companyCodesViewers, (req, res, next) =>
+    orgCompanyCodesController.shares(req, res, next)
+  );
+  router.post('/:orgUid/lens/events/company-codes/:codeUid/shares', ...companyCodesAdmins, companyCodeShareRateLimiter, (req, res, next) =>
+    orgCompanyCodesController.share(req, res, next)
+  );
+  // Sharing an event without a code (#7832): the same readers and sharers as a code.
+  router.get('/:orgUid/lens/events/shares', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.eventShareSummary(req, res, next));
+  router.get('/:orgUid/lens/events/:eventId/shares', ...companyCodesViewers, (req, res, next) => orgCompanyCodesController.eventShares(req, res, next));
+  router.post('/:orgUid/lens/events/:eventId/shares', ...companyCodesAdmins, companyCodeShareRateLimiter, (req, res, next) =>
+    orgCompanyCodesController.shareEvent(req, res, next)
+  );
   router.get('/:accountId/lens/events/summary', (req, res, next) => orgLensEventsController.getOrgEventsSummary(req, res, next));
   router.get('/:accountId/lens/events/foundations', (req, res, next) => orgLensEventsController.getOrgEventFoundations(req, res, next));
   router.get('/:orgUid/lens/events/:eventId/attendees', blockEmployeeView, (req, res, next) => orgLensEventsController.getEventAttendees(req, res, next));

@@ -4,21 +4,26 @@
 import {
   AI_AGENDA_SYSTEM_PROMPT,
   AI_BRIEF_ACTION_ITEMS_SYSTEM_PROMPT,
+  AI_BRIEF_STATUS_SYSTEM_PROMPT,
   AI_NEWSLETTER_SYSTEM_PROMPT,
   AI_RECONCILIATION_SYSTEM_PROMPT,
   AI_REQUEST_CONFIG,
   DURATION_ESTIMATION,
   MEETING_AGENDA_MAX_LENGTH,
   NEWSLETTER_AI_MAX_TOKENS,
+  NEWSLETTER_SUBJECT_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH,
   WEEKLY_BRIEF_ACTION_ITEMS_MAX,
+  WEEKLY_BRIEF_HEADLINE_MAX_LENGTH,
+  WEEKLY_BRIEF_STATUS_DISPLAY,
 } from '@lfx-one/shared/constants';
 import { MeetingType } from '@lfx-one/shared/enums';
 import {
   AttendanceReconciliationConfidence,
   ExtractActionItemsRequest,
   ExtractActionItemsResponse,
+  WeeklyBriefStatusLine,
   GenerateAgendaRequest,
   GenerateAgendaResponse,
   GenerateNewsletterRequest,
@@ -112,7 +117,6 @@ export class AiService {
                   type: 'string',
                   description:
                     'Well-structured meeting agenda with time allocations and clear objectives. ' + `Must not exceed ${agendaMaxCharacters} characters.`,
-                  maxLength: agendaMaxCharacters,
                 },
                 duration: {
                   type: 'number',
@@ -180,14 +184,12 @@ export class AiService {
               properties: {
                 subject: {
                   type: 'string',
-                  description: 'Concise, inbox-friendly subject line.',
-                  maxLength: 200,
+                  description: `Concise, inbox-friendly subject line, at most ${NEWSLETTER_SUBJECT_MAX_LENGTH} characters.`,
                 },
                 bodyHtml: {
                   type: 'string',
                   description:
                     'Newsletter HTML body. Only allowed tags: <p>, <br>, <strong>, <b>, <em>, <i>, <u>, <s>, <ol>, <ul>, <li>, <a>, <blockquote>, <h2>, <h3>.',
-                  maxLength: 100_000,
                 },
               },
               required: ['subject', 'bodyHtml'],
@@ -248,14 +250,13 @@ export class AiService {
               properties: {
                 items: {
                   type: 'array',
-                  maxItems: WEEKLY_BRIEF_ACTION_ITEMS_MAX,
+                  description: `At most ${WEEKLY_BRIEF_ACTION_ITEMS_MAX} items`,
                   items: {
                     type: 'object',
                     properties: {
                       text: {
                         type: 'string',
-                        description: 'Concise, actionable follow-up item text',
-                        maxLength: WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH,
+                        description: `Concise, actionable follow-up item text, at most ${WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH} characters`,
                       },
                       // Nullable, not optional — OpenAI-style strict mode (strict: true +
                       // additionalProperties: false below) requires every key in `properties` to
@@ -264,11 +265,11 @@ export class AiService {
                       // every real call. See PR #1362 review — Cursor Bugbot + @dealako.
                       suggested_owner_role: {
                         type: ['string', 'null'],
-                        description: 'Suggested owner role/persona for the item, when inferable (e.g. "chair", "maintainer"), or null if not inferable',
-                        maxLength: WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH,
+                        description: `Suggested owner role/persona for the item, when inferable (e.g. "chair", "maintainer"), or null if not inferable. At most ${WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH} characters.`,
                       },
+                      owner_group: { type: 'string', enum: ['linux_foundation', 'community'], description: 'Which side the suggested owner is on' },
                     },
-                    required: ['text', 'suggested_owner_role'],
+                    required: ['text', 'suggested_owner_role', 'owner_group'],
                     additionalProperties: false,
                   },
                 },
@@ -378,6 +379,72 @@ export class AiService {
   }
 
   /**
+   * The status line of a weekly brief (#7927): a verdict, risk and decision counts and a one-line headline read from the brief text.
+   * Throws on misconfiguration, failure or an answer that does not fit; the caller hides the line.
+   */
+  public async extractBriefStatus(req: Request, request: ExtractActionItemsRequest): Promise<WeeklyBriefStatusLine> {
+    this.assertConfigured();
+
+    const startTime = logger.startOperation(req, 'extract_brief_status', { briefTextLength: request.brief_text.length });
+
+    try {
+      const chatRequest: OpenAIChatRequest = {
+        model: this.model,
+        messages: [
+          { role: 'system', content: AI_BRIEF_STATUS_SYSTEM_PROMPT },
+          { role: 'user', content: `Weekly committee brief:\n"""\n${request.brief_text.trim()}\n"""` },
+        ],
+        max_tokens: AI_REQUEST_CONFIG.MAX_TOKENS,
+        ...getAiSamplingParams(),
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'brief_status',
+            description: 'Where the work described by a weekly committee brief stands',
+            schema: {
+              type: 'object',
+              properties: {
+                status: { type: 'string', enum: Object.keys(WEEKLY_BRIEF_STATUS_DISPLAY) },
+                risk_count: { type: 'integer', description: 'Number of risks, 0 or more' },
+                decision_count: { type: 'integer', description: 'Number of decisions, 0 or more' },
+                headline: { type: 'string', description: `One line, at most ${WEEKLY_BRIEF_HEADLINE_MAX_LENGTH} characters` },
+              },
+              required: ['status', 'risk_count', 'decision_count', 'headline'],
+              additionalProperties: false,
+            },
+          },
+          strict: true,
+        },
+      };
+
+      const response = await this.makeAiRequest(chatRequest, AI_REQUEST_CONFIG.EXTRACTION_TIMEOUT_MS);
+      const result = this.extractBriefStatusFromResponse(response);
+      logger.success(req, 'extract_brief_status', startTime, { status: result.status });
+      return result;
+    } catch (error) {
+      // No logger.error: the caller degrades to no status line and logs the cause at WARN.
+      throw new Error(`Failed to extract brief status: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private extractBriefStatusFromResponse(response: OpenAIChatResponse): WeeklyBriefStatusLine {
+    const parsed = JSON.parse(response.choices?.[0]?.message.content?.trim() || 'null') as Partial<WeeklyBriefStatusLine> | null;
+    const headline = typeof parsed?.headline === 'string' ? parsed.headline.replace(/\s+/g, ' ').trim() : '';
+
+    if (!parsed?.status || !Object.hasOwn(WEEKLY_BRIEF_STATUS_DISPLAY, parsed.status) || !headline) {
+      throw new Error('Invalid brief status response');
+    }
+
+    const count = (value: unknown): number => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : 0);
+    return {
+      status: parsed.status,
+      risk_count: count(parsed.risk_count),
+      decision_count: count(parsed.decision_count),
+      headline: headline.slice(0, WEEKLY_BRIEF_HEADLINE_MAX_LENGTH),
+    };
+  }
+
+  /**
    * Escapes double quotes and collapses newlines/control characters in attendee- or
    * candidate-controlled text before it's interpolated into a quoted prompt string. Zoom display
    * names and candidate names come from upstream data an attendee can influence — unescaped, a
@@ -466,18 +533,19 @@ export class AiService {
       throw new Error('Invalid items array in brief action items response');
     }
 
-    // The schema's maxLength values are a request to the model, not a guarantee about its
-    // response — clamp defensively here too, since these strings get cached for the full TTL
+    // The lengths in the schema descriptions are a request to the model, not a guarantee about its
+    // response — clamp here, since these strings get cached for the full TTL
     // and rendered into a fixed-layout Pending Actions row. Whitespace-only text is rejected
     // (not just trimmed) — an empty-after-trim item would still cache and render as a blank
     // row with a live Dismiss control (PR #1362 review — Cursor Bugbot + Copilot + @dealako).
     const items = parsed.items
       .filter(
-        (item: unknown): item is { text: string; suggested_owner_role?: string } =>
+        (item: unknown): item is { text: string; suggested_owner_role?: string; owner_group?: unknown } =>
           !!item && typeof (item as { text?: unknown }).text === 'string' && (item as { text: string }).text.trim().length > 0
       )
-      .map((item: { text: string; suggested_owner_role?: string }) => ({
+      .map((item: { text: string; suggested_owner_role?: string; owner_group?: unknown }) => ({
         text: item.text.trim().slice(0, WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH),
+        owner_group: item.owner_group === 'linux_foundation' ? ('linux_foundation' as const) : ('community' as const),
         suggested_owner_role:
           typeof item.suggested_owner_role === 'string' ? item.suggested_owner_role.trim().slice(0, WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH) : undefined,
       }))
@@ -517,7 +585,7 @@ export class AiService {
         throw new Error('Invalid bodyHtml in response');
       }
 
-      const subject = typeof parsed.subject === 'string' ? parsed.subject.trim() : '';
+      const subject = typeof parsed.subject === 'string' ? truncateToUtf16Units(parsed.subject.trim(), NEWSLETTER_SUBJECT_MAX_LENGTH) : '';
 
       return {
         subject,
@@ -646,7 +714,7 @@ export class AiService {
   /**
    * @param maxCharacters Hard cap applied to the returned agenda.
    *
-   * The cap is enforced here rather than trusted from the response schema's `maxLength` hint, which
+   * The cap is enforced here rather than trusted from the length the schema description asks for, which
    * the model is free to overshoot (`MAX_TOKENS` leaves ample room to), and which the text-extraction
    * fallback below bypasses entirely by returning the whole completion. That matters beyond tidiness:
    * the composer writes this string straight into its `description` control, which carries

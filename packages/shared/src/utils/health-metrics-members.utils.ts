@@ -693,7 +693,7 @@ function churnDifference(current: number | null, previous: number | null): numbe
 
 /**
  * Revenue churn with its change on the year before (a fall is good news), logo churn with the memberships it counts,
- * and the dues lost against the year before. "This year" and "last year" name the running year only.
+ * and the value lost against the year before. "This year" and "last year" name the running year only.
  */
 function buildChurnMetrics(
   current: HealthMetricsMembersChurnYear | null,
@@ -704,7 +704,8 @@ function buildChurnMetrics(
   const isCurrentYear = year === getYearForRange('YTD');
   const lost = current?.lostCount ?? null;
   const opening = current?.openingCount ?? null;
-  const priorDues = current?.duesLostPriorUsd ?? null;
+  // The same value lost the Overview shows; the revenue churn rate above stays on dues that did not renew.
+  const priorValueLost = current?.valueLostPriorUsd ?? null;
   const revenue: HealthMetricsMetricItem = { key: 'revenue', label: 'Revenue churn', value: formatRevenueChurn(revenueRate) };
   if (change !== null) {
     revenue.descriptionLead = formatChurnChange(change);
@@ -722,9 +723,11 @@ function buildChurnMetrics(
     },
     {
       key: 'dues',
+      // The label waits on design and product (#7698): the value is value lost, as on the Overview, while the tier
+      // table's "Dues lost" column stays on dues that did not renew, so the two need not add up.
       label: isCurrentYear ? 'Dues lost this year' : `Dues lost in ${year}`,
-      value: formatUsd(current?.duesLostUsd ?? null),
-      description: priorDues === null ? '' : `${formatUsd(priorDues)} ${isCurrentYear ? 'last year' : `in ${year - 1}`}`,
+      value: formatUsd(current?.valueLostUsd ?? null),
+      description: priorValueLost === null ? '' : `${formatUsd(priorValueLost)} ${isCurrentYear ? 'last year' : `in ${year - 1}`}`,
     },
   ];
 }

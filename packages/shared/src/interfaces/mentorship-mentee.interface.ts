@@ -106,7 +106,15 @@ export interface MentorshipMenteeDemographicRow {
 // ---------------------------------------------------------------------------
 
 /** Underline tabs on the mentee shell at `/mentorship/mentee/*`. */
-export type MentorshipMenteePageTab = 'overview' | 'tasks' | 'profile';
+export type MentorshipMenteePageTab = 'overview' | 'tasks' | 'profile' | 'stipend';
+
+/** One step of "How to claim your stipend" on the Stipend tab. */
+export interface MentorshipMenteeStipendStep {
+  title: string;
+  description: string;
+  /** When true, the description ends with "Get Paid has the steps.", linking the guide. */
+  linksGetPaid?: boolean;
+}
 
 /**
  * Unified mentee task status — used by both applicant and accepted phases.
@@ -458,6 +466,8 @@ export interface MentorshipMenteeTermRef {
   id: string;
   /** Display name for the term (e.g. "Fall 2026"). */
   name: string;
+  /** When the term ends, as upstream sends it (ISO 8601); absent when the term has no end date. The Stipend tab hides 6 months after it. */
+  endDate?: string;
 }
 
 /**
@@ -467,7 +477,8 @@ export interface MentorshipMenteeTermRef {
  * BFF mapping from `GET /mentorship/v1/me/applications?role=mentee`:
  * - `programName` / `programLogoUrl` ← the embedded `program`
  * - `projectName` ← the embedded `program.project_name`; absent when the program has no LF project
- * - `term` ← the embedded `term`
+ * - `programIsPaid` ← the embedded `program.is_paid`
+ * - `term` ← the embedded `term`; `term.endDate` ← its `end_date`
  * - `tasks` ← `GET /mentorship/v1/applications/{id}/tasks`, read only with `withTasks=true` and
  *   only for pending, accepted and graduated applications; absent otherwise, never an empty stand-in
  */
@@ -477,6 +488,8 @@ export interface MentorshipMenteeApplication {
   programName: string;
   programLogoUrl?: string;
   projectName?: string;
+  /** Whether the program pays a stipend; absent reads as unpaid. Accepted and graduated mentees of a paid program get the Stipend tab until 6 months after the term ends. */
+  programIsPaid?: boolean;
   term: MentorshipMenteeTermRef;
   upstreamStatus: MentorshipUpstreamApplicationStatus;
   createdOn: string;
@@ -580,6 +593,8 @@ export interface MentorshipUpstreamApplicationProgram {
   logo_url?: string;
   /** Display name of the program's LF project; absent when the program has none. */
   project_name?: string;
+  /** The program's "This program pays a stipend" answer. */
+  is_paid?: boolean;
 }
 
 /** Term summary embedded on an application row. Dates are ISO 8601 strings. */

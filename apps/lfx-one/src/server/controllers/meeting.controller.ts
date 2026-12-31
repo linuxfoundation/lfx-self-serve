@@ -31,11 +31,13 @@ import {
   CreateMeetingRequest,
   CreateMeetingRsvpRequest,
   GenerateAgendaResponse,
+  GuestWithoutGroup,
   Meeting,
   MeetingCommittee,
   MeetingRegistrant,
   MeetingRsvpSummariesResponse,
   PresignAttachmentRequest,
+  RegistrantWithoutGroup,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
@@ -297,6 +299,10 @@ export class MeetingController {
    * Does not read the registrant roster: individual_registrants_count/committee_members_count
    * are no longer populated on this response (GH-1731) since the join page now derives its own
    * counts from the roster it already fetches via getMyMeetingRegistrants.
+   *
+   * The response keeps ITX's whole-series registrant_count, which can differ from the guest list.
+   * Clients still read it, including the composer's delete dialog and the meeting card after a refresh;
+   * the meeting details ignore it (#7451).
    */
   public async getMeetingById(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
@@ -672,11 +678,11 @@ export class MeetingController {
    */
   public async getMeetingRegistrants(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
-    const { include_rsvp, occurrence_id, fail_on_partial, committee_uid, include_committee, rsvp_scope } = req.query;
+    const { include_rsvp, fail_on_partial, committee_uid, include_committee, rsvp_scope } = req.query;
     const includeRsvp = include_rsvp === 'true';
     const allDatesOnly = rsvp_scope === 'all';
     const includeCommittee = include_committee === 'true';
-    const occurrenceId = typeof occurrence_id === 'string' && occurrence_id.length > 0 ? occurrence_id : undefined;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
     const failOnPartial = fail_on_partial === 'true';
     const committeeUid = typeof committee_uid === 'string' && committee_uid.length > 0 ? committee_uid : undefined;
 
@@ -777,11 +783,11 @@ export class MeetingController {
    */
   public async getMyMeetingRegistrants(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
-    const { include_rsvp, occurrence_id, preview, rsvp_scope } = req.query;
+    const { include_rsvp, preview, rsvp_scope } = req.query;
     const includeRsvp = include_rsvp === 'true';
     const allDatesOnly = rsvp_scope === 'all';
     const isPreview = preview === 'true';
-    const occurrenceId = typeof occurrence_id === 'string' && occurrence_id.length > 0 ? occurrence_id : undefined;
+    const occurrenceId = getStringQueryParam(req, 'occurrence_id')?.trim() || undefined;
 
     const startTime = logger.startOperation(req, 'get_my_meeting_registrants', {
       meeting_id: uid,
@@ -1067,8 +1073,8 @@ export class MeetingController {
       // committees can be stripped — the client is the only source of that field, and nothing
       // downstream re-checks it.
       const hasCommitteeAttribution = registrantData.some((registrant: CreateMeetingRegistrantRequest) => !!registrant.committee_uid);
-      const allowedCommitteeUids = hasCommitteeAttribution ? await this.getMeetingCommitteeUids(req, uid) : new Set<string>();
-      const resolvedRegistrants = await this.resolveRegistrantCommitteeUids(req, registrantData, allowedCommitteeUids);
+      const meetingCommittees = hasCommitteeAttribution ? await this.getMeetingCommittees(req, uid) : { names: new Map<string, string | undefined>() };
+      const { registrants: resolvedRegistrants, withoutGroup } = await this.resolveRegistrantCommitteeUids(req, registrantData, meetingCommittees.names);
 
       // Process registrants with fail-fast for 403 errors
       // This will stop the processing if a 403 error is encountered
@@ -1081,6 +1087,35 @@ export class MeetingController {
 
       // Create batch response
       const batchResponse = this.createBatchResponse(results, registrantData, req, startTime, 'add_meeting_registrants', uid, (registrant) => registrant.email);
+
+      // Tell the organizer which guests landed without their group. Only guests that were actually
+      // added count: a failed row is already reported in `failures`. `results` is index-aligned with
+      // the registrants that were sent, and `withoutGroup` carries that same index.
+      const addedWithoutGroup = withoutGroup.filter((guest) => results[guest.index]?.status === 'fulfilled');
+      const guestsWithoutGroup: GuestWithoutGroup[] = addedWithoutGroup.map((guest) => ({
+        email: guest.email,
+        committee_uid: guest.committee_uid,
+        ...(guest.committee_name ? { committee_name: guest.committee_name } : {}),
+      }));
+
+      if (addedWithoutGroup.length > 0) {
+        batchResponse.without_group = guestsWithoutGroup;
+
+        // One stable message per occurrence so the count of affected meetings can be read straight off
+        // the logs. Every field comes from `addedWithoutGroup`, so a guest whose add failed (and the group
+        // only they picked) never shows up here. Group UIDs are logged only where the server confirmed them
+        // (the lookup answered "no v1 counterpart"); a `not_in_meeting` UID is unvalidated client content,
+        // so it is counted.
+        const noV1Mapping = addedWithoutGroup.filter((guest) => guest.reason === 'no_v1_mapping');
+        logger.warning(req, 'add_meeting_registrants', 'Guests added without their group', {
+          meeting_id: uid,
+          project_uid: meetingCommittees.projectUid,
+          guest_count: addedWithoutGroup.length,
+          no_v1_mapping_count: noV1Mapping.length,
+          not_in_meeting_count: addedWithoutGroup.length - noV1Mapping.length,
+          group_uids: [...new Set(noV1Mapping.map((guest) => guest.committee_uid))],
+        });
+      }
 
       // Log the success
       logger.success(req, 'add_meeting_registrants', startTime, {
@@ -1814,7 +1849,8 @@ export class MeetingController {
 
       logger.success(req, 'get_meeting_mailing_list_materials', startTime, {
         meeting_id: uid,
-        material_count: materials.length,
+        material_count: materials.materials.length,
+        omitted_count: materials.omitted_count,
       });
 
       res.status(200).json(materials);
@@ -2714,7 +2750,7 @@ export class MeetingController {
   }
 
   /**
-   * The v2 UIDs of the committees actually attached to a meeting — the allowlist that
+   * The committees actually attached to a meeting (v2 UID → name) — the allowlist that
    * `resolveRegistrantCommitteeUids` checks a client-supplied `committee_uid` against.
    *
    * A read failure propagates rather than resolving to an empty set. Swallowing it would answer 201
@@ -2728,10 +2764,13 @@ export class MeetingController {
    * pay an FGA access check that is discarded. It does *not* skip `getCommitteeNameMap` — that runs
    * unconditionally inside `getMeetingById` — so this saves the access check, not the name query.
    */
-  private async getMeetingCommitteeUids(req: Request, meetingUid: string): Promise<Set<string>> {
+  private async getMeetingCommittees(req: Request, meetingUid: string): Promise<{ names: Map<string, string | undefined>; projectUid?: string }> {
     const meeting = await this.meetingService.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
 
-    return new Set((meeting.committees || []).map((committee) => committee.uid));
+    return {
+      names: new Map((meeting.committees || []).map((committee) => [committee.uid, committee.name])),
+      projectUid: meeting.project_uid,
+    };
   }
 
   /**
@@ -2764,14 +2803,14 @@ export class MeetingController {
    * "Unresolvable" means *confirmed* unresolvable — the lookup answered, and this committee has no v1
    * counterpart. An allowlisted UID the lookup could not answer for (a NATS timeout, an `error:`
    * reply, the batch budget cutting the loop short) fails the whole request instead, for the same
-   * reason `getMeetingCommitteeUids` lets its own read error out: nothing has been written yet, so
+   * reason `getMeetingCommittees` lets its own read error out: nothing has been written yet, so
    * failing here is recoverable by a retry, whereas downgrading writes a `direct` row and answers
    * 201, and `UpdateMeetingRegistrantRequest` declares no `committee_uid` to repair it with. Two
    * outcomes that read identically as "absent from the map" are opposite decisions once a write
    * depends on them, which is why this path reads the batch's `confirmedUnresolved` set rather than
    * the map-only wrapper the read paths use.
    *
-   * `allowedV2Uids` is the meeting's own `committees[].uid` set, and a UID outside it is stripped
+   * `allowedV2Uids` is the meeting's own `committees[]` (uid → name), and a UID outside it is stripped
    * before any lookup. Without that gate the resolver would happily resolve any committee UID the
    * caller cared to send — `resolveCommitteeV2UidMappings` goes over NATS with the BFF's own
    * credentials and applies no authorization of its own — and upstream derives `type: 'committee'`
@@ -2781,8 +2820,8 @@ export class MeetingController {
   private async resolveRegistrantCommitteeUids(
     req: Request,
     registrants: CreateMeetingRegistrantRequest[],
-    allowedV2Uids: Set<string>
-  ): Promise<CreateMeetingRegistrantRequest[]> {
+    allowedV2Uids: Map<string, string | undefined>
+  ): Promise<{ registrants: CreateMeetingRegistrantRequest[]; withoutGroup: RegistrantWithoutGroup[] }> {
     const requestedUids = [...new Set(registrants.map((registrant) => registrant.committee_uid).filter((value): value is string => !!value))];
     const v2Uids = requestedUids.filter((uid) => allowedV2Uids.has(uid));
 
@@ -2827,7 +2866,11 @@ export class MeetingController {
       });
     }
 
-    return registrants.map((registrant) => {
+    // Every guest that asked for a group and did not get one, with the reason. A bare `null` or empty
+    // `committee_uid` asked for nothing, so it is dropped without being reported.
+    const withoutGroup: RegistrantWithoutGroup[] = [];
+
+    const resolved = registrants.map((registrant, index) => {
       const isResolvable = !!registrant.committee_uid && allowedV2Uids.has(registrant.committee_uid) && v2ToV1Map.has(registrant.committee_uid);
 
       if (isResolvable) {
@@ -2835,10 +2878,22 @@ export class MeetingController {
         return registrant;
       }
 
+      if (registrant.committee_uid) {
+        withoutGroup.push({
+          index,
+          email: registrant.email,
+          committee_uid: registrant.committee_uid,
+          committee_name: allowedV2Uids.get(registrant.committee_uid),
+          reason: allowedV2Uids.has(registrant.committee_uid) ? 'no_v1_mapping' : 'not_in_meeting',
+        });
+      }
+
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructure-to-strip: the key is deleted, not read
       const { committee_uid: _dropped, ...withoutCommittee } = registrant;
       return withoutCommittee;
     });
+
+    return { registrants: resolved, withoutGroup };
   }
 
   /**
@@ -2902,9 +2957,9 @@ export class MeetingController {
 
   /**
    * Resolves the caller-supplied agenda cap to a value the agenda field can actually hold.
-   * The value reaches the model twice — as `maxLength` in the response schema and interpolated into
-   * the prompt — so an unvalidated `-1` / `"abc"` / `{}` off the request body would either produce an
-   * opaque upstream 500 or let a caller ask for an agenda the `description` control can't hold.
+   * The value reaches the model twice — in the response schema's description and interpolated into
+   * the prompt — so an unvalidated `-1` / `"abc"` / `{}` off the request body would either send the
+   * model a nonsense cap or let a caller ask for an agenda the `description` control can't hold.
    * Out-of-range values fall back to the default rather than being pinned to the nearest bound: a cap
    * of 1 is honoured nonsense that guarantees a useless completion, and the caller still pays for it.
    * A caller that asked for an out-of-range cap gets no signal that it was substituted — acceptable

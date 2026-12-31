@@ -41,7 +41,7 @@ export const WEEKLY_BRIEF_TEXT_MAX_LENGTH = 20_000;
 /** Max AI-extracted action items surfaced per brief revision (LFXV2-3043) — guards against an overlong Pending Actions list and bounds AI spend per extraction. */
 export const WEEKLY_BRIEF_ACTION_ITEMS_MAX = 5;
 
-/** Max character length of an extracted action item's `text` (LFXV2-3043). Also passed as the JSON schema's `maxLength` hint to the model, but enforced defensively server-side too — the schema bound is a request to the model, not a guarantee about its response. */
+/** Max character length of an extracted action item's `text` (LFXV2-3043). Stated in the JSON schema's `description` for the model and enforced server-side — the description is a request, not a guarantee about the response. */
 export const WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH = 300;
 
 /** Max character length of an extracted action item's `suggested_owner_role` (LFXV2-3043). Same defense-in-depth rationale as `WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH`. */
@@ -251,3 +251,26 @@ export const WEEKLY_BRIEF_STALENESS_EVENT_TYPES: readonly ActivityEventType[] = 
   'survey_published',
   'survey_closed',
 ];
+
+/** Max character length of the status line's headline (#7927), enforced on the model's answer too. */
+export const WEEKLY_BRIEF_HEADLINE_MAX_LENGTH = 160;
+
+/** The status line's verdicts and how each is shown (#7927). */
+export const WEEKLY_BRIEF_STATUS_DISPLAY = {
+  on_track: { label: 'On track', severity: 'success' },
+  at_risk: { label: 'At risk', severity: 'warn' },
+  off_track: { label: 'Off track', severity: 'danger' },
+} as const;
+
+/** How a source ref kind reads in the brief's "Sources:" line (#7927). A kind not listed here is left out. */
+export const WEEKLY_BRIEF_SOURCE_KIND_LABELS: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(WEEKLY_BRIEF_SOURCE_SECTIONS.map(({ kind, label }) => [kind, label])),
+  'meeting-summary': 'Meeting summaries',
+  survey: 'Surveys',
+  'project-membership': 'Memberships',
+  // The line names what fed the brief, which for members is the week's changes rather than the roster.
+  members: 'Member changes',
+};
+
+/** Heading of the confirmation shown before a brief is emailed, on the group page and the Dashboard. */
+export const WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING = 'Email Group Members';

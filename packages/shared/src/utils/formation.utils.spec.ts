@@ -6,10 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { ProjectStage } from '../enums/project-stage.enum';
 import type { FormationActivity } from '../interfaces/formation.interface';
 import {
-  deriveFormationEntityType,
   formatFormationOwnerTeam,
   getFormationActivityDisplay,
-  getFormationQueueStageDisplay,
   isFormationItemExternal,
   isFormationLifecycleLive,
   normalizeFormationActivityAction,
@@ -18,29 +16,6 @@ import {
   normalizeFormationSubStage,
   resolveFormationActionHref,
 } from './formation.utils';
-
-describe('deriveFormationEntityType', () => {
-  it('derives foundation when is_foundation is true, regardless of parent_uid', () => {
-    expect(deriveFormationEntityType({ is_foundation: true, parent_uid: null })).toBe('foundation');
-    expect(deriveFormationEntityType({ is_foundation: true, parent_uid: 'some-parent-uid' })).toBe('foundation');
-  });
-
-  it('derives project when not a foundation and parent_uid is null (top-level)', () => {
-    expect(deriveFormationEntityType({ is_foundation: false, parent_uid: null })).toBe('project');
-  });
-
-  it('derives project for every other falsy parent_uid form, not just null', () => {
-    // Deliberately falsy, not `=== null`: a producer that omits the key (`undefined`) or sends
-    // an un-collapsed empty string is the more likely deviation from the `null` contract than a
-    // real ROOT UUID, and must not silently mislabel a top-level project as `child_project`.
-    expect(deriveFormationEntityType({ is_foundation: false, parent_uid: undefined })).toBe('project');
-    expect(deriveFormationEntityType({ is_foundation: false, parent_uid: '' })).toBe('project');
-  });
-
-  it('derives child_project when not a foundation and parent_uid names a real parent', () => {
-    expect(deriveFormationEntityType({ is_foundation: false, parent_uid: 'cncf-uid' })).toBe('child_project');
-  });
-});
 
 describe('normalizeFormationSubStage (GH-2366)', () => {
   it('maps the three Formation sub-stages the queue taxonomy recognizes', () => {
@@ -172,29 +147,6 @@ describe('isFormationLifecycleLive (GH-2328)', () => {
   // must gate exactly like a known terminal one, not like live.
   it('is false for null (unrecognized upstream value)', () => {
     expect(isFormationLifecycleLive(null)).toBe(false);
-  });
-});
-
-describe('getFormationQueueStageDisplay (GH-2366)', () => {
-  it('renders the canonical label/severity for a mapped sub-stage', () => {
-    expect(getFormationQueueStageDisplay('engaged', 'Formation - Engaged')).toEqual({ label: 'Engaged', severity: 'accent' });
-  });
-
-  // Three distinct tones, not one violet pill: early conversations read informational, a parked
-  // formation reads as a prompt. The short labels drop the upstream "Formation - " prefix — both
-  // list surfaces that render them are already titled Formations.
-  it('gives each mapped sub-stage its own severity', () => {
-    expect(getFormationQueueStageDisplay('exploratory', 'Formation - Exploratory')).toEqual({ label: 'Exploratory', severity: 'info' });
-    expect(getFormationQueueStageDisplay('on_hold', 'Formation - On Hold')).toEqual({ label: 'On hold', severity: 'warn' });
-  });
-
-  it('renders the raw upstream value verbatim, muted, for an unmapped sub-stage', () => {
-    expect(getFormationQueueStageDisplay(null, 'Active')).toEqual({ label: 'Active', severity: 'secondary' });
-    expect(getFormationQueueStageDisplay(null, 'Formation - Disengaged')).toEqual({ label: 'Formation - Disengaged', severity: 'secondary' });
-  });
-
-  it('falls back to an em dash when the raw value itself is empty', () => {
-    expect(getFormationQueueStageDisplay(null, '')).toEqual({ label: '—', severity: 'secondary' });
   });
 });
 

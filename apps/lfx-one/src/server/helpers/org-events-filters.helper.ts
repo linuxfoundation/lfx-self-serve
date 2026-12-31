@@ -5,7 +5,11 @@ import {
   DEFAULT_EVENTS_PAGE_SIZE,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_EVENTS_SCOPE,
+  EVENT_WORKSPACE_EVENT_ID_PATTERN,
   MAX_EVENTS_PAGE_SIZE,
+  ORG_EVENTS_CODE_EVENTS_QUERY_PARAM,
+  ORG_EVENTS_MAX_CODE_EVENTS,
+  ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM,
   ORG_EVENTS_COUNTED_COLUMN_SUFFIX,
   ORG_EVENTS_FOUNDATION_ID_MAX_LENGTH,
   ORG_EVENTS_FOUNDATION_QUERY_PARAM,
@@ -24,6 +28,7 @@ import type {
   OrgEventsFilters,
   OrgEventsParticipation,
   OrgLensTimeRange,
+  OrgPeopleSource,
 } from '@lfx-one/shared/interfaces';
 import {
   isOrgLensTimeRange,
@@ -39,11 +44,13 @@ import { getStringQueryParam, parseOffsetPagination } from './validation.helper'
 
 /**
  * Validate the Org Lens Events filters (`participation`, `eventScope`, `foundation`, `range`; lfx-self-serve#4598). Events count
- * Employee match only, so there is no attribution filter: a legacy `?attribution=` is ignored and never reaches SQL.
+ * company-email registrations and speaker records only, so there is no attribution filter: a legacy `?attribution=` is ignored and never reaches SQL.
  * A missing param is its default, an unknown value is a 400 before any SQL is built.
  */
 export function parseOrgEventsFilters(req: Request, operation: string): OrgEventsFilters {
+  const codeEventIds = parseCodeEventIds(req, operation);
   return {
+    ...(codeEventIds.length > 0 ? { codeEventIds } : {}),
     participation: parseEnumParam(
       req,
       ORG_EVENTS_PARTICIPATION_QUERY_PARAM,
@@ -75,30 +82,50 @@ export function parseOrgEventsListOptions(req: Request, operation: string): GetO
     eventScope: filters.scope,
     foundation: filters.foundation,
     range: filters.range,
+    ...(filters.codeEventIds ? { codeEventIds: filters.codeEventIds } : {}),
+    ...(req.query[ORG_EVENTS_ONLY_CODE_EVENTS_QUERY_PARAM] === 'true' ? { onlyCodeEvents: true } : {}),
   };
 }
 
-/** `ALL_COUNT_VERIFIED`, `REGISTERED_COUNT_VERIFIED` or `ATTENDED_COUNT_VERIFIED` of `ORG_EVENTS` — the per-event distinct-people count of a participation. */
-export function orgEventsCountColumn(participation: OrgEventsParticipation): string {
-  return `${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_COUNT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX}`;
+/**
+ * `ALL_COUNT_COMPANY_EMAIL`, `REGISTERED_COUNT_COMPANY_EMAIL` or `ATTENDED_COUNT_COMPANY_EMAIL` of `ORG_EVENTS` — the per-event
+ * distinct-people count of a participation. Every column helper takes the source, since a CDP company's twin tables carry `_VERIFIED` columns only.
+ */
+export function orgEventsCountColumn(participation: OrgEventsParticipation, source: OrgPeopleSource = 'account'): string {
+  return `${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_COUNT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]}`;
 }
 
-/** `HAS_FOOTPRINT_VERIFIED` of `ORG_EVENTS` — whether the company has Employee match activity at the event. */
-export function orgEventsFootprintColumn(): string {
-  return `HAS_FOOTPRINT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX}`;
+/** `HAS_FOOTPRINT_COMPANY_EMAIL` of `ORG_EVENTS` — whether the company has company-email activity at the event. */
+export function orgEventsFootprintColumn(source: OrgPeopleSource = 'account'): string {
+  return `HAS_FOOTPRINT_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]}`;
+}
+
+/** The accepted and submitted speaker counts of `ORG_EVENTS`: company-email speakers. A CDP company's submitted talks are not measured (NULL). */
+export function orgEventsSpeakerCountColumns(source: OrgPeopleSource = 'account'): { accepted: string; submitted: string } {
+  return source === 'account'
+    ? { accepted: 'SPEAKER_ACCEPTED_COUNT_COMPANY_EMAIL', submitted: 'SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL' }
+    : { accepted: 'ORG_SPEAKER_ACCEPTED_COUNT', submitted: 'ORG_SPEAKER_SUBMITTED_COUNT' };
 }
 
 /**
- * `ORG_EVENT_PARTICIPATION` predicate selecting the Employee match attendees a participation counts (no leading `AND`):
- * the row-level conjunction flag dbt computes for the pair (`IS_COUNTED_REGISTERED_VERIFIED`, `IS_COUNTED_ATTENDED_VERIFIED`, ...).
+ * `ORG_EVENT_PARTICIPATION` predicate selecting the company-email attendees a participation counts (no leading `AND`):
+ * the row-level conjunction flag dbt computes for the pair (`IS_COUNTED_REGISTERED_COMPANY_EMAIL`, `IS_COUNTED_ATTENDED_COMPANY_EMAIL`, ...).
  */
-export function orgEventsAttendeePredicate(participation: OrgEventsParticipation): string {
-  return `IS_COUNTED_${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX} = TRUE`;
+export function orgEventsAttendeePredicate(participation: OrgEventsParticipation, source: OrgPeopleSource = 'account'): string {
+  return `IS_COUNTED_${ORG_EVENTS_PARTICIPATION_COLUMN_SEGMENT[participation]}_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]} = TRUE`;
 }
 
-/** Predicate for the Employee match speakers (no leading `AND`): `IS_COUNTED_SPEAKER_VERIFIED`. */
-export function orgEventsSpeakerPredicate(): string {
-  return `IS_COUNTED_SPEAKER_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX} = TRUE`;
+/** Predicate for the accepted speakers whose own speaker record carries a company email (no leading `AND`): `IS_COUNTED_SPEAKER_COMPANY_EMAIL`. */
+export function orgEventsSpeakerPredicate(source: OrgPeopleSource = 'account'): string {
+  return `IS_COUNTED_SPEAKER_${ORG_EVENTS_COUNTED_COLUMN_SUFFIX[source]} = TRUE`;
+}
+
+/**
+ * `ORG_EVENT_PARTICIPATION` predicate for a speaker of any status whose own speaker record carries a company email (no leading `AND`):
+ * the one dbt flag `SPEAKER_SUBMITTED_COUNT_COMPANY_EMAIL` counts. Account tables only; a CDP company has accepted speakers alone.
+ */
+export function orgEventsSubmittedSpeakerPredicate(): string {
+  return 'IS_SPK_COMPANY_EMAIL = TRUE';
 }
 
 /**
@@ -155,6 +182,19 @@ function parseFoundation(req: Request, operation: string): string {
     throw ServiceValidationError.forField(ORG_EVENTS_FOUNDATION_QUERY_PARAM, 'Invalid foundation value', { operation });
   }
   return raw;
+}
+
+/** The events the company holds codes for. Only ever bound, and only matched within the company's own rows. */
+function parseCodeEventIds(req: Request, operation: string): string[] {
+  const raw = getStringQueryParam(req, ORG_EVENTS_CODE_EVENTS_QUERY_PARAM);
+  if (!raw) {
+    return [];
+  }
+  const ids = [...new Set(raw.split(',').filter(Boolean))].sort();
+  if (ids.length > ORG_EVENTS_MAX_CODE_EVENTS || !ids.every((id) => EVENT_WORKSPACE_EVENT_ID_PATTERN.test(id))) {
+    throw ServiceValidationError.forField(ORG_EVENTS_CODE_EVENTS_QUERY_PARAM, 'Invalid event IDs', { operation });
+  }
+  return ids;
 }
 
 /** Missing → the default; the legacy `12mo` → `365d`; any other unknown value → 400. */

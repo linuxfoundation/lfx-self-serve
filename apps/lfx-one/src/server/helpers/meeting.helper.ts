@@ -368,6 +368,8 @@ export function getPublicPastMeetingInclude(value: string | undefined): PublicPa
  * `rosterInvited` must reflect email/username or primary-email invitation, not verified-alias-only
  * admission: only those invitees of a shared-list meeting (or organizers) pass the guest-list gate.
  * The request retains its M2M identity for timeline reads; viewer RSVP reads use only originalToken.
+ * With `occurrenceId` (seconds or ms), the count covers that date's guests instead of the whole series (#7449);
+ * the other fields ignore it.
  */
 export async function resolveFullAccessExtras(
   req: Request,
@@ -378,7 +380,8 @@ export async function resolveFullAccessExtras(
   originalToken: string | undefined,
   viewerRegistrants: MeetingRegistrant[],
   include: PublicMeetingInclude | null,
-  rosterInvited: boolean
+  rosterInvited: boolean,
+  occurrenceId?: string
 ): Promise<Partial<Meeting>> {
   const extras: Partial<Meeting> = {};
   const tasks: Promise<void>[] = [];
@@ -392,7 +395,7 @@ export async function resolveFullAccessExtras(
 
   if ((meeting.invited && !meeting.organizer) || (include !== null && meeting.organizer)) {
     attempt('Registrant count unavailable', async () => {
-      extras.registrant_count = await service.getMeetingRegistrantCount(req, meetingUid, m2mToken);
+      extras.registrant_count = await service.getMeetingRegistrantCount(req, meetingUid, m2mToken, occurrenceId);
     });
   }
 

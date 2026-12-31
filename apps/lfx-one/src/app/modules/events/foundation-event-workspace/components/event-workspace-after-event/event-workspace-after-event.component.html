@@ -32,7 +32,7 @@
             <dd class="m-0 text-xs text-gray-500" data-testid="event-workspace-after-event-sponsorship-count">{{ after.sponsorshipCount | number }} sold</dd>
           }
         } @else {
-          <dd class="m-0 text-sm text-gray-500" data-testid="event-workspace-after-event-sponsorship-empty">Not measured.</dd>
+          <dd class="m-0 text-sm text-gray-500" data-testid="event-workspace-after-event-sponsorship-empty">{{ sponsorshipNote() }}</dd>
         }
       </div>
     </dl>

@@ -60,15 +60,18 @@ function project(stage: string, uid = 'proj-1'): Project {
 
 describe('ProjectContextService — Formation signals (GH-1955)', () => {
   let getProject: ReturnType<typeof vi.fn>;
+  let getProjectStrict: ReturnType<typeof vi.fn>;
   let userService: UserService;
   let service: ProjectContextService;
 
   beforeEach(() => {
     getProject = vi.fn().mockReturnValue(of(project('Active')));
+    // A refresh reads strictly; unless a test says otherwise it answers like `getProject`.
+    getProjectStrict = vi.fn((slug: string, options: unknown) => (getProject as (...args: unknown[]) => unknown)(slug, false, options));
 
     TestBed.configureTestingModule({
       providers: [
-        { provide: ProjectService, useValue: { getProject, getProjectSfid: vi.fn().mockReturnValue(of(null)) } },
+        { provide: ProjectService, useValue: { getProject, getProjectStrict, getProjectSfid: vi.fn().mockReturnValue(of(null)) } },
         { provide: SsrCookieService, useValue: { get: vi.fn(), set: vi.fn(), delete: vi.fn() } },
         { provide: CookieRegistryService, useValue: { registerCookie: vi.fn(), unregisterCookie: vi.fn() } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
@@ -116,6 +119,96 @@ describe('ProjectContextService — Formation signals (GH-1955)', () => {
 
     expect(service.activeProjectFormationSubStage()).toBeNull();
     expect(service.isActiveProjectInFormation()).toBe(false);
+  });
+
+  describe('a failed refresh (#7120)', () => {
+    const tick = (): void => TestBed.inject(ApplicationRef).tick();
+
+    const loadThenRefresh = (status: number): void => {
+      getProject.mockReturnValue(of(project('Formation - Engaged', 'uid-refresh')));
+      service.setProject({ ...CONTEXT, uid: 'uid-refresh' }, false);
+      tick();
+      getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      service.refreshActiveProject('uid-refresh');
+      tick();
+    };
+
+    it.each([0, 500, 503])('keeps the last confirmed project and flags the refresh after a %s', (status) => {
+      loadThenRefresh(status);
+
+      expect(service.activeProject()?.uid).toBe('uid-refresh');
+      expect(service.activeProjectStage()).toBe('Formation - Engaged');
+      expect(service.activeProjectRefreshFailed()).toBe(true);
+    });
+
+    it.each([403, 404])('does not treat a %s as transient', (status) => {
+      loadThenRefresh(status);
+
+      expect(service.activeProject()).toBeNull();
+      expect(service.activeProjectStage()).toBeNull();
+      expect(service.activeProjectRefreshFailed()).toBe(false);
+    });
+
+    it('re-reads on retry and clears the flag once it succeeds', () => {
+      loadThenRefresh(503);
+      getProjectStrict.mockReturnValue(of(project('Formation - On Hold', 'uid-refresh')));
+
+      service.retryActiveProjectRefresh();
+      tick();
+
+      expect(service.activeProjectStage()).toBe('Formation - On Hold');
+      expect(service.activeProjectRefreshFailed()).toBe(false);
+    });
+
+    it('ignores a slow refresh that answers after the context has moved on', () => {
+      getProject.mockReturnValue(of(project('Formation - Engaged', 'uid-slow')));
+      service.setProject({ ...CONTEXT, uid: 'uid-slow' }, false);
+      tick();
+      const slow = new Subject<Project>();
+      getProjectStrict.mockReturnValue(slow);
+      service.refreshActiveProject('uid-slow');
+      tick();
+
+      getProject.mockReturnValue(of({ ...project('Formation - On Hold', 'uid-next'), slug: 'next' }));
+      service.setProject({ uid: 'uid-next', slug: 'next', name: 'Next' }, false);
+      tick();
+      slow.next(project('Formation - Engaged', 'uid-slow'));
+
+      getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      service.refreshActiveProject('uid-next');
+      tick();
+
+      expect(service.activeProject()?.uid).toBe('uid-next');
+      expect(service.activeProjectRefreshFailed()).toBe(true);
+    });
+
+    it('ignores a superseded refresh of the same project', () => {
+      getProject.mockReturnValue(of(project('Formation - Engaged', 'uid-twice')));
+      service.setProject({ ...CONTEXT, uid: 'uid-twice' }, false);
+      tick();
+      const older = new Subject<Project>();
+      getProjectStrict.mockReturnValue(older);
+      service.refreshActiveProject('uid-twice');
+      tick();
+
+      getProjectStrict.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      service.refreshActiveProject('uid-twice');
+      tick();
+      older.next(project('Formation - Exploratory', 'uid-twice'));
+
+      expect(service.activeProjectRefreshFailed()).toBe(true);
+    });
+
+    it('drops the warning once the context moves to another project', () => {
+      loadThenRefresh(503);
+      getProject.mockReturnValue(of({ ...project('Active', 'uid-other'), slug: 'other' }));
+
+      service.setProject({ uid: 'uid-other', slug: 'other', name: 'Other' }, false);
+      tick();
+
+      expect(service.activeProjectRefreshFailed()).toBe(false);
+      expect(service.activeProject()?.uid).toBe('uid-other');
+    });
   });
 
   describe('refreshActiveProject (#5134)', () => {

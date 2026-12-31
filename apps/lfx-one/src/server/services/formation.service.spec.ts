@@ -4,7 +4,6 @@
 import '@angular/compiler';
 
 import type {
-  QueryServiceResponse,
   UpstreamFormationActivityEntry,
   UpstreamFormationActivityPage,
   UpstreamFormationChecklist,
@@ -21,9 +20,7 @@ import {
   LF_STAFF_EMAIL_DOMAIN,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   QUERY_SERVICE_MAX_PAGE_SIZE,
-  ROOT_PROJECT_SLUG,
 } from '@lfx-one/shared/constants';
-import { deriveFormationEntityType } from '@lfx-one/shared/utils';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,13 +61,9 @@ vi.mock('./microservice-proxy.service', () => ({
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
-// NatsService backs both root-project.helper.ts lookups here (GH-2267 Phase 4, GH-2378): the hidden
-// ROOT sentinel (`resolveRootProjectUid`) and the LF umbrella foundation `tlf` (
-// `resolveLfFoundationRootUid`) — both resolve through the same mocked `natsRequest`, since these
-// specs only need one resolved uid at a time to exercise each branch. No test in this file exercises
-// the ROOT-collapse branch itself except the dedicated ROOT-collapse test below and the
-// GH-2378/GH-2699 scope tests, which override this default — a resolved-but-empty response keeps every other test
-// fast and keeps collapseRootParentUid a no-op.
+// NatsService backs the root-project.helper.ts ROOT lookup (`resolveRootProjectUid`, GH-2267 Phase
+// 4). A resolved-but-empty response by default keeps tests fast and keeps collapseRootParentUid a
+// no-op.
 // `root-project.helper.ts` has its own dedicated spec (`root-project.helper.spec.ts`) covering the
 // cache/TTL/fail-closed behavior; this file only exercises it indirectly, through FormationService.
 vi.mock('./nats.service', () => ({
@@ -769,7 +762,7 @@ describe('FormationService', () => {
 
     it('reports is_foundation false for a top-level project that fails computeIsFoundation, despite parent_uid null', async () => {
       // parent_uid collapsing to null must not itself imply is_foundation — the two are independent
-      // axes (see deriveFormationEntityType). A project missing computeIsFoundation's criteria
+      // axes. A project missing computeIsFoundation's criteria
       // (no stage/funding/funding_model set here) stays is_foundation:false even with no parent.
       proxyRequest.mockResolvedValue(checklist([rawItem()]));
 
@@ -781,7 +774,7 @@ describe('FormationService', () => {
 
     it('counts a skipped gating item as still outstanding, matching upstream gate accounting', async () => {
       // Upstream's own gate accounting (gateSummaryFromItems/isActivating) treats `skipped` as not
-      // yet done — only `status === 'done'` clears a gate. The live queue's gates_cleared is sourced
+      // yet done — only `status === 'done'` clears a gate. The indexed projection's gates_cleared is sourced
       // from that same projection, so this checklist path must agree.
       proxyRequest.mockResolvedValue(checklist([rawItem({ gate: true, status: 'skipped', skip_reason: 'Not applicable' })]));
 
@@ -1535,602 +1528,6 @@ describe('FormationService', () => {
     });
   });
 
-  describe('getFormationsQueue', () => {
-    it('propagates a failOnPartial pagination failure instead of returning partial rows', async () => {
-      const row: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:live-project-1',
-        project_uid: 'live-project-1',
-        project_name: 'Live Project',
-        project_slug: 'live-project',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      proxyRequest
-        .mockResolvedValueOnce({
-          resources: [{ type: 'formation', id: row.formation_uid, data: row }],
-          page_token: 'next-page',
-        } satisfies QueryServiceResponse<UpstreamFormationQueueRow>)
-        .mockRejectedValueOnce(new Error('query service unavailable'));
-
-      await expect(service.getFormationsQueue(buildReq())).rejects.toThrow(/query service unavailable/);
-    });
-
-    it('defaults a row missing progress/assignees/blocked_item_titles/announcement_date instead of throwing', async () => {
-      const row: Partial<UpstreamFormationQueueRow> = {
-        formation_uid: 'formation:live-project-1',
-        project_uid: 'live-project-1',
-        project_name: 'Live Project',
-        project_slug: 'live-project',
-        is_foundation: false,
-        parent_uid: '',
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-      };
-      proxyRequest.mockResolvedValue({
-        resources: [{ type: 'formation', id: 'formation:live-project-1', data: row }],
-      } satisfies QueryServiceResponse<Partial<UpstreamFormationQueueRow>>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows[0].parent_uid).toBeNull();
-      expect(result.rows[0].announcement_date).toBeNull();
-      expect(result.rows[0].progress).toEqual({});
-      expect(result.rows[0].blocked_item_titles).toEqual([]);
-      expect(result.rows[0].assignees).toEqual([]);
-    });
-
-    it('normalizes a malformed row missing sub_stage entirely to null/empty, not a throw (GH-2366)', async () => {
-      const row: Partial<UpstreamFormationQueueRow> = {
-        formation_uid: 'formation:live-project-1',
-        project_uid: 'live-project-1',
-        project_name: 'Live Project',
-        project_slug: 'live-project',
-        is_foundation: false,
-        parent_uid: '',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-      };
-      proxyRequest.mockResolvedValue({
-        resources: [{ type: 'formation', id: 'formation:live-project-1', data: row }],
-      } satisfies QueryServiceResponse<Partial<UpstreamFormationQueueRow>>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows[0].sub_stage).toBeNull();
-      expect(result.rows[0].sub_stage_raw).toBe('');
-      expect(result.tiles.unmapped).toBe(1);
-    });
-
-    it('reads from the query service, collapses ROOT into null, filters by sub_stage/search, and rolls up tiles', async () => {
-      const rowA: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:live-project-1',
-        project_uid: 'live-project-1',
-        project_name: 'Live Project',
-        project_slug: 'live-project',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      const rowB: UpstreamFormationQueueRow = {
-        ...rowA,
-        formation_uid: 'formation:live-project-2',
-        project_uid: 'live-project-2',
-        project_name: 'Cascade Systems',
-        sub_stage: 'Formation - On Hold',
-      };
-      proxyRequest.mockResolvedValue({
-        resources: [
-          { type: 'formation', id: rowA.formation_uid, data: rowA },
-          { type: 'formation', id: rowB.formation_uid, data: rowB },
-        ],
-      } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-      const all = await service.getFormationsQueue(buildReq());
-      expect(all.rows).toHaveLength(2);
-      expect(all.tiles.total).toBe(2);
-      expect(all.tiles.foundations + all.tiles.projects).toBe(all.tiles.total);
-      expect(deriveFormationEntityType(rowA)).toBeDefined();
-
-      const bySubStage = await service.getFormationsQueue(buildReq(), 'engaged');
-      expect(bySubStage.rows).toHaveLength(1);
-      expect(bySubStage.rows[0].project_uid).toBe('live-project-1');
-
-      const bySearch = await service.getFormationsQueue(buildReq(), undefined, 'CASCADE');
-      expect(bySearch.rows).toHaveLength(1);
-      expect(bySearch.rows[0].project_uid).toBe('live-project-2');
-    });
-
-    it('normalizes every production sub_stage value (GH-2366), including the three that have no queue-taxonomy equivalent', async () => {
-      const baseRow: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:p',
-        project_uid: 'p',
-        project_name: 'P',
-        project_slug: 'p',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Exploratory',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      // `Active` and `Formation - Disengaged` are dropped by their `completed`/`frozen` lifecycle,
-      // not by their stage — see the dedicated exclusion test below — so the only unmapped
-      // survivor here is the unrecognized stage, which is still a live formation and stays
-      // visible (GH-2366 fail-open).
-      //
-      // Each row carries the lifecycle the formation service would really publish for its stage
-      // (model.LifecycleForStage). Pairing a finished stage with `live` is not what upstream is
-      // expected to produce, so fixtures here pair stage with its real lifecycle; a fixture that
-      // mixes them casually can no longer tell a working filter from a broken one. The deliberate
-      // contradiction is pinned on its own below.
-      const rawSubStages: [string, string][] = [
-        ['Formation - Exploratory', 'live'],
-        ['Formation - Engaged', 'live'],
-        ['Formation - On Hold', 'live'],
-        ['Formation - Disengaged', 'frozen'],
-        ['Active', 'completed'],
-        ['not-a-real-stage', 'live'],
-      ];
-      const rows = rawSubStages.map(([rawSubStage, lifecycle], i) => ({
-        ...baseRow,
-        formation_uid: `formation:p${i}`,
-        project_uid: `p${i}`,
-        sub_stage: rawSubStage,
-        lifecycle,
-      }));
-      proxyRequest.mockResolvedValue({
-        resources: rows.map((row) => ({ type: 'formation', id: row.formation_uid, data: row })),
-      } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows.map((row) => row.sub_stage)).toEqual(['exploratory', 'engaged', 'on_hold', null]);
-      expect(result.rows.map((row) => row.sub_stage_raw)).toEqual([
-        'Formation - Exploratory',
-        'Formation - Engaged',
-        'Formation - On Hold',
-        'not-a-real-stage',
-      ]);
-      expect(result.tiles).toMatchObject({ exploratory: 1, engaged: 1, on_hold: 1, unmapped: 1, total: 4 });
-
-      // An unmapped row is never counted in a stage filter — same as `null !== 'engaged'`.
-      const engagedOnly = await service.getFormationsQueue(buildReq(), 'engaged');
-      expect(engagedOnly.rows).toHaveLength(1);
-      expect(engagedOnly.rows[0].project_uid).toBe('p1');
-      // Tiles stay scoped to the full queue even when `rows` is narrowed by the subStage filter —
-      // `buildQueueTilesFromRows` runs on `inFormationRows`, before filtering (formation.service.ts).
-      expect(engagedOnly.tiles).toMatchObject({ exploratory: 1, engaged: 1, on_hold: 1, unmapped: 1, total: 4 });
-    });
-
-    // The "Ready to activate" tile used to be a client-side count over the served rows — which a
-    // stage pill had already narrowed — so it read 0 the moment the one ready row was filtered out
-    // while its three server-counted neighbours held still. All four tiles now come from the same
-    // unfiltered set.
-    it('counts the ready and blocked tiles over the unfiltered queue, so a stage pill cannot move them', async () => {
-      const baseRow: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:p',
-        project_uid: 'p',
-        project_name: 'P',
-        project_slug: 'p',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      const rows: UpstreamFormationQueueRow[] = [
-        { ...baseRow, formation_uid: 'formation:ready', project_uid: 'ready', sub_stage: 'Formation - Exploratory', gates_cleared: true },
-        { ...baseRow, formation_uid: 'formation:two', project_uid: 'two', blocked_item_titles: ['Charter agreed', 'Contribution agreement'] },
-        { ...baseRow, formation_uid: 'formation:one', project_uid: 'one', blocked_item_titles: ['Formation review packet'] },
-        { ...baseRow, formation_uid: 'formation:plain', project_uid: 'plain' },
-      ];
-      proxyRequest.mockResolvedValue({
-        resources: rows.map((row) => ({ type: 'formation', id: row.formation_uid, data: row })),
-      } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-      const all = await service.getFormationsQueue(buildReq());
-      expect(all.tiles).toMatchObject({ ready: 1, blocked: 2, blocked_items: 3, total: 4 });
-
-      // The ready row is Exploratory: an Engaged pill drops it from `rows` but must not drop it from the tile.
-      const engagedOnly = await service.getFormationsQueue(buildReq(), 'engaged');
-      expect(engagedOnly.rows.map((row) => row.project_uid)).toEqual(['two', 'one', 'plain']);
-      expect(engagedOnly.tiles).toMatchObject({ ready: 1, blocked: 2, blocked_items: 3, total: 4 });
-    });
-
-    // A formation that has left Formation — completed it (Active), been retired from it
-    // (Archived), or walked away from it (Disengaged) — is dropped from the queue's rows AND its
-    // tiles. GH-2584 replaced the old Active/Archived stage deny-list with the lifecycle the
-    // formation service publishes, which is what finally covers Disengaged: it is `frozen`, the
-    // same value Archived gets, because leaving formation is one outcome upstream and not two.
-    //
-    // Unknown stages (GH-2366 fail-open) and gates-cleared rows still in `Formation - *` stay —
-    // both are still `live`, so the new rule keeps them without naming any stage.
-    //
-    // This is the only test that exercises the real filter. The Playwright suite mocks the BFF, so
-    // it can prove the page renders what the BFF returns but never what the BFF decides.
-    it('excludes Active, Archived and Disengaged rows from rows and tiles, keeping gates-cleared and unknown-stage rows', async () => {
-      const baseRow: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:p',
-        project_uid: 'p',
-        project_name: 'P',
-        project_slug: 'p',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      const rows: UpstreamFormationQueueRow[] = [
-        { ...baseRow, formation_uid: 'formation:active', project_uid: 'active', sub_stage: 'Active', lifecycle: 'completed' },
-        { ...baseRow, formation_uid: 'formation:archived', project_uid: 'archived', sub_stage: 'Archived', lifecycle: 'frozen' },
-        { ...baseRow, formation_uid: 'formation:disengaged', project_uid: 'disengaged', sub_stage: 'Formation - Disengaged', lifecycle: 'frozen' },
-        { ...baseRow, formation_uid: 'formation:ready', project_uid: 'ready', gates_cleared: true, is_activating: true },
-        { ...baseRow, formation_uid: 'formation:unknown', project_uid: 'unknown', sub_stage: 'not-a-real-stage' },
-        // Confidential is pre-announcement and hidden elsewhere (navigation.service.ts), which is
-        // exactly why it is pinned here: it is still forming, so it must survive a filter that no
-        // longer looks at the stage at all. It has no queue-taxonomy equivalent, so it lands in
-        // `unmapped` rather than a sub-stage tile. Access, not sub-stage, is what hides it from a
-        // caller who shouldn't see it — and that happens upstream of this filter (PR #2767 review).
-        { ...baseRow, formation_uid: 'formation:confidential', project_uid: 'confidential', sub_stage: 'Formation - Confidential' },
-      ];
-      proxyRequest.mockResolvedValue({
-        resources: rows.map((row) => ({ type: 'formation', id: row.formation_uid, data: row })),
-      } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows.map((row) => row.project_uid)).toEqual(['ready', 'unknown', 'confidential']);
-      expect(result.rows.find((row) => row.project_uid === 'ready')?.gates_cleared).toBe(true);
-      expect(result.tiles).toMatchObject({ engaged: 1, unmapped: 2, total: 3, foundations: 0, projects: 3, ready: 1, blocked: 0, blocked_items: 0 });
-      // Some rows dropped but not all, so DEBUG rather than the WARN that means the tag stopped
-      // being honoured. The lifecycle list is what an operator reads to tell those apart, so it is
-      // asserted rather than left to the payload's shape: only the dropped rows' values appear,
-      // deduplicated, and no `live` among them (PR #2767 review).
-      expect(vi.mocked(logger.debug)).toHaveBeenCalledWith(expect.anything(), 'get_formations_queue', 'Dropped rows whose lifecycle is not live', {
-        dropped: 3,
-        of: 6,
-        lifecycles: ['completed', 'frozen'],
-      });
-    });
-
-    // The contradictory state, pinned deliberately: a terminal stage still carrying `live`.
-    //
-    // These rows are KEPT, and that is the whole design rather than an oversight. GH-2584 moved
-    // the queue off re-deriving membership from the stage precisely because two sources of truth
-    // disagreeing is what produced the original bug, so the stage cannot be allowed to overrule
-    // the lifecycle here — asserting exclusion would reinstate the deny-list this PR removed and
-    // give the queue back its second opinion.
-    //
-    // The combination does not occur today: every one of the 134 prod formation documents agrees
-    // with its stage (PR #2767). If it ever does occur, the defect is upstream in the formation
-    // service's reconcile, and this test is where a reader learns the queue will faithfully show
-    // the row rather than quietly paper over it. Flipping these expectations is therefore a
-    // deliberate reversal of GH-2584, not a fix — which is exactly why it is written down.
-    it('keeps a terminal-stage row whose lifecycle still says live — lifecycle is the single source of truth, by design', async () => {
-      const baseRow: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:p',
-        project_uid: 'p',
-        project_name: 'P',
-        project_slug: 'p',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      const rows: UpstreamFormationQueueRow[] = [
-        { ...baseRow, formation_uid: 'formation:stale-disengaged', project_uid: 'stale-disengaged', sub_stage: 'Formation - Disengaged' },
-        { ...baseRow, formation_uid: 'formation:stale-active', project_uid: 'stale-active', sub_stage: 'Active' },
-        { ...baseRow, formation_uid: 'formation:stale-archived', project_uid: 'stale-archived', sub_stage: 'Archived' },
-      ];
-      proxyRequest.mockResolvedValue({
-        resources: rows.map((row) => ({ type: 'formation', id: row.formation_uid, data: row })),
-      } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows.map((row) => row.project_uid)).toEqual(['stale-disengaged', 'stale-active', 'stale-archived']);
-      expect(result.tiles).toMatchObject({ unmapped: 3, total: 3 });
-    });
-
-    // The filter fails CLOSED on a lifecycle it doesn't recognise: `normalizeFormationLifecycle`
-    // maps anything outside live/completed/frozen to null, and `isFormationLifecycleLive(null)` is
-    // false, so the row is dropped. That is the opposite of GH-2366's fail-open treatment of an
-    // unrecognised sub_stage, and the asymmetry is deliberate — an unreadable stage label is
-    // cosmetic, an unreadable lifecycle means we cannot tell whether formation is over.
-    //
-    // Pinned because it is a decision, not a consequence, and because it is the one way this
-    // change can hide work that is genuinely in progress. A row whose stage still says
-    // `Formation - *` while its lifecycle is missing or stale is exactly that case.
-    // The third case omits the key rather than emptying it: `lifecycle` is a required `string` on
-    // the type, so only a malformed upstream document can reach `undefined` — which is precisely
-    // the document this filter has to survive, and which an empty string does not stand in for.
-    it.each<[string, Partial<UpstreamFormationQueueRow>]>([
-      ['an empty string', { lifecycle: '' }],
-      ['unrecognised', { lifecycle: 'retired' }],
-      ['absent from the document', {}],
-    ])('drops a row whose lifecycle is %s, even though its stage says it is still forming', async (_label, lifecyclePatch) => {
-      const row: Partial<UpstreamFormationQueueRow> = {
-        formation_uid: 'formation:no-lifecycle',
-        project_uid: 'no-lifecycle',
-        project_name: 'No Lifecycle',
-        project_slug: 'no-lifecycle',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-        ...lifecyclePatch,
-      };
-      proxyRequest.mockResolvedValue({
-        resources: [{ type: 'formation', id: 'formation:no-lifecycle', data: row }],
-      } satisfies QueryServiceResponse<Partial<UpstreamFormationQueueRow>>);
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows).toEqual([]);
-      expect(result.tiles).toMatchObject({ total: 0, unmapped: 0 });
-      // Every row dropped, so this takes the WARN branch — the one signal that separates an empty
-      // queue caused by `lifecycle:live` no longer being honoured from the identical-looking
-      // "nothing is forming right now". `lifecycles: [null]` is the operator's cue that the field
-      // was unreadable rather than the formation having genuinely finished (PR #2767 review).
-      expect(vi.mocked(logger.warning)).toHaveBeenCalledWith(
-        expect.anything(),
-        'get_formations_queue',
-        'Every row failed the lifecycle backstop — lifecycle:live may no longer be honoured upstream',
-        { dropped: 1, of: 1, lifecycles: [null] }
-      );
-    });
-
-    // GH-2367: scope the queue to the selected foundation via query-service's `parent` param.
-    describe('foundation scoping (GH-2367)', () => {
-      const rowA: UpstreamFormationQueueRow = {
-        formation_uid: 'formation:live-project-1',
-        project_uid: 'live-project-1',
-        project_name: 'Live Project',
-        project_slug: 'live-project',
-        is_foundation: false,
-        parent_uid: null,
-        sub_stage: 'Formation - Engaged',
-        lifecycle: 'live',
-        gates_cleared: false,
-        is_activating: false,
-        announcement_date: null,
-        progress: {},
-        blocked_item_titles: [],
-        assignees: [],
-      };
-      const rowB: UpstreamFormationQueueRow = {
-        ...rowA,
-        formation_uid: 'formation:live-project-2',
-        project_uid: 'live-project-2',
-        project_name: 'Cascade Systems',
-        sub_stage: 'Formation - On Hold',
-      };
-
-      beforeEach(() => {
-        proxyRequest.mockResolvedValue({
-          resources: [
-            { type: 'formation', id: rowA.formation_uid, data: rowA },
-            { type: 'formation', id: rowB.formation_uid, data: rowB },
-          ],
-        } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-      });
-
-      it('sends no `parent` param when no foundation is selected', async () => {
-        await service.getFormationsQueue(buildReq());
-
-        const call = proxyRequest.mock.calls.find((c) => c[2] === '/query/resources');
-        expect(call).toBeDefined();
-        const params = call?.[4] as Record<string, unknown>;
-        expect(params).not.toHaveProperty('parent');
-        // `tags_all` asserted here and below because nothing else can: the client-side filter
-        // would still produce a correct queue if this parameter were dropped, so its absence is
-        // invisible to every other test in this file (GH-2584).
-        expect(params).toMatchObject({ type: 'formation', tags_all: ['lifecycle:live'] });
-      });
-
-      it('sends `parent: project:<uid>` exactly when a foundation is selected', async () => {
-        await service.getFormationsQueue(buildReq(), undefined, undefined, 'aaif-uid-1');
-
-        const call = proxyRequest.mock.calls.find((c) => c[2] === '/query/resources');
-        const params = call?.[4] as Record<string, unknown>;
-        expect(params).toMatchObject({ type: 'formation', parent: 'project:aaif-uid-1', tags_all: ['lifecycle:live'] });
-      });
-
-      it('counts tiles over the foundation-scoped rows, not a global set', async () => {
-        proxyRequest.mockResolvedValue({
-          resources: [{ type: 'formation', id: rowA.formation_uid, data: rowA }],
-        } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-        const result = await service.getFormationsQueue(buildReq(), undefined, undefined, 'aaif-uid-1');
-        expect(result.tiles.total).toBe(1);
-      });
-
-      it('still applies subStage/search to rows without affecting tiles, with a foundation selected', async () => {
-        const result = await service.getFormationsQueue(buildReq(), 'engaged', undefined, 'aaif-uid-1');
-
-        expect(result.tiles.total).toBe(2);
-        expect(result.rows).toHaveLength(1);
-        expect(result.rows[0].project_uid).toBe('live-project-1');
-      });
-
-      it('still propagates failOnPartial with a foundation selected', async () => {
-        proxyRequest
-          .mockResolvedValueOnce({
-            resources: [{ type: 'formation', id: rowA.formation_uid, data: rowA }],
-            page_token: 'next-page',
-          } satisfies QueryServiceResponse<UpstreamFormationQueueRow>)
-          .mockRejectedValueOnce(new Error('query service unavailable'));
-
-        await expect(service.getFormationsQueue(buildReq(), undefined, undefined, 'aaif-uid-1')).rejects.toThrow(/query service unavailable/);
-      });
-
-      // GH-2378/GH-2699: the route always seeds a `foundation_uid`, and the seeded value on the
-      // default landing is the LF umbrella foundation `tlf`'s uid (NavigationService's default
-      // selection) — *not* the hidden NATS ROOT sentinel. `tlf`'s *immediate* children are only a
-      // handful of formations, so the `parent` filter must not be sent when the selected foundation
-      // is `tlf` itself (GH-2378); instead the BFF partitions the fetch-all result to parentless
-      // rows plus tlf's direct children (GH-2699). Most tests here mock `natsRequest` to answer
-      // both `resolveRootProjectUid` (ROOT sentinel) and `resolveLfFoundationRootUid` (`tlf`)
-      // identically, since they only need one resolved uid to exercise the `foundationUid`
-      // comparison; the partition tests route by slug to give the two lookups distinct outcomes.
-      describe('when the selected foundation is the LF umbrella foundation (tlf)', () => {
-        it('sends no `parent` param when `foundationUid` is the tlf uid', async () => {
-          natsRequest.mockResolvedValue({ data: 'tlf-uid-1' });
-
-          await service.getFormationsQueue(buildReq(), undefined, undefined, 'tlf-uid-1');
-
-          const call = proxyRequest.mock.calls.find((c) => c[2] === '/query/resources');
-          const params = call?.[4] as Record<string, unknown>;
-          expect(params).not.toHaveProperty('parent');
-          expect(params).toMatchObject({ type: 'formation' });
-        });
-
-        it("partitions the fetch-all result to parentless rows and tlf's direct children (GH-2699)", async () => {
-          // Distinct uids for the two slug lookups, routed by the identity-codec payload: the ROOT
-          // sentinel collapse and the tlf partition are different comparisons and must not share a
-          // value here, or a sentinel-parented fixture couldn't be told apart from a tlf child.
-          natsRequest.mockImplementation(async (_subject: unknown, slug: unknown) => ({ data: slug === ROOT_PROJECT_SLUG ? 'root-uid-1' : 'tlf-uid-1' }));
-          const rowRootParented: UpstreamFormationQueueRow = { ...rowA, parent_uid: 'root-uid-1' };
-          const rowTlfChild: UpstreamFormationQueueRow = {
-            ...rowB,
-            formation_uid: 'formation:tlf-child-1',
-            project_uid: 'tlf-child-1',
-            project_name: 'Umbrella Child Fixture',
-            parent_uid: 'tlf-uid-1',
-          };
-          const rowForeignChild: UpstreamFormationQueueRow = {
-            ...rowA,
-            formation_uid: 'formation:foreign-child-1',
-            project_uid: 'foreign-child-1',
-            project_name: 'Foreign Child Fixture',
-            parent_uid: 'aaif-uid-1',
-          };
-          proxyRequest.mockResolvedValue({
-            resources: [
-              { type: 'formation', id: rowRootParented.formation_uid, data: rowRootParented },
-              { type: 'formation', id: rowTlfChild.formation_uid, data: rowTlfChild },
-              { type: 'formation', id: rowForeignChild.formation_uid, data: rowForeignChild },
-            ],
-          } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-          const result = await service.getFormationsQueue(buildReq(), undefined, undefined, 'tlf-uid-1');
-
-          // The fetch stays unfiltered (no `parent` param); the partition is the BFF's. The
-          // ROOT-parented row survives via the ROOT→null collapse, the tlf child via the
-          // direct-parent match; the other foundation's child renders under that foundation only.
-          const params = (proxyRequest.mock.calls.find((c) => c[2] === '/query/resources')?.[4] ?? {}) as Record<string, unknown>;
-          expect(params).not.toHaveProperty('parent');
-          expect(result.rows.map((row) => row.project_uid)).toEqual(['live-project-1', 'tlf-child-1']);
-          expect(result.tiles).toMatchObject({ engaged: 1, on_hold: 1, total: 2 });
-        });
-
-        it('warns and excludes sentinel-parented rows when the ROOT sentinel cannot be resolved under LF root scope', async () => {
-          // ROOT lookup fails (empty → null, never cached) while tlf resolves: without the
-          // sentinel, collapseRootParentUid leaves the raw sentinel parent_uid in place, so the
-          // parentless bucket fails both partition arms and drops out of the LF view — the
-          // warning is the only signal of that under-report.
-          natsRequest.mockImplementation(async (_subject: unknown, slug: unknown) => ({ data: slug === ROOT_PROJECT_SLUG ? '' : 'tlf-uid-1' }));
-          const rowSentinelParented: UpstreamFormationQueueRow = { ...rowA, parent_uid: 'root-uid-1' };
-          const rowTlfChild: UpstreamFormationQueueRow = {
-            ...rowB,
-            formation_uid: 'formation:tlf-child-1',
-            project_uid: 'tlf-child-1',
-            project_name: 'Umbrella Child Fixture',
-            parent_uid: 'tlf-uid-1',
-          };
-          proxyRequest.mockResolvedValue({
-            resources: [
-              { type: 'formation', id: rowSentinelParented.formation_uid, data: rowSentinelParented },
-              { type: 'formation', id: rowTlfChild.formation_uid, data: rowTlfChild },
-            ],
-          } satisfies QueryServiceResponse<UpstreamFormationQueueRow>);
-
-          const result = await service.getFormationsQueue(buildReq(), undefined, undefined, 'tlf-uid-1');
-
-          expect(result.rows.map((row) => row.project_uid)).toEqual(['tlf-child-1']);
-          expect(vi.mocked(logger.warning)).toHaveBeenCalledWith(
-            expect.anything(),
-            'get_formations_queue',
-            expect.stringContaining('ROOT sentinel uid unresolved'),
-            { foundationUid: 'tlf-uid-1' }
-          );
-        });
-
-        it('still sends `parent` when the tlf uid cannot be resolved (fail-safe)', async () => {
-          // Default beforeEach mock: natsRequest resolves to `{ data: '' }`, so
-          // resolveLfFoundationRootUid returns null. Falling back to sending `parent` as given
-          // keeps an ordinary foundation correct; when the uid really was tlf, GH-2368's ancestry
-          // chain means this shows the wide subtree view until the transient lookup failure clears
-          // (a null is never cached) — warned, as asserted below.
-          await service.getFormationsQueue(buildReq(), undefined, undefined, 'tlf-uid-1');
-
-          const call = proxyRequest.mock.calls.find((c) => c[2] === '/query/resources');
-          const params = call?.[4] as Record<string, unknown>;
-          expect(params).toMatchObject({ type: 'formation', parent: 'project:tlf-uid-1' });
-          expect(vi.mocked(logger.warning)).toHaveBeenCalledWith(
-            expect.anything(),
-            'get_formations_queue',
-            expect.stringContaining('LF foundation root uid unresolved'),
-            { foundationUid: 'tlf-uid-1' }
-          );
-        });
-
-        it('still sends `parent: project:<uid>` for an ordinary (non-root) foundation once a tlf uid is resolved', async () => {
-          natsRequest.mockResolvedValue({ data: 'tlf-uid-1' });
-
-          await service.getFormationsQueue(buildReq(), undefined, undefined, 'aaif-uid-1');
-
-          const call = proxyRequest.mock.calls.find((c) => c[2] === '/query/resources');
-          const params = call?.[4] as Record<string, unknown>;
-          expect(params).toMatchObject({ type: 'formation', parent: 'project:aaif-uid-1' });
-        });
-      });
-    });
-  });
-
   describe('Blocking column next open gate (#3066)', () => {
     /**
      * Routes `proxyRequest` by query shape: the formation-aggregate read, the caller's assigned-item
@@ -2159,12 +1556,18 @@ describe('FormationService', () => {
     const gateItem = (overrides: Partial<UpstreamFormationItemRow>): UpstreamFormationItemRow =>
       itemIndexRow({ gate: true, assignee: undefined, ...overrides });
 
-    it('stamps each queue row with its first open gate in checklist order, skipping done/skipped and non-gating items', async () => {
+    /** One item assigned to the caller per formation, which is what lists a formation on My Formations. */
+    const assignedTo = (formations: UpstreamFormationQueueRow[]): UpstreamFormationItemRow[] =>
+      formations.map((row, i) => itemIndexRow({ object_id: `mine-${i}`, formation_uid: row.formation_uid, project_uid: row.project_uid }));
+
+    it('takes each formation blocking item from its first open gate in checklist order, skipping done/skipped and non-gating items', async () => {
+      const formations = [
+        formationIndexRow({ formation_uid: 'formation:a', project_uid: 'a' }),
+        formationIndexRow({ formation_uid: 'formation:b', project_uid: 'b', gates_cleared: true }),
+      ];
       mockGateReads({
-        formations: [
-          formationIndexRow({ formation_uid: 'formation:a', project_uid: 'a' }),
-          formationIndexRow({ formation_uid: 'formation:b', project_uid: 'b', gates_cleared: true }),
-        ],
+        formations,
+        assigned: assignedTo(formations),
         gates: [
           gateItem({ object_id: 'a-3', formation_uid: 'formation:a', item_key: 'contribution_agreement', title: 'Contribution agreement', status: 'blocked' }),
           gateItem({ object_id: 'a-1', formation_uid: 'formation:a', item_key: 'formation_review_packet', title: 'Formation review', status: 'done' }),
@@ -2174,12 +1577,12 @@ describe('FormationService', () => {
         ],
       });
 
-      const result = await service.getFormationsQueue(buildReq());
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
 
-      const byUid = new Map(result.rows.map((row) => [row.formation_uid, row]));
-      expect(byUid.get('formation:a')?.next_gate_item).toEqual({ item_key: 'contribution_agreement', title: 'Contribution agreement', status: 'blocked' });
-      expect(byUid.get('formation:b')?.next_gate_item).toBeNull();
-      const gateCall = proxyRequest.mock.calls.find((c) => (c[4] as { type: string }).type === 'formation_item');
+      const byUid = new Map(result.formations.map((row) => [row.formation_uid, row]));
+      expect(byUid.get('formation:a')).toMatchObject({ blocking_item_title: 'Contribution agreement', blocking_item_blocked: true });
+      expect(byUid.get('formation:b')?.blocking_item_title).toBeFalsy();
+      const gateCall = proxyRequest.mock.calls.find((c) => (c[4] as { tags?: string[] }).tags?.some((tag) => tag.startsWith('formation_uid:')));
       expect(gateCall?.[4]).toMatchObject({
         type: 'formation_item',
         tags: ['formation_uid:formation:a', 'formation_uid:formation:b'],
@@ -2195,22 +1598,25 @@ describe('FormationService', () => {
       );
       mockGateReads({
         formations,
+        assigned: assignedTo(formations),
         gates: formations.map((row, i) =>
           gateItem({ object_id: `g-${i}`, formation_uid: row.formation_uid, item_key: 'charter_agreed', title: `Charter ${i}` })
         ),
       });
 
-      const result = await service.getFormationsQueue(buildReq());
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
 
-      const gateCalls = proxyRequest.mock.calls.filter((c) => (c[4] as { type: string }).type === 'formation_item');
-      expect(gateCalls).toHaveLength(2);
-      const tagged = gateCalls.flatMap((c) => (c[4] as { tags: string[] }).tags);
-      expect(tagged).toHaveLength(formations.length);
-      expect(new Set(tagged)).toEqual(new Set(formations.map((row) => `formation_uid:${row.formation_uid}`)));
-      expect(result.rows.every((row) => row.next_gate_item?.title === `Charter ${row.project_uid.slice(2)}`)).toBe(true);
+      const tagged = proxyRequest.mock.calls
+        .map((c) => (c[4] as { tags?: string[] }).tags ?? [])
+        .filter((tags) => tags.some((tag) => tag.startsWith('formation_uid:')));
+      expect(tagged).toHaveLength(2);
+      expect(tagged.flat()).toHaveLength(formations.length);
+      expect(new Set(tagged.flat())).toEqual(new Set(formations.map((row) => `formation_uid:${row.formation_uid}`)));
+      expect(result.formations).toHaveLength(formations.length);
+      expect(result.formations.every((row) => row.blocking_item_title === `Charter ${row.project_uid.slice(2)}`)).toBe(true);
     });
 
-    it('stamps no row from a successful batch when a later batch fails — all or nothing', async () => {
+    it('uses no gate from a successful batch when a later batch fails — all or nothing', async () => {
       const formations = Array.from({ length: QUERY_SERVICE_FILTERS_OR_BATCH_SIZE + 1 }, (_, i) =>
         formationIndexRow({ formation_uid: `formation:f-${i}`, project_uid: `f-${i}` })
       );
@@ -2220,57 +1626,52 @@ describe('FormationService', () => {
         if (params.type === 'formation') {
           return Promise.resolve({ resources: formations.map((row) => ({ type: 'formation', id: row.formation_uid, data: row })) });
         }
+        if (!params.tags?.some((tag) => tag.startsWith('formation_uid:'))) {
+          return Promise.resolve({ resources: assignedTo(formations).map((row) => ({ type: 'formation_item', id: row.object_id, data: row })) });
+        }
         gateCall++;
         if (gateCall === 2) return Promise.reject(new Error('second batch failed'));
-        const rows = (params.tags ?? []).map((tag, i) =>
+        const rows = params.tags.map((tag, i) =>
           gateItem({ object_id: `g-${i}`, formation_uid: tag.slice('formation_uid:'.length), item_key: 'charter_agreed', title: 'Charter agreed' })
         );
         return Promise.resolve({ resources: rows.map((row) => ({ type: 'formation_item', id: row.object_id, data: row })) });
       });
 
-      const result = await service.getFormationsQueue(buildReq());
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
 
-      expect(result.rows).toHaveLength(formations.length);
-      expect(result.rows.every((row) => row.next_gate_item === null)).toBe(true);
+      expect(gateCall).toBe(2);
+      expect(result.formations).toHaveLength(formations.length);
+      expect(result.formations.every((row) => !row.blocking_item_title)).toBe(true);
     });
 
     it('degrades instead of throwing when an item document is malformed past the fetch', async () => {
       mockGateReads({
         formations: [formationIndexRow({ blocked_item_titles: ['Legal review'] })],
+        assigned: [itemIndexRow({ object_id: 'mine-1' })],
         gates: [
           gateItem({ object_id: 'bad-1', item_key: 'unknown_a', title: undefined as unknown as string }),
           gateItem({ object_id: 'bad-2', item_key: 'unknown_b', title: undefined as unknown as string }),
         ],
       });
 
-      const result = await service.getFormationsQueue(buildReq());
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
 
-      expect(result.rows).toHaveLength(1);
-      expect(result.rows[0].next_gate_item).toBeNull();
+      expect(result.formations).toHaveLength(1);
+      expect(result.formations[0]).toMatchObject({ blocking_item_title: 'Legal review', blocking_item_blocked: true });
     });
 
-    it('reads gates only for the rows it serves, after search filtering', async () => {
-      mockGateReads({
-        formations: [
-          formationIndexRow({ formation_uid: 'formation:keep', project_uid: 'keep', project_name: 'Keep Me' }),
-          formationIndexRow({ formation_uid: 'formation:drop', project_uid: 'drop', project_name: 'Other' }),
-        ],
-      });
+    it('defaults an index row missing progress/blocked_item_titles/announcement_date fields instead of throwing', async () => {
+      const row = formationIndexRow();
+      delete (row as Partial<UpstreamFormationQueueRow>).progress;
+      delete (row as Partial<UpstreamFormationQueueRow>).blocked_item_titles;
+      delete (row as Partial<UpstreamFormationQueueRow>).announcement_date;
+      getDirectGrantProjectRows.mockResolvedValue([{ uid: 'live-project-1', slug: 'live-project', stage: 'Formation - Engaged' }]);
+      mockGateReads({ formations: [row] });
 
-      await service.getFormationsQueue(buildReq(), undefined, 'keep');
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
 
-      const gateCall = proxyRequest.mock.calls.find((c) => (c[4] as { type: string }).type === 'formation_item');
-      expect(gateCall?.[4]).toMatchObject({ tags: ['formation_uid:formation:keep'] });
-    });
-
-    it('keeps serving the queue with next_gate_item null when the item read fails', async () => {
-      mockGateReads({ formations: [formationIndexRow({ blocked_item_titles: ['Legal review'] })], gates: new Error('query service unavailable') });
-
-      const result = await service.getFormationsQueue(buildReq());
-
-      expect(result.rows).toHaveLength(1);
-      expect(result.rows[0].next_gate_item).toBeNull();
-      expect(result.rows[0].blocked_item_titles).toEqual(['Legal review']);
+      expect(result.formations[0]).toMatchObject({ announcement_date: null, items_done: 0, items_total: 0 });
+      expect(result.formations[0].blocking_item_title).toBeFalsy();
     });
 
     it('fills My Formations blocking_item_title from the next open gate and carries gates_cleared', async () => {
@@ -2285,6 +1686,16 @@ describe('FormationService', () => {
       expect(result.formations[0]).toMatchObject({ blocking_item_title: 'Charter agreed', blocking_item_blocked: false, gates_cleared: false });
       // The caller's assigned-item read is unchanged — the gate read never feeds items[].
       expect(result.items.map((item) => item.item_uid)).toEqual(['mine-1']);
+    });
+
+    it('leaves out an index row missing sub_stage instead of throwing (GH-2366)', async () => {
+      const row = formationIndexRow();
+      delete (row as Partial<UpstreamFormationQueueRow>).sub_stage;
+      mockGateReads({ formations: [row], assigned: [itemIndexRow({ object_id: 'mine-1' })] });
+
+      const result = await service.getMyFormationWork(buildReq(), 'alice');
+
+      expect(result.formations).toEqual([]);
     });
 
     it('falls back to the first blocked title on My Formations when the gate read fails', async () => {
@@ -2769,7 +2180,7 @@ describe('FormationService', () => {
       expect(result.items).toHaveLength(1);
     });
 
-    it('folds skipped into items_done alongside done, matching the queue doneCount convention', async () => {
+    it('folds skipped into items_done alongside done, as resolved work', async () => {
       mockQueryResources(
         [itemIndexRow({ object_id: 'item-1', status: 'skipped' })],
         [formationIndexRow({ progress: { skipped: 3 }, sub_stage: 'Formation - Engaged' })]

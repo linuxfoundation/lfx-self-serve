@@ -81,6 +81,7 @@ export class ProjectGitlabGroupsComponent {
   private settingsDialog: DynamicDialogRef | null = null;
   // Confirmed writes outlive the tab so a tab switch cannot abort them; only the reload is skipped once it is gone.
   private destroyed = false;
+  private readonly listWriteRevision = signal(0);
 
   protected readonly state: Signal<ProjectGitlabGroupsState> = this.initState();
   protected readonly rows = computed((): ProjectGitlabGroupRow[] => this.initRows());
@@ -89,7 +90,12 @@ export class ProjectGitlabGroupsComponent {
   protected readonly canConfigure = computed((): boolean => this.readyAndNotImpersonating((state) => state.canConfigure && this.claGroupId() !== ''));
   protected readonly canDisassociate = computed((): boolean => this.readyAndNotImpersonating((state) => state.canDisassociate));
   private readonly writing = signal(false);
-  protected readonly enforcing = computed((): boolean => this.writing() || this.projectEasycla.gitlabWriteInFlight(this.projectUid()));
+  protected readonly locked = computed(
+    (): boolean =>
+      this.writing() ||
+      this.projectEasycla.gitlabWriteInFlight(this.projectUid()) ||
+      this.projectEasycla.gitlabWriteRevision(this.projectUid()) !== this.listWriteRevision()
+  );
   private readonly switchRevision = signal(0);
   protected readonly switchVersion = this.switchRevision.asReadonly();
 
@@ -147,7 +153,7 @@ export class ProjectGitlabGroupsComponent {
   }
 
   protected onToggleRepository(row: ProjectGitlabRepositoryRow, checked: boolean): void {
-    if (!this.canEnforce() || this.enforcing() || row.rowState === 'locked' || !row.gitlabId || (row.rowState === 'unreachable' && checked)) {
+    if (!this.canEnforce() || this.locked() || row.rowState === 'locked' || !row.gitlabId || (row.rowState === 'unreachable' && checked)) {
       this.resetSwitches();
       return;
     }
@@ -164,7 +170,7 @@ export class ProjectGitlabGroupsComponent {
   }
 
   protected openSettings(row: ProjectGitlabGroupRow): void {
-    if (!this.canConfigure()) return;
+    if (!this.canConfigure() || this.locked()) return;
     this.settingsDialog?.close();
     const ref = this.dialogService.open(
       ProjectGithubOrgSettingsDialogComponent,
@@ -194,7 +200,7 @@ export class ProjectGitlabGroupsComponent {
   }
 
   protected disassociate(row: ProjectGitlabGroupRow): void {
-    if (!this.canDisassociate() || this.enforcing()) return;
+    if (!this.canDisassociate() || this.locked()) return;
     const block = githubOrgDisassociateBlock(row.repositories, this.copy.disassociateBlocked);
     if (block) {
       this.confirmationService.confirm({
@@ -259,11 +265,17 @@ export class ProjectGitlabGroupsComponent {
 
   private initState(): Signal<ProjectGitlabGroupsState> {
     const writeRevision = computed(() => this.projectEasycla.gitlabWriteRevision(this.projectUid()));
-    const reload$ = toObservable(computed(() => [this.reload(), writeRevision()]));
+    const reload$ = toObservable(computed((): [number, number] => [this.reload(), writeRevision()]));
     return toSignal(
       toObservable(this.projectUid).pipe(
-        switchMap((projectUid) => reload$.pipe(map((_, index) => ({ projectUid, refresh: index > 0 })))),
-        switchMap(({ projectUid, refresh }) => this.load(projectUid, refresh && this.state().kind === 'ready'))
+        switchMap((projectUid) => reload$.pipe(map(([, writeRevision], index) => ({ projectUid, refresh: index > 0, writeRevision })))),
+        switchMap(({ projectUid, refresh, writeRevision }) =>
+          this.load(projectUid, refresh && this.state().kind === 'ready').pipe(
+            tap((state) => {
+              if (state.kind !== 'loading') this.listWriteRevision.set(writeRevision);
+            })
+          )
+        )
       ),
       { initialValue: LOADING }
     );

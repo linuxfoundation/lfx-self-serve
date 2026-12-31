@@ -8,7 +8,7 @@ import {
   getFormationItem,
   getFormationPeople,
   getFormationSources,
-  getFormationsQueue,
+  getFormationStatusBrief,
   getProjectFormation,
   updateFormationItem,
   updateFormationItemAssignment,
@@ -17,6 +17,7 @@ import {
 } from '../controllers/formation.controller';
 import { requireAuditor } from '../middleware/require-auditor.middleware';
 import { requireLiveFormation } from '../middleware/require-live-formation.middleware';
+import { auditImpersonatedWrite } from '../middleware/impersonation-readonly.middleware';
 
 const router = Router();
 
@@ -50,24 +51,22 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
 router.get('/formations/:projectUid/companies', getFormationCompanies);
 
-// Formation committee and mailing list markers (#7190): formation team + project writer, enforced in the service before any upstream read.
+// The formation committee's weekly brief (#7896), read only: formation team only, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/status-brief', getFormationStatusBrief);
+
+// Formation committee and mailing list markers (#7190) and Formation Lead (#7827): formation team + project writer, enforced in the service
+// before any upstream read. The write is allowed and audited while impersonating.
 router.get('/formations/:projectUid/sources', getFormationSources);
-router.put('/formations/:projectUid/sources', updateFormationSources);
+router.put('/formations/:projectUid/sources', auditImpersonatedWrite, updateFormationSources);
 
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
-router.post('/formations/:projectUid/items/:itemKey/assignment', updateFormationItemAssignment);
-router.post('/formations/:projectUid/items/:itemKey/status', updateFormationItemStatus);
-router.patch('/formations/:projectUid/items/:itemKey', updateFormationItem);
-
-// Formations queue (GH-1958), auditor-only. Root-scoped by default (every formation); an optional
-// `?foundation_uid=` narrows to that foundation's formations (GH-2367 — the whole subtree at any
-// depth since GH-2368's upstream ancestry chain). The `tlf` LF umbrella foundation's uid — where
-// LF staff land by default — narrows to LF's own formations instead: parentless rows plus tlf's
-// direct children (GH-2699, superseding GH-2378's treat-tlf-as-everything behaviour).
-router.get('/formations', requireAuditor, getFormationsQueue);
+// Item writes are allowed and audited while impersonating.
+router.post('/formations/:projectUid/items/:itemKey/assignment', auditImpersonatedWrite, updateFormationItemAssignment);
+router.post('/formations/:projectUid/items/:itemKey/status', auditImpersonatedWrite, updateFormationItemStatus);
+router.patch('/formations/:projectUid/items/:itemKey', auditImpersonatedWrite, updateFormationItem);
 
 // Queue drill-down checklist read (LFXV2-3386, #2690 review): the same controller and response as
-// `GET /projects/:slug/formation` above, but auditor-gated like the queue itself. The drill-down
+// `GET /projects/:slug/formation` above, but auditor-gated. The drill-down
 // route's `formationsQueueAuditorGuard` defers to a post-hydration client check by design, so
 // without this gate the checklist would render into the SSR response for a non-root-auditor who
 // still has per-project upstream access. The plain project-page read above stays ungated — it

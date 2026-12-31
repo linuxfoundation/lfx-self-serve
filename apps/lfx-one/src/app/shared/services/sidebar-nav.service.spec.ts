@@ -11,8 +11,8 @@ import {
   MKTG_OS_AGENTS_ENABLED_FLAG,
   MKTG_OS_AGENTS_LABEL,
   CF_ORG_DONATIONS_FLAG,
+  ORG_LENS_AUDIT_LOG_FLAG,
   MARKETING_OPS_FGA_ENABLED_FLAG,
-  MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
@@ -42,7 +42,7 @@ describe('SidebarNavService', () => {
   const menuLensPreview = signal<Lens | null>(null);
   const mktgOsEnabled = signal(false);
   const cfOrgDonationsEnabled = signal(false);
-  const mentorshipEnabled = signal(false);
+  const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
@@ -61,6 +61,8 @@ describe('SidebarNavService', () => {
   const selectedOrgUid = signal<string | null>(null);
   const employeeViewOrgUids = signal<ReadonlySet<string>>(new Set());
   const orgWriterSet = signal(new Set<string>());
+  const orgAuditorSet = signal(new Set<string>());
+  const orgStaff = signal(false);
   const claManagerOrgSet = signal(new Set<string>());
   /** Settable so tests can pick the selected project. */
   const selectedProject = signal<{ slug: string } | null>(null);
@@ -104,7 +106,7 @@ describe('SidebarNavService', () => {
     pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
-    mentorshipEnabled.set(false);
+    orgAuditLogEnabled.set(false);
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
@@ -122,6 +124,8 @@ describe('SidebarNavService', () => {
     selectedOrgUid.set(null);
     employeeViewOrgUids.set(new Set());
     orgWriterSet.set(new Set());
+    orgAuditorSet.set(new Set());
+    orgStaff.set(false);
     claManagerOrgSet.set(new Set());
     hasBoardRole.set(false);
     getSocialListeningAccess.mockReset().mockReturnValue(of({ canView: false, reason: 'none' }));
@@ -145,7 +149,7 @@ describe('SidebarNavService', () => {
             getBooleanFlag: vi.fn((key: string) => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
-              if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
+              if (key === ORG_LENS_AUDIT_LOG_FLAG) return orgAuditLogEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
               if (key === FORMATION_ENABLED_FLAG) return formationEnabled;
               if (key === MARKETING_OPS_FGA_ENABLED_FLAG) return marketingOpsEnabled;
@@ -217,9 +221,9 @@ describe('SidebarNavService', () => {
         {
           provide: OrgRoleGrantsService,
           useValue: {
-            isStaff: signal(false),
+            isStaff: orgStaff,
             writerSet: orgWriterSet,
-            auditorSet: signal(new Set<string>()),
+            auditorSet: orgAuditorSet,
             inheritedWriterSet: signal(new Set<string>()),
             inheritedAuditorSet: signal(new Set<string>()),
             claManagerOrgSet,
@@ -344,7 +348,6 @@ describe('SidebarNavService', () => {
 
   it('shows Mentorship Programs right after Crowdfunding Initiatives on the project and foundation lenses only for writers', () => {
     const service = TestBed.inject(SidebarNavService);
-    mentorshipEnabled.set(true);
 
     for (const lens of ['project', 'foundation'] as const) {
       activeLens.set(lens);
@@ -359,19 +362,6 @@ describe('SidebarNavService', () => {
         expect.objectContaining({ label: 'Mentorship Programs', testId: `sidebar-${lens}-mentorship-programs` })
       );
       expect(itemLabels.indexOf('Mentorship Programs')).toBe(itemLabels.indexOf('Crowdfunding Initiatives') + 1);
-    }
-  });
-
-  it('hides Mentorship Programs on both lenses, writers included, while mentorship-enabled is off', () => {
-    const service = TestBed.inject(SidebarNavService);
-    canWrite.set(true);
-
-    for (const lens of ['project', 'foundation'] as const) {
-      activeLens.set(lens);
-      const items = service.sidebarItems();
-      expect(findByLink(items, `/${lens}/mentorship`)).toBeUndefined();
-      // Crowdfunding Initiatives keeps its place under its own canWrite gate.
-      expect(findByLink(items, `/${lens}/initiatives`)).toBeDefined();
     }
   });
 
@@ -855,6 +845,72 @@ describe('SidebarNavService', () => {
 
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
     expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
+  });
+
+  describe('Audit Log', () => {
+    const ORG_UID = '0014100000MgaAAAAA';
+
+    beforeEach(() => {
+      activeLens.set('org');
+      orgSegment.set('acme-inc');
+      selectedOrgUid.set(ORG_UID);
+      orgAuditLogEnabled.set(true);
+    });
+
+    it('sits directly under Company Profile, in its group, for an Editor', () => {
+      orgWriterSet.set(new Set([ORG_UID]));
+
+      const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
+
+      expect(itemLabels.indexOf('Audit Log')).toBe(itemLabels.indexOf('Company Profile') + 1);
+      expect(itemLabels[itemLabels.length - 1]).toBe('Audit Log');
+      expect(findByLink(items, '/company/acme-inc/audit-log')).toEqual({
+        label: 'Audit Log',
+        icon: 'fa-light fa-clock-rotate-left',
+        routerLink: '/company/acme-inc/audit-log',
+        testId: 'sidebar-org-audit-log',
+      });
+    });
+
+    it('shows for a Viewer and for LF staff', () => {
+      orgAuditorSet.set(new Set([ORG_UID]));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Audit Log');
+
+      orgAuditorSet.set(new Set());
+      orgStaff.set(true);
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Audit Log');
+    });
+
+    it('stays hidden while the flag is off', () => {
+      orgWriterSet.set(new Set([ORG_UID]));
+      orgAuditLogEnabled.set(false);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden from a caller with no Editor or Viewer grant on the company, including the all employee view', () => {
+      orgWriterSet.set(new Set(['0014100000OtherOrg']));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+
+      orgWriterSet.set(new Set());
+      employeeViewOrgUids.set(new Set([ORG_UID]));
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden from LF staff while no company is selected', () => {
+      orgStaff.set(true);
+      selectedOrgUid.set(null);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
+
+    it('stays hidden on a family roll-up, even for LF staff', () => {
+      orgStaff.set(true);
+      selectedOrgUid.set('family-0014100000RootAAAA');
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Audit Log');
+    });
   });
 
   describe('a CLA-only company (M3)', () => {

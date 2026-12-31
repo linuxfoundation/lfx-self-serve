@@ -35,7 +35,6 @@
       <div class="mt-1 text-[11px] leading-snug text-gray-500">{{ tile.detail }}</div>
     }
     @if (tile.kind === 'governance') {
-      <div class="mt-1 text-[11px] leading-snug text-gray-600" data-testid="org-overview-governance-note">{{ governanceNote }}</div>
       @if (governance().status === 'error') {
         <span class="mt-1 self-start text-xs font-medium text-blue-700 underline" data-testid="org-overview-governance-retry">Retry</span>
       }

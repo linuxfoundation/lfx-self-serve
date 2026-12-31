@@ -4,6 +4,7 @@
 import { lfxColors } from './colors.constants';
 import { buildHealthMetricsYearOptions } from './dashboard-metrics.constants';
 import { HEALTH_METRICS_BASE_PATH } from './health-metrics-engagement.constants';
+import { HEALTH_METRICS_EVENTS_FORECAST_PACES, HEALTH_METRICS_EVENTS_PAST_STATUSES } from './health-metrics-events.constants';
 
 import type { HealthMetricsYearOption } from '../interfaces/dashboard-metric.interface';
 import type { HealthMetricsBlankCopy, HealthMetricsBlankTile, HealthMetricsL2Range } from '../interfaces/health-metrics-l2.interface';
@@ -437,8 +438,17 @@ export const HEALTH_METRICS_OVERVIEW_TREND_COLORS = {
 export const HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP =
   "Where registrations are expected to land by the event day, projected from the current pace and how last year's registrations built up. High and low are the likely range.";
 
+/** The trend tab of a held event with no registration data, in place of an empty chart; opening such an event's row opens it on Snapshot. */
+export const HEALTH_METRICS_OVERVIEW_TREND_NO_DATA = {
+  heading: 'No registration data',
+  description: 'This event has no registrations recorded, so there is no history to chart. Sponsorship and revenue are on the Snapshot tab.',
+} as const;
+
 /** The narrowest span, in days, the trend's navigator lets the reader zoom to. */
 export const HEALTH_METRICS_OVERVIEW_TREND_MIN_SPAN_DAYS = 7;
+
+/** A window this short hides the event dialog's zoom strip, and the trend shows its best fit while it does. */
+export const HEALTH_METRICS_OVERVIEW_TREND_SHORT_WINDOW_QUERY = '(max-height: 700px)';
 
 /** The newsletter rate chart's fixed top, 60%; a higher rate grows it in 10-point steps. */
 export const HEALTH_METRICS_OVERVIEW_NEWSLETTER_SCALE_MIN = 0.6;
@@ -453,25 +463,52 @@ export const HEALTH_METRICS_OVERVIEW_CHART_TIP_ROOM_PX = 292;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_WIDTH_PX = 280;
 export const HEALTH_METRICS_OVERVIEW_CHART_TIP_EDGE_PX = 8;
 
-/** The three event statuses: the label the legend shows and a screen reader hears, and the bar fill that shows it. */
+/**
+ * The three event statuses: the label the legend shows and a screen reader hears, in the Events tab's words, and the
+ * bar fill that shows it.
+ */
 export const HEALTH_METRICS_OVERVIEW_EVENT_STATUS = {
-  onTrack: { label: 'On track', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
-  atRisk: { label: 'At risk', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
-  action: { label: 'Action required', fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
+  onTrack: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.onTrack.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, level: 'high' },
+  atRisk: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.atRisk.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.medium, level: 'mid' },
+  action: { label: HEALTH_METRICS_EVENTS_FORECAST_PACES.action.label, fillClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.low, level: 'low' },
 } as const;
 
-/** An upcoming event's `comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
+/** An upcoming event with a goal but no forecast yet: the Events tab's grey bar under the same words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST = {
+  label: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.label,
+  fillClass: HEALTH_METRICS_EVENTS_FORECAST_PACES.none.fillClass,
+} as const;
+
+/** The legend's No forecast entry, shown only when a listed event has a goal but no forecast yet. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM = {
+  key: 'none',
+  label: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.label,
+  dotClass: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.fillClass,
+} as const;
+
+/** The talks bar's `proposals_comp_score` → its status; an unknown or empty score keeps the neutral blue, with no status. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_PACE = {
   high: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack,
   medium: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk,
   low: HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action,
 } as const;
 
-/** The design's thresholds for a past event's registrations against its goal: at or above the first green, the second amber, else red. */
-export const HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES = { onTrack: 1, atRisk: 0.8 } as const;
+/** A past year's events take the same three tones under the Events tab's outcome labels. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS = {
+  onTrack: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.hit.label },
+  atRisk: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk, label: HEALTH_METRICS_EVENTS_PAST_STATUSES['near-miss'].label },
+  action: { ...HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action, label: HEALTH_METRICS_EVENTS_PAST_STATUSES.missed.label },
+} as const;
 
 /** The status legend beside the event list; the registrations bar's fill carries the same three tones. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_STATUS).map(([key, status]) => ({
+  key,
+  label: status.label,
+  dotClass: status.fillClass,
+}));
+
+/** The legend in a past year, under the outcome's words. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND = Object.entries(HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS).map(([key, status]) => ({
   key,
   label: status.label,
   dotClass: status.fillClass,
@@ -493,7 +530,8 @@ export const HEALTH_METRICS_OVERVIEW_EVENTS_INFO = {
   total:
     'Total past and upcoming events that had their start date in the selected time period or have their start date in the future and are open for registrations.\n\n(Source: Salesforce)',
   sponsorship: 'Total received sponsorship for all events in the selected period.\n\n(Source: Salesforce)',
-  upcoming: 'All events that have their start date in the future and are open for registrations.\n\n(Source: Salesforce)',
+  upcoming:
+    'Events that haven’t ended yet and are open for registrations.\n\nNext year’s events are listed but don’t count toward this year’s totals.\n\n(Source: Salesforce)',
   past: 'All events that had their start date in the selected time period.\n\n(Source: Salesforce)',
   registrations: 'Total number of registrations for the event.\n\n(Source: Cvent)',
   talks:
@@ -526,6 +564,15 @@ export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_TABS = [
   { value: 'trend', label: 'Registration trend', icon: 'fa-light fa-chart-line' },
   { value: 'snapshot', label: 'Snapshot', icon: 'fa-light fa-table-list' },
 ] as const;
+
+/** A past event's trend tab, as the design names it: its registrations are history, not a trend still forming. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PAST_TREND_LABEL = 'Registration history';
+
+/** The second line of the event dialog's Download PNG toast, as the design words it, when the image has a metrics row. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_NOTE = 'Includes the event header and the metrics row.';
+
+/** The toast's second line when the image has no metrics row: an upcoming event's Snapshot, whose metrics sit in its trend. */
+export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PNG_HEADER_NOTE = 'Includes the event header.';
 
 /** The event dialog's phone layout, which the design starts at 640px, that width included. */
 export const HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_PHONE_QUERY = '(max-width: 640px)';

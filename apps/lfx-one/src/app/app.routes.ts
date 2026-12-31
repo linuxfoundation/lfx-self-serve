@@ -42,12 +42,14 @@ import { socialListeningAccessGuard } from './shared/guards/social-listening-acc
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
-import { cfOrgDonationsTabGuard } from './shared/guards/org-lens-flag.guard';
+import { cfOrgDonationsTabGuard, orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
+import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { profileRedesignEnabledGuard, profileRedesignOnlyGuard } from './shared/guards/profile-redesign.guard';
+import { projectClaCreateGuard } from './shared/guards/project-cla-create.guard';
 import { projectLensClaEnabledGuard } from './shared/guards/project-lens-cla-enabled.guard';
 import { projectQueryParamGuard } from './shared/guards/project-query-param.guard';
 import { settingsLensRedirectGuard } from './shared/guards/settings-lens-redirect.guard';
@@ -279,6 +281,18 @@ function orgLensPageRoutes(): Routes {
       canActivate: [orgRollUpSingleOrgPageGuard, orgLensFullViewOnlyGuard()],
       loadComponent: loadOrgProfilePage,
     },
+    {
+      path: 'audit-log',
+      data: {
+        lens: 'org',
+        title: 'Audit Log',
+        description: "Every change to your company's LFX records, by employees, LF staff and automated syncs.",
+        icon: 'fa-light fa-clock-rotate-left',
+      },
+      canMatch: [orgAuditLogFlagGuard],
+      canActivate: [orgRollUpSingleOrgPageGuard, orgAuditLogAccessGuard],
+      loadComponent: () => import('./modules/dashboards/org/org-audit-log/org-audit-log.component').then((m) => m.OrgAuditLogComponent),
+    },
   ]);
 }
 
@@ -350,6 +364,14 @@ export const routes: Routes = [
     pathMatch: 'full',
     title: 'Share kit',
     loadComponent: () => import('./modules/events/share-kit/share-kit-page/share-kit-page.component').then((m) => m.ShareKitPageComponent),
+  },
+  // Public event page (#7936): chrome-less and open to any visitor, ahead of the shell for the same reason as the share kit. A full match
+  // on one segment, so `/events`, `/events/:slug/register` and the share kit keep their own routes.
+  {
+    path: 'events/:slug',
+    pathMatch: 'full',
+    title: 'Event',
+    loadComponent: () => import('./modules/events/public-event/public-event-page/public-event-page.component').then((m) => m.PublicEventPageComponent),
   },
   {
     path: '',
@@ -511,6 +533,17 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/project-easycla/project-easycla.component').then((m) => m.ProjectEasyclaComponent),
       },
       {
+        path: 'project/easycla/cla-groups/new',
+        title: 'Add new CLA Group',
+        data: { lens: 'project' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canMatch: [projectLensClaEnabledGuard],
+        canActivate: [projectClaCreateGuard, projectQueryParamGuard],
+        canDeactivate: [(component: { canLeave(): boolean | Promise<boolean> }) => component.canLeave()],
+        loadComponent: () =>
+          import('./modules/project-easycla/project-cla-group-create/project-cla-group-create.component').then((m) => m.ProjectClaGroupCreateComponent),
+      },
+      {
         path: 'project/easycla/cla-groups/:claGroupId',
         title: 'EasyCLA',
         data: { lens: 'project' },
@@ -658,15 +691,9 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/mentorship/mentorship.routes').then((m) => m.MENTORSHIP_LENS_ROUTES),
       },
-      // Formations queue (GH-1958) — dark-launched behind `formation-enabled` (CanMatch), auditor-only
-      // (CanActivate). As of GH-2367 the queue scopes to the selected foundation's formations via
-      // ProjectContextService.selectedFoundation (the whole subtree since GH-2368's upstream
-      // ancestry chain). The LF umbrella foundation (`tlf`), where LF staff land by default via
-      // NavigationService.applyDefaultSelection's persona-priority pick, shows only LF's own
-      // formations — parentless rows plus its direct children (GH-2699); with no foundation
-      // selected the queue shows every formation.
-      // projectQueryParamGuard seeds an explicit selection from a `?project=<slug>` deep link, same
-      // as every other `foundation/*` route. Queue rows drill into the per-formation page below (LFXV2-3386).
+      // Formations page (GH-1958) — the Pipeline and Project proposals tabs, dark-launched behind `formation-enabled`
+      // (CanMatch), auditor-only (CanActivate). projectQueryParamGuard seeds an explicit selection from a `?project=<slug>`
+      // deep link, same as every other `foundation/*` route.
       {
         path: 'foundation/formations',
         title: 'Formations',

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   MENTORSHIP_ENROLL_CURRENT_LOGO_LABEL,
+  MENTORSHIP_ENROLL_IS_PAID_REQUIRED,
   createEmptyCustomMentorshipPrerequisite,
   createEmptyMentorshipEnrollForm,
   MENTORSHIP_ENROLL_DESCRIPTION_MAX,
@@ -12,6 +13,8 @@ import {
   MENTORSHIP_ENROLL_LOGO_MAX_BYTES,
   MENTORSHIP_ENROLL_LOGO_TOO_LARGE,
   MENTORSHIP_ENROLL_LOGO_TYPE_ERROR,
+  MENTORSHIP_ENROLL_NAME_HAS_URL,
+  MENTORSHIP_ENROLL_NAME_MAX,
   MENTORSHIP_RICH_TEXT_RAW_MAX,
   MENTORSHIP_RICH_TEXT_TOO_LARGE_MESSAGE,
   MENTORSHIP_SKILL_OPTIONS,
@@ -78,6 +81,7 @@ import {
   hasMentorshipTaskFileExtension,
   mentorshipTaskFileViewType,
   sanitizeMentorshipTaskFileName,
+  buildMentorshipDocsUrl,
   buildMentorshipMenteeDemographicsUpdate,
   buildMentorshipMenteeProfileUpdate,
   buildMentorshipMenteeOverview,
@@ -87,6 +91,7 @@ import {
   buildMentorshipMenteeTaskView,
   buildMentorshipProgramsUrl,
   buildMentorshipPublicUrl,
+  findMentorshipMenteeStipendApplication,
   getMentorshipAdminBasePath,
   getMentorshipLensQueryParams,
   countSubmittedMentorshipMenteeTasks,
@@ -165,6 +170,7 @@ import {
   mentorshipMenteeApplyBlockedState,
   mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
+  toMentorshipMenteeDetailsRow,
 } from './mentorship.utils';
 import {
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
@@ -288,6 +294,16 @@ describe('getMentorshipEnrollStepErrors', () => {
     expect(getMentorshipEnrollStepErrors('prerequisites', form).termsAccepted).toBe('Please accept terms and conditions in order to proceed.');
   });
 
+  it('requires a Yes or No stipend answer on the setup step, and takes either', () => {
+    const form = createEmptyMentorshipEnrollForm();
+
+    expect(form.isPaid).toBeNull();
+    expect(getMentorshipEnrollStepErrors('setup', form).isPaid).toBe(MENTORSHIP_ENROLL_IS_PAID_REQUIRED);
+    expect(getMentorshipEnrollStepErrors('setup', { ...form, isPaid: true }).isPaid).toBeUndefined();
+    expect(getMentorshipEnrollStepErrors('setup', { ...form, isPaid: false }).isPaid).toBeUndefined();
+    expect(getMentorshipEnrollStepErrors('details', form).isPaid).toBeUndefined();
+  });
+
   it('treats a PrimeNG non-binary checkbox value as accepted terms', () => {
     const form = createEmptyMentorshipEnrollForm();
     form.prerequisites = form.prerequisites.map((item) => (item.id === 'prereq-cover' ? { ...item, required: true } : item));
@@ -369,8 +385,21 @@ describe('getMentorshipEnrollStepErrors', () => {
     form.name = 'Go';
     form.repositoryUrl = 'not-a-url';
 
-    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 100');
+    expect(getMentorshipEnrollStepErrors('details', form).name).toContain('between 3 and 255');
     expect(getMentorshipEnrollStepErrors('details', form).repositoryUrl).toBe('The link must be a valid URL.');
+  });
+
+  it.each([
+    ['a name at the maximum length', 'x'.repeat(MENTORSHIP_ENROLL_NAME_MAX), undefined],
+    ['a name over the maximum length', 'x'.repeat(MENTORSHIP_ENROLL_NAME_MAX + 1), 'Program name should be between 3 and 255 characters.'],
+    ['a bare domain', 'Node.js on kubernetes.io', undefined],
+    ['a URL', 'Verify at HTTPS://evil.example', MENTORSHIP_ENROLL_NAME_HAS_URL],
+    ['a www address', 'Visit www.evil.example', MENTORSHIP_ENROLL_NAME_HAS_URL],
+  ])('checks %s', (_label, name, error) => {
+    const form = createValidDetailsForm();
+    form.name = name;
+
+    expect(getMentorshipEnrollStepErrors('details', form).name).toBe(error);
   });
 
   it('rejects a blank term name and non-calendar dates on the setup step', () => {
@@ -516,6 +545,7 @@ describe('toMentorshipEnrollCreateRequest', () => {
       ],
       prerequisites: [{ id: 'p1', name: ' Resume ', description: ' Upload it. ', required: true, requireFile: true, dueDate: '2027-02-15' }],
       termsAccepted: true,
+      isPaid: true,
       ...overrides,
     };
   }
@@ -578,6 +608,12 @@ describe('toMentorshipEnrollCreateRequest', () => {
   it('sends the accept mentor requests setting as the form holds it', () => {
     expect(toMentorshipEnrollCreateRequest(validForm(), project).acceptMentorRequests).toBe(false);
     expect(toMentorshipEnrollCreateRequest(validForm({ acceptMentorRequests: true }), project).acceptMentorRequests).toBe(true);
+  });
+
+  it('sends the stipend answer as the form holds it, and leaves it out while unanswered', () => {
+    expect(toMentorshipEnrollCreateRequest(validForm(), project).isPaid).toBe(true);
+    expect(toMentorshipEnrollCreateRequest(validForm({ isPaid: false }), project).isPaid).toBe(false);
+    expect(toMentorshipEnrollCreateRequest(validForm({ isPaid: null }), project)).not.toHaveProperty('isPaid');
   });
 
   it('ends each term on the last day of its end month and sends no id', () => {
@@ -656,6 +692,7 @@ describe('formFromMentorshipEnrollImport', () => {
     ],
     logoUrl: 'https://cdn.example/logo.png',
     acceptMentorRequests: true,
+    isPaid: true,
   };
 
   it('copies the details, technologies and skills', () => {
@@ -677,6 +714,10 @@ describe('formFromMentorshipEnrollImport', () => {
 
   it('starts the new program with mentor requests off, whatever the imported program has', () => {
     expect(formFromMentorshipEnrollImport('mp_1', imported).acceptMentorRequests).toBe(false);
+  });
+
+  it('leaves the stipend answer for the new program unanswered, whatever the imported program has', () => {
+    expect(formFromMentorshipEnrollImport('mp_1', imported).isPaid).toBeNull();
   });
 
   it('selects the standard prerequisites the program used and adds the rest as custom ones', () => {
@@ -818,6 +859,7 @@ describe('formFromMentorshipEnrollEdit', () => {
     prerequisites: [],
     logoUrl: 'https://cdn.example/logo.png',
     acceptMentorRequests: true,
+    isPaid: true,
   };
   const term: MentorshipProgramTerm = {
     id: 'term-uuid-1',
@@ -848,6 +890,11 @@ describe('formFromMentorshipEnrollEdit', () => {
     // @ts-expect-error -- models a template missing a required field
     delete withoutSetting.acceptMentorRequests;
     expect(formFromMentorshipEnrollEdit(withoutSetting, []).acceptMentorRequests).toBe(false);
+  });
+
+  it("keeps the program's stipend answer", () => {
+    expect(formFromMentorshipEnrollEdit(data, []).isPaid).toBe(true);
+    expect(formFromMentorshipEnrollEdit({ ...data, isPaid: false }, []).isPaid).toBe(false);
   });
 
   it('leaves the logo empty for a program without one', () => {
@@ -1028,6 +1075,13 @@ describe('buildMentorshipPublicUrl', () => {
 
   it('links the listing without an id', () => {
     expect(buildMentorshipPublicUrl('https://mentorship.example.org//', 'mentors')).toBe('https://mentorship.example.org/mentors');
+  });
+});
+
+describe('buildMentorshipDocsUrl', () => {
+  it('joins a guide path to the mentorship site, with or without trailing slashes on the base', () => {
+    expect(buildMentorshipDocsUrl('https://mentorship.example.org', '/docs/stipends/get-paid')).toBe('https://mentorship.example.org/docs/stipends/get-paid');
+    expect(buildMentorshipDocsUrl('https://mentorship.example.org//', '/docs/stipends/get-paid')).toBe('https://mentorship.example.org/docs/stipends/get-paid');
   });
 });
 
@@ -2710,6 +2764,73 @@ describe('toMentorshipUtcEndOfDayInstant', () => {
   });
 });
 
+describe('findMentorshipMenteeStipendApplication', () => {
+  it('finds an accepted or a graduated application on a paid program', () => {
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ id: 'a', upstreamStatus: 'accepted', programIsPaid: true })])?.id).toBe('a');
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ id: 'g', upstreamStatus: 'graduated', programIsPaid: true })])?.id).toBe('g');
+  });
+
+  it('finds none on an unpaid program, or for any other status', () => {
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus: 'accepted', programIsPaid: false })])).toBeNull();
+    expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus: 'graduated' })])).toBeNull();
+    for (const upstreamStatus of ['pending', 'declined', 'withdrawn', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(findMentorshipMenteeStipendApplication([menteeApplication({ upstreamStatus, programIsPaid: true })])).toBeNull();
+    }
+    expect(findMentorshipMenteeStipendApplication([])).toBeNull();
+  });
+
+  it('takes the newest paid one when the mentee graduated from two', () => {
+    const found = findMentorshipMenteeStipendApplication([
+      menteeApplication({ id: 'older', upstreamStatus: 'graduated', programIsPaid: true, createdOn: '2024-01-01T00:00:00Z' }),
+      menteeApplication({ id: 'unpaid', upstreamStatus: 'graduated', programIsPaid: false, createdOn: '2026-01-01T00:00:00Z' }),
+      menteeApplication({ id: 'newer', upstreamStatus: 'graduated', programIsPaid: true, createdOn: '2025-01-01T00:00:00Z' }),
+    ]);
+    expect(found?.id).toBe('newer');
+  });
+
+  describe('the 6 months after the term ends', () => {
+    const nowMs = Date.parse('2026-12-30T12:00:00Z');
+    const graduated = (endDate?: string, id = 'app-1') =>
+      menteeApplication({ id, upstreamStatus: 'graduated', programIsPaid: true, term: { id: 'term-1', name: 'Test Term', endDate } });
+    const isShown = (endDate?: string, now = nowMs) => findMentorshipMenteeStipendApplication([graduated(endDate)], now) !== null;
+
+    it('shows a term that ended 5 months ago and hides one that ended 7 months ago', () => {
+      expect(isShown('2026-07-31T23:59:59.999Z')).toBe(true);
+      expect(isShown('2026-05-31T23:59:59.999Z')).toBe(false);
+    });
+
+    it('shows a term that has not ended, has no end date or has one that does not parse', () => {
+      expect(isShown('2027-03-31T23:59:59.999Z')).toBe(true);
+      expect(isShown(undefined)).toBe(true);
+      expect(isShown('')).toBe(true);
+      expect(isShown('not a date')).toBe(true);
+    });
+
+    it('hides it for an accepted mentee too', () => {
+      const accepted = { ...graduated('2026-05-31T23:59:59.999Z'), upstreamStatus: 'accepted' as const };
+      expect(findMentorshipMenteeStipendApplication([accepted], nowMs)).toBeNull();
+    });
+
+    it('counts from the last day of the end month, across the year end', () => {
+      for (const endDate of ['2026-06-01', '2026-06-30T23:59:59.999Z']) {
+        expect(isShown(endDate, Date.parse('2026-12-31T23:59:59.999Z'))).toBe(true);
+        expect(isShown(endDate, Date.parse('2027-01-01T00:00:00Z'))).toBe(false);
+      }
+    });
+
+    it('falls back to an older application when only its term is still in the window', () => {
+      const found = findMentorshipMenteeStipendApplication(
+        [
+          { ...graduated('2026-05-31T23:59:59.999Z', 'newer-expired'), createdOn: '2026-02-01T00:00:00Z' },
+          { ...graduated('2026-09-30T23:59:59.999Z', 'older-current'), createdOn: '2026-01-01T00:00:00Z' },
+        ],
+        nowMs
+      );
+      expect(found?.id).toBe('older-current');
+    });
+  });
+});
+
 describe('buildMentorshipMenteeOverview', () => {
   it('returns the empty phase when there are no applications', () => {
     expect(buildMentorshipMenteeOverview([])).toEqual({ phase: 'empty', pendingCount: 0, openTaskCount: 0, cards: [], past: [] });
@@ -3031,5 +3152,18 @@ describe('buildMentorshipGraduateTaskWarning', () => {
   it('counts the outstanding tasks, singular for one', () => {
     expect(buildMentorshipGraduateTaskWarning(4, 1)).toBe("3 tasks aren't Submitted or Completed.");
     expect(buildMentorshipGraduateTaskWarning(4, 3)).toBe("1 task isn't Submitted or Completed.");
+  });
+});
+
+describe('toMentorshipMenteeDetailsRow', () => {
+  const application = { programId: 'p1', programName: 'Program One', status: 'pending', prerequisitesDone: false, createdOn: '2026-11-14' } as const;
+
+  it('splits pending on the prerequisites, as the applicant list does', () => {
+    expect(toMentorshipMenteeDetailsRow(application)).toMatchObject({ statusLabel: 'Applied', createdLabel: 'Nov 14, 2026' });
+    expect(toMentorshipMenteeDetailsRow({ ...application, prerequisitesDone: true }).statusLabel).toBe('Tasks Completed');
+  });
+
+  it('shows every other status as it is, whatever the prerequisites, and no date without one', () => {
+    expect(toMentorshipMenteeDetailsRow({ ...application, status: 'withdrawn', createdOn: '' })).toMatchObject({ statusLabel: 'Withdrawn', createdLabel: '' });
   });
 });

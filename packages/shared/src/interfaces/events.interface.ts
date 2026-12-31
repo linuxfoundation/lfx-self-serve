@@ -126,6 +126,8 @@ export interface MyEventRow {
 export interface RecommendedEventAction {
   label: string;
   icon: string;
+  /** Set where the visible label does not say enough, e.g. that the action opens a new tab. */
+  ariaLabel?: string;
   target: { href: string; internal: boolean };
 }
 
@@ -178,8 +180,13 @@ export interface FoundationEvent {
   isPast: boolean;
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
-  /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
+  /**
+   * True when the row links to the event workspace: the list is narrowed to a foundation whose workspaces the caller may
+   * open. It does not depend on the event having Health Metrics data (#7809).
+   */
   hasWorkspace: boolean;
+  /** Known only to the event service (#7626): no event page, type, status or attendees. */
+  servedOnly?: true;
 }
 
 /**
@@ -223,6 +230,9 @@ export interface PageChangeEvent {
  * Tab identifier for the events list component
  */
 export type EventTabId = 'upcoming' | 'registration-open' | 'past' | 'visa-letters' | 'travel-funding';
+
+/** The two reorderable blocks of the My Events page. */
+export type MyEventsSectionId = 'events' | 'recommended';
 
 /**
  * Tab definition for the events list component
@@ -872,16 +882,24 @@ export interface VisaRequestApplicantInfo {
   firstName: string;
   lastName: string;
   email: string;
+  /** Full name exactly as printed on the passport; the letter prints it as the delegate's name */
+  nameAsPerPassport: string;
   passportNumber: string;
-  /** Country of citizenship — maps to birthCountry in the user-service API */
-  citizenshipCountry: string;
-  /** Passport expiry as a `YYYY-MM-DD` calendar date */
-  passportExpiryDate: string | null;
-  embassyCity: string;
+  /** Full country name, not an ISO code: user-service stores it as submitted */
+  birthCountry: string;
+  /** Maps to contactNumber in the user-service API */
+  phone: string;
+  jobTitle: string;
   /** Organization ID — selected from the autocomplete component */
   organizationID: string;
   company: string;
-  mailingAddress: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  zip: string;
+  /** Full country name of the mailing address, not an ISO code */
+  addressCountry: string;
   /** Who pays for the attendee's accommodation */
   attendeeAccommodationPaidBy: AttendeeAccommodationPaidBy;
   /** Attendee role at the event */

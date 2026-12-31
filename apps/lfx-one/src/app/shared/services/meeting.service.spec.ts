@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from './past-meeting-transcript-state.service';
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import type {
@@ -249,6 +250,21 @@ describe('MeetingService public meeting passcode transport', () => {
     expect(url).toBe(`/public/api/meetings/${MEETING_UID}`);
     expect(options.params).toEqual({ include });
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
+  });
+
+  it.each([
+    { include: 'guest_facts' as const, params: { include: 'guest_facts', occurrence_id: '1786456800' } },
+    { include: null, params: { occurrence_id: '1786456800' } },
+  ])('names the date the total is for, with include $include', ({ include, params }) => {
+    service.getPublicMeeting(MEETING_UID, null, include, '1786456800').subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual(params);
+  });
+
+  it('names no date when none is given', () => {
+    service.getPublicMeeting(MEETING_UID, null, 'join_page', null).subscribe();
+
+    expect(get.mock.calls[0][1].params).toEqual({ include: 'join_page' });
   });
 
   it('sends the getPublicMeetingJoinUrl passcode in the header, not the URL', () => {
@@ -872,6 +888,26 @@ describe('MeetingService project-lens meeting fetchers (#4964)', () => {
   });
 
   it.each([
+    [
+      'getPastMeetingsByProject',
+      () => service.getPastMeetingsByProject('project-1'),
+      () => service.getPastMeetingsByProject('project-1', { includeArtifacts: true }),
+    ],
+    [
+      'getPastMeetingsByCommittee',
+      () => service.getPastMeetingsByCommittee('c-1'),
+      () => service.getPastMeetingsByCommittee('c-1', undefined, { includeArtifacts: true }),
+    ],
+  ])('%s asks for artifacts only when told to', async (_name, plain, withArtifacts) => {
+    get.mockReturnValue(of({ data: [] }));
+
+    await firstValueFrom(plain());
+    expect(get.mock.calls[0][1].params.has('include')).toBe(false);
+    await firstValueFrom(withArtifacts());
+    expect(get.mock.calls[1][1].params.get('include')).toBe('artifacts');
+  });
+
+  it.each([
     ['getUpcomingMeetingsByProject', '/api/meetings', 'Failed to load project meetings:'],
     ['getPastMeetingsByProject', '/api/past-meetings', 'Failed to load past project meetings:'],
   ] as const)('%s logs and propagates an HTTP failure instead of emitting an empty list', async (method, url, message) => {
@@ -1419,5 +1455,20 @@ describe('MeetingService restored recording link', () => {
 
     expect(await firstValueFrom(service.getPastMeetingRecording('pm-2'))).toEqual(tombstone);
     expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MeetingService past meeting transcript changes', () => {
+  it('records a successful delete and restore for every surface to read', async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { delete: () => of(null), post: () => of(null) } }] });
+    const service = TestBed.inject(MeetingService);
+    const state = TestBed.inject(PastMeetingTranscriptStateService);
+
+    await firstValueFrom(service.deletePastMeetingTranscript('synthetic-past'));
+    expect(state.changeOf('synthetic-past')).toBe('deleted');
+
+    await firstValueFrom(service.restorePastMeetingTranscript('synthetic-past'));
+    expect(state.changeOf('synthetic-past')).toBe('restored');
   });
 });

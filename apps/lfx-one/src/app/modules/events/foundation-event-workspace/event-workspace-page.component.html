@@ -4,7 +4,7 @@
 <div class="flex flex-col gap-6" data-testid="event-workspace">
   <a routerLink="/foundation/events" [queryParams]="backQueryParams()" class="text-sm text-blue-600" data-testid="event-workspace-back">Back to events</a>
 
-  @switch (status()) {
+  @switch (view()) {
     @case ('unavailable') {
       <lfx-empty-state
         variant="compact"
@@ -15,6 +15,21 @@
     }
     @case ('loading') {
       <div data-testid="event-workspace-loading"><lfx-ui-skeleton height="24rem" /></div>
+    }
+    @case ('unlisted') {
+      <header data-testid="event-workspace-header">
+        <h1 class="m-0 break-words text-2xl font-semibold text-gray-900" data-testid="event-workspace-name">{{ unlistedEvent()?.name ?? eventId() }}</h1>
+        @if (unlistedDateLabel() || unlistedEvent()?.location) {
+          <p class="m-0 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+            @if (unlistedDateLabel()) {
+              <span data-testid="event-workspace-date">{{ unlistedDateLabel() }}</span>
+            }
+            @if (unlistedEvent()?.location; as place) {
+              <span data-testid="event-workspace-place">{{ place }}</span>
+            }
+          </p>
+        }
+      </header>
     }
     @default {
       @if (workspace(); as ws) {
@@ -94,10 +109,24 @@
               </p>
             }
           </lfx-event-workspace-panel>
+
+          @if (!ws.event.isPastEvent) {
+            <lfx-event-workspace-company-codes class="empty:hidden md:col-span-2" [foundationSlug]="foundationSlug()" [eventId]="ws.event.eventId" />
+          }
         </div>
 
         <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-as-of">Numbers as of {{ ws.asOf | date: 'medium' }}</p>
       }
     }
+  }
+
+  <!-- Outside the switch: it must be asked while the page still shows loading, and stays hidden unless the event is unlisted. -->
+  @if (notListed()) {
+    <lfx-event-workspace-company-codes
+      [class.hidden]="view() !== 'unlisted'"
+      [foundationSlug]="foundationSlug()"
+      [eventId]="eventId()"
+      (offer)="onCodesOffer($event)"
+      (details)="onCodesDetails($event)" />
   }
 </div>

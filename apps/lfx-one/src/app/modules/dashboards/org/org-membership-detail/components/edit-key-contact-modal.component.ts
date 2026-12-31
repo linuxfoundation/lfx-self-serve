@@ -178,6 +178,7 @@ export class EditKeyContactModalComponent {
       avatarUrl: person.avatarUrl,
       avatarColorClass: 'bg-purple-500',
       username: person.username,
+      keyContactIds: person.awaitingIndex ? [] : [person.personId],
     });
   }
 
@@ -287,6 +288,7 @@ export class EditKeyContactModalComponent {
       avatarUrl: person.avatarUrl,
       avatarColorClass: 'bg-purple-500',
       username: person.username,
+      keyContactIds: person.awaitingIndex ? [] : [person.personId],
     });
   }
 

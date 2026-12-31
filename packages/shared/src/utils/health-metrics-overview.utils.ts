@@ -6,9 +6,13 @@ import {
   HEALTH_METRICS_OVERVIEW_BLANK_COPY,
   HEALTH_METRICS_OVERVIEW_BOARD_GOOD_ATTENDANCE,
   HEALTH_METRICS_OVERVIEW_EVENT_DIALOG_FADE_PX,
-  HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES,
   HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES,
   HEALTH_METRICS_OVERVIEW_EVENT_PACE,
+  HEALTH_METRICS_OVERVIEW_EVENT_LEGEND,
+  HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST,
+  HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM,
+  HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
+  HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS,
   HEALTH_METRICS_OVERVIEW_EVENT_STATUS,
   HEALTH_METRICS_OVERVIEW_EVENTS_INFO,
   HEALTH_METRICS_OVERVIEW_EXPLORE_LINKS,
@@ -26,16 +30,27 @@ import {
   HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP,
   HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS,
 } from '../constants/health-metrics-overview.constants';
-import { HEALTH_METRICS_EVENTS_SNAPSHOT_PERIODS } from '../constants/health-metrics-events.constants';
+import { HEALTH_METRICS_EVENT_PHASE_LABELS, HEALTH_METRICS_EVENTS_SNAPSHOT_PERIODS } from '../constants/health-metrics-events.constants';
 import { HEALTH_METRICS_L2_RANGES } from '../constants/health-metrics-l2.constants';
 import { HEALTH_METRICS_MEMBERS_RESERVED_TIERS } from '../constants/health-metrics-members.constants';
 import { formatIsoDateLabel, parseIsoDateAsUtcMidnight } from './date-time.utils';
+import {
+  formatHealthMetricsEventGoalProgress,
+  formatHealthMetricsEventMoney,
+  hasHealthMetricsEventRegistrations,
+  hasHealthMetricsEventsGoal,
+  resolveHealthMetricsEventGoalStatus,
+  resolveHealthMetricsEventPhase,
+  resolveHealthMetricsEventPhaseStatus,
+} from './health-metrics-event-status.utils';
 import { formatHealthMetricsPercent, resolveHealthMetricsMembersTier } from './health-metrics-table.utils';
 import { getHealthMetricsTrainingDeliveryTypeLabel } from './health-metrics-training.utils';
 import { formatCurrency, formatNumber } from './number.utils';
 
 import type { HealthMetricsRange } from '../interfaces/dashboard-metric.interface';
 import type {
+  HealthMetricsEventLegendItem,
+  HealthMetricsEventPhase,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsForecastCurve,
   HealthMetricsEventsForecastCurvePoint,
@@ -329,13 +344,14 @@ export function buildHealthMetricsOverviewBalanceView(
 
 /**
  * The period's events split into held and upcoming, sponsorship against its goal, and the event list: upcoming
- * events for YTD, otherwise the year's past events.
+ * events for YTD, otherwise the year's past events. `today` (`YYYY-MM-DD`) tells a started upcoming event from one to come.
  */
 export function buildHealthMetricsOverviewEventsView(
   glance: HealthMetricsEventsAtAGlance,
   sponsorship: HealthMetricsEventsSponsorship,
   events: HealthMetricsOverviewEvents,
-  range: HealthMetricsRange
+  range: HealthMetricsRange,
+  today: string
 ): HealthMetricsOverviewEventsView {
   const l2 = toHealthMetricsOverviewRange(range);
   const isYtd = range === 'YTD';
@@ -346,6 +362,7 @@ export function buildHealthMetricsOverviewEventsView(
   const listed = isYtd ? events.upcoming : events.past.filter((event) => l2 !== null && event.ranges.includes(l2));
   const sponsorshipPeriod = sponsorship.periods.find((candidate) => candidate.range === range) ?? null;
   const revenue = sponsorshipPeriod?.revenueUsd ?? null;
+  const rows = listed.map((event) => buildEventRow(event, !isYtd, today));
 
   return {
     isEmpty: !total && listed.length === 0 && !revenue,
@@ -354,14 +371,15 @@ export function buildHealthMetricsOverviewEventsView(
       // The view's change compares every event in the period, held and upcoming, with last year.
       delta: buildPctDelta(period?.changes?.events ?? null, true, ' vs last year'),
       pastLabel: formatCount(held),
-      upcomingLabel: formatCount(upcoming),
+      upcomingLabel: isYtd ? upcomingCountLabel(upcoming, glance.upcomingEventsAnyYear) : formatCount(upcoming),
       pastPct: total ? clampPct(((held ?? 0) / total) * 100) : 0,
       upcomingPct: total ? clampPct(((upcoming ?? 0) / total) * 100) : 0,
     },
     sponsorship: buildSponsorshipView(revenue, sponsorshipPeriod?.goalUsd ?? null, sponsorshipPeriod?.progressToGoal ?? null),
     listTitle: isYtd ? 'Upcoming events' : 'Past events',
     listInfo: isYtd ? HEALTH_METRICS_OVERVIEW_EVENTS_INFO.upcoming : HEALTH_METRICS_OVERVIEW_EVENTS_INFO.past,
-    rows: listed.map((event) => buildEventRow(event, !isYtd)),
+    rows,
+    legend: isYtd ? upcomingLegend(rows) : HEALTH_METRICS_OVERVIEW_EVENT_PAST_LEGEND,
   };
 }
 
@@ -582,36 +600,72 @@ export function buildHealthMetricsOverviewScrollFadeMask(fadeTop: boolean, fadeB
 
 /**
  * One upcoming event's registration trend: its headline figures and the chart on a 600×220 canvas spanning the last
- * 180 days before the event. Either input may be missing, which leaves its parts out.
+ * 180 days before the event. Either input may be missing, which leaves its parts out. A started event shows its
+ * registrations against the goal, and its chart has no forecast and no Today marker. Whether it is a first edition, and
+ * whether it has a forecast, are the headline's, or the whole curve's (every format) when the headline is missing.
  */
 export function buildHealthMetricsOverviewTrendView(
   row: HealthMetricsEventTrendEvent,
   headline: HealthMetricsEventsForecastEvent | null,
   series: HealthMetricsEventsForecastCurveSeries | null,
-  window: HealthMetricsOverviewTrendWindow | null = null
+  window: HealthMetricsOverviewTrendWindow | null = null,
+  phase: HealthMetricsEventPhase = 'upcoming',
+  curve: HealthMetricsEventsForecastCurve | null = null
 ): HealthMetricsOverviewTrendView {
   const goal = headline?.goal ?? row.registrationsGoal;
+  // A first edition has no last year to compare with, so its figures are never read as 0 or a gain.
+  const first = headline ? headline.isNewEvent : curve?.isNewEvent === true;
+  if (phase !== 'upcoming') {
+    const current = headline?.registrationsNow ?? row.registrations;
+    const progress = formatHealthMetricsEventGoalProgress(current, goal);
+    return {
+      kpis: [
+        trendKpi('current', 'Current registrations', formatCount(current)),
+        trendKpi('goal', 'Goal', formatCount(hasHealthMetricsEventsGoal(goal) ? goal : null)),
+        { ...trendKpi('goal-progress', 'Goal progress', progress ?? '—'), aside: progress === null ? null : 'of goal' },
+      ],
+      ...withLegend(buildTrendChart(series, goal, window, true, false, first), 'This year', 'Last year'),
+    };
+  }
+
   const high = headline?.forecastHigh ?? null;
   const low = headline?.forecastLow ?? null;
+  // The metrics read the event's forecast: the headline's, or without one any format's predicted days, as the headline
+  // covers the whole event. The chart draws a forecast only where its own format has predicted days, so a format with
+  // none never gets a lone forecast point and Predicted legend entries.
+  const chartPredicted = hasPredictedDays(series ? [series] : []);
+  const noForecast = headline ? headline.forecastAvg === null : !hasPredictedDays(curve?.formats ?? (series ? [series] : []));
 
   return {
     kpis: [
       trendKpi('current', 'Current', formatCount(headline?.registrationsNow ?? row.registrations)),
-      trendKpi('last-year', 'Same point last year', formatCount(headline?.priorYearSamePoint)),
-      {
-        ...trendKpi('predicted', 'Predicted', formatCount(headline?.forecastAvg ?? null)),
-        range: high !== null && low !== null ? { high: formatCount(high), low: formatCount(low) } : null,
-        tip: HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP,
-      },
+      first
+        ? { ...trendKpi('last-year', 'Same point last year', NOT_AVAILABLE), aside: 'First edition' }
+        : trendKpi('last-year', 'Same point last year', formatCount(headline?.priorYearSamePoint)),
+      noForecast
+        ? { ...trendKpi('predicted', 'Predicted', NOT_AVAILABLE), aside: 'No forecast yet' }
+        : {
+            ...trendKpi('predicted', 'Predicted', formatCount(headline?.forecastAvg ?? null)),
+            range: high !== null && low !== null ? { high: formatCount(high), low: formatCount(low) } : null,
+            tip: HEALTH_METRICS_OVERVIEW_TREND_PREDICTED_TIP,
+          },
     ],
     // Past its start day a running event's curve ends at day 0, which is not today.
-    ...buildTrendChart(series, goal, window, false, headline?.daysLeft !== null),
+    ...withLegend(buildTrendChart(series, goal, window, noForecast || !chartPredicted, headline?.daysLeft !== null, first), 'This year', 'Last year'),
   };
 }
 
+/** True when a format has a predicted day: a forecast with no measured count, not the measured day a forecast joins at. */
+function hasPredictedDays(formats: HealthMetricsEventsForecastCurveSeries[]): boolean {
+  return formats.some((format) => format.points.some((point) => point.actual === null && point.forecastAvg !== null));
+}
+
 /**
- * One past event's registration history: what it drew against last year's event, with no forecast. Last year's
- * final count adds each format's last day, which the formats share once registration closes.
+ * One past event's registration history: what it drew against the edition before, with no forecast, under the edition
+ * years ("2026" / "2025"). The edition before's final count adds each format's last day, which the formats share once
+ * registration closes. A first edition has no edition before, so it compares with nothing and draws no last-year line.
+ * An event with no registration data (a count of 0 or none) reads "—" for its registrations and change, as the design
+ * draws it, never 0 or a fall against the edition before.
  */
 export function buildHealthMetricsOverviewPastTrendView(
   row: HealthMetricsEventTrendEvent,
@@ -619,30 +673,45 @@ export function buildHealthMetricsOverviewPastTrendView(
   series: HealthMetricsEventsForecastCurveSeries | null,
   window: HealthMetricsOverviewTrendWindow | null = null
 ): HealthMetricsOverviewTrendView {
-  const lastYearFinals = (curve?.formats ?? [])
-    .map((format) => [...format.points].reverse().find((point) => point.priorYear !== null)?.priorYear ?? null)
-    .filter((value): value is number => value !== null);
-  const lastYear = lastYearFinals.length ? lastYearFinals.reduce((sum, value) => sum + value, 0) : null;
+  const first = curve?.isNewEvent === true;
+  // The edition before's final count is every format's count on the event day; one missing reads "—", never a gain
+  // against a partial total.
+  const lastYearFinals = (curve?.formats ?? []).map((format) => format.points.find((point) => point.daysToEvent === 0)?.priorYear ?? null);
+  const complete = lastYearFinals.length > 0 && lastYearFinals.every((value) => value !== null);
+  const lastYear = first || !complete ? null : lastYearFinals.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const year = editionYear(row.startDate);
+  const before = year === null ? 'last year' : String(year - 1);
+  const registrations = hasHealthMetricsEventRegistrations(row.registrations) ? row.registrations : null;
 
   return {
     kpis: [
-      trendKpi('current', 'Current', formatCount(row.registrations)),
-      trendKpi('last-year', 'Same point last year', formatCount(lastYear)),
-      trendKpi('final', 'Final', formatCount(row.registrations)),
+      // A phone hides the change and reads the edition before under Registrations, as the design lays it out.
+      {
+        ...trendKpi('registrations', 'Registrations', formatCount(registrations)),
+        phoneSub: first ? 'First edition' : `${capitalize(before)}: ${formatCount(lastYear)}`,
+      },
+      { ...pastChangeKpi(registrations, lastYear, first, before), phoneHidden: true },
+      trendKpi('registration-revenue', 'Registration revenue', formatEventMoney(row.registrationRevenueUsd)),
     ],
     // The event is over, so nothing is predicted and nothing marks today.
-    ...buildTrendChart(series, row.registrationsGoal, window, true, false),
+    ...withLegend(
+      buildTrendChart(series, row.registrationsGoal, window, true, false, first),
+      year === null ? 'This year' : String(year),
+      year === null ? 'Last year' : before
+    ),
   };
 }
 
 /**
  * The event dialog's header badges: the goal as an outlined success badge, or a quiet one when no goal is set, and the
- * days left, or "Event held". An upcoming event's days left wait for its forecast read.
+ * days left, "Happening now" or "Last day today" for a started event, or "Event held". An upcoming event's days left
+ * wait for its forecast read.
  */
 export function buildHealthMetricsOverviewEventDialogBadges(
   row: HealthMetricsOverviewEvent,
   isPast: boolean,
-  headline: HealthMetricsEventsForecastEvent | null
+  headline: HealthMetricsEventsForecastEvent | null,
+  phase: HealthMetricsEventPhase = 'upcoming'
 ): HealthMetricsOverviewEventDialogBadgesView {
   const goal = headline?.goal ?? row.registrationsGoal;
   const daysLeft = headline?.daysLeft ?? null;
@@ -653,7 +722,7 @@ export function buildHealthMetricsOverviewEventDialogBadges(
     goal: goal
       ? { label: `Registration goal: ${formatCount(goal)}`, icon: goalIcon, variant: 'line', tone: 'success' }
       : { label: 'No registration goal', icon: goalIcon, variant: 'subtle', tone: 'neutral' },
-    days: daysBadge(isPast, daysLeft, daysIcon),
+    days: daysBadge(isPast, phase, daysLeft, daysIcon),
   };
 }
 
@@ -710,7 +779,7 @@ export function buildHealthMetricsOverviewSnapshotView(
           'registration-revenue',
           'Registration revenue',
           registrationRevenue,
-          formatDollars,
+          formatHealthMetricsEventMoney,
           HEALTH_METRICS_OVERVIEW_SNAPSHOT_COPY.registrationRevenueTip
         ),
       ],
@@ -730,7 +799,7 @@ export function buildHealthMetricsOverviewSnapshotView(
           'sponsorship-revenue',
           'Sponsorship revenue',
           sponsorshipRevenue,
-          formatDollars,
+          formatHealthMetricsEventMoney,
           HEALTH_METRICS_OVERVIEW_SNAPSHOT_COPY.sponsorshipRevenueTip
         ),
       ],
@@ -739,13 +808,67 @@ export function buildHealthMetricsOverviewSnapshotView(
   ];
 }
 
-/** "Springfield · Starts Dec 8, 2026", the dialog's line under the event name; either half drops out when missing. */
-export function buildHealthMetricsOverviewTrendMeta(event: Pick<HealthMetricsOverviewEvent, 'city' | 'startDate'>): string {
+/**
+ * "Springfield · Starts Dec 8, 2026", the dialog's line under the event name, or "Springfield · Dec 8–10, 2026" once
+ * the event has started; either half drops out when missing.
+ */
+export function buildHealthMetricsOverviewTrendMeta(
+  event: Pick<HealthMetricsOverviewEvent, 'city' | 'startDate' | 'endDate'>,
+  phase: HealthMetricsEventPhase = 'upcoming'
+): string {
+  if (phase !== 'upcoming') return buildHealthMetricsOverviewEventMeta(event);
   return [event.city, event.startDate ? `Starts ${formatIsoDateLabel(event.startDate)}` : ''].filter(Boolean).join(' · ');
 }
 
 function trendKpi(key: string, label: string, value: string): HealthMetricsOverviewTrendKpiView {
-  return { key, label, value, range: null, tip: null };
+  return { key, label, value, range: null, tip: null, aside: null, tone: null, phoneSub: null, phoneHidden: false };
+}
+
+/**
+ * "vs 2025": the past event's registrations against the edition before's final count, as "+12%" in green or "−8%" in
+ * red with "1,200 in 2025" beside it ("1,200 last year" with no start year), or "0%" when it rounds to nothing. A first
+ * edition reads "— · First edition", and a missing or zero count "—".
+ */
+function pastChangeKpi(registrations: number | null, lastYear: number | null, first: boolean, before: string): HealthMetricsOverviewTrendKpiView {
+  const kpi = trendKpi('vs-last-year', `vs ${before}`, NOT_AVAILABLE);
+  if (first) return { ...kpi, aside: 'First edition' };
+  if (registrations === null || lastYear === null || lastYear <= 0) return kpi;
+
+  const aside = before === 'last year' ? `${formatCount(lastYear)} last year` : `${formatCount(lastYear)} in ${before}`;
+  const change = Math.round(((registrations - lastYear) / lastYear) * 100);
+  // A change that rounds to nothing reads "0%" in the default ink, never a green "+0%" for a small drop.
+  if (change === 0) return { ...kpi, value: '0%', aside };
+
+  return { ...kpi, value: `${change > 0 ? '+' : '−'}${Math.abs(change)}%`, aside, tone: change > 0 ? 'up' : 'down' };
+}
+
+/** "last year" as it opens a line ("Last year: 430"); a year reads the same. */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** An event's edition year from its `YYYY-MM-DD` start; `null` without a readable one. */
+function editionYear(startDate: string | null): number | null {
+  const year = startDate ? Number(startDate.slice(0, 4)) : NaN;
+  return Number.isInteger(year) ? year : null;
+}
+
+/**
+ * The chart with its legend, which names only the lines drawn anywhere in the window: no last year for a first edition
+ * or an event with none, and no Predicted entries without a forecast.
+ */
+function withLegend(chart: TrendChart, thisYear: string, lastYear: string): Omit<HealthMetricsOverviewTrendView, 'kpis'> {
+  const { hasBand, ...drawn } = chart;
+  return {
+    ...drawn,
+    legend: {
+      thisYear: chart.navigator.currentPath ? thisYear : null,
+      lastYear: chart.navigator.lastYearPath ? lastYear : null,
+      predicted: chart.navigator.predictedPath !== '',
+      // A forecast with no highs and lows draws no band, so the range is named only when it is.
+      predictedRange: chart.navigator.predictedPath !== '' && hasBand,
+    },
+  };
 }
 
 /**
@@ -758,11 +881,12 @@ function buildTrendChart(
   series: HealthMetricsEventsForecastCurveSeries | null,
   goal: number | null,
   requested: HealthMetricsOverviewTrendWindow | null,
-  isPast: boolean,
-  markToday: boolean
-): Omit<HealthMetricsOverviewTrendView, 'kpis'> {
+  noForecast: boolean,
+  markToday: boolean,
+  noLastYear = false
+): TrendChart {
   const days = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
-  const line = trendLines(series, isPast);
+  const line = trendLines(series, noForecast, noLastYear);
   const fitWindow = fitTrendWindow(line);
   const visible = clampTrendWindow(requested ?? fitWindow);
   const { start, end } = visible;
@@ -781,7 +905,7 @@ function buildTrendChart(
 
   // With no measured day in the window the forecast still draws, from wherever it starts.
   const forecastFrom = line.now ?? 0;
-  const showForecast = !isPast && forecastFrom <= end;
+  const showForecast = !noForecast && forecastFrom <= end;
   const highs = showForecast ? plot(line.high, forecastFrom, days) : [];
   const lows = showForecast ? plot(line.low, forecastFrom, days) : [];
   const gapEnd = line.now === null ? -1 : Math.min(line.now, end);
@@ -838,9 +962,15 @@ function buildTrendChart(
       .map((daysOut) => ({ label: String(daysOut), pct: ((x(days - daysOut) / 600) * 100).toFixed(2) })),
     window: visible,
     fitWindow,
-    navigator: buildTrendNavigator(line, visible, isPast),
+    navigator: buildTrendNavigator(line, visible, noForecast),
+    // The band is drawn from two or more highs from the forecast's start, as `bandPath` reads them; over the whole window,
+    // so the legend names it wherever the reader moves the span.
+    hasBand: !noForecast && range(forecastFrom, days).filter((index) => line.high[index] !== null).length > 1,
   };
 }
+
+/** The chart's drawing, and whether its forecast has a band anywhere in the window, which the legend reads. */
+type TrendChart = Omit<HealthMetricsOverviewTrendView, 'kpis' | 'legend'> & { hasBand: boolean };
 
 /** One series' days as arrays indexed 0 (180 days out) to 180 (the event day), joined across the days between reads, with the last measured day as `now`. */
 interface TrendLines {
@@ -855,7 +985,7 @@ interface TrendLines {
   peak: (index: number) => number;
 }
 
-function trendLines(series: HealthMetricsEventsForecastCurveSeries | null, isPast: boolean): TrendLines {
+function trendLines(series: HealthMetricsEventsForecastCurveSeries | null, noForecast: boolean, noLastYear: boolean): TrendLines {
   const days = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
   const points = (series?.points ?? []).filter((point) => point.daysToEvent >= -days && point.daysToEvent <= 0);
   const byDay = (pick: (point: HealthMetricsEventsForecastCurvePoint) => number | null): (number | null)[] => {
@@ -869,12 +999,13 @@ function trendLines(series: HealthMetricsEventsForecastCurveSeries | null, isPas
   const now = measured.length ? measured[measured.length - 1] : null;
   const fromNow = (pick: (point: HealthMetricsEventsForecastCurvePoint) => number | null): (number | null)[] =>
     byDay(pick).map((value, index) => {
-      if (isPast) return null;
+      if (noForecast) return null;
       if (now === null) return value;
       if (index < now) return null;
       return index === now ? actual[now] : value;
     });
-  const prior = fillTrendGaps(byDay((point) => point.priorYear));
+  // A first edition's last-year figures are not its own, so neither its line nor the gap to it is drawn.
+  const prior = fillTrendGaps(byDay((point) => (noLastYear ? null : point.priorYear)));
   const predicted = fillTrendGaps(fromNow((point) => point.forecastAvg));
   const high = fillTrendGaps(fromNow((point) => point.forecastHigh));
   const low = fillTrendGaps(fromNow((point) => point.forecastLow));
@@ -945,7 +1076,7 @@ function clampTrendWindow(requested: HealthMetricsOverviewTrendWindow): HealthMe
 }
 
 /** The whole window's lines on their own 600×44 scale, and the visible span picked out over them. */
-function buildTrendNavigator(line: TrendLines, visible: HealthMetricsOverviewTrendWindow, isPast: boolean): HealthMetricsOverviewTrendNavigatorView {
+function buildTrendNavigator(line: TrendLines, visible: HealthMetricsOverviewTrendWindow, noForecast: boolean): HealthMetricsOverviewTrendNavigatorView {
   const days = HEALTH_METRICS_OVERVIEW_TREND_WINDOW_DAYS;
   const top = Math.max(1, ...range(0, days).map((index) => line.peak(index))) * 1.05;
   const plot = (values: (number | null)[]): [number, number][] =>
@@ -960,7 +1091,7 @@ function buildTrendNavigator(line: TrendLines, visible: HealthMetricsOverviewTre
     currentPath: svgPath(current),
     currentAreaPath: first && last ? `${svgPath(current)} L${last[0].toFixed(1)} 40 L${first[0].toFixed(1)} 40 Z` : '',
     lastYearPath: svgPath(plot(line.prior)),
-    predictedPath: isPast ? '' : svgPath(plot(line.predicted)),
+    predictedPath: noForecast ? '' : svgPath(plot(line.predicted)),
     selectionLeftPct: ((visible.start / days) * 100).toFixed(2),
     selectionWidthPct: (((visible.end - visible.start) / days) * 100).toFixed(2),
     dimRightPct: (((days - visible.end) / days) * 100).toFixed(2),
@@ -1261,18 +1392,44 @@ function buildSponsorshipView(revenue: number | null, goal: number | null, model
   };
 }
 
-function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRowView {
+function buildEventRow(event: HealthMetricsOverviewEvent, isPast: boolean, today: string): HealthMetricsOverviewEventRowView {
   return {
     eventId: event.eventId,
     name: event.eventName,
     meta: buildHealthMetricsOverviewEventMeta(event),
     isPast,
-    registrations: buildRegistrationsBar(event, isPast),
+    openTab: isPast && !hasHealthMetricsEventRegistrations(event.registrations) ? 'snapshot' : 'trend',
+    yearBadge: isPast ? null : eventYearBadge(event.startDate, today),
+    registrations: buildRegistrationsBar(event, isPast, resolveHealthMetricsEventPhase(event.startDate, event.endDate, today)),
     talks: buildTalksBar(event, isPast),
     registrationsCount: event.registrations,
     // An event with no proposals shows its call-for-proposals note, not a count, so it sorts as empty.
     acceptedTalks: (event.totalProposals ?? 0) > 0 ? (event.acceptedTalks ?? 0) : null,
   };
+}
+
+/**
+ * Every event that hasn't ended, in any year, and how many of them start after this year: "10 (includes 6 next year)",
+ * or the count alone with none. Total events still counts this year's only, so the split says what the extra ones are.
+ * As in the design, "next year" covers every year after this one: the view counts this year's events and any year's,
+ * not next year's alone.
+ */
+function upcomingCountLabel(thisYear: number | null, anyYear: number | null): string {
+  if (anyYear === null) return formatCount(thisYear);
+
+  const later = thisYear === null ? 0 : anyYear - thisYear;
+  return later > 0 ? `${formatCount(anyYear)} (includes ${formatCount(later)} next year)` : formatCount(anyYear);
+}
+
+/** "Next year" for an event that starts next calendar year on the reader's date, the year itself for a later one; `null` otherwise. */
+function eventYearBadge(startDate: string | null, today: string): string | null {
+  if (!startDate) return null;
+
+  const year = Number(startDate.slice(0, 4));
+  const thisYear = Number(today.slice(0, 4));
+  // A date with no readable year shows no badge rather than "NaN".
+  if (!Number.isInteger(year) || !Number.isInteger(thisYear) || year <= thisYear) return null;
+  return year === thisYear + 1 ? 'Next year' : String(year);
 }
 
 /** Accepted speaking proposals out of those received; with none received, the stage of the call for proposals. */
@@ -1281,7 +1438,7 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   const proposals = event.totalProposals ?? 0;
   const hasProposals = proposals > 0;
   const note = event.cfpStatus?.toLowerCase() === 'in review' ? 'CFP In Review' : 'N/A';
-  // Past proposals are green, as the design draws them; upcoming ones take their pace, as registrations do.
+  // Past proposals are green, as the design draws them; upcoming ones take their proposals' pace against last year.
   const status = isPast
     ? { barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.high, statusLabel: null, gauge: { ...ACCENT_GAUGE, tone: 'level' as const, level: 'high' as const } }
     : statusFields(paceStatus(event.proposalsCompScore));
@@ -1304,6 +1461,14 @@ function buildTalksBar(event: HealthMetricsOverviewEvent, isPast: boolean): Heal
   };
 }
 
+/** This year's legend: the three statuses, and No forecast only when a listed event shows it. */
+function upcomingLegend(rows: HealthMetricsOverviewEventRowView[]): HealthMetricsEventLegendItem[] {
+  const usesNoForecast = rows.some((row) => row.registrations.gauge.tone === 'muted');
+  return usesNoForecast
+    ? [...HEALTH_METRICS_OVERVIEW_EVENT_LEGEND, HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST_LEGEND_ITEM]
+    : HEALTH_METRICS_OVERVIEW_EVENT_LEGEND;
+}
+
 /** The stacked list's line follows the status level alone, never the progress. */
 function eventLineClass(gauge: HealthMetricsOverviewEventGaugeView): string {
   return gauge.tone === 'level' && gauge.level ? HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES[gauge.level] : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none;
@@ -1315,13 +1480,19 @@ function compactRegistrations(countLabel: string, sideLabel: string, sideValue: 
 }
 
 /**
- * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events take their pace and
- * past ones their share of the goal. An unmeasured count draws a grey bar with no status, so it never reads as missed.
+ * Without a goal the bar is the design's neutral outline with no status; otherwise upcoming events read their forecast
+ * against the goal (grey No forecast before there is one), and started and past ones their share of the goal, a started
+ * one under the upcoming status names. An unmeasured count draws a grey bar with no progress, so it never reads as
+ * missed; an upcoming one still shows its forecast's status.
  */
-function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolean): HealthMetricsOverviewEventRegistrationsView {
+function buildRegistrationsBar(
+  event: HealthMetricsOverviewEvent,
+  isPast: boolean,
+  phase: HealthMetricsEventPhase
+): HealthMetricsOverviewEventRegistrationsView {
   const goal = event.registrationsGoal;
   const countLabel = formatCount(event.registrations);
-  if (goal === null || goal <= 0) {
+  if (!hasHealthMetricsEventsGoal(goal)) {
     return {
       countLabel,
       sideLabel: 'No goal set',
@@ -1343,19 +1514,41 @@ function buildRegistrationsBar(event: HealthMetricsOverviewEvent, isPast: boolea
     compactValue: compactRegistrations(countLabel, 'Goal:', formatCount(goal)),
   };
   if (event.registrations === null) {
+    // The forecast's verdict needs no count, so an upcoming event keeps it; the progress itself stays unmeasured.
+    const status = isPast ? null : upcomingStatusFields(event, goal, phase);
     return {
       ...side,
       widthPct: 0,
       barClass: HEALTH_METRICS_OVERVIEW_FILL_CLASSES.muted,
-      statusLabel: null,
-      gauge: { ...ACCENT_GAUGE, unmeasured: true },
-      lineClass: HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
+      statusLabel: status?.statusLabel ?? null,
+      gauge: { ...(status?.gauge ?? ACCENT_GAUGE), unmeasured: true },
+      lineClass: status ? eventLineClass(status.gauge) : HEALTH_METRICS_OVERVIEW_EVENT_LINE_CLASSES.none,
     };
   }
 
   const share = event.registrations / goal;
-  const status = statusFields(isPast ? goalShareStatus(share) : paceStatus(event.compScore));
+  const status = isPast ? statusFields(pastGoalStatus(event.registrations, goal)) : upcomingStatusFields(event, goal, phase);
   return { ...side, widthPct: clampPct(share * 100), ...status, lineClass: eventLineClass(status.gauge) };
+}
+
+/**
+ * An upcoming event reads its forecast against its goal, as the Events tab does, and a goal with no forecast yet is grey;
+ * a started one reads its registrations against the goal.
+ */
+function upcomingStatusFields(
+  event: HealthMetricsOverviewEvent,
+  goal: number,
+  phase: HealthMetricsEventPhase
+): Pick<HealthMetricsOverviewEventRegistrationsView, 'barClass' | 'statusLabel' | 'gauge'> {
+  const status = resolveHealthMetricsEventPhaseStatus(phase, goal, event.registrations, event.forecastAvg, event.forecastHigh);
+  if (status === 'none') {
+    return {
+      barClass: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.fillClass,
+      statusLabel: HEALTH_METRICS_OVERVIEW_EVENT_NO_FORECAST.label,
+      gauge: { ...ACCENT_GAUGE, tone: 'muted' },
+    };
+  }
+  return statusFields(status ? HEALTH_METRICS_OVERVIEW_EVENT_STATUS[status] : null);
 }
 
 function statusFields(
@@ -1365,16 +1558,15 @@ function statusFields(
   return { barClass: status.fillClass, statusLabel: status.label, gauge: { ...ACCENT_GAUGE, tone: 'level', level: status.level } };
 }
 
+function pastGoalStatus(registrations: number, goal: number): HealthMetricsOverviewEventStatus | null {
+  const status = resolveHealthMetricsEventGoalStatus(registrations, goal);
+  return status ? HEALTH_METRICS_OVERVIEW_EVENT_PAST_STATUS[status] : null;
+}
+
 function paceStatus(compScore: string | null): HealthMetricsOverviewEventStatus | null {
   return compScore && compScore in HEALTH_METRICS_OVERVIEW_EVENT_PACE
     ? HEALTH_METRICS_OVERVIEW_EVENT_PACE[compScore as keyof typeof HEALTH_METRICS_OVERVIEW_EVENT_PACE]
     : null;
-}
-
-function goalShareStatus(share: number): HealthMetricsOverviewEventStatus {
-  if (share >= HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES.onTrack) return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.onTrack;
-  if (share >= HEALTH_METRICS_OVERVIEW_EVENT_GOAL_SHARES.atRisk) return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.atRisk;
-  return HEALTH_METRICS_OVERVIEW_EVENT_STATUS.action;
 }
 
 /** Diamond, Platinum, Gold and Silver first, in that order, as the membership breakdown leads; the rest keep the view's rank. */
@@ -1478,8 +1670,10 @@ function buildInitials(name: string): string {
     .join('');
 }
 
-function daysBadge(isPast: boolean, daysLeft: number | null, icon: string): HealthMetricsOverviewEventDialogBadgeView | null {
+/** A started event's badge is the design's filled accent one, with a dot in place of the calendar. */
+function daysBadge(isPast: boolean, phase: HealthMetricsEventPhase, daysLeft: number | null, icon: string): HealthMetricsOverviewEventDialogBadgeView | null {
   if (isPast) return { label: 'Event held', icon, variant: 'line', tone: 'neutral' };
+  if (phase !== 'upcoming') return { label: HEALTH_METRICS_EVENT_PHASE_LABELS[phase], icon: 'fa-light fa-circle-dot', variant: 'subtle', tone: 'accent' };
   if (daysLeft === null) return null;
   return { label: daysLeft === 1 ? '1 day left' : `${formatCount(daysLeft)} days left`, icon, variant: 'line', tone: 'neutral' };
 }
@@ -1521,10 +1715,13 @@ function snapshotRow(
   };
 }
 
-/** "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. */
+/**
+ * "+139 (74%)" against the start; no share when the start is zero. A change under one unit reads as none. The change is
+ * formatted from the exact difference, so a shortened money change rounds once, as its levels do.
+ */
 function snapshotChange(start: number, end: number, format: (value: number) => string): HealthMetricsOverviewSnapshotChangeView {
-  const change = Math.round(end - start);
-  if (change === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
+  const change = end - start;
+  if (Math.round(change) === 0) return { label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' };
 
   const share = start > 0 ? ` (${Math.abs(Math.round((change / start) * 100))}%)` : '';
   return change > 0
@@ -1538,11 +1735,6 @@ function formatIsoShortYearDate(iso: string): string {
   if (!parsed) return iso;
   const monthDay = parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return `${monthDay}, ${String(parsed.getUTCFullYear()).slice(-2)}`;
-}
-
-/** Whole dollars with separators, as the Snapshot shows money: `$4,575,877`. */
-function formatDollars(value: number): string {
-  return `$${Math.round(value).toLocaleString('en-US')}`;
 }
 
 /** `YYYY-MM-DD` moved by whole days, in UTC so no offset can slip it a day. */
@@ -1563,6 +1755,11 @@ function formatCompact(value: number | null | undefined): string {
 
 function formatMoney(value: number | null | undefined): string {
   return value === null || value === undefined ? NOT_AVAILABLE : `$${Math.round(value).toLocaleString('en-US')}`;
+}
+
+/** An event's revenue in the design's compact format (`$1.07M`), or "—" when unmeasured. */
+function formatEventMoney(value: number | null | undefined): string {
+  return value === null || value === undefined ? NOT_AVAILABLE : formatHealthMetricsEventMoney(value);
 }
 
 function formatMoneyCompact(value: number | null | undefined): string {

@@ -27,6 +27,8 @@ const LINK: MailingListMeetingMaterial = {
   received_at: '2026-12-12T09:00:00Z',
 };
 
+const shown = (materials: MailingListMeetingMaterial[], omitted = 0) => ({ materials, omitted_count: omitted });
+
 describe('MailingListMaterialsComponent', () => {
   let fixture: ComponentFixture<MailingListMaterialsComponent>;
   let getMeeting: ReturnType<typeof vi.fn>;
@@ -45,8 +47,8 @@ describe('MailingListMaterialsComponent', () => {
   };
 
   beforeEach(() => {
-    getMeeting = vi.fn().mockReturnValue(of([FILE, LINK]));
-    getPastMeeting = vi.fn().mockReturnValue(of([FILE]));
+    getMeeting = vi.fn().mockReturnValue(of(shown([FILE, LINK])));
+    getPastMeeting = vi.fn().mockReturnValue(of(shown([FILE])));
     TestBed.configureTestingModule({
       providers: [{ provide: MeetingService, useValue: { getMeetingMailingListMaterials: getMeeting, getPastMeetingMailingListMaterials: getPastMeeting } }],
     });
@@ -84,7 +86,7 @@ describe('MailingListMaterialsComponent', () => {
   });
 
   it('renders nothing, not even a heading, when nothing arrived for the occurrence', async () => {
-    getMeeting.mockReturnValue(of([]));
+    getMeeting.mockReturnValue(of(shown([])));
 
     await render({ meetingId: 'meeting-1' });
 
@@ -93,7 +95,7 @@ describe('MailingListMaterialsComponent', () => {
   });
 
   it('empties the list while the next date loads, so the previous date files are not shown under it', async () => {
-    const next = new Subject<MailingListMeetingMaterial[]>();
+    const next = new Subject<ReturnType<typeof shown>>();
     await render({ meetingId: 'meeting-1', occurrenceId: 'occ-1' });
     expect(items()).toHaveLength(2);
 
@@ -101,13 +103,13 @@ describe('MailingListMaterialsComponent', () => {
     await render({ occurrenceId: 'occ-2' });
     expect(items()).toHaveLength(0);
 
-    next.next([FILE]);
+    next.next(shown([FILE]));
     await render({});
     expect(items()).toHaveLength(1);
   });
 
   it('shows the sender and a View email link for an email without a subject', async () => {
-    getMeeting.mockReturnValue(of([{ ...FILE, email: { sender_name: 'The ED', url: 'https://lists.example/g/acme+board/message/77' } }]));
+    getMeeting.mockReturnValue(of(shown([{ ...FILE, email: { sender_name: 'The ED', url: 'https://lists.example/g/acme+board/message/77' } }])));
 
     await render({ meetingId: 'meeting-1' });
 
@@ -117,7 +119,7 @@ describe('MailingListMaterialsComponent', () => {
   });
 
   it('shows the emailed date in UTC and masks the section from Session Replay', async () => {
-    getMeeting.mockReturnValue(of([{ ...FILE, email: undefined, received_at: '2026-12-11T23:30:00Z' }]));
+    getMeeting.mockReturnValue(of(shown([{ ...FILE, email: undefined, received_at: '2026-12-11T23:30:00Z' }])));
 
     await render({ meetingId: 'meeting-1' });
 
@@ -135,7 +137,7 @@ describe('MailingListMaterialsComponent', () => {
   });
 
   it('reports null while a lookup is pending and the count once it answers', async () => {
-    const pending = new Subject<MailingListMeetingMaterial[]>();
+    const pending = new Subject<ReturnType<typeof shown>>();
     getMeeting.mockReturnValue(pending);
     const counts: (number | null)[] = [];
     fixture.componentInstance.countChange.subscribe((n) => counts.push(n));
@@ -143,13 +145,13 @@ describe('MailingListMaterialsComponent', () => {
     await render({ meetingId: 'meeting-1' });
     expect(counts.at(-1)).toBeNull();
 
-    pending.next([FILE, LINK]);
+    pending.next(shown([FILE, LINK]));
     await render({});
     expect(counts.at(-1)).toBe(2);
   });
 
   it('opens only http(s) addresses', async () => {
-    getMeeting.mockReturnValue(of([{ ...LINK, url: 'javascript:alert(1)' }, FILE]));
+    getMeeting.mockReturnValue(of(shown([{ ...LINK, url: 'javascript:alert(1)' }, FILE])));
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     await render({ meetingId: 'meeting-1' });
@@ -159,6 +161,16 @@ describe('MailingListMaterialsComponent', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith('https://lists.example/dl/a1', '_blank', 'noopener,noreferrer');
     open.mockRestore();
+  });
+
+  it('says how many more there are only when some were left out', async () => {
+    await render({ meetingId: 'meeting-1' });
+    expect(root().querySelector('[data-testid="mailing-list-materials-omitted"]')).toBeNull();
+
+    getMeeting.mockReturnValue(of(shown([FILE, LINK], 3)));
+    await render({ occurrenceId: 'occ-2' });
+
+    expect(root().querySelector('[data-testid="mailing-list-materials-omitted"]')?.textContent).toContain('Showing 2 of 5');
   });
 
   it('reads nothing without a meeting', async () => {

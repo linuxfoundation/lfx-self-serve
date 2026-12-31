@@ -55,7 +55,7 @@ import { CdpService } from './cdp.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
-import { withOrgCache } from './valkey.service';
+import { withCdpOrgDomainCache, withOrgCache } from './valkey.service';
 
 /** Raw row shape for ANALYTICS.PLATINUM_LFX_ONE.ORG_LENS_ACCOUNT_CONTEXT — server-only, mirrors Snowflake column names. */
 interface OrgLensAccountContextRow {
@@ -118,7 +118,7 @@ export class OrganizationService {
    * domain); the domain lookup only runs when the query is host-shaped, since a query with no dot
    * can never match CDP's exact primary-domain match.
    *
-   * With `includeCdpPartial` (the work-history dialogs' `cdp_partial=true`) a fourth lookup lists CDP
+   * With `includeCdpPartial` (`cdp_partial=true`, from forms that store the CDP id) a fourth lookup lists CDP
    * companies whose name contains the query (`CdpCompanySearchService.searchTypeahead`), so a partial
    * or punctuated name still finds the company CDP stores under its legal name. Its rows carry the
    * CDP id and no domain, and come after the exact hits and before Clearbit. A rejected or
@@ -198,6 +198,23 @@ export class OrganizationService {
     }
 
     return [...cdpHits, ...clearbitResult.value];
+  }
+
+  /**
+   * The CDP company whose verified primary domain is `domain`, or null when CDP knows none (#7794). Cached per domain,
+   * misses included. A failed or timed-out lookup rejects and is not cached; the caller decides what that means.
+   */
+  public async findOrganizationByEmailDomain(req: Request, domain: string): Promise<CdpOrganization | null> {
+    const cached = await withCdpOrgDomainCache(
+      domain,
+      // The signal cancels the request at the budget, so a slow one does not run on after its slot is reused; the wrapper still
+      // bounds a stalled token request.
+      async () => ({
+        organization: await this.withCdpTimeout(this.cdpService.findOrganizationByDomain(req, domain, AbortSignal.timeout(CDP_LOOKUP_TIMEOUT_MS))),
+      }),
+      OrganizationService.isDomainLookupEntry
+    );
+    return cached.organization;
   }
 
   /**
@@ -1051,7 +1068,7 @@ export class OrganizationService {
    * answer either: per the KNOWN GAP above, the caller must read it as unknown, never as
    * "not a member".
    */
-  public async getOrgLensAccountContextByCdevOrgId(cdevOrgId: string): Promise<OrgLensAccountContextResponse | null> {
+  public async getOrgLensAccountContextByCdevOrgId(cdevOrgId: string, timeoutMs?: number): Promise<OrgLensAccountContextResponse | null> {
     if (!cdevOrgId) {
       return null;
     }
@@ -1060,7 +1077,7 @@ export class OrganizationService {
       cdevOrgId,
       'account-context-by-cdev-org',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      () => this.fetchOrgLensAccountContextByCdevOrgId(cdevOrgId),
+      () => this.fetchOrgLensAccountContextByCdevOrgId(cdevOrgId, timeoutMs),
       OrganizationService.isAccountContextArray
     );
 
@@ -1076,7 +1093,11 @@ export class OrganizationService {
    */
   private withCdpTimeout<T>(lookup: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`CDP lookup exceeded ${CDP_LOOKUP_TIMEOUT_MS}ms budget`)), CDP_LOOKUP_TIMEOUT_MS);
+      const timer = setTimeout(
+        // Named, so a caller can tell a lookup that ran out of time from one that was refused.
+        () => reject(Object.assign(new Error(`CDP lookup exceeded ${CDP_LOOKUP_TIMEOUT_MS}ms budget`), { name: 'TimeoutError' })),
+        CDP_LOOKUP_TIMEOUT_MS
+      );
       lookup.then(
         (value) => {
           clearTimeout(timer);
@@ -1116,6 +1137,15 @@ export class OrganizationService {
     );
   }
 
+  // Rejects a corrupt/legacy entry (degrade to a miss). `{ organization: null }` is a cached "CDP knows no company".
+  private static isDomainLookupEntry(value: unknown): value is { organization: CdpOrganization | null } {
+    if (value === null || typeof value !== 'object' || !('organization' in value)) return false;
+    const organization = (value as { organization: unknown }).organization;
+    if (organization === null) return true;
+    const candidate = organization as Partial<CdpOrganization> | undefined;
+    return typeof candidate?.id === 'string' && typeof candidate.name === 'string';
+  }
+
   // Per-account Snowflake read (0 or 1 rows) — the cache fetcher behind getOrgLensAccountContext.
   private async fetchOrgLensAccountContext(accountId: string): Promise<OrgLensAccountContextResponse[]> {
     const query = `
@@ -1152,7 +1182,7 @@ export class OrganizationService {
    * it — whether the employer is a member of anything — instead of whichever sibling account sorted
    * first. `NULLS LAST` keeps an unset flag from outranking a real `TRUE`.
    */
-  private async fetchOrgLensAccountContextByCdevOrgId(cdevOrgId: string): Promise<OrgLensAccountContextResponse[]> {
+  private async fetchOrgLensAccountContextByCdevOrgId(cdevOrgId: string, timeoutMs?: number): Promise<OrgLensAccountContextResponse[]> {
     const query = `
       SELECT
         ACCOUNT_ID,
@@ -1174,7 +1204,12 @@ export class OrganizationService {
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<OrgLensAccountContextRow>(query, [cdevOrgId]);
+    // A caller's `timeoutMs` cancels the statement. It is the caller's deadline, so a miss is kept out of the circuit breaker.
+    const result = await this.snowflakeService.execute<OrgLensAccountContextRow>(
+      query,
+      [cdevOrgId],
+      timeoutMs ? { timeout: timeoutMs, expectTimeout: true } : undefined
+    );
 
     return OrganizationService.toAccountContexts(result.rows);
   }

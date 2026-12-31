@@ -124,7 +124,7 @@ export interface GroupsTableRow extends Record<string, unknown>, GroupNameParts 
   typeLabel: string;
   typeIcon: string;
   typeTone: UiTone;
-  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
+  /** `Manager` for a formation team member on a project in formation; else the member role (`Member` when none), empty for a non-member. */
   role: string;
   members: string;
   commands: string[];
@@ -697,6 +697,11 @@ export interface Committee {
    * either carries no role or uses the placeholder `CommitteeMemberRole.NONE` value.
    */
   my_role?: CommitteeMemberRole | 'Member';
+  /**
+   * Set on list rows when the caller is on the formation team and the group's project is in formation, so the
+   * Groups lists show **Manager** like the group page (#7894). Display only; `my_role` still says whether they are a member.
+   */
+  viewer_is_formation_manager?: boolean;
   /** Caller's member UID in this committee. Absent for non-members. */
   my_member_uid?: string;
   /** Source-labeled external entities linked to this committee (e.g. OCG groups/events). Linked activity metadata only — never overrides category, governance, or other LFX-owned attributes. */
@@ -826,6 +831,8 @@ export interface GroupInvitationItem {
 export interface MyGroupsCardVm {
   committee: MyCommittee;
   roleBadgeSeverity: BadgeSeverity;
+  /** The role badge's text. */
+  roleLabel: string;
   lastActivityLabel: string;
   /** Canonical tier-prefixed view-link commands (`getGroupCommands`), falling back to the flat `/groups/:uid` path when the row carries no `is_foundation`. Pre-computed per card so the template stays binding-only (GH-1566). */
   viewCommands: string[];
@@ -871,11 +878,8 @@ export interface CommitteeTableRowVm extends Committee {
    * every other class shows the behavioral-class label (e.g. "Working Groups", "Boards").
    */
   typeDisplay: string;
-  /**
-   * Pre-computed Tailwind color pair for the My Role pill chip. `null` when the row has no role
-   * or the role is `'None'` so the template can `@if (committee.roleChip)` without a method call.
-   */
-  roleChip: { bgColor: string; color: string } | null;
+  /** The role column's text (`getViewerGroupRoleLabel`); empty when the viewer has none. */
+  roleLabel: string;
   /**
    * True when the viewing user is a member of this committee. Derived from `myCommitteeUids` in
    * the table component so the template can render the membership badge without a method call.
@@ -1593,8 +1597,13 @@ export type CommitteePermissionLevel = 'manage' | 'review' | 'member';
 export interface CommitteeMemberPermissionInfo {
   /** Resolved permission level shown on the roster. */
   level: CommitteePermissionLevel;
-  /** True when `level` comes only from an inherited (project/foundation) grant, not a committee-scoped role. */
+  /**
+   * True when the member has no direct committee role and `level` comes from a project/foundation grant, or when the
+   * formation team grant lifts a member who is not a direct writer to Manager.
+   */
   inherited: boolean;
+  /** Set when the inherited Manager level comes only from the formation team's global grant (#7742). */
+  formationTeam?: boolean;
 }
 
 /**

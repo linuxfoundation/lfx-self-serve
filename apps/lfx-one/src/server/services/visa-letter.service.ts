@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { join } from 'node:path';
 import { Request } from 'express';
 
-import { SALESFORCE_ID_NOT_FOUND_ERROR, VISA_LETTER_MANUAL_ERROR_CODE, VISA_LETTER_NOT_ISSUED_ERROR_CODE } from '@lfx-one/shared/constants';
+import { getCountryByCode, SALESFORCE_ID_NOT_FOUND_ERROR, VISA_LETTER_MANUAL_ERROR_CODE, VISA_LETTER_NOT_ISSUED_ERROR_CODE } from '@lfx-one/shared/constants';
 import {
   VISA_LETTER_CHINA_COUNTRY,
   VISA_LETTER_COUNTRY_ENTITIES,
@@ -167,7 +167,7 @@ export class VisaLetterService {
   private formatAttendeeAddress(letter: VisaLetterRequest): string {
     const { Street, City, State, PostalCode, Country } = letter.attendee?.Address ?? {};
     const cityState = [City, State].filter((part) => !!part).join(', ');
-    return [Street, cityState, PostalCode, Country].filter((part) => !!part).join('\n');
+    return [Street, cityState, PostalCode, getCountryByCode(Country ?? '')].filter((part) => !!part).join('\n');
   }
 
   private buildPdf(letter: VisaLetterRequest, entity: VisaLetterEntity): Promise<Buffer> {
@@ -223,7 +223,8 @@ export class VisaLetterService {
       field('Name:', nameOnPassport);
       field('Passport number:', attendee.passportNumber ?? '');
       field('Date of Birth:', this.formatDate(attendee.birthDate, entity));
-      field('Country of Birth:', attendee.birthCountry ?? '');
+      // Requests filed before #7727 stored the ISO code.
+      field('Country of Birth:', getCountryByCode(attendee.birthCountry ?? ''));
       field('Company:', attendee.Account?.Name ?? '');
       field('Title:', attendee.jobTitle ?? '');
       field('Phone Number:', attendee.contactNumber ?? '');

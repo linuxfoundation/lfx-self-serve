@@ -14,6 +14,8 @@ import {
   MY_EVENT_STATUS_OPTIONS,
   MY_EVENTS_REQUEST_TAB_IDS,
   MY_EVENTS_SALESFORCE_ERROR_TOAST_KEY,
+  MY_EVENTS_SECTIONS_RECOMMENDED_FIRST,
+  MY_EVENTS_SECTIONS_REGISTERED_FIRST,
   MY_EVENTS_TABS,
   VALID_MY_EVENTS_TAB_IDS,
   VISA_REQUEST_STATUS_OPTIONS,
@@ -25,11 +27,13 @@ import { Tooltip } from 'primeng/tooltip';
 import { combineLatest, filter, map } from 'rxjs';
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
+import { MyCompanyCodesComponent } from './components/my-company-codes/my-company-codes.component';
 import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
-import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
+import { githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
+import { browserSessionStorage } from '@shared/utils/browser-storage.util';
 
 @Component({
   selector: 'lfx-my-events-dashboard',
@@ -38,6 +42,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
     CardComponent,
     CardTabsBarComponent,
     RecommendedEventsCardComponent,
+    MyCompanyCodesComponent,
     EventsTopBarComponent,
     EventsListComponent,
     Tooltip,
@@ -107,6 +112,15 @@ export class MyEventsDashboardComponent {
   protected readonly attendedCount = computed(() => this.eventsListRef()?.attendedCount() ?? 0);
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
   protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
+
+  protected readonly hasNoUpcomingRegistrations = computed(() => this.eventsListRef()?.hasNoUpcomingRegistrations() ?? false);
+  /** True until the registration count settles, so the blocks are not shown in one order and then swapped. */
+  protected readonly isOrderPending = computed(() => this.isUpcomingTab() && (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) === null);
+  /** Depends on the registrations only, never on the tab, so switching tabs moves nothing. */
+  protected readonly sections = computed(() => (this.registeredCount() > 0 ? MY_EVENTS_SECTIONS_REGISTERED_FIRST : MY_EVENTS_SECTIONS_RECOMMENDED_FIRST));
+  protected readonly showUpcomingHeading = computed(() => this.isUpcomingTab() && this.registeredCount() > 0);
+  /** With no registrations the Registered tab has nothing below the tab bar. */
+  protected readonly isEventsBodyEmpty = computed(() => this.isUpcomingTab() && this.hasNoUpcomingRegistrations());
 
   /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
   private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);

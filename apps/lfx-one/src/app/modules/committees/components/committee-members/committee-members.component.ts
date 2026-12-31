@@ -4,6 +4,8 @@
 import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
+import { CompanyNamePipe } from '@pipes/company-name.pipe';
+import { SafeUrlPipe } from '@pipes/safe-url.pipe';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -25,6 +27,7 @@ import {
   COMMITTEE_LABEL,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
   MEMBER_IMPORT_RECONCILE_MAX_ATTEMPTS,
+  NO_COMPANY_LABEL,
   NO_VOTING_STATUS_LABEL,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
@@ -61,6 +64,7 @@ import {
   formatCommitteeEngagementFreshness,
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
+  getCommitteeCompanyName,
   getCommitteeMemberPermissionLabel,
   getCommitteeMemberPermissionTooltip,
   isCommitteeEngagementRowAtRisk,
@@ -72,6 +76,7 @@ import {
   toCommitteeEngagementWindow,
 } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { ClipboardShareService } from '@services/clipboard-share.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
@@ -119,6 +124,8 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
     CardComponent,
     CardTabsBarComponent,
     FilterPillsComponent,
+    CompanyNamePipe,
+    SafeUrlPipe,
     FullNamePipe,
     MenuComponent,
     ButtonComponent,
@@ -138,6 +145,7 @@ import { waitForMemberCount } from '../../utils/committee-member-poll.util';
 })
 export class CommitteeMembersComponent implements OnInit {
   // Injected services
+  private readonly clipboardShare = inject(ClipboardShareService);
   private readonly committeeService = inject(CommitteeService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly dialogService = inject(DialogService);
@@ -223,6 +231,8 @@ export class CommitteeMembersComponent implements OnInit {
   public committeeLabel = COMMITTEE_LABEL;
   // Upstream "no role" sentinel for committee invites — kept in one place rather than inline in the template.
   public readonly noRoleSentinel = CommitteeMemberRole.NONE;
+  // Shown for a member with no company; never rendered as a link.
+  public readonly noCompanyLabel = NO_COMPANY_LABEL;
   // Neutral label for legacy members with no recorded voting status (GH-1831).
   public readonly noVotingStatusLabel = NO_VOTING_STATUS_LABEL;
   public readonly engagementWindowOptions = COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS;
@@ -382,6 +392,10 @@ export class CommitteeMembersComponent implements OnInit {
     }
   }
 
+  public copyEmail(email: string): void {
+    this.clipboardShare.copyEmail(email);
+  }
+
   public toggleMemberActionMenu(event: Event, member: CommitteeMember, menuComponent: MenuComponent): void {
     event.stopPropagation();
     this.selectedMember.set(member);
@@ -475,7 +489,7 @@ export class CommitteeMembersComponent implements OnInit {
   }
 
   /**
-   * Opens the CSV member import (GH-3849). Writers only — the authenticated member route still
+   * Opens the member import (GH-3849). Writers only — the authenticated member route still
    * enforces access on every row. While this group has a retained run, reopens its progress or report
    * instead of starting another (#5731). Otherwise loads complete snapshots and opens a new preview,
    * which pins this committee; the roster refreshes when an attempt settles, not when the dialog closes.
@@ -1149,6 +1163,7 @@ export class CommitteeMembersComponent implements OnInit {
         icon: 'fa-light fa-envelope',
         url: member?.email ? `mailto:${member.email}` : undefined,
       },
+      ...(member?.email ? [{ label: 'Copy email', icon: 'fa-light fa-copy', command: () => this.copyEmail(member.email) }] : []),
       {
         separator: true,
       },
@@ -1220,8 +1235,9 @@ export class CommitteeMembersComponent implements OnInit {
       const orgSet = new Set<string>();
 
       members.forEach((member) => {
-        if (member.organization?.name) {
-          orgSet.add(member.organization.name);
+        const company = getCommitteeCompanyName(member.organization);
+        if (company) {
+          orgSet.add(company);
         }
       });
 
@@ -1248,7 +1264,7 @@ export class CommitteeMembersComponent implements OnInit {
             member.first_name?.toLowerCase().includes(searchTerm) ||
             member.last_name?.toLowerCase().includes(searchTerm) ||
             member.email?.toLowerCase().includes(searchTerm) ||
-            member.organization?.name?.toLowerCase().includes(searchTerm) ||
+            getCommitteeCompanyName(member.organization).toLowerCase().includes(searchTerm) ||
             member.job_title?.toLowerCase().includes(searchTerm)
         );
       }
@@ -1268,7 +1284,7 @@ export class CommitteeMembersComponent implements OnInit {
       // Apply organization filter
       const organizationFilter = this.organizationFilter();
       if (organizationFilter) {
-        filtered = filtered.filter((member) => member.organization?.name === organizationFilter);
+        filtered = filtered.filter((member) => getCommitteeCompanyName(member.organization) === organizationFilter);
       }
 
       return filtered;

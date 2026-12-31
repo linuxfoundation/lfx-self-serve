@@ -114,6 +114,11 @@ export class HealthMetricsL2ShellComponent implements OnInit {
    */
   public readonly dataSections = input.required<readonly string[]>();
   public readonly subNavItems = input.required<readonly HealthMetricsL2SubNavItem[]>();
+  /**
+   * Sections the tab hides for now, such as one that only applies in year to date. A hidden section stays mounted, so it
+   * keeps reporting and the scroll spy keeps its heading, but it leaves the page and the sub-nav, and a link to it is ignored.
+   */
+  public readonly hiddenSections = input<readonly string[]>([]);
   public readonly navLabel = input.required<string>();
   /** Prefixes every `data-testid`, so each tab keeps its own test ids. */
   public readonly testIdPrefix = input.required<string>();
@@ -128,7 +133,23 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   // Held until the sections exist, then again until every async section has settled: a deep link
   // re-scrolls once per read that lands, because each one moves the anchors below it.
   private readonly pendingSection = signal<string | null>(null);
-  protected readonly activeSection = linkedSignal(() => this.sections()[0]?.key ?? '');
+  protected readonly hiddenKeys = computed(() => new Set(this.hiddenSections()));
+  /** The first and last sections on the page, skipping hidden ones: where the nav starts, and where the sentinels land. */
+  private readonly firstVisibleKey = computed(() => this.sections().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
+  private readonly lastVisibleKey = computed(() => [...this.sections()].reverse().find((section) => !this.hiddenKeys().has(section.key))?.key ?? '');
+  /**
+   * Starts on the first visible section. When the sections hidden change the first or last one on the page, a reader at
+   * that end gets the new one; otherwise the active section stays, unless it was hidden.
+   */
+  protected readonly activeSection = linkedSignal<{ first: string; last: string; hidden: ReadonlySet<string> }, string>({
+    source: () => ({ first: this.firstVisibleKey(), last: this.lastVisibleKey(), hidden: this.hiddenKeys() }),
+    computation: (source, previous) => {
+      // A sentinel can stay in view after the heading spy lit another section, so only a change at that end moves the nav.
+      if (this.atPageStart && previous && previous.source.first !== source.first) return source.first;
+      if (this.atPageEnd && previous && previous.source.last !== source.last) return source.last;
+      return previous?.value && !source.hidden.has(previous.value) ? previous.value : source.first;
+    },
+  });
   /** The design pins the nav 24px below the header, 8px lower than a section's scroll margin. */
   protected readonly subNavTopPx = computed(() => this.chrome.stickyTopPx() + 8);
 
@@ -149,7 +170,10 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   /** An empty section has nothing to warn about, so the rail drops its note. */
   protected readonly visibleSubNavItems = computed<HealthMetricsL2SubNavItem[]>(() => {
     const empty = this.emptySections();
-    return this.subNavItems().map((item) => (empty.has(item.key) ? { ...item, note: '' } : item));
+    const hidden = this.hiddenKeys();
+    return this.subNavItems()
+      .filter((item) => !hidden.has(item.key))
+      .map((item) => (empty.has(item.key) ? { ...item, note: '' } : item));
   });
 
   /**
@@ -168,6 +192,9 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   private scrollSpyObserver?: IntersectionObserver;
   private scrollEndObserver?: IntersectionObserver;
   private scrollStartObserver?: IntersectionObserver;
+  // Whether the start or end sentinel is in view, as their observers last reported; false while they are not observed.
+  private atPageStart = false;
+  private atPageEnd = false;
   // The observers' inputs. A resize compares the first two, and the debounced offset subscription the third,
   // so a change that leaves them alone costs nothing.
   private spyEndBelowFold?: boolean;
@@ -226,6 +253,7 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     this.route.fragment
       .pipe(
         filter((fragment) => isHealthMetricsL2SectionKey(this.sections(), fragment)),
+        filter((key) => !this.hiddenKeys().has(key)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((key) => {
@@ -321,7 +349,9 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     });
   }
 
+  /** A hidden section has no sub-nav item to light, so a jump to it, held or replayed, is dropped. */
   private scrollTo(key: string): void {
+    if (this.hiddenKeys().has(key)) return;
     this.activeSection.set(key);
     if (!isPlatformBrowser(this.platformId)) return;
 
@@ -514,6 +544,11 @@ export class HealthMetricsL2ShellComponent implements OnInit {
   private settlePendingSection(): void {
     const key = this.pendingSection();
     if (!key) return;
+    // The tab hid the section while the link waited, so there is nothing left to land on.
+    if (this.hiddenKeys().has(key)) {
+      this.clearPendingSection();
+      return;
+    }
 
     this.scrollTo(key);
   }
@@ -578,10 +613,11 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     // band, so a sentinel at the column's top edge re-entering below the header lights it instead.
     const start = this.startSentinel()?.nativeElement;
     if (start) {
-      const firstKey = keys[0];
       const startObserver = new IntersectionObserver(
         ([entry]) => {
-          if (entry.isIntersecting) this.activeSection.set(firstKey);
+          this.atPageStart = entry.isIntersecting;
+          // Read when it fires, so a section hidden since setup is skipped.
+          if (entry.isIntersecting) this.activeSection.set(this.firstVisibleKey());
         },
         { rootMargin: `-${Math.round(offsetPx)}px 0px 0px 0px`, threshold: 0 }
       );
@@ -592,12 +628,12 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     const sentinel = this.endSentinel()?.nativeElement;
     if (!sentinel) return;
 
-    const lastKey = keys[keys.length - 1];
     const endObserver = new IntersectionObserver(
       // Reaching a sentinel that sits below a full screen of content means the user scrolled there —
       // it is only observed at all once it starts below the first screen.
       ([entry]) => {
-        if (entry.isIntersecting) this.activeSection.set(lastKey);
+        this.atPageEnd = entry.isIntersecting;
+        if (entry.isIntersecting) this.activeSection.set(this.lastVisibleKey());
       },
       { threshold: 0 }
     );
@@ -612,6 +648,8 @@ export class HealthMetricsL2ShellComponent implements OnInit {
     this.scrollSpyObserver = undefined;
     this.scrollEndObserver = undefined;
     this.scrollStartObserver = undefined;
+    this.atPageStart = false;
+    this.atPageEnd = false;
     this.spyEndBelowFold = undefined;
     this.spyViewportHeight = undefined;
   }

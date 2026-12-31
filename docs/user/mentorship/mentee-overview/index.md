@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, overview, applications, status, history, graduation, completion letter, contact, mentors, program admin]
 last_generated: 2026-10-26
-last_updated: 2026-12-15
+last_updated: 2026-12-24
 intercom_collection: Mentorship
 ---
 
@@ -89,5 +89,6 @@ Open **My Tasks** to work through whatever the program has assigned.
 ## Related
 
 - [Complete Your Tasks](../mentee-tasks/)
+- [Claim Your Stipend](../mentee-stipend/)
 - [Withdraw an Application](../withdraw-an-application/)
 - [Apply to a Program](../apply-to-a-program/)

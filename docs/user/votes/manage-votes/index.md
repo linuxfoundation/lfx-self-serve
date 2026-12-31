@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-12-16
+last_updated: 2026-12-22
 intercom_collection: Votes
 ---
 
@@ -25,7 +25,7 @@ In the **Group** column, select a group's name to open its details page. A vote 
 
 ## What each row offers
 
-The buttons on a row depend on the vote's status and on whether you can manage votes there. On the Project and Foundation dashboards, and on a group's **Votes** tab, people who can manage votes see the buttons below. Anyone else sees **Vote** or **Review** on active votes and **Results** on ended votes, with no buttons on drafts.
+The buttons on a row depend on the vote's status and on whether you can manage votes there. On the Project and Foundation dashboards, and on a group's **Votes** tab, people who can manage votes see the buttons below. Anyone else sees **Vote** or **Review** on active votes and **Results** on ended votes, with no buttons on drafts. In the redesigned layout, your own list in the **Me** lens shows **Change vote** instead of **Review** when you can still change your ballot.
 
 | Status     | Buttons on the row   | What they do                                                         |
 | ---------- | -------------------- | -------------------------------------------------------------------- |
@@ -99,11 +99,11 @@ The same notice appears when you vote elsewhere. In Pending Actions on your dash
 
 If you are the last invited member who hasn't responded, submitting ends the vote. Before your first ballot is recorded, a **Submitting will end this vote** dialog asks you to confirm. Select **Submit and end vote** to submit your ballot and end the vote, or **Go back** to return to your ballot without submitting. You can't change your choices, comments or abstention afterward. The dialog appears whether or not the vote allows changes. It works the same in the ballot drawer, in Pending Actions on your dashboard, and on a personalized ballot link. Changing a ballot you already submitted never shows it. If the check can't be completed, your ballot is submitted without the dialog.
 
-After you submit a ballot, select **Review** in **Me → Votes** to see your recorded choices, rankings, abstention and comments while the vote is still open. If **Update Vote** is available, make your changes and select it to resubmit. You can also use a personalized ballot link if it allows changes. If the ballot can't be changed, the drawer is read-only. The **Your ballot** section on the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. Once it closes, including when you submit the final ballot, select **Results** instead. You can't change your ballot if the vote has ended or you've been removed from it. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
+After you submit a ballot, select **Review** in **Me → Votes** to see your recorded choices, rankings, abstention and comments while the vote is still open. In the redesigned layout, the button reads **Change vote** when you can still change your ballot, and it opens the same drawer. If **Update Vote** is available, make your changes and select it to resubmit. You can also use a personalized ballot link if it allows changes. If the ballot can't be changed, the drawer is read-only. The **Your ballot** section on the vote's page shows what is recorded without offering ballot changes. Results stay hidden until the vote closes. Once it closes, including when you submit the final ballot, select **Results** instead. You can't change your ballot if the vote has ended or you've been removed from it. If too many ballots arrive from your network at once, you're asked to wait a moment and try again.
 
-The creator's management page has no ballot-changing controls. If you also manage the vote and are an invited voter, switch to **Me → Votes → Review** to change your own ballot when allowed. Managing a vote never lets you change anyone else's response.
+The creator's management page has no ballot-changing controls. If you also manage the vote and are an invited voter, switch to **Me → Votes → Review** (or **Change vote** in the redesigned layout) to change your own ballot when allowed. Managing a vote never lets you change anyone else's response.
 
-When changing a ranked multiple-selection ballot in the Me-lens **Review** drawer, only your recorded choices are ranked. Editing a comment does not rank any additional option. Use **Add to ranking** next to an option under **Not ranked** to include it, or the option's remove button to leave it unranked. Drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to reorder your selected options. Keep at least one ranked option unless you abstain, then select **Update Vote**.
+When changing a ranked multiple-selection ballot in the Me-lens ballot drawer, only your recorded choices are ranked. Editing a comment does not rank any additional option. Use **Add to ranking** next to an option under **Not ranked** to include it, or the option's remove button to leave it unranked. Drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to reorder your selected options. Keep at least one ranked option unless you abstain, then select **Update Vote**.
 
 Personalized links preserve recorded rankings on named votes too, with the same explicit add/remove controls for ranked multiple-selection questions. Pseudo-anonymous links do not display or prefill your previous choices; when changing a private ballot, enter your intended answers again.
 

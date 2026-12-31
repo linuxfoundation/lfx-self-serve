@@ -8,10 +8,22 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type {
+  ProjectCclaContributorList,
+  ProjectCclaSignaturePage,
+  ProjectCclaSignatureQuery,
   ProjectClaAccess,
+  ProjectClaActivityPage,
+  ProjectClaActivityQuery,
   ProjectClaCachedAccess,
+  ProjectClaDownloadLink,
   ProjectClaGroupDetail,
+  ProjectClaGroupCreate,
+  ProjectClaGroupCreated,
   ProjectClaGroupList,
+  ProjectClaNameCheck,
+  ProjectClaPreviewRequest,
+  ProjectClaTemplateType,
+  ProjectClaWizardContext,
   ProjectGerritInstanceList,
   ProjectGithubOrganization,
   ProjectGithubOrganizationCreate,
@@ -22,8 +34,29 @@ import type {
   ProjectGitlabGroupCreate,
   ProjectGitlabGroupList,
   ProjectGitlabRepositoriesEnforce,
+  ProjectIclaInvalidate,
+  ProjectIclaInvalidation,
+  ProjectIclaSignature,
+  ProjectIclaSignaturePage,
+  ProjectIclaSignatureQuery,
 } from '@lfx-one/shared/interfaces';
-import { catchError, combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
+import { withIclaInvalidated } from '@lfx-one/shared/utils';
+import { strictHttpParams } from '@shared/utils/http-params.utils';
+import {
+  catchError,
+  combineLatest,
+  defer,
+  distinctUntilChanged,
+  finalize,
+  map,
+  Observable,
+  of,
+  shareReplay,
+  startWith,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
@@ -43,6 +76,10 @@ export class ProjectEasyclaService {
   private readonly gerritWritesSettled = signal(0);
   public readonly gerritWriteInFlight = computed((): boolean => this.gerritWritesPending() > 0);
   public readonly gerritWriteRevision = this.gerritWritesSettled.asReadonly();
+  // ICLA invalidations outlive the Signatures tab, so a remounted list still shows them and waits for one in flight.
+  private readonly iclaInvalidationsPending = signal<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  private readonly noIclaInvalidationsInFlight: ReadonlySet<string> = new Set();
+  private readonly iclaInvalidations = signal<ReadonlyMap<string, readonly ProjectIclaInvalidation[]>>(new Map());
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly accessByProject = new Map<string, ProjectClaCachedAccess>();
   private readonly accessVersion = signal(0);
@@ -104,6 +141,28 @@ export class ProjectEasyclaService {
 
   public getClaGroup(projectUid: string, claGroupId: string): Observable<ProjectClaGroupDetail> {
     return this.http.get<ProjectClaGroupDetail>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`);
+  }
+
+  public getClaGroupWizard(projectUid: string): Observable<ProjectClaWizardContext> {
+    return this.http.get<ProjectClaWizardContext>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard`);
+  }
+
+  /** A CLA Group name may hold `+`, which the default encoder would send as a space. */
+  public checkClaGroupName(projectUid: string, name: string): Observable<ProjectClaNameCheck> {
+    return this.http.get<ProjectClaNameCheck>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/name-check`, {
+      params: strictHttpParams().set('name', name),
+    });
+  }
+
+  /** A `POST`, so the contact email stays out of addresses. */
+  public getClaGroupTemplatePreview(projectUid: string, claType: ProjectClaTemplateType, body: ProjectClaPreviewRequest): Observable<Blob> {
+    return this.http.post(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-group-wizard/previews/${encodeURIComponent(claType)}`, body, {
+      responseType: 'blob',
+    });
+  }
+
+  public createClaGroup(projectUid: string, body: ProjectClaGroupCreate): Observable<ProjectClaGroupCreated> {
+    return this.http.post<ProjectClaGroupCreated>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`, body);
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {
@@ -206,6 +265,113 @@ export class ProjectEasyclaService {
     );
   }
 
+  public listIclaSignatures(projectUid: string, claGroupId: string, query: ProjectIclaSignatureQuery): Observable<ProjectIclaSignaturePage> {
+    let params = strictHttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectIclaSignaturePage>(`${this.iclaUrl(projectUid, claGroupId)}/signatures`, { params });
+  }
+
+  public invalidateIcla(
+    projectUid: string,
+    claGroupId: string,
+    { userId, signatureId }: Pick<ProjectIclaSignature, 'userId' | 'signatureId'>,
+    reason: string
+  ): Observable<void> {
+    const body: ProjectIclaInvalidate = { reason };
+    return defer(() => {
+      this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, true));
+      return this.http.put<void>(`${this.iclaUrl(projectUid, claGroupId)}/users/${encodeURIComponent(userId)}/invalidate`, body).pipe(
+        tap(() => {
+          const invalidation: ProjectIclaInvalidation = { signatureId, reason, invalidatedAt: new Date().toISOString() };
+          this.iclaInvalidations.update((byGroup) => new Map(byGroup).set(claGroupId, [...(byGroup.get(claGroupId) ?? []), invalidation]));
+        }),
+        finalize(() => this.iclaInvalidationsPending.update((pending) => this.withSetEntry(pending, claGroupId, userId, false)))
+      );
+    });
+  }
+
+  /** User ids whose invalidation in this CLA Group is still in flight. */
+  public iclaInvalidationsInFlight(claGroupId: string): ReadonlySet<string> {
+    return this.iclaInvalidationsPending().get(claGroupId) ?? this.noIclaInvalidationsInFlight;
+  }
+
+  /** Applies the invalidations confirmed in this session, which a list page loaded earlier or from a lagging read may not show yet. */
+  public withIclaInvalidations(claGroupId: string, signatures: ProjectIclaSignature[]): ProjectIclaSignature[] {
+    return (this.iclaInvalidations().get(claGroupId) ?? []).reduce(
+      (rows, { signatureId, reason, invalidatedAt }) => withIclaInvalidated(rows, signatureId, reason, invalidatedAt),
+      signatures
+    );
+  }
+
+  public getIclaSignedDocument(projectUid: string, claGroupId: string, signatureId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.iclaUrl(projectUid, claGroupId)}/signatures/${encodeURIComponent(signatureId)}/document`);
+  }
+
+  public getIclaSignedPdfs(projectUid: string, claGroupId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.iclaUrl(projectUid, claGroupId)}/pdfs`);
+  }
+
+  /** Same-origin, so the browser downloads it from an ordinary link with the session cookie. */
+  public iclaCsvUrl(projectUid: string, claGroupId: string): string {
+    return `${this.iclaUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  public listCclaSignatures(projectUid: string, claGroupId: string, query: ProjectCclaSignatureQuery): Observable<ProjectCclaSignaturePage> {
+    let params = strictHttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectCclaSignaturePage>(`${this.cclaUrl(projectUid, claGroupId)}/signatures`, { params });
+  }
+
+  public listCclaContributors(projectUid: string, claGroupId: string, companyId: string): Observable<ProjectCclaContributorList> {
+    return this.http.get<ProjectCclaContributorList>(this.cclaContributorsUrl(projectUid, claGroupId, companyId));
+  }
+
+  public getCclaSignedDocument(projectUid: string, claGroupId: string, signatureId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.cclaUrl(projectUid, claGroupId)}/signatures/${encodeURIComponent(signatureId)}/document`);
+  }
+
+  public getCclaSignedPdfs(projectUid: string, claGroupId: string): Observable<ProjectClaDownloadLink> {
+    return this.http.get<ProjectClaDownloadLink>(`${this.cclaUrl(projectUid, claGroupId)}/pdfs`);
+  }
+
+  public cclaCsvUrl(projectUid: string, claGroupId: string): string {
+    return `${this.cclaUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  public cclaContributorsCsvUrl(projectUid: string, claGroupId: string, companyId: string): string {
+    return `${this.cclaContributorsUrl(projectUid, claGroupId, companyId)}/csv`;
+  }
+
+  public listActivity(projectUid: string, claGroupId: string | null, query: ProjectClaActivityQuery): Observable<ProjectClaActivityPage> {
+    let params = strictHttpParams();
+    if (query.searchTerm) params = params.set('searchTerm', query.searchTerm);
+    if (query.nextKey) params = params.set('nextKey', query.nextKey);
+    return this.http.get<ProjectClaActivityPage>(this.activityUrl(projectUid, claGroupId), { params });
+  }
+
+  public activityCsvUrl(projectUid: string, claGroupId: string | null): string {
+    return `${this.activityUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  private activityUrl(projectUid: string, claGroupId: string | null): string {
+    const project = `/api/projects/${encodeURIComponent(projectUid)}/easycla`;
+    return claGroupId ? `${project}/cla-groups/${encodeURIComponent(claGroupId)}/activity` : `${project}/activity`;
+  }
+
+  private cclaUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/ccla`;
+  }
+
+  private cclaContributorsUrl(projectUid: string, claGroupId: string, companyId: string): string {
+    return `${this.cclaUrl(projectUid, claGroupId)}/companies/${encodeURIComponent(companyId)}/contributors`;
+  }
+
+  private iclaUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}/icla`;
+  }
+
   private initMenuEntryVisible(): Signal<boolean> {
     if (!this.isBrowser) {
       return signal(false).asReadonly();
@@ -260,6 +426,21 @@ export class ProjectEasyclaService {
     const next = new Map(counts);
     const count = (counts.get(key) ?? 0) + delta;
     if (count > 0) next.set(key, count);
+    else next.delete(key);
+    return next;
+  }
+
+  private withSetEntry(
+    byKey: ReadonlyMap<string, ReadonlySet<string>>,
+    key: string,
+    value: string,
+    present: boolean
+  ): ReadonlyMap<string, ReadonlySet<string>> {
+    const values = new Set(byKey.get(key));
+    if (present) values.add(value);
+    else values.delete(value);
+    const next = new Map(byKey);
+    if (values.size > 0) next.set(key, values);
     else next.delete(key);
     return next;
   }

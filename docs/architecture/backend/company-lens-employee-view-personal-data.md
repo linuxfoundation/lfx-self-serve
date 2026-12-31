@@ -48,7 +48,7 @@ Also decided:
 
 ### Checked and fine
 
-ROI routes return modelled portfolio figures with no person-level rows (#6682). EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data.
+ROI routes return modelled portfolio figures with no person-level rows (#6682). EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data. `GET /api/profile/employer-affiliation` (#4314) is `self-only` in the controller sweep: it answers about the caller themselves — their own employer's name, taken from their own profile, and one membership enum about that company — so no third party's name or address can appear in it, and the log line carries neither the name nor the LFID.
 
 ## Register
 
@@ -143,6 +143,7 @@ ROI routes return modelled portfolio figures with no person-level rows (#6682). 
 | `hidden.groups`      | Groups and committee seat holders                                                                                              | `/api/orgs/:orgUid/lens/groups, /lens/people/committee-members`                            | `seat holders (name, email), committee seat counts`                                      | `name: 'Ada Example'`          | member-service | No, count only | blocked-403 | enforced |
 | `hidden.initiatives` | Crowdfunding Initiatives (the initiatives list, stats and detail)                                                              | `/api/crowdfunding/initiatives?orgUid=..., /api/crowdfunding/initiatives-stats?orgUid=...` | `initiative owners, sponsors, beneficiaries, creators, free-text names and descriptions` | `creator: 'Ada Example'`       | crowdfunding   | No, count only | blocked-403 | enforced |
 | `hidden.donations`   | Crowdfunding Donations (the company donations table)                                                                           | `/api/crowdfunding/org-donations?orgUid=...`                                               | `donor name, donor email, anonymous flag, per-donation records`                          | `donorName: 'Ada Example'`     | crowdfunding   | No, count only | blocked-403 | enforced |
+| `hidden.audit-log`   | Audit Log (committee and board membership changes)                                                                             | `/api/orgs/:orgUid/lens/audit-log`                                                         | `member names before and after a change, the name of whoever made it`                    | `actorName: 'Ada Example'`     | snowflake      | No, count only | blocked-403 | enforced |
 
 ### Cross-cutting
 
@@ -164,12 +165,18 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | POST   | `/:p/lens/access/users`                                       | hidden             | read-only-refused |
 | DELETE | `/:p/lens/access/users/:p`                                    | hidden             | read-only-refused |
 | PUT    | `/:p/lens/access/users/:p`                                    | hidden             | read-only-refused |
+| GET    | `/:p/lens/audit-log`                                          | hidden             | blocked           |
 | GET    | `/:p/lens/contributions`                                      | code-contributions | counts            |
 | GET    | `/:p/lens/edit-check`                                         | navigation         | counts            |
 | GET    | `/:p/lens/employees`                                          | hidden             | blocked           |
 | GET    | `/:p/lens/events`                                             | events             | counts            |
 | GET    | `/:p/lens/events/:p/attendees`                                | events             | blocked           |
 | GET    | `/:p/lens/events/:p/speakers`                                 | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes`                               | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes/:p/code`                       | events             | blocked           |
+| GET    | `/:p/lens/events/company-codes/:p/shares`                     | events             | blocked           |
+| GET    | `/:p/lens/events/shares`                                      | events             | blocked           |
+| GET    | `/:p/lens/events/:p/shares`                                   | events             | blocked           |
 | GET    | `/:p/lens/events/foundations`                                 | events             | counts            |
 | GET    | `/:p/lens/events/summary`                                     | events             | counts            |
 | GET    | `/:p/lens/foundations-and-projects`                           | overview           | redacted          |
@@ -177,6 +184,8 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/groups`                                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/employees`                             | hidden             | blocked           |
 | GET    | `/:p/lens/key-contacts/membership/:p`                         | hidden             | blocked           |
+| POST   | `/:p/lens/events/company-codes/:p/shares`                     | events             | read-only-refused |
+| POST   | `/:p/lens/events/:p/shares`                                   | events             | read-only-refused |
 | POST   | `/:p/lens/key-contacts/membership/:p`                         | hidden             | read-only-refused |
 | DELETE | `/:p/lens/key-contacts/membership/:p/:p`                      | hidden             | read-only-refused |
 | PUT    | `/:p/lens/key-contacts/membership/:p/:p`                      | hidden             | read-only-refused |

@@ -119,8 +119,23 @@ describe('getMeetingDetailsFeatures', () => {
 
 describe('getMeetingScheduledZoneLabel', () => {
   it('names the meeting zone and its abbreviation at the start when it differs from the viewer zone', () => {
-    expect(getMeetingScheduledZoneLabel('America/New_York', '2026-01-15T15:00:00Z', 'Europe/Ljubljana')).toBe('Scheduled in America/New_York (EST)');
-    expect(getMeetingScheduledZoneLabel('America/New_York', '2026-07-15T15:00:00Z', 'Europe/Ljubljana')).toBe('Scheduled in America/New_York (EDT)');
+    expect(getMeetingScheduledZoneLabel('America/New_York', '2026-01-15T15:00:00Z', 'Europe/Ljubljana')).toBe('Scheduled in America/New_York (EST) · 10:00 AM');
+    expect(getMeetingScheduledZoneLabel('America/New_York', '2026-07-15T15:00:00Z', 'Europe/Ljubljana')).toBe('Scheduled in America/New_York (EDT) · 11:00 AM');
+  });
+
+  // PCC-1704: a viewer on UTC saw 8:00 PM under "Scheduled in Europe/Berlin" and read it as the Berlin time.
+  it('shows the time in the meeting zone, which is not the viewer-zone time on the page', () => {
+    expect(getMeetingScheduledZoneLabel('Europe/Berlin', '2026-12-23T20:00:00Z', 'UTC')).toContain('· 9:00 PM');
+    expect(getMeetingScheduledZoneLabel('Europe/Berlin', '2026-07-15T20:00:00Z', 'UTC')).toContain('· 10:00 PM');
+  });
+
+  it('keeps a half-hour offset and a day change in the meeting zone', () => {
+    expect(getMeetingScheduledZoneLabel('Asia/Kolkata', '2026-12-23T20:00:00Z', 'UTC')).toContain('· 1:30 AM');
+  });
+
+  it('gives only the zone when the start or the zone cannot be read', () => {
+    expect(getMeetingScheduledZoneLabel('Europe/Berlin', 'not-a-date', 'UTC')).toBe('Scheduled in Europe/Berlin');
+    expect(getMeetingScheduledZoneLabel('Not/AZone', '2026-12-23T20:00:00Z', 'UTC')).not.toContain('·');
   });
 
   it('is null in the viewer zone or without a zone', () => {

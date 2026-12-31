@@ -1,24 +1,44 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { BOARD_MAILING_LIST_MATERIALS_DEFAULT, BOARD_MAILING_LIST_MATERIALS_FLAG, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
+import {
+  BOARD_MAILING_LIST_MATERIALS_DEFAULT,
+  BOARD_MAILING_LIST_MATERIALS_FLAG,
+  BOARD_MEETING_TITLE_EXCLUDE_PATTERN,
+  BOARD_MEETING_TITLE_PATTERN,
+  MAILING_LIST_MATERIALS_MAX,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import type {
   GroupsIOArtifactQueryResult,
+  GroupsIOMailingList,
   GroupsIOMessageQueryResult,
   Meeting,
+  MailingListArtifactMatch,
   MailingListMaterialEmail,
+  MailingListMaterialsBoardMeeting,
+  MailingListMaterialsList,
+  MailingListMaterialsMeeting,
   MailingListMeetingMaterial,
+  MailingListMeetingMaterials,
   MeetingCommittee,
+  PastMeeting,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import { isGoverningBoard } from '@lfx-one/shared/utils/committee.utils';
 import { firstValidTimestamp } from '@lfx-one/shared/utils/iso-timestamp.utils';
 import {
   buildGroupsIoMessageUrl,
+  capMailingListMaterials,
   getMailingListMaterialsWindow,
-  isInMailingListMaterialsWindow,
+  latestMailingListSend,
+  matchMailingListArtifact,
+  parseMinutesDate,
   toHttpUrl,
+  toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
+import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isSameOccurrenceId } from '@lfx-one/shared/utils/rsvp-calculator.util';
 import { Request } from 'express';
 
@@ -34,8 +54,12 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 /**
  * Files and links emailed to a governing board's mailing lists, shown with the meeting occurrence they arrived for.
  *
- * Nothing is copied or stored: each call reads the board committees' `groupsio_artifact` records and keeps those that
- * arrived after the previous occurrence of the series and up to this one. Access is the query service's: an artifact is
+ * Nothing is copied or stored: each call reads the `groupsio_artifact` records of the mailing lists the board committees
+ * have now, and keeps those emailed after the previous occurrence of the series and up to this one. A meeting with nothing
+ * earlier in its series, as when a board schedules each meeting on its own, starts after the board's previous meeting
+ * instead, each board's lists going by that board's own meetings. Minutes are the exception to the dates: those naming the date of a board meeting show with that meeting,
+ * whenever they were emailed. The lists are what
+ * is asked because an artifact's own committee is set when it is created and does not follow the list. Access is the query service's: an artifact is
  * returned only to someone who can view its mailing list, and the caller has already been allowed to read the meeting
  * by the meeting read that supplies the committees and dates. Every failure to learn something degrades to less data
  * (no email details, no materials), never to more.
@@ -47,39 +71,40 @@ export class MailingListMaterialsService {
   private readonly meetingService = new MeetingService();
 
   /** The emailed materials of one occurrence of a scheduled meeting; without `occurrenceId`, of its next upcoming one. */
-  public async getForMeeting(req: Request, meetingUid: string, occurrenceId?: string): Promise<MailingListMeetingMaterial[]> {
+  public async getForMeeting(req: Request, meetingUid: string, occurrenceId?: string): Promise<MailingListMeetingMaterials> {
     if (!(await this.isEnabled(req))) {
-      return [];
+      return this.none();
     }
 
     const [meeting, pastStarts] = await Promise.all([this.meetingService.getMeetingById(req, meetingUid), this.pastOccurrenceStarts(req, meetingUid)]);
     // Without the series' history the previous occurrence is unknown and the window would reach back too far.
     if (!pastStarts) {
-      return [];
+      return this.none();
     }
 
     const occurrences = meeting.occurrences ?? [];
-    const startIso = this.resolveStart(meeting, occurrences, occurrenceId);
+    const startIso = this.resolveStart(meeting, occurrenceId);
     if (!startIso) {
-      return [];
+      return this.none();
     }
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
-    const held = occurrences.filter((o) => !this.isCancelled(o));
-    return this.collect(req, meeting.committees, startIso, [...held.map((o) => o.start_time), ...pastStarts]);
+    const held = occurrences.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences));
+    const source = { meetingId: meetingUid, committees: meeting.committees, startIso, timezone: meeting.timezone };
+    return this.collect(req, source, [...held.map((o) => o.start_time), ...pastStarts]);
   }
 
   /** The emailed materials of one past meeting occurrence. */
-  public async getForPastMeeting(req: Request, pastMeetingUid: string): Promise<MailingListMeetingMaterial[]> {
+  public async getForPastMeeting(req: Request, pastMeetingUid: string): Promise<MailingListMeetingMaterials> {
     if (!(await this.isEnabled(req))) {
-      return [];
+      return this.none();
     }
 
     const pastMeeting = await this.meetingService.getPastMeetingById(req, pastMeetingUid);
     // A past meeting can carry a zero-date scheduled start; the first real timestamp is the one that places it.
     const startIso = firstValidTimestamp(pastMeeting.scheduled_start_time, pastMeeting.start_time);
     if (!startIso) {
-      return [];
+      return this.none();
     }
 
     // The series may be gone; its past occurrences alone still place this one in the timeline.
@@ -88,27 +113,35 @@ export class MailingListMaterialsService {
       this.meetingService.getMeetingById(req, pastMeeting.meeting_id).catch((): Meeting | null => null),
     ]);
     if (!pastStarts) {
-      return [];
+      return this.none();
     }
 
-    const starts = [...pastStarts, ...(liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o)).map((o) => o.start_time)];
-    return this.collect(req, pastMeeting.committees, startIso, starts);
+    const scheduled = (liveMeeting?.occurrences ?? []).filter((o) => !this.isCancelled(o, liveMeeting?.cancelled_occurrences));
+    const starts = [...pastStarts, ...scheduled.map((o) => o.start_time)];
+    const source = {
+      meetingId: pastMeeting.meeting_id,
+      committees: pastMeeting.committees,
+      startIso,
+      timezone: pastMeeting.timezone,
+      seriesUnread: !liveMeeting,
+    };
+    return this.collect(req, source, starts);
   }
 
   /**
    * The start the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
    * recurring meeting uses its next upcoming occurrence and a one-time meeting, which has no occurrences, its own start.
    */
-  private resolveStart(meeting: Meeting, occurrences: Meeting['occurrences'], occurrenceId?: string): string | undefined {
-    const list = occurrences ?? [];
+  private resolveStart(meeting: Meeting, occurrenceId?: string): string | undefined {
+    const list = meeting.occurrences ?? [];
     if (occurrenceId) {
       const occurrence = list.find((o) => isSameOccurrenceId(o.occurrence_id, occurrenceId));
-      return occurrence && !this.isCancelled(occurrence) ? occurrence.start_time : undefined;
+      return occurrence && !this.isCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence.start_time : undefined;
     }
     if (list.length === 0) {
       return meeting.start_time || undefined;
     }
-    return this.nextUpcomingOccurrence(list)?.start_time;
+    return this.nextUpcomingOccurrence(list, meeting.cancelled_occurrences)?.start_time;
   }
 
   /**
@@ -144,62 +177,253 @@ export class MailingListMaterialsService {
     return LaunchDarklyServerService.getInstance().isFlagEnabled(req, BOARD_MAILING_LIST_MATERIALS_FLAG, BOARD_MAILING_LIST_MATERIALS_DEFAULT);
   }
 
-  private isCancelled(occurrence: { status?: string; is_cancelled?: boolean }): boolean {
-    return occurrence.status === 'cancel' || !!occurrence.is_cancelled;
+  /** Cancelled by its own record, or listed among its series' cancelled ids, which not every record repeats. */
+  private isCancelled(occurrence: { occurrence_id?: string; status?: string; is_cancelled?: boolean }, cancelledIds?: string[]): boolean {
+    return occurrence.status === 'cancel' || !!occurrence.is_cancelled || !!cancelledIds?.some((id) => isSameOccurrenceId(id, occurrence.occurrence_id));
   }
 
-  private nextUpcomingOccurrence<T extends { start_time: string; status?: string; is_cancelled?: boolean }>(occurrences: T[]): T | undefined {
+  private nextUpcomingOccurrence<T extends { occurrence_id?: string; start_time: string; status?: string; is_cancelled?: boolean }>(
+    occurrences: T[],
+    cancelledIds?: string[]
+  ): T | undefined {
     const now = Date.now();
     return occurrences
-      .filter((o) => !this.isCancelled(o) && Date.parse(o.start_time) >= now)
+      .filter((o) => !this.isCancelled(o, cancelledIds) && Date.parse(o.start_time) >= now)
       .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))[0];
   }
 
-  private async collect(
-    req: Request,
-    committees: MeetingCommittee[] | undefined,
-    startIso: string,
-    occurrenceStarts: string[]
-  ): Promise<MailingListMeetingMaterial[]> {
-    const window = getMailingListMaterialsWindow(startIso, occurrenceStarts);
-    const boardUids = await this.governingBoardUids(req, committees);
-    if (!window || boardUids.length === 0) {
-      return [];
+  private async collect(req: Request, source: MailingListMaterialsMeeting, occurrenceStarts: string[]): Promise<MailingListMeetingMaterials> {
+    const { startIso, timezone } = source;
+    const meetingDate = toMeetingDate(startIso, timezone);
+    const boardUids = await this.governingBoardUids(req, source.committees);
+    if (!meetingDate || boardUids.length === 0) {
+      return this.none();
     }
 
-    const perCommittee = await Promise.all(boardUids.map((uid) => this.documentService.fetchLiveGroupsIOArtifacts(req, `committee_uid:${uid}`)));
-    const byId = new Map<string, GroupsIOArtifactQueryResult>();
-    for (const artifact of perCommittee.flat()) {
-      if (isInMailingListMaterialsWindow(artifact.created_at, window)) {
-        byId.set(artifact.artifact_id, artifact);
+    const mailingLists = await this.boardMailingLists(req, boardUids);
+    const artifacts = await this.listArtifacts(req, [...mailingLists.keys()]);
+    const minutesDates = new Map<string, string>();
+    for (const artifact of artifacts) {
+      const date = parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      if (date) {
+        minutesDates.set(artifact.artifact_id, date);
       }
     }
-    const artifacts = [...byId.values()];
-    if (artifacts.length === 0) {
-      return [];
+
+    const seriesDates = new Set(occurrenceStarts.map((start) => toMeetingDate(start, timezone)));
+    const firstOfSeries = !occurrenceStarts.some((start) => Date.parse(start) < Date.parse(startIso));
+    // Minutes can only be taken off this meeting if the series' own dates would put them on it.
+    const seriesWindow = getMailingListMaterialsWindow(startIso, occurrenceStarts);
+    const namesAnotherDate =
+      !!seriesWindow &&
+      artifacts.some((artifact) => {
+        const date = minutesDates.get(artifact.artifact_id);
+        return !!date && date !== meetingDate && !seriesDates.has(date) && !!matchMailingListArtifact(artifact, seriesWindow);
+      });
+    // Read only when it can change the answer. A failed read gives nothing, as a guess could show another meeting's files.
+    const boardMeetings = artifacts.length > 0 && (firstOfSeries || namesAnotherDate) ? await this.otherBoardMeetings(req, boardUids, source) : [];
+    if (!boardMeetings) {
+      return this.none();
     }
 
-    const [messages, mailingLists] = await Promise.all([
-      this.fetchMessages(req, artifacts),
-      this.documentService.fetchMailingLists(req, artifacts).catch(() => new Map<number, { title: string; uid: string }>()),
-    ]);
-
-    return artifacts
-      .map((artifact): MailingListMeetingMaterial => {
-        const mailingListName = artifact.group_id ? mailingLists.get(artifact.group_id)?.title : undefined;
-        const isLink = artifact.type === 'link';
-        return {
-          artifact_id: artifact.artifact_id,
-          name: getArtifactDisplayName(artifact, artifact.artifact_id),
-          type: isLink ? 'link' : 'file',
-          url: toHttpUrl(isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url)),
-          media_type: artifact.media_type,
-          mailing_list_name: mailingListName,
-          received_at: artifact.created_at,
-          email: this.toEmail(messages.get(this.originalMessageId(artifact))),
-        };
+    // Each list goes by its own boards' meetings: on a joint meeting, one board having met does not end another's window.
+    const timelines = new Map(
+      [...mailingLists].map(([groupId, list]) => {
+        const others = boardMeetings.filter((m) => m.boardUids.some((uid) => list.boardUids.includes(uid)));
+        // Another session held the same day does not end the window of this one.
+        const previousStarts = firstOfSeries ? others.filter((m) => m.date < meetingDate).map((m) => m.start) : [];
+        const window = getMailingListMaterialsWindow(startIso, [...occurrenceStarts, ...previousStarts]);
+        return [groupId, { window, meetingDates: new Set([...seriesDates, ...others.map((m) => m.date)]) }];
       })
-      .sort((a, b) => Date.parse(a.received_at) - Date.parse(b.received_at));
+    );
+
+    const today = toMeetingDate(new Date().toISOString(), timezone) ?? meetingDate;
+    const matched = new Map<string, MailingListArtifactMatch & { type?: string; artifact: GroupsIOArtifactQueryResult }>();
+    for (const artifact of artifacts) {
+      const timeline = timelines.get(artifact.group_id);
+      if (!timeline?.window) {
+        continue;
+      }
+      const named = minutesDates.get(artifact.artifact_id);
+      // With the series unread, a date still to come may be a later one of its own; its held ones are past records.
+      if (named && named !== meetingDate && ((source.seriesUnread && named >= today) || timeline.meetingDates.has(named))) {
+        continue;
+      }
+      const match = named === meetingDate ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, timeline.window);
+      if (match) {
+        matched.set(artifact.artifact_id, { ...match, type: artifact.type, artifact });
+      }
+    }
+    const shown = capMailingListMaterials([...matched.values()], MAILING_LIST_MATERIALS_MAX);
+    if (shown.length === 0) {
+      return this.none();
+    }
+
+    const messageIds = shown.map((entry) => this.messageId(entry.artifact, entry));
+    const messages = await this.fetchMessages(req, messageIds);
+    const materials = shown.map((entry, index): MailingListMeetingMaterial => {
+      const { artifact } = entry;
+      const isLink = artifact.type === 'link';
+      return {
+        artifact_id: artifact.artifact_id,
+        name: getArtifactDisplayName(artifact, artifact.artifact_id),
+        type: isLink ? 'link' : 'file',
+        url: toHttpUrl(isLink ? artifact.link_url : (artifact.download_url ?? artifact.link_url)),
+        media_type: artifact.media_type,
+        mailing_list_name: mailingLists.get(artifact.group_id)?.name,
+        received_at: entry.received_at,
+        email: this.toEmail(messages.get(messageIds[index])),
+      };
+    });
+    return { materials, omitted_count: matched.size - shown.length };
+  }
+
+  /**
+   * When the boards' other board meetings are held, past and scheduled, as far as the caller can see them. Null when
+   * they could not be read completely or one of them has no readable date.
+   */
+  private async otherBoardMeetings(
+    req: Request,
+    boardUids: string[],
+    { meetingId }: MailingListMaterialsMeeting
+  ): Promise<MailingListMaterialsBoardMeeting[] | null> {
+    const read = async (type: 'v1_meeting' | 'v1_past_meeting'): Promise<(Meeting & Partial<PastMeeting>)[]> => {
+      try {
+        return await fetchAllQueryResources<Meeting & Partial<PastMeeting>>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting & Partial<PastMeeting>>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type,
+              tags: boardUids.map((uid) => `committee_uid:${uid}`),
+              page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        );
+      } catch (error) {
+        if (isUnsatisfiableFilterError(error)) {
+          return [];
+        }
+        throw error;
+      }
+    };
+
+    try {
+      const [past, scheduled] = await Promise.all([read('v1_past_meeting'), read('v1_meeting')]);
+      // Which read returned a record says whether it is a held date; a past record's fields do not reliably.
+      const held = new Set(past);
+      const meetings = [...past, ...scheduled].filter((m) => {
+        const id = m.meeting_id || m.id;
+        return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
+      });
+      const starts = meetings.flatMap((m) => {
+        const boards = this.boardsAmong(m.committees, boardUids);
+        return this.meetingStarts(m, held.has(m)).map((start) => ({ start, date: start ? toMeetingDate(start, m.timezone) : null, boardUids: boards }));
+      });
+      const dated = starts.flatMap((meeting) => (meeting.date ? [{ ...meeting, date: meeting.date }] : []));
+      // A meeting left out for want of a date would let the window reach past it.
+      if (dated.length !== starts.length) {
+        logger.warning(req, 'get_mailing_list_materials', 'A board meeting has an unreadable start, showing no mailing list materials', {
+          committee_count: boardUids.length,
+        });
+        return null;
+      }
+      return dated;
+    } catch (error) {
+      logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board meetings, showing no mailing list materials', {
+        committee_count: boardUids.length,
+        err: error,
+      });
+      return null;
+    }
+  }
+
+  /**
+   * The starts a meeting record stands for; an empty string where it has none readable. A past meeting record is one held
+   * date. A scheduled meeting gives the dates it lists and its next one, which the list can lack and which still counts
+   * once begun, before its past record exists. Only a one-time meeting falls back to its own start, as a series' original
+   * one may be a date cancelled or never held. Dates further ahead are not worked out from the recurrence: files have only
+   * been emailed up to now.
+   */
+  private meetingStarts(meeting: Meeting & Partial<PastMeeting>, isPastRecord: boolean): string[] {
+    // Its series' recurrence and occurrences, which it can carry, do not apply to it.
+    if (isPastRecord) {
+      return [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
+    }
+    const listed = meeting.occurrences ?? [];
+    const ownStart = meeting.recurrence ? [] : [firstValidTimestamp(meeting.scheduled_start_time, meeting.start_time)];
+    const starts = listed.length
+      ? listed.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences)).map((o) => firstValidTimestamp(o.start_time))
+      : ownStart;
+    const next = firstValidTimestamp(meeting.next_occurrence_start_time);
+    const isHeld = !!next && !this.isCancelled({ occurrence_id: String(Date.parse(next)) }, meeting.cancelled_occurrences);
+    return isHeld ? [...starts, next] : starts;
+  }
+
+  /** The boards among a record's committees; all of them when it names none, which narrows rather than widens a window. */
+  private boardsAmong(committees: { uid: string }[] | undefined, boardUids: string[]): string[] {
+    const own = (committees ?? []).map((c) => c.uid).filter((uid) => boardUids.includes(uid));
+    return own.length ? own : boardUids;
+  }
+
+  private none(): MailingListMeetingMaterials {
+    return { materials: [], omitted_count: 0 };
+  }
+
+  /** The mailing lists linked to the boards, keyed by Groups.io group id. A failed read gives none. */
+  private async boardMailingLists(req: Request, boardUids: string[]): Promise<Map<number, MailingListMaterialsList>> {
+    try {
+      const lists = await fetchAllQueryResources<GroupsIOMailingList>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOMailingList>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type: 'groupsio_mailing_list',
+            tags: boardUids.map((uid) => `committee_uid:${uid}`),
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true }
+      );
+      return new Map(
+        lists.flatMap((list): [number, MailingListMaterialsList][] =>
+          list.group_id == null
+            ? []
+            : [[list.group_id, { name: getMailingListDisplayName(list) || undefined, boardUids: this.boardsAmong(list.committees, boardUids) }]]
+        )
+      );
+    } catch (error) {
+      if (!isUnsatisfiableFilterError(error)) {
+        logger.warning(req, 'get_mailing_list_materials', 'Failed to read the board mailing lists, showing no mailing list materials', {
+          committee_count: boardUids.length,
+          err: error,
+        });
+      }
+      return new Map();
+    }
+  }
+
+  /**
+   * The live artifacts of the lists. All or nothing: the limit's choice and its count of what was left out are only true
+   * of a complete read, so a failed one gives none.
+   */
+  private async listArtifacts(req: Request, groupIds: number[]): Promise<GroupsIOArtifactQueryResult[]> {
+    const artifacts: GroupsIOArtifactQueryResult[] = [];
+    try {
+      for (let i = 0; i < groupIds.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+        const tags = groupIds.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((id) => `group_id:${id}`);
+        // The largest page keeps a list with a long history within the query service's page limit.
+        const batch = await this.documentService.fetchLiveGroupsIOArtifacts(req, tags, { strict: true, pageSize: QUERY_SERVICE_MAX_PAGE_SIZE });
+        for (const artifact of batch) {
+          artifacts.push(artifact);
+        }
+      }
+    } catch (error) {
+      logger.warning(req, 'get_mailing_list_materials', 'Failed to read the mailing list artifacts, showing no mailing list materials', {
+        mailing_list_count: groupIds.length,
+        err: error,
+      });
+      return [];
+    }
+    return artifacts;
   }
 
   /** The committees of the meeting that are governing boards. A committee that cannot be read is left out. */
@@ -222,15 +446,17 @@ export class MailingListMaterialsService {
     return resolved.filter((uid): uid is string => uid !== null);
   }
 
-  /** The message an artifact first arrived in; v1 appends message ids, so that is the first one. */
-  private originalMessageId(artifact: GroupsIOArtifactQueryResult): string {
-    const id = artifact.message_ids?.[0] ?? artifact.last_posted_message_id;
+  /** The message of the send that matched. v1 appends message ids, so the first one is the original. */
+  private messageId(artifact: GroupsIOArtifactQueryResult, match: MailingListArtifactMatch): string {
+    const first = artifact.message_ids?.[0];
+    const latest = artifact.last_posted_message_id ?? artifact.message_ids?.at(-1);
+    const id = match.latest_send ? latest : (first ?? latest);
     return id ? String(id) : '';
   }
 
   /** Message records keyed by `message_id`. A failed lookup gives no records, so the materials show without email details. */
-  private async fetchMessages(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<string, GroupsIOMessageQueryResult>> {
-    const ids = [...new Set(artifacts.map((a) => this.originalMessageId(a)).filter(Boolean))];
+  private async fetchMessages(req: Request, messageIds: string[]): Promise<Map<string, GroupsIOMessageQueryResult>> {
+    const ids = [...new Set(messageIds.filter(Boolean))];
     const found = new Map<string, GroupsIOMessageQueryResult>();
 
     for (let i = 0; i < ids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {

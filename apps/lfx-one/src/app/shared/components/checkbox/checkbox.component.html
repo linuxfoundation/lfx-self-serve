@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <ng-container [formGroup]="form()">
-  <div class="flex items-center gap-2">
+  <div class="flex gap-2" [class.items-center]="!alignTop()" [class.items-start]="alignTop()">
     <p-checkbox
       [formControlName]="control()"
       [binary]="binary()"
@@ -10,7 +10,8 @@
       [ariaLabelledBy]="ariaLabelledBy()"
       [pt]="{ input: { 'aria-describedby': ariaDescribedBy() || null } }"
       [styleClass]="styleClass()"
-      class="flex" />
+      class="flex"
+      [class.shrink-0]="alignTop()" />
     @if (label()) {
       <label [for]="inputId() || control()" [class]="labelClass() || 'text-sm font-medium text-gray-700 leading-3'">{{ label() }}</label>
     }

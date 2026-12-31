@@ -768,9 +768,46 @@ export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }
 
+/** One CLA Group in `GET /v4/foundation-mapping`: its id and the projects enrolled in it. It carries no name. */
+export interface EasyClaGroupProjects {
+  cla_group_id?: string;
+  project_sfid_list?: string[];
+}
+
+/** `GET /v4/foundation-mapping?foundationSFID=`: the CLA Groups filed under one project, from the table EasyCLA's own enrollment check reads. */
+export interface EasyClaFoundationMappingList {
+  list?: { foundation_sfid?: string; cla_groups?: EasyClaGroupProjects[] }[];
+}
+
+export interface EasyClaTemplateMetaField {
+  name?: string;
+  description?: string;
+  templateVariable?: string;
+  value?: string;
+}
+
 export interface EasyClaTemplate {
   ID?: string;
   Name?: string;
+  description?: string;
+  metaFields?: EasyClaTemplateMetaField[];
+}
+
+/** Body of `POST /v4/cla-group`. PCC sends the same shape. */
+export interface EasyClaGroupCreateInput {
+  cla_group_name: string;
+  cla_group_description?: string;
+  icla_enabled: boolean;
+  ccla_enabled: boolean;
+  ccla_requires_icla: boolean;
+  foundation_sfid: string;
+  project_sfid_list: string[];
+  template_fields: { TemplateID: string; MetaFields: EasyClaTemplateMetaField[] };
+}
+
+export interface EasyClaGroupValidation {
+  valid?: boolean;
+  validation_errors?: string[];
 }
 
 export interface EasyClaProjectGithubRepository {
@@ -851,4 +888,74 @@ export interface EasyClaGerrit {
 
 export interface EasyClaGerritList {
   list?: EasyClaGerrit[] | null;
+}
+
+export interface EasyClaIclaSignature {
+  signature_id?: string;
+  user_id?: string;
+  github_username?: string;
+  gitlab_username?: string;
+  lf_username?: string;
+  user_name?: string;
+  user_email?: string;
+  signed_on?: string;
+  userDocusignName?: string;
+  userDocusignDateSigned?: string;
+  signatureApproved?: boolean;
+  signatureSigned?: boolean;
+  invalidatedAt?: string;
+  invalidatedBy?: string;
+  invalidationReason?: string;
+  invalidationNote?: string;
+}
+
+export interface EasyClaIclaSignatureList {
+  lastKeyScanned?: string;
+  pageSize?: number;
+  resultCount?: number;
+  list?: EasyClaIclaSignature[] | null;
+}
+
+/** The fields the lens reads from EasyCLA `GET /v4/signatures/id/{signatureID}`; `projectID` is the CLA Group id. */
+export interface EasyClaSignatureRecord {
+  signatureID?: string;
+  projectID?: string;
+  signatureType?: string;
+}
+
+export interface EasyClaSignatureAclUser {
+  username?: string;
+  lfUsername?: string;
+  lfEmail?: string;
+}
+
+export interface EasyClaCclaSignature {
+  signatureID?: string;
+  signatureType?: string;
+  signatureSigned?: boolean;
+  signatureApproved?: boolean;
+  signatureReferenceID?: string;
+  signatureReferenceName?: string;
+  companyName?: string;
+  signingEntityName?: string;
+  signedOn?: string;
+  userDocusignDateSigned?: string;
+  signatureCreated?: string;
+  signatureACL?: EasyClaSignatureAclUser[] | null;
+  emailApprovalList?: string[] | null;
+  domainApprovalList?: string[] | null;
+  githubUsernameApprovalList?: string[] | null;
+  githubOrgApprovalList?: string[] | null;
+  gitlabUsernameApprovalList?: string[] | null;
+  gitlabOrgApprovalList?: string[] | null;
+}
+
+export interface EasyClaCclaSignatureList {
+  lastKeyScanned?: string;
+  resultCount?: number;
+  signatures?: EasyClaCclaSignature[] | null;
+}
+
+export interface EasyClaUrlObject {
+  url?: string;
 }

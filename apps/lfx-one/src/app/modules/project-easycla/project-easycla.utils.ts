@@ -2,8 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_NOT_FOUND_CODES, PROJECT_GITHUB_ORG_COPY, PROJECT_GITLAB_GROUP_COPY } from '@lfx-one/shared/constants';
-import type { Project, ProjectClaFailureState, ProjectClaGroupDetailPageState } from '@lfx-one/shared/interfaces';
+import {
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_NOT_FOUND_CODES,
+  PROJECT_CLA_WIZARD_ERRORS,
+  PROJECT_GITHUB_ORG_COPY,
+  PROJECT_GITLAB_GROUP_COPY,
+} from '@lfx-one/shared/constants';
+import type {
+  Project,
+  ProjectClaFailureState,
+  ProjectClaGroupDetailPageState,
+  ProjectClaWizardCreateFailure,
+  ProjectClaWizardPageState,
+} from '@lfx-one/shared/interfaces';
 import { githubOrgRejectionCopy, gitlabGroupRejectionCopy } from '@lfx-one/shared/utils';
 
 export function projectNotActiveDetail(project: Project): string {
@@ -19,6 +31,39 @@ export function projectClaFailureState(error: unknown): ProjectClaFailureState {
     if (error.status === 403) return { kind: 'no-access' };
   }
   return { kind: 'unavailable' };
+}
+
+/**
+ * The wizard has no "not available" page: the guard let the user in, so anything but a refusal stays retryable.
+ * Two answers are refusals: a 403, and a 409 where the server says why this project cannot have the wizard.
+ */
+export function projectClaWizardFailureState(error: unknown): ProjectClaWizardPageState {
+  if (!(error instanceof HttpErrorResponse)) return { kind: 'unavailable' };
+  if (error.status === 403) return { kind: 'no-access' };
+  const body = error.error as { code?: unknown; error?: unknown } | null;
+  if (error.status === 409 && body?.code === PROJECT_CLA_ERROR_CODES.rejected && typeof body.error === 'string' && body.error) {
+    return { kind: 'refused', detail: body.error };
+  }
+  return { kind: 'unavailable' };
+}
+
+/**
+ * What a refused or failed create means for the wizard. A name taken, or projects that changed in the meantime, are things the user can fix.
+ * No answer, `502` and `504` may mean the CLA Group exists all the same, so their text sends the user to the list first.
+ */
+export function projectClaCreateFailure(error: unknown): ProjectClaWizardCreateFailure {
+  if (!(error instanceof HttpErrorResponse)) return { kind: 'failed', message: PROJECT_CLA_WIZARD_ERRORS.createFailed };
+  const body = error.error as { code?: unknown; error?: unknown } | null;
+  const code = body?.code;
+  if (code === PROJECT_CLA_ERROR_CODES.claGroupNameTaken) return { kind: 'name-taken' };
+  if (code === PROJECT_CLA_ERROR_CODES.claGroupProjectTaken) return { kind: 'projects-changed', message: PROJECT_CLA_WIZARD_ERRORS.projectTaken };
+  // The lens refuses a selection its fresh project list no longer allows, for example a Project Group whose project got a CLA Group.
+  if (code === PROJECT_CLA_ERROR_CODES.rejected && body?.error === PROJECT_CLA_WIZARD_ERRORS.selectionInvalid) {
+    return { kind: 'projects-changed', message: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid };
+  }
+  if (error.status === 403) return { kind: 'no-access' };
+  const unconfirmed = error.status === 0 || error.status === 502 || error.status === 504;
+  return { kind: 'failed', message: unconfirmed ? PROJECT_CLA_WIZARD_ERRORS.createUnconfirmed : PROJECT_CLA_WIZARD_ERRORS.createFailed };
 }
 
 export function githubOrgAddErrorCopy(error: unknown): string {

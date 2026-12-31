@@ -4,8 +4,35 @@
 @if (!hidden()) {
   <section class="flex flex-col gap-4" aria-labelledby="formation-companies-heading" data-testid="formation-companies-section">
     <div class="flex flex-wrap items-center gap-3">
-      <h2 id="formation-companies-heading" class="font-display font-light text-xl m-0">Companies involved in this project</h2>
+      <h2 #heading id="formation-companies-heading" tabindex="-1" class="font-display font-light text-xl m-0">Companies involved in this project</h2>
       <lfx-tag value="Formation team only" severity="secondary" [rounded]="true" data-testid="formation-companies-team-only-tag" />
+    </div>
+
+    <!-- Always in the DOM so a screen reader hears it change; takes no space while empty. -->
+    <div
+      role="status"
+      [class]="partial() ? 'flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3' : 'sr-only'"
+      data-testid="formation-companies-partial">
+      @if (partial()) {
+        @if (unmatched() > 0) {
+          <span class="text-sm text-gray-700">Still finding companies for {{ unmatched() }} {{ unmatched() === 1 ? 'member' : 'members' }} </span>
+        } @else {
+          <span class="text-sm text-gray-700">Some enrollment or membership details could not be loaded</span>
+        }
+        <button
+          #retryButton
+          type="button"
+          class="flex items-center gap-2 text-sm font-medium text-blue-600 hover:underline cursor-pointer aria-disabled:opacity-60 aria-disabled:cursor-default"
+          [attr.aria-disabled]="retrying()"
+          (click)="retry()"
+          data-testid="formation-companies-retry">
+          <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retrying()" aria-hidden="true"></i>
+          <span>Retry</span>
+        </button>
+        @if (retryFailed()) {
+          <span class="text-sm text-red-700">Could not refresh. Try again.</span>
+        }
+      }
     </div>
 
     @if (loading()) {
@@ -18,7 +45,7 @@
         Companies could not be loaded. Try again later.
       </div>
     } @else {
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="formation-companies-counts">
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="formation-companies-counts">
         @for (card of cards(); track card.key) {
           <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white px-4 py-3" [attr.data-testid]="'formation-companies-count-' + card.key">
             <span class="text-2xl font-light tabular-nums">{{ card.value }}</span>
@@ -98,22 +125,50 @@
               [first]="first()"
               (onPage)="onPage($event)"
               dataKey="key"
-              tableStyleClass="table-fixed min-w-[44rem]"
+              tableStyleClass="table-fixed min-w-[56rem]"
               [ariaLabel]="'Companies involved in this project'"
               data-testid="formation-companies-table">
               <ng-template #header>
                 <tr>
-                  <th scope="col" class="w-[30%]">Company</th>
-                  <th scope="col" class="w-[24%]">Found in</th>
-                  <th scope="col" class="w-[16%]">Mailing list</th>
-                  <th scope="col" class="w-[16%]">Meetings</th>
-                  <th scope="col" class="w-[14%]">LF membership</th>
+                  <th scope="col" class="w-[23%]">Company</th>
+                  <th scope="col" class="w-[19%]">Found in</th>
+                  <th scope="col" class="w-[16%]">Enrollment</th>
+                  <th scope="col" class="w-[14%]">Mailing list</th>
+                  <th scope="col" class="w-[12%]">Meetings</th>
+                  <th scope="col" class="w-[16%]">LF membership</th>
                 </tr>
               </ng-template>
               <ng-template #body let-row>
                 <tr [attr.data-testid]="'formation-companies-row-' + row.key">
-                  <td class="text-sm text-gray-900">{{ row.name }}</td>
+                  <td class="text-sm text-gray-900">
+                    @if (row.domain_only) {
+                      <span
+                        class="inline-flex items-center gap-1.5 font-mono text-gray-600 break-all"
+                        role="group"
+                        tabindex="0"
+                        [attr.aria-label]="row.name + '. ' + domainOnlyTooltip"
+                        [pTooltip]="domainOnlyTooltip"
+                        tooltipPosition="top"
+                        tooltipEvent="both"
+                        [attr.data-testid]="'formation-companies-domain-only-' + row.key">
+                        {{ row.name }}
+                        <i class="fa-light fa-circle-info" aria-hidden="true"></i>
+                      </span>
+                    } @else {
+                      {{ row.name }}
+                    }
+                  </td>
                   <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-found-in-' + row.key">{{ row.found_in_label }}</td>
+                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-enrollment-' + row.key">
+                    @if (row.enrollment.status === 'unknown') {
+                      <span aria-label="Not known">&ndash;</span>
+                    } @else {
+                      {{ row.enrollment_label }}
+                      @if (row.enrollment_date_label) {
+                        <span class="block text-xs text-gray-500">{{ row.enrollment_date_label }}</span>
+                      }
+                    }
+                  </td>
                   <td class="text-sm text-gray-700 tabular-nums">
                     @if (row.mailing_list_subscribers > 0) {
                       {{ row.mailing_list_subscribers }} {{ row.mailing_list_subscribers === 1 ? 'subscriber' : 'subscribers' }}
@@ -129,10 +184,10 @@
                     }
                   </td>
                   <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-membership-' + row.key">
-                    @if (row.lf_membership === 'member') {
-                      Member{{ row.membership_level ? ' (' + row.membership_level + ')' : '' }}
-                    } @else {
+                    @if (row.lf_membership.status === 'unknown') {
                       <span aria-label="Not known">&ndash;</span>
+                    } @else {
+                      {{ row.membership_label }}
                     }
                   </td>
                 </tr>
@@ -141,6 +196,8 @@
           }
         </div>
       </lfx-card>
+
+      <p class="text-xs text-gray-500 m-0" data-testid="formation-companies-staff-note">{{ staffNote }}</p>
     }
   </section>
 }

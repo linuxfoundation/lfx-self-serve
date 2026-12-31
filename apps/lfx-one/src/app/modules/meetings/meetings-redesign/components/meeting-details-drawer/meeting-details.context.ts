@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
+import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_PAST_MEETING_INCLUDE_HOSTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
@@ -32,12 +33,16 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import {
   catchError,
   combineLatest,
+  concat,
   concatMap,
+  defer,
   distinctUntilChanged,
   EMPTY,
   filter,
+  finalize,
   fromEvent,
   interval,
+  ignoreElements,
   map,
   merge,
   Observable,
@@ -49,6 +54,7 @@ import {
   Subscription,
   switchMap,
   take,
+  takeUntil,
   tap,
   throwError,
   timer,
@@ -65,6 +71,7 @@ export class MeetingDetailsContext {
   private readonly source = inject(MeetingDetailsSource);
   private readonly meetingService = inject(MeetingService);
   private readonly userService = inject(UserService);
+  private readonly composer = inject(MeetingComposerService);
   private readonly toast = inject(UiToastService);
   private readonly document = inject(DOCUMENT);
   private readonly router = inject(Router);
@@ -77,10 +84,15 @@ export class MeetingDetailsContext {
   private readonly registered = signal(false);
   /** Emits on `retryLoad` to fetch the meeting again. */
   private readonly reload$ = new Subject<void>();
-  /** Emits on `markRegistered` to read the invited total again, now and after 1s while the registration indexes (#7197). */
+  /**
+   * Emits to read the invited total again, now and after 1s while the change indexes: on `markRegistered` (#7197), and on
+   * `refreshGuestTotal` after adding yourself, removing a guest or removing yourself (#7452).
+   */
   private readonly guestFactsRefresh$ = new Subject<void>();
   private readonly loadErrorState = signal(false);
   private readonly retryingState = signal(false);
+  /** Guest-facts read sequences in flight; a count, as an opening read and a refresh can overlap. */
+  private readonly guestFactsRuns = signal(0);
 
   /** The meeting could not be refreshed; the drawer shows an error with a retry instead of the row's data. */
   public readonly loadError: Signal<boolean> = this.loadErrorState.asReadonly();
@@ -89,10 +101,18 @@ export class MeetingDetailsContext {
 
   /** The row the drawer opened on. */
   public readonly row: Signal<MeetingHomeRow> = signal(this.source.row).asReadonly();
-  /** The meeting: the row's data first, replaced by the fresh detail of an upcoming meeting once it loads. */
-  public readonly meeting: Signal<Meeting> = this.initMeeting();
   /** The date shown; null for a one-time or past meeting until another date is picked. */
   public readonly occurrence: WritableSignal<MeetingOccurrence | null> = signal(this.source.row.occurrence);
+  /** The date whose guests the total counts, the one the guest list asks for; null for a one-time meeting, which has no dates (#7450). */
+  private readonly totalOccurrenceId: Signal<string | null> = computed(() =>
+    this.source.row.meeting.recurrence ? (this.occurrence()?.occurrence_id ?? this.source.row.occurrenceId) : null
+  );
+  /** The meeting with the invited total of `occurrenceId`, which trails the shown date until that date's read starts. */
+  private readonly datedMeeting: Signal<{ occurrenceId: string | null; meeting: Meeting }> = this.initDatedMeeting();
+  /** The meeting: the row's data first, replaced by the fresh detail of an upcoming meeting once it loads. */
+  public readonly meeting: Signal<Meeting> = this.initMeeting();
+  /** A read that can bring the shown date's invited total is running or about to, and no total is known yet; false once it fails (#7451, #7450). */
+  public readonly guestTotalLoading: Signal<boolean> = this.initGuestTotalLoading();
   /** The page clock, or the drawer's own when it is ahead: it ticks every 5s and on focus, so Join opens on time. */
   public readonly now: Signal<Date> = computed(() => {
     const page = this.source.now();
@@ -204,7 +224,13 @@ export class MeetingDetailsContext {
     this.refreshList();
   }
 
-  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, and the list behind the drawer. */
+  /** Reads the invited total again after guests change, without loading the guest list; an ended date counts participants instead (#7452). */
+  public refreshGuestTotal(): void {
+    if (this.state() === 'ended') return;
+    this.guestFactsRefresh$.next();
+  }
+
+  /** Reloads the participants now and again after 1s, as the meeting page does while the change indexes, the invited total and the list behind the drawer. */
   public refreshParticipants(): void {
     const pastMeetingId = this.pastMeetingId();
     if (pastMeetingId) this.meetingService.markPastMeetingParticipantsChanged(pastMeetingId);
@@ -212,6 +238,7 @@ export class MeetingDetailsContext {
     timer(1000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.participantsVersion.update((version) => version + 1));
+    this.refreshGuestTotal();
     this.refreshList();
   }
 
@@ -231,7 +258,10 @@ export class MeetingDetailsContext {
     // Without a session or full access the detail is denied, so the date's own page loads the series instead.
     const pageSeries = of({ id: seriesId, title: row.meeting.title } as Meeting);
     let live$ = listed.length ? of(listed[0].meeting) : pageSeries;
-    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) live$ = this.meetingService.getMeetingDetail(seriesId);
+    if (!listed.length && this.userService.authenticated() && this.source.fullAccess !== false) {
+      // Without the detail's own guest count, as in `initDatedMeeting`; the reopened details read the total (#7451).
+      live$ = this.meetingService.getMeetingDetail(seriesId).pipe(map((detail): Meeting => ({ ...detail, registrant_count: undefined })));
+    }
     const shown = this.occurrence();
     this.upcomingLoad = live$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (meeting) => {
@@ -282,15 +312,37 @@ export class MeetingDetailsContext {
   }
 
   private initMeeting(): Signal<Meeting> {
+    return computed(() => {
+      const { occurrenceId, meeting } = this.datedMeeting();
+      // Another date's total never stands in for the shown date's (#7450).
+      return occurrenceId === this.totalOccurrenceId() ? meeting : this.withGuestTotal(meeting, undefined);
+    });
+  }
+
+  private initGuestTotalLoading(): Signal<boolean> {
+    return computed(() => {
+      if (this.meeting().registrant_count !== undefined) return false;
+      return this.guestFactsRuns() > 0 || (this.datedMeeting().occurrenceId !== this.totalOccurrenceId() && this.readsGuestTotal());
+    });
+  }
+
+  private initDatedMeeting(): Signal<{ occurrenceId: string | null; meeting: Meeting }> {
     const row = this.source.row;
+    const openingId = this.totalOccurrenceId();
     // The signed-in read serves only viewers with full access; anyone else keeps the host's public copy.
-    if (isPastMeetingCalendarRow(row.meeting) || !this.userService.authenticated() || this.source.fullAccess === false) return signal(row.meeting).asReadonly();
+    if (isPastMeetingCalendarRow(row.meeting) || !this.userService.authenticated() || this.source.fullAccess === false) {
+      return computed(() => {
+        const occurrenceId = this.totalOccurrenceId();
+        return { occurrenceId, meeting: occurrenceId === openingId ? row.meeting : this.withGuestTotal(row.meeting, undefined) };
+      });
+    }
     const detail$ = this.reload$.pipe(
       startWith(undefined),
       switchMap(() =>
         this.meetingService.getMeetingDetail(row.meeting.id, { skipCache: row.meeting.organizer === true }).pipe(
-          // The detail has no feed-only fields (the viewer's RSVP, registrations, counts), so they stay from the row.
-          map((detail): Meeting => ({ ...row.meeting, ...detail })),
+          // The detail has no feed-only fields (the viewer's RSVP, registrations), so they stay from the row. Its own guest count can
+          // differ from the guest facts' total, so only the row and those facts supply it (#7451).
+          map((detail): Meeting => ({ ...row.meeting, ...detail, registrant_count: row.meeting.registrant_count })),
           // Cleared on settle, not finalize: a retry cancelled by a newer one must not clear the newer one's spinner.
           tap(() => {
             this.loadErrorState.set(false);
@@ -309,26 +361,85 @@ export class MeetingDetailsContext {
         )
       )
     );
-    // A registration made here changes the total, so it is read again now and after 1s, as `refreshParticipants` does (#7197).
+    // The opening date starts right away; another date replaces its reads, so a slow one cannot land on the wrong date (#7450).
+    const facts$ = toObservable(this.totalOccurrenceId).pipe(
+      startWith(openingId),
+      distinctUntilChanged(),
+      switchMap((occurrenceId, index) => this.dateFacts(occurrenceId, index === 0).pipe(map((facts) => ({ occurrenceId, facts })))),
+      // The hosts and the guest-list flag stay from the previous date until the new read replaces them.
+      scan((previous, { occurrenceId, facts }) => ({ occurrenceId, facts: { ...previous.facts, registrant_count: undefined, ...facts } }))
+    );
+    const dated$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
+      map(([meeting, { occurrenceId, facts }]) => {
+        const { registrant_count: total = this.rowGuestTotal(occurrenceId), ...rest } = facts;
+        // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.
+        const merged: Meeting = Object.keys(rest).length ? { ...meeting, ...rest } : meeting;
+        return { occurrenceId, meeting: this.withGuestTotal(merged, total) };
+      })
+    );
+    return toSignal(dated$, { initialValue: { occurrenceId: openingId, meeting: row.meeting } });
+  }
+
+  /**
+   * The row's own invited total, when it counts the guests of `occurrenceId` (#7450).
+   * @description On a recurring meeting only a page's own payload, marked by `can_view_guests`, counts the row's date; another
+   * row's count may cover the whole series.
+   */
+  private rowGuestTotal(occurrenceId: string | null): number | undefined {
+    const { meeting } = this.source.row;
+    if (!meeting.recurrence) return meeting.registrant_count;
+    const openingId = this.source.row.occurrence?.occurrence_id ?? this.source.row.occurrenceId;
+    return occurrenceId === openingId && meeting.can_view_guests !== undefined ? meeting.registrant_count : undefined;
+  }
+
+  /** The meeting with the given invited total; the same object when it already has it. */
+  private withGuestTotal(meeting: Meeting, total: number | undefined): Meeting {
+    return meeting.registrant_count === total ? meeting : { ...meeting, registrant_count: total };
+  }
+
+  /** Whether another date's total is read once it is shown; an ended date counts its participants instead. */
+  private readsGuestTotal(): boolean {
+    return (this.organizer() || this.invited()) && this.state() !== 'ended';
+  }
+
+  /** The guest facts of one date, empty at first: its opening read, the delayed one after a recent save, and the ones after a change made here. */
+  private dateFacts(occurrenceId: string | null, opening: boolean): Observable<Partial<Meeting>> {
+    const row = this.source.row;
+    // Registering, adding yourself, removing a guest or removing yourself here changes the total, so it is read again now and
+    // after 1s, as `refreshParticipants` does (#7197, #7452).
     // The reads run in turn: a slow first read is not cancelled by the second, and cannot land after it (#7473).
     const refreshedFacts$ = this.guestFactsRefresh$.pipe(
       switchMap(() =>
-        timer(0, 1000).pipe(
-          take(2),
-          concatMap(() => this.readGuestFacts(row.meeting.id))
+        this.trackGuestFacts(
+          timer(0, 1000).pipe(
+            take(2),
+            concatMap(() => this.readGuestFacts(row.meeting.id, occurrenceId))
+          )
         )
       )
     );
-    const facts$ = merge(this.guestFacts(row.meeting), refreshedFacts$).pipe(
-      // A later read that omits a fact keeps the earlier one.
-      scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
-      startWith({})
+    const reads = opening || this.readsGuestTotal();
+    let first$: Observable<Partial<Meeting>> = EMPTY;
+    if (opening) first$ = this.guestFacts(row.meeting, occurrenceId);
+    else if (reads) first$ = this.readGuestFacts(row.meeting.id, occurrenceId);
+    const openingFacts$ = first$.pipe(shareReplay({ bufferSize: 1, refCount: true }));
+    // Guests invited in Edit meeting can index after these details open, so a recent save reads the total once more (#7452).
+    // A change made here reads it again itself, so it ends that read; the opening one still fills in what a failed re-read lacks.
+    const delayedFacts$ = concat(
+      openingFacts$.pipe(ignoreElements()),
+      timer(1000).pipe(switchMap(() => this.readGuestFacts(row.meeting.id, occurrenceId)))
+    ).pipe(takeUntil(this.guestFactsRefresh$));
+    const initialFacts$ = reads && this.composer.savedRecently(row.meeting.id) ? merge(openingFacts$, delayedFacts$) : openingFacts$;
+    // A later read that omits a fact keeps the earlier one.
+    const overlay = (reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> =>
+      reads$.pipe(
+        scan((facts: Partial<Meeting>, next: Partial<Meeting>): Partial<Meeting> => ({ ...facts, ...next }), {}),
+        startWith({})
+      );
+    // Refreshed facts win whichever read lands last: a slow opening read only fills in what they lack (#7452).
+    return combineLatest([overlay(this.trackGuestFacts(initialFacts$)), overlay(refreshedFacts$)]).pipe(
+      map(([initial, refreshed]): Partial<Meeting> => ({ ...initial, ...refreshed }))
     );
-    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), facts$]).pipe(
-      // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.
-      map(([meeting, facts]): Meeting => (Object.keys(facts).length ? { ...meeting, ...facts } : meeting))
-    );
-    return toSignal(fresh$, { initialValue: row.meeting });
   }
 
   /**
@@ -336,15 +447,15 @@ export class MeetingDetailsContext {
    * @description Those reads are count-only and host-only, so the drawer shows them without loading the guest list. A failure keeps the row's data.
    * Only the opted-in detail sets `can_view_guests`, with the hosts it permits, so a row carrying just a count still reads the rest.
    */
-  private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
+  private guestFacts(meeting: Meeting, occurrenceId: string | null): Observable<Partial<Meeting>> {
     if (meeting.can_view_guests !== undefined || (!meeting.organizer && !meeting.invited)) return EMPTY;
-    return this.readGuestFacts(meeting.id);
+    return this.readGuestFacts(meeting.id, occurrenceId);
   }
 
-  /** Reads the count-only, host-only guest facts of a meeting; a failure emits nothing, so the facts already shown stay. */
-  private readGuestFacts(meetingId: string): Observable<Partial<Meeting>> {
+  /** Reads the count-only, host-only guest facts of a meeting, with the total of one date when given; a failure emits nothing, so the facts already shown stay. */
+  private readGuestFacts(meetingId: string, occurrenceId: string | null): Observable<Partial<Meeting>> {
     // The narrower opt-in skips the join page's own RSVPs and timeline, which the drawer reads elsewhere.
-    return this.meetingService.getPublicMeeting(meetingId, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS, occurrenceId).pipe(
       map((response): Partial<Meeting> => {
         const facts: Partial<Meeting> = {};
         // Only full-access tiers return the meeting itself rather than its anonymous copy.
@@ -360,6 +471,14 @@ export class MeetingDetailsContext {
         return EMPTY;
       })
     );
+  }
+
+  /** Counts a read sequence as running from subscribe until it completes, fails or is replaced. */
+  private trackGuestFacts(reads$: Observable<Partial<Meeting>>): Observable<Partial<Meeting>> {
+    return defer(() => {
+      this.guestFactsRuns.update((runs) => runs + 1);
+      return reads$.pipe(finalize(() => this.guestFactsRuns.update((runs) => runs - 1)));
+    });
   }
 
   private initShownRow(): Signal<MeetingHomeRow> {

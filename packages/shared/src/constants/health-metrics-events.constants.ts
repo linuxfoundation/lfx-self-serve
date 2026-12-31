@@ -6,10 +6,13 @@ import { lfxColors } from './colors.constants';
 import { HEALTH_METRICS_COUNTRY_NAME_EXTRAS } from './health-metrics-world-map.constants';
 import { HEALTH_METRICS_L2_EMPTY_SOURCES } from './health-metrics-l2.constants';
 import type {
+  HealthMetricsEventPhase,
+  HealthMetricsEventStatus,
   HealthMetricsEventsAtAGlance,
   HealthMetricsEventsAtAGlanceSortKey,
   HealthMetricsEventsForecast,
   HealthMetricsEventsForecastCurve,
+  HealthMetricsEventsForecastStatus,
   HealthMetricsEventsForecastSortKey,
   HealthMetricsEventsGeography,
   HealthMetricsEventsOrganizations,
@@ -17,6 +20,7 @@ import type {
   HealthMetricsEventsOrganizationsSortKey,
   HealthMetricsEventsPast,
   HealthMetricsEventsPastSortKey,
+  HealthMetricsEventsPastStatus,
   HealthMetricsEventsQueryParams,
   HealthMetricsEventsRegistrationsGrowth,
   HealthMetricsEventsRegistrationsGrowthMetricOption,
@@ -124,6 +128,9 @@ export const HEALTH_METRICS_EVENTS_BLANK: HealthMetricsL2Blank = {
 /** Prefix for a section's DOM id; the fragment is the bare section key. */
 export const HEALTH_METRICS_EVENTS_SECTION_ID_PREFIX = 'sec-evt-';
 
+/** Sections that only apply in year to date: the tab hides them, and their sub-nav entries, for a completed year. */
+export const HEALTH_METRICS_EVENTS_YTD_ONLY_SECTIONS: readonly HealthMetricsEventsSectionKey[] = ['forecast'];
+
 /** Sections whose body reads data, so a deep link waits for them. Each section's issue adds its key. */
 export const HEALTH_METRICS_EVENTS_DATA_SECTIONS = [
   'kpi',
@@ -146,15 +153,51 @@ export const HEALTH_METRICS_EVENTS_QUERY_PARAMS = {
 } as const satisfies Record<string, keyof HealthMetricsEventsQueryParams>;
 
 /**
+ * A started event's registrations as a share of its goal: at or above `reached` it is on track (a past event reached its
+ * goal), at or above `nearMiss` at risk (just missed), below that action required (missed).
+ */
+export const HEALTH_METRICS_EVENT_GOAL_SHARES = { reached: 1, nearMiss: 0.85 } as const;
+
+/** A started event's badge and caption: "Happening now", or "Last day today" on its last day. */
+export const HEALTH_METRICS_EVENT_PHASE_LABELS: Readonly<Record<Exclude<HealthMetricsEventPhase, 'upcoming'>, string>> = {
+  'in-progress': 'Happening now',
+  'last-day': 'Last day today',
+};
+
+/** The shared event status under the forecast card's own status names. */
+export const HEALTH_METRICS_EVENTS_FORECAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsForecastStatus>> = {
+  onTrack: 'on-track',
+  atRisk: 'at-risk',
+  action: 'action',
+};
+
+/** The shared goal rule's status as a closed event's pill. */
+export const HEALTH_METRICS_EVENTS_PAST_STATUS_BY_EVENT_STATUS: Readonly<Record<HealthMetricsEventStatus, HealthMetricsEventsPastStatus>> = {
+  onTrack: 'hit',
+  atRisk: 'near-miss',
+  action: 'missed',
+};
+
+/**
  * The goal bar by the forecast against the goal (EVT-01): its fill, gray with no forecast, and the words a screen reader
  * hears in place of the colour.
  */
 export const HEALTH_METRICS_EVENTS_FORECAST_PACES = {
-  action: { fillClass: 'bg-red-400', label: 'Needs action' },
-  atRisk: { fillClass: 'bg-amber-400', label: 'Needs attention' },
+  action: { fillClass: 'bg-red-400', label: 'Action required' },
+  atRisk: { fillClass: 'bg-amber-400', label: 'At risk' },
   onTrack: { fillClass: 'bg-emerald-500', label: 'On track' },
   none: { fillClass: 'bg-gray-400', label: 'No forecast' },
 } as const;
+
+/**
+ * The tooltip beside the forecast card's upcoming list title. Its "when included" refers to the Events tab's planned
+ * next-year toggle (#7693); until then next year's events are always listed.
+ */
+export const HEALTH_METRICS_EVENTS_FORECAST_UPCOMING_TIP =
+  'Events that haven’t ended yet and are open for registrations, this year and, when included, next year.\n\n(Source: Salesforce)';
+
+/** The upcoming list's legend order; No forecast shows only when a listed event has a goal but no forecast yet. */
+export const HEALTH_METRICS_EVENTS_FORECAST_LEGEND_ORDER = ['onTrack', 'atRisk', 'action', 'none'] as const;
 
 /** A forecast this many times its goal reads as a stale goal, not an over-performing event. */
 export const HEALTH_METRICS_EVENTS_FORECAST_STALE_GOAL_RATIO = 3;
@@ -165,7 +208,7 @@ export const HEALTH_METRICS_EVENTS_FORECAST_WITHHELD_GOAL_RATIO = 10;
 /** Words in an event's city or location that dbt reads as a virtual event; such a city names no place. */
 export const HEALTH_METRICS_EVENTS_VIRTUAL_PLACE_TERMS: readonly string[] = ['online', 'virtual'];
 
-/** Rows per page of the forecast's upcoming events, past events and revenue by event. */
+/** Rows per page of the Events tab's past events and revenue by event. */
 export const HEALTH_METRICS_EVENTS_TABLE_PAGE_SIZE = 10;
 
 /** The at-a-glance tooltip on Participating companies. */
@@ -178,9 +221,9 @@ export const HEALTH_METRICS_EVENTS_FORECAST_EVENT_CAP = 200;
 export const HEALTH_METRICS_EVENTS_FORECAST_UNMEASURED: HealthMetricsEventsForecast = { events: [] };
 
 /** Read-failed / no-event value for the curve: no formats, which the chart renders as no curve. */
-export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [] };
+export const HEALTH_METRICS_EVENTS_FORECAST_CURVE_UNMEASURED: HealthMetricsEventsForecastCurve = { eventId: '', formats: [], isNewEvent: false };
 
-/** Status pills for a closed event, as design-system badges. A missed goal splits on the model's pace band at close; `unmeasured` has no outcome read. */
+/** Status pills for a closed event, as design-system badges, by its registrations against its goal; `unmeasured` has no count. */
 export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {
   hit: { label: 'Goal reached', tone: 'success' },
   'near-miss': { label: 'Just missed', tone: 'warning' },
@@ -188,9 +231,6 @@ export const HEALTH_METRICS_EVENTS_PAST_STATUSES = {
   'no-goal': { label: 'No goal set', tone: 'neutral' },
   unmeasured: { label: 'Not tracked', tone: 'neutral' },
 } as const satisfies Record<string, { label: string; tone: UiBadgeTone }>;
-
-/** The model's pace band for an event that finished within reach of its goal. */
-export const HEALTH_METRICS_EVENTS_PAST_NEAR_MISS_PACE = 'needs_attention';
 
 /**
  * Closed events read per foundation across the four periods; one past it flags a truncated read.
@@ -205,7 +245,12 @@ export const HEALTH_METRICS_EVENTS_PAST_UNMEASURED: HealthMetricsEventsPast = { 
 export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_COMPARED_RANGES: readonly HealthMetricsL2Range[] = ['YTD', 'COMPLETED_YEAR'];
 
 /** Read-failed / no-foundation value: no periods, and `hasEvents` stays true so a failure never reads as a foundation without events. */
-export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_UNMEASURED: HealthMetricsEventsAtAGlance = { periods: [], upcomingEvents: null, hasEvents: true };
+export const HEALTH_METRICS_EVENTS_AT_A_GLANCE_UNMEASURED: HealthMetricsEventsAtAGlance = {
+  periods: [],
+  upcomingEvents: null,
+  upcomingEventsAnyYear: null,
+  hasEvents: true,
+};
 
 /** Years read per foundation; one past it flags a truncated read. The longest history spans under ten. */
 export const HEALTH_METRICS_EVENTS_REGISTRATIONS_GROWTH_YEAR_CAP = 100;

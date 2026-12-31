@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
+import { UserService } from '@services/user.service';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -114,7 +116,7 @@ describe('StaffEditDialogComponent', () => {
     return new HttpErrorResponse({ status, error: { code, message: 'nope' } });
   }
 
-  function create(currentUser: UserInfo | null): void {
+  function create(currentUser: UserInfo | null, impersonating = false): void {
     dialogRef = { close: vi.fn() };
     confirmation = undefined;
     permissions = {
@@ -136,6 +138,7 @@ describe('StaffEditDialogComponent', () => {
       imports: [StaffEditDialogComponent],
       providers: [
         provideRouter([]),
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
         // The picker pulls SearchService — and with it HttpClient — into the dialog's injector.
         // No request is expected here: the overlay panel never opens, so no query is ever typed.
         provideHttpClient(),
@@ -524,5 +527,18 @@ describe('StaffEditDialogComponent', () => {
     expect(dialogRef.close).toHaveBeenCalledTimes(1);
     expect(dialogRef.close.mock.calls[0]).toHaveLength(0);
     expect(permissions.updateProjectStaff).not.toHaveBeenCalled();
+  });
+
+  describe('while viewing as someone else', () => {
+    it('keeps Save and Remove enabled', async () => {
+      TestBed.resetTestingModule();
+      create(CURRENT_ED, true);
+      await settle();
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.textContent).not.toContain('Editing is not available');
+      expect(submitButton().disabled).toBe(false);
+      expect(el.querySelector<HTMLButtonElement>('[data-testid="staff-edit-dialog-clear"] button')?.disabled).toBe(false);
+    });
   });
 });

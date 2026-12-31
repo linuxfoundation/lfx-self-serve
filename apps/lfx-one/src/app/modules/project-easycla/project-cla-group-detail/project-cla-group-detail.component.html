@@ -70,7 +70,7 @@
           class="flex flex-wrap items-center gap-1 border-b border-gray-200"
           data-testid="project-cla-group-detail-tabs"
           (keydown)="onTabKeydown($event)">
-          @for (tab of tabs; track tab.id) {
+          @for (tab of tabs(); track tab.id) {
             <button
               type="button"
               role="tab"
@@ -134,6 +134,31 @@
             data-testid="project-cla-group-detail-panel-repositories">
             @if (project(); as activeProject) {
               <lfx-project-repositories [projectUid]="activeProject.uid" [projectName]="activeProject.name" [claGroupId]="view.group.claGroupId" />
+            }
+          </div>
+        } @else if (activeTab() === 'signatures') {
+          <div
+            id="project-cla-group-detail-panel-signatures"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-signatures"
+            data-testid="project-cla-group-detail-panel-signatures">
+            @if (project(); as activeProject) {
+              <lfx-project-cla-group-signatures
+                [projectUid]="activeProject.uid"
+                [claGroupId]="view.group.claGroupId"
+                [iclaEnabled]="view.group.iclaEnabled"
+                [cclaEnabled]="view.group.cclaEnabled"
+                [isLfStaff]="view.isLfStaff" />
+            }
+          </div>
+        } @else if (activeTab() === 'activity') {
+          <div
+            id="project-cla-group-detail-panel-activity"
+            role="tabpanel"
+            aria-labelledby="project-cla-group-detail-tab-activity"
+            data-testid="project-cla-group-detail-panel-activity">
+            @if (project(); as activeProject) {
+              <lfx-project-cla-activity-log [projectUid]="activeProject.uid" [claGroupId]="view.group.claGroupId" [isLfStaff]="view.isLfStaff" />
             }
           </div>
         } @else {

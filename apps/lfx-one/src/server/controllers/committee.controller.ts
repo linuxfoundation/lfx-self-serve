@@ -8,6 +8,7 @@ import {
   COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
   DOCUMENT_UPDATE_TYPES,
   MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX,
+  MEMBER_NAME_LOOKUP_MAX_EMAILS,
 } from '@lfx-one/shared/constants';
 import { MeetingVisibility } from '@lfx-one/shared/enums';
 import {
@@ -15,6 +16,7 @@ import {
   CommitteeCreateData,
   CommitteeInviteAccountReconcileResponse,
   CommitteeMemberAccountLookupResponse,
+  CommitteeMemberNameLookupResponse,
   CommitteeOrganizationReference,
   CommitteeUpdateData,
   CreateCommitteeDocumentRequest,
@@ -36,13 +38,19 @@ import { AuthorizationError, ResourceNotFoundError, ServiceValidationError } fro
 import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { parseDocumentUpdateRequest } from '../helpers/document-update.helper';
+import { markViewerFormationManagers } from '../helpers/formation-team-groups.helper';
+import { markFormationTeamManagers } from '../helpers/formation-team-roster.helper';
 import { buildVCalendar, fetchAllMeetingPages, meetingsToVEvents } from '../helpers/ics.helper';
 import { getStringQueryParam, validateFoundationUidParameter } from '../helpers/validation.helper';
 import { GroupsEngagementStatsService } from '../services/groups-engagement-stats.service';
 import { logger } from '../services/logger.service';
 import { getEffectiveEmail } from '../utils/auth-helper';
+import { CommitteeMemberNameLookupService } from '../services/committee-member-name-lookup.service';
+import { AccessCheckService } from '../services/access-check.service';
 import { CommitteeService } from '../services/committee.service';
 import { MeetingService } from '../services/meeting.service';
+import { NatsService } from '../services/nats.service';
+import { ProjectService } from '../services/project.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
 
 const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,8 +60,12 @@ const FOLDER_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
  */
 export class CommitteeController {
   private committeeService: CommitteeService = new CommitteeService();
+  private readonly natsService = new NatsService();
   private meetingService: MeetingService = new MeetingService();
+  private committeeMemberNameLookupService: CommitteeMemberNameLookupService = new CommitteeMemberNameLookupService();
   private groupsEngagementStatsService: GroupsEngagementStatsService = new GroupsEngagementStatsService();
+  private readonly accessCheckService = new AccessCheckService();
+  private readonly projectService = new ProjectService();
 
   /**
    * GET /committees
@@ -64,7 +76,10 @@ export class CommitteeController {
     });
 
     try {
-      const data = await this.committeeService.getCommittees(req, req.query);
+      const committees = await this.committeeService.getCommittees(req, req.query);
+      // The Groups pages read a project's listing; group pickers share it, so they pay the one team check too.
+      const isProjectListing = typeof req.query['tags'] === 'string' && req.query['tags'].startsWith('project_uid:');
+      const data = isProjectListing ? await markViewerFormationManagers(req, this.accessCheckService, this.projectService, committees) : committees;
 
       logger.success(req, 'get_committees', startTime, {
         committee_count: data.length,
@@ -134,7 +149,8 @@ export class CommitteeController {
     const startTime = logger.startOperation(req, 'get_my_committees', { project_uid: projectUid, foundation_uid: foundationUid });
 
     try {
-      const myCommittees = await this.committeeService.getMyCommittees(req, projectUid, foundationUid);
+      const memberships = await this.committeeService.getMyCommittees(req, projectUid, foundationUid);
+      const myCommittees = await markViewerFormationManagers(req, this.accessCheckService, this.projectService, memberships);
 
       logger.success(req, 'get_my_committees', startTime, {
         committee_count: myCommittees.length,
@@ -383,7 +399,12 @@ export class CommitteeController {
       }
 
       // Get the committee members
-      const members = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
+      const roster = await this.committeeService.getCommitteeMembers(req, committeeUid, req.query);
+      // Label formation team members only for callers who may read the group's grants (`committee#auditor`, which
+      // writers hold, as for `GET /committees/:uid/settings`). Team membership is not in those settings, so this shows
+      // these callers something new.
+      const canSeeGrants = !!committee.writer || committee.auditor === true;
+      const members = canSeeGrants ? await markFormationTeamManagers(req, this.natsService, committeeUid, roster) : roster;
 
       // Log the success
       logger.success(req, 'get_committee_members', startTime, {
@@ -618,6 +639,53 @@ export class CommitteeController {
       logger.success(req, 'lookup_committee_member_account', startTime, { committee_id: id, found: result !== null });
 
       const response: CommitteeMemberAccountLookupResponse = { result };
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /committees/:id/members/name-lookup
+   *
+   * Names for a pasted email list (#7154). Only the group's writers may call it. The body is validated before
+   * `assertCommitteeWrite`, which runs before any lookup. Each result carries the address, both names and the
+   * source, nothing else; only counts are logged.
+   */
+  public async lookupCommitteeMemberNames(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'lookup_committee_member_names', { committee_id: id });
+    const invalid = (field: string, message: string): ServiceValidationError =>
+      ServiceValidationError.forField(field, message, { operation: 'lookup_committee_member_names', service: 'committee_controller', path: req.path });
+
+    try {
+      if (!id || !isUuid(id)) {
+        next(invalid('id', 'Committee ID must be a valid UUID'));
+        return;
+      }
+
+      const emails: unknown = req.body?.emails;
+      if (
+        !Array.isArray(emails) ||
+        emails.length === 0 ||
+        emails.length > MEMBER_NAME_LOOKUP_MAX_EMAILS ||
+        !emails.every((email) => typeof email === 'string' && isEmailShape(email))
+      ) {
+        next(invalid('emails', `Provide 1 to ${MEMBER_NAME_LOOKUP_MAX_EMAILS} email addresses`));
+        return;
+      }
+
+      await assertCommitteeWrite(req, id, 'lookup_committee_member_names');
+
+      // The shape check trims before testing, so trim here too: a padded address would match no record.
+      const results = await this.committeeMemberNameLookupService.lookupNames(
+        req,
+        emails.map((email: string) => email.trim())
+      );
+
+      logger.success(req, 'lookup_committee_member_names', startTime, { committee_id: id, requested: emails.length, found: results.length });
+
+      const response: CommitteeMemberNameLookupResponse = { results };
       res.json(response);
     } catch (error) {
       next(error);

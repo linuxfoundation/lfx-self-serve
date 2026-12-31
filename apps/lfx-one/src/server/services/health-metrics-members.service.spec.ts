@@ -1132,7 +1132,8 @@ function churnRow(overrides: Record<string, unknown> = {}) {
     MEMBERSHIPS_LOST_COUNT: 12,
     MEMBERSHIPS_OPENING_COUNT: 120,
     DUES_LOST_USD: 450000,
-    DUES_LOST_PRIOR_USD: 300000,
+    VALUE_LOST_USD: 520000,
+    VALUE_LOST_PRIOR_USD: 300000,
     REVENUE_NOT_RENEWED_RATE: 15.2,
     TIER_CHURN_RATE: 10,
     SHARE_OF_LOSS_PCT: 100,
@@ -1166,6 +1167,16 @@ describe('HealthMetricsMembersService.getChurn', () => {
     expect(sql).toContain('IFF(opening_arr_usd > 0, dues_lost_usd / opening_arr_usd * 100, NULL) AS revenue_not_renewed_rate');
     const selected = sql.replace(/--.*$/gm, '');
     expect(selected).not.toMatch(/\brevenue_churn_rate\b/);
+  });
+
+  // The Overview's churn card shows value lost, so the Members tab reads the same figure for its headline.
+  it('reads value lost and its year before for the headline', async () => {
+    await new HealthMetricsMembersService().getChurn(req, { foundationSlug: 'acme' });
+
+    const [sql] = readOf('MEMBERSHIP_CHURN');
+    expect(sql).toMatch(/\bvalue_lost_usd\b/);
+    expect(sql).toMatch(/\bvalue_lost_prior_usd\b/);
+    expect(sql).not.toMatch(/\bdues_lost_prior_usd\b/);
   });
 
   it('splits the all-tiers rows from the tier rows and keeps unmeasured values null', async () => {
@@ -1203,7 +1214,8 @@ describe('HealthMetricsMembersService.getChurn', () => {
           lostCount: 12,
           openingCount: null,
           duesLostUsd: 450000,
-          duesLostPriorUsd: 300000,
+          valueLostUsd: 520000,
+          valueLostPriorUsd: 300000,
           revenueNotRenewedRate: null,
           logoChurnRate: 10,
         },

@@ -6,7 +6,7 @@
 import { NextFunction, Request, Response } from 'express';
 
 import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
-import { EventWorkspaceService } from '../services/event-workspace.service';
+import { EventServiceEventsService } from '../services/event-service-events.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
@@ -22,6 +22,7 @@ import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  EVENT_COMPANY_CODES_FLAG,
   EVENT_WORKSPACE_FLAG,
   HEALTH_METRICS_PROJECT_SLUG_PATTERN,
   ORG_SEARCH_COMPANY_NAME_MAX_LENGTH,
@@ -37,6 +38,8 @@ import {
   EventSortOrder,
   EventStatusFilter,
   EventTypeFilter,
+  FoundationEvent,
+  ServedEventFilters,
   GetEventOrganizationsOptions,
   GetEventRequestsOptions,
   GetEventsOptions,
@@ -62,7 +65,7 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
-  private readonly eventWorkspaceService = new EventWorkspaceService();
+  private readonly eventServiceEventsService = new EventServiceEventsService();
   private readonly emailVerificationService = new EmailVerificationService();
 
   /**
@@ -178,7 +181,9 @@ export class EventsController {
 
   /**
    * GET /api/events/all
-   * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped)
+   * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped). Behind `event-company-codes`, a foundation's
+   * first page also gets the events only the event service knows, read with the caller's token; `total` and `pageSize`
+   * count warehouse rows only.
    * Query params: isPast (bool), eventId (string), projectName (string|string[]), searchQuery (string),
    *               pageSize (number), offset (number), sortOrder (ASC|DESC), sortField (string)
    */
@@ -230,9 +235,19 @@ export class EventsController {
         sortOrder,
       };
 
-      const response = await this.eventsService.getEvents(req, options);
-      const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
-      response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
+      // Event-service-only events (#7626) join the first page. They have no status or category, so a filter on either leaves
+      // them out. Read beside the warehouse list, so a slow event service does not add to its time.
+      const addsServedOnly = foundationSlug && projectNames && !eventId && !status && !category && offset === 0;
+      const [response, servedOnly, hasWorkspace] = await Promise.all([
+        this.eventsService.getEvents(req, options),
+        addsServedOnly
+          ? this.getServedOnlyRows(req, foundationSlug, { projectNames: projectNames ?? [], isPast, searchQuery, sortField, sortOrder })
+          : Promise.resolve([]),
+        // Every row of a foundation's list has a workspace (#7809). Without a project filter the rows are not one foundation's.
+        foundationSlug && projectNames ? this.canOpenWorkspace(req, foundationSlug) : Promise.resolve(false),
+      ]);
+      // The total, and so the tab counts and stat tiles, stays warehouse only.
+      response.data = [...servedOnly, ...response.data].map((event) => ({ ...event, hasWorkspace }));
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,
@@ -766,22 +781,28 @@ export class EventsController {
   }
 
   /**
-   * The event ids a workspace can open for, for the page's foundation. One lookup per list page, never per row, and
-   * only when the workspace is on and the caller may see it (the guard Health Metrics uses, scoped to the foundation);
-   * otherwise no row has a workspace. Any failure reads as none.
+   * Whether the caller gets workspace links for this foundation: the workspace is on and the caller may see it (the
+   * guard Health Metrics uses, scoped to the foundation). Any failure reads as no.
    */
-  private async getWorkspaceEventIds(req: Request, foundationSlug: string | undefined): Promise<ReadonlySet<string>> {
-    if (!foundationSlug) return new Set();
-
+  private async canOpenWorkspace(req: Request, foundationSlug: string): Promise<boolean> {
     try {
-      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return new Set();
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return false;
       const personas = await this.personaDetectionService.getPersonas(req);
-      if ((await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) === 'none') return new Set();
-
-      return await this.eventWorkspaceService.listWorkspaceEventIds(req, foundationSlug);
+      return (await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) !== 'none';
     } catch (error) {
       logger.warning(req, 'get_events', 'Workspace availability could not be resolved; no row will link', { err: error });
-      return new Set();
+      return false;
+    }
+  }
+
+  /** Behind the `event-company-codes` flag: with it off the event service is not called. A failure adds no rows. */
+  private async getServedOnlyRows(req: Request, foundationSlug: string, filters: ServedEventFilters): Promise<FoundationEvent[]> {
+    try {
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_COMPANY_CODES_FLAG, false))) return [];
+      return await this.eventServiceEventsService.foundationRows(req, foundationSlug, filters);
+    } catch (error) {
+      logger.warning(req, 'get_events', 'Event service events could not be added to the list', { err: error });
+      return [];
     }
   }
 }

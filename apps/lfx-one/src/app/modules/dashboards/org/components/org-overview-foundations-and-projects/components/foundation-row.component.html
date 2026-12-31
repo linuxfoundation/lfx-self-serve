@@ -75,16 +75,26 @@
       {{ row().governanceSeats.committeeMember ? 'Yes' : 'No' }}
     </td>
   } @else {
-    <td class="px-4 py-3 align-middle">
-      @if (orgRoleText() === '—') {
-        <span class="text-sm text-gray-400" [attr.data-testid]="'org-overview-foundations-and-projects-row-' + testIdSlug() + '-badge-orgRole'">—</span>
+    <td class="px-4 py-3 align-middle" [attr.data-testid]="'org-overview-foundations-and-projects-row-' + testIdSlug() + '-governance'">
+      @if (row().governanceSeats.boardMember || row().governanceSeats.tacTocMember) {
+        <div class="flex flex-col items-start gap-1">
+          @if (row().governanceSeats.boardMember) {
+            <span
+              class="inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium bg-blue-100 text-blue-700 border-blue-200"
+              [attr.data-testid]="'org-overview-foundations-and-projects-row-' + testIdSlug() + '-badge-boardMember'">
+              Board
+            </span>
+          }
+          @if (row().governanceSeats.tacTocMember) {
+            <span
+              class="inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium bg-blue-100 text-blue-700 border-blue-200"
+              [attr.data-testid]="'org-overview-foundations-and-projects-row-' + testIdSlug() + '-badge-tacTocMember'">
+              TAC/TOC
+            </span>
+          }
+        </div>
       } @else {
-        <span
-          class="inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium"
-          [class]="orgRoleClass()"
-          [attr.data-testid]="'org-overview-foundations-and-projects-row-' + testIdSlug() + '-badge-orgRole'">
-          {{ orgRoleText() }}
-        </span>
+        <span class="text-sm text-gray-400">—</span>
       }
     </td>
 
@@ -106,7 +116,7 @@
       }
     </td>
 
-    <td class="px-4 py-3 align-middle" [pTooltip]="governanceHeaderTooltip" tooltipPosition="top">
+    <td class="px-4 py-3 align-middle">
       @if (row().badges.governanceParticipation === '—') {
         <span
           class="text-sm"

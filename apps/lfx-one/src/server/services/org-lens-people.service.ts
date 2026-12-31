@@ -710,8 +710,8 @@ export class OrgLensPeopleService {
   /**
    * The LF username a person key carries, for callers that need the stronger identity key but only hold a
    * key — which is every person-key drawer opener. Resolved here rather than taken from the client so the
-   * username never travels in a URL, where the request logger would record it (`reqSerializer` logs the
-   * path, and `redactLoggedUrl` redacts credentials, not identities).
+   * username never travels in a URL: `redactPersonPath` covers only the path patterns it lists, not query
+   * values or the `path` on error lines.
    */
   public async resolveUsernameByPersonKey(req: Request, accountId: string, personKey: string): Promise<string | null> {
     if (personKey.startsWith('live-')) {
@@ -938,7 +938,7 @@ export class OrgLensPeopleService {
 
   /**
    * The raw roster rows and foundation labels of a range and project scope, or of the unranged roster (`null`).
-   * `people-all:v8:{range}:{projectScope}` | `people-all:v8:roster` (lfx-self-serve#4164, lfx-self-serve#4735): a
+   * `people-all:v9:{range}:{projectScope}` | `people-all:v9:roster` (lfx-self-serve#4164, lfx-self-serve#4735): a
    * ranged entry carries no code count and no organization scope (`v5` was per scope, with an Insights listing gate),
    * so one entry serves every commit scope, metric and organization scope, and the off-roster read classifies against
    * the same entry the page lists. `v7` (lfx-self-serve#4287; the roster was `v4:roster`): training foundation labels
@@ -947,7 +947,7 @@ export class OrgLensPeopleService {
   private readRosterRaw(accountId: string, range: OrgLensTimeRange | null, projectScope: OrgProjectScope): Promise<OrgAllEmployeesRaw> {
     return withOrgCompactCache(
       accountId,
-      range ? `people-all:v8:${range}:${projectScope}` : 'people-all:v8:roster',
+      range ? `people-all:v9:${range}:${projectScope}` : 'people-all:v9:roster',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       () => this.fetchAllEmployeesRaw(accountId, range, projectScope),
       {
@@ -1136,13 +1136,13 @@ export class OrgLensPeopleService {
 
   /**
    * Committee, event and training rows. `v6`: the training rows are one per course, read from
-   * ORG_PEOPLE_TRAINING_COURSE_STATUS (lfx-self-serve#4439), so a `v5` entry (one row per training record) must miss. `v7`: the people-list column is `IS_ON_PEOPLE_LIST`.
+   * ORG_PEOPLE_TRAINING_COURSE_STATUS (lfx-self-serve#4439), so a `v5` entry (one row per training record) must miss. `v7`: the people-list column is `IS_ON_PEOPLE_LIST`. `v8` (lfx-self-serve#5585): event rows count only registrations and speaker records made with a company email.
    */
   private fetchEmployeeActivityRaw(accountId: string, personKey: string): Promise<EmployeeActivityRaw> {
     return this.withPersonCache(
       accountId,
       personKey,
-      `people-detail:v7:${personKey}`,
+      `people-detail:v8:${personKey}`,
       () => this.runEmployeeActivityFetch(accountId, personKey),
       isEmployeeActivityRaw
     );

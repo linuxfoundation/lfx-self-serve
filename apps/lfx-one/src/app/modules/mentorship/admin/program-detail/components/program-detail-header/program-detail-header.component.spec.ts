@@ -78,6 +78,18 @@ describe('ProgramDetailHeaderComponent — tabs', () => {
     expect(el.querySelector('[data-testid="mentorship-program-meta-admin"]')).toBeNull();
   });
 
+  it.each([
+    [true, 'Pays a stipend: Yes'],
+    [false, 'Pays a stipend: No'],
+  ])('shows whether the program pays a stipend when the answer is %s', (isPaid, expected) => {
+    render('accepting');
+    fixture.componentRef.setInput('program', { ...program('accepting'), isPaid });
+    fixture.detectChanges();
+    const line = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="mentorship-program-detail-stipend"]');
+
+    expect(line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(expected);
+  });
+
   it('renders the four tabs in order, each with its own count', () => {
     render('accepting');
 

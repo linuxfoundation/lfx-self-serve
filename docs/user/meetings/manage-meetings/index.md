@@ -4,7 +4,7 @@ description: How to edit, cancel, and delete project meetings in LFX Self Serve.
 audience: [all]
 product_area: Meetings
 tags: [meetings, manage, edit, cancel, delete, recurring, occurrence]
-last_updated: 2026-12-20
+last_updated: 2026-12-22
 intercom_collection: Meetings
 ---
 
@@ -68,6 +68,8 @@ Select **Duplicate meeting** on a meeting's card (Upcoming or Past) or on a past
 Nothing is created yet. Review the prefilled sections, set a new date and time, and select **Duplicate meeting** to create the new meeting. Recordings, summaries, and attendance from the original meeting are never copied — only its settings and guest list.
 
 If the original meeting's guest list can't be loaded, the composer still opens so you can duplicate it, with an inline notice and an empty guest list — add guests before saving.
+
+When you duplicate a past meeting, its recurrence, AI summary and YouTube upload settings are read from the original meeting. If they can't be read, the composer opens with those settings off and shows a notice — check them before saving so a recurring meeting doesn't become a one-off.
 
 ## Share the meeting join link
 
