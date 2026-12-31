@@ -68,15 +68,19 @@ describe('MarketingOsBrandBookComponent', () => {
     discardDraft: vi.fn(),
     approveRevision: vi.fn(),
     declineRevision: vi.fn(),
-    restoreRevision: vi.fn(),
+    restorePrivateDraft: vi.fn(),
+    requestBrandAccess: vi.fn(),
     failure: (_error: unknown, message: string) => ({ code: 'UNKNOWN', message, status: 0 }),
   };
-  const chat = { chooseBrandManager: vi.fn() };
+  const chat = { chooseBrandManager: vi.fn(), prepareBrandBuild: vi.fn() };
   let fixture: ComponentFixture<MarketingOsBrandBookComponent>;
 
   // Dialogs are drawn in the overlay, outside the component.
   const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   const press = async (id: string) => {
+    if (['marketing-os-brand-edit', 'marketing-os-brand-pdf'].includes(id) && !find(id)) {
+      await press('marketing-os-brand-more');
+    }
     const element = find(id);
     (element?.querySelector('button') ?? element)?.click();
     await fixture.whenStable();
@@ -134,13 +138,14 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(find('marketing-os-book-overview')?.textContent).toContain('A summary');
     await tab('visual');
     expect(find('marketing-os-swatch')?.textContent).toContain('#0A1B2C');
-    expect(find('marketing-os-brand-pdf')).not.toBeNull();
+
     expect(find('marketing-os-brand-edit')).toBeNull();
     expect(find('marketing-os-edit-identity')).toBeNull();
     expect(find('marketing-os-draft-card')).toBeNull();
     await press('marketing-os-brand-more');
     expect(find('marketing-os-brand-brief')).not.toBeNull();
-    expect(find('marketing-os-brand-source')).toBeNull();
+    expect(find('marketing-os-brand-source')?.textContent).toContain('Version details');
+    expect(find('marketing-os-brand-pdf')).not.toBeNull();
   });
 
   it('offers to try again when the book cannot be read', async () => {
@@ -166,6 +171,7 @@ describe('MarketingOsBrandBookComponent', () => {
     });
 
     await press('marketing-os-brand-edit');
+    await type('marketing-os-editor-chapter.summary', 'A second change');
     await press('marketing-os-editor-save');
     expect(marketingOs.saveDraft.mock.calls[1][0]).toMatchObject({ previous: { draftId: 'mine', revision: 3 }, expectedCurrentId: 'now' });
   });
@@ -352,15 +358,15 @@ describe('MarketingOsBrandBookComponent', () => {
       expect(find('marketing-os-logo-card')?.querySelector('a')?.href).toBe(logo('main').url);
     });
 
-    it('of a version that is not approved are links only', async () => {
+    it('never uses a private logo as an approved asset while comparing drafts', async () => {
       marketingOs.getLogo.mockReturnValue(of(new Blob(['png'])));
-      await show(withLogos({ canDownloadLogos: true, privateDraft: { ...mine, draft: { ...draft, kit } } }));
+      const privateLogo = logo('private');
+      await show(withLogos({ canDownloadLogos: true, privateDraft: { ...mine, draft: { ...draft, kit: { logos: [privateLogo] } } } }));
       await tab('visual');
+      await review();
       expect(images(studio())).toHaveLength(2);
-      await choose('mine');
-      expect(images()).toEqual([]);
-      expect(revoked).toHaveLength(2);
-      expect(find('marketing-os-book-visual')?.querySelectorAll('a')).toHaveLength(2);
+      expect(marketingOs.getLogo).toHaveBeenCalledTimes(2);
+      expect(marketingOs.getLogo).not.toHaveBeenCalledWith(expect.objectContaining({ url: privateLogo.url }));
     });
   });
 
@@ -368,12 +374,6 @@ describe('MarketingOsBrandBookComponent', () => {
     const model = 'example/model';
     const website = { canGenerateFromWebsite: true, draftModel: { provider: 'openrouter', models: [model] } };
     const url = 'https://www.example.org/';
-    const generated = {
-      model,
-      source: { title: 'Home', text: 'New overview', url },
-      draft: { ...draft, summary: field('New overview'), framework: { mission: 'Share knowledge', pillars: [] }, kit: { name: 'New name' } },
-    };
-
     it.each([{ canManage: false, canGenerateFromWebsite: true }, { canGenerateFromWebsite: false }, {}])(
       'requires both management access and capability %j',
       async (access) => {
@@ -382,48 +382,30 @@ describe('MarketingOsBrandBookComponent', () => {
       }
     );
 
-    it('offers the action on an empty book and keeps the URL after a failure or a switch to text', async () => {
+    it('hands an editable request to Brand Manager without sending, generating or saving', async () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       await show(book({ ...website, current: null, revisions: [] }));
       await press('marketing-os-brand-create-website');
-      await type('marketing-os-website-url', 'http://www.example.org/');
-      await press('marketing-os-website-generate');
-      expect(marketingOs.generateFromWebsite).not.toHaveBeenCalled();
-      expect(find('marketing-os-website-problem')?.textContent).toContain('https://');
-      marketingOs.generateFromWebsite.mockReturnValue(throwError(() => new Error()));
       await type('marketing-os-website-url', url);
       await press('marketing-os-website-generate');
-      expect(find('marketing-os-website-problem')?.textContent).toContain('paste text');
-      await press('marketing-os-website-switch');
-      expect(find('marketing-os-source-text')).not.toBeNull();
-      await press('marketing-os-website-switch');
-      expect(find('marketing-os-website-url')?.querySelector('input')?.value).toBe(url);
+      expect(chat.prepareBrandBuild).toHaveBeenCalledWith({
+        model,
+        provider: 'openrouter',
+        expectedCurrentId: null,
+        prompt: 'Build the brand book from ' + url,
+      });
+      expect(chat.chooseBrandManager).toHaveBeenCalledOnce();
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(marketingOs.generateFromWebsite).not.toHaveBeenCalled();
       expect(marketingOs.saveDraft).not.toHaveBeenCalled();
     });
 
-    it('shows the destination, previews a fresh book and replaces the saved draft only on revision-checked save', async () => {
-      const result = new Subject<typeof generated>();
-      marketingOs.generateFromWebsite.mockReturnValue(result);
-      marketingOs.saveDraft.mockReturnValue(of({ privateDraft: { ...mine, ...generated } }));
+    it('protects existing private work on rebuild', async () => {
       await show(book({ ...website, privateDraft: mine }));
-      await press('marketing-os-brand-create-website');
-      expect(find('marketing-os-draft-model')?.textContent).toContain('example/model at OpenRouter');
-      expect(find('marketing-os-source-text')).toBeNull();
-      await type('marketing-os-website-url', url);
+      await startFromSource();
       await press('marketing-os-website-generate');
-      await press('marketing-os-website-generate');
-      expect(find('marketing-os-website-progress')).not.toBeNull();
-      expect(marketingOs.generateFromWebsite).toHaveBeenCalledTimes(1);
-      expect(marketingOs.generateFromWebsite).toHaveBeenCalledWith({ url, model, generate: true, requestId: expect.any(String) });
-      result.next(generated);
-      await fixture.whenStable();
-      expect(find('marketing-os-brand-preview')?.textContent).toContain('replaces your private draft');
-      expect(find('marketing-os-editor-kit.name')?.querySelector('input')?.value).toBe('New name');
+      expect(chat.prepareBrandBuild).not.toHaveBeenCalled();
       expect(marketingOs.saveDraft).not.toHaveBeenCalled();
-      expect(marketingOs.discardDraft).not.toHaveBeenCalled();
-      await press('marketing-os-editor-save');
-      const saved = marketingOs.saveDraft.mock.calls[0][0];
-      expect(saved).toMatchObject({ origin: 'source', previous: { draftId: 'mine', revision: 3 }, expectedCurrentId: 'now', source: generated.source });
-      expect(saved.draft).toEqual(generated.draft);
     });
   });
 
@@ -445,21 +427,46 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(marketingOs.saveDraft.mock.calls[0][0]).toMatchObject({ origin: 'source', draft: { summary: { text: 'New' }, kit: draft.kit } });
   });
 
-  it('approves a version only after its brand details were confirmed', async () => {
+  it('approves the exact pending comparison in one action, including removals', async () => {
     marketingOs.approveRevision.mockReturnValue(of({ current: {} }));
     await show(book({ revisions: [revision('new', { draft: { ...draft, kit: undefined } })] }));
-    await choose('new');
+    await press('marketing-os-review-pending');
     expect(find('marketing-os-brand-removed')?.textContent).toContain('Colors');
-
+    const updated = book();
+    updated.current = { ...updated.current!, id: 'new', guidance: { ...updated.current!.guidance, kit: undefined } };
+    updated.revisions = [revision('new', { approvedAt: '2026-03-02T00:00:00Z', draft: { ...draft, kit: undefined } })];
+    marketingOs.getBrandBook.mockReturnValue(of(updated));
     await press('marketing-os-brand-approve');
-    const confirm = () => find('marketing-os-confirm-approve')?.querySelector('button') as HTMLButtonElement;
-    expect(confirm().disabled).toBe(true);
-    (find('marketing-os-review-kit')?.querySelector('input') as HTMLInputElement).click();
-    await fixture.whenStable();
-    await press('marketing-os-confirm-approve');
-    await vi.waitFor(() =>
-      expect(marketingOs.approveRevision).toHaveBeenCalledWith({ revisionId: 'new', expectedCurrentId: 'now', confirm: true, reviewedKit: true })
-    );
+    expect(find('marketing-os-brand-removed')?.textContent).toContain('Colors');
+    expect(find('marketing-os-brand-approve')).toBeNull();
+    expect(marketingOs.approveRevision).toHaveBeenCalledExactlyOnceWith({
+      revisionId: 'new',
+      expectedCurrentId: 'now',
+      confirm: true,
+      reviewedRevisionId: 'new',
+    });
+  });
+
+  it('requires an explicit rejection, with an optional reason', async () => {
+    marketingOs.declineRevision.mockReturnValue(of({ revision: revision('new') }));
+    await show(book({ revisions: [revision('new')] }));
+    await press('marketing-os-review-pending');
+    await press('marketing-os-brand-decline');
+    expect(marketingOs.declineRevision).not.toHaveBeenCalled();
+    await press('marketing-os-confirm-decline');
+    expect(marketingOs.declineRevision).toHaveBeenCalledExactlyOnceWith({ revisionId: 'new', expectedCurrentId: 'now', note: null, confirm: true });
+  });
+
+  it('restores a previous approval only as private work', async () => {
+    marketingOs.restorePrivateDraft.mockReturnValue(of({ privateDraft: mine }));
+    await show(book({ revisions: [revision('old', { approvedAt: '2026-01-11T00:00:00Z' })] }));
+    await startFromSource();
+    await press('marketing-os-brand-restore');
+    expect(marketingOs.restorePrivateDraft).not.toHaveBeenCalled();
+    await press('marketing-os-confirm-restore');
+    expect(marketingOs.restorePrivateDraft).toHaveBeenCalledExactlyOnceWith({ revisionId: 'old', expectedCurrentId: 'now' });
+    expect(marketingOs.submitDraft).not.toHaveBeenCalled();
+    expect(find('marketing-os-draft-card')).not.toBeNull();
   });
 
   it('declines with a reason', async () => {
@@ -486,7 +493,10 @@ describe('MarketingOsBrandBookComponent', () => {
     await show(book({ privateDraft: { ...mine, baseId: 'old' } }));
     expect(find('marketing-os-draft-outdated')).not.toBeNull();
     await review();
-    expect((find('marketing-os-brand-submit')?.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(find('marketing-os-brand-submit')).toBeNull();
+    marketingOs.saveDraft.mockReturnValue(of({ privateDraft: mine }));
+    await press('marketing-os-save-choices');
+    expect(marketingOs.saveDraft).toHaveBeenCalledWith(expect.objectContaining({ expectedCurrentId: 'now', previous: { draftId: 'mine', revision: 3 } }));
   });
 
   it('names the approved version by its number, and asks the Brand Manager about it', async () => {
@@ -503,9 +513,8 @@ describe('MarketingOsBrandBookComponent', () => {
     await show(book({ revisions: [revision('new', { draft: { ...draft, summary: field('Newer words') } })] }));
     await press('marketing-os-brand-version');
     await press('marketing-os-brand-version-new');
-    expect(find('marketing-os-brand-status')?.textContent).toContain('Needs review');
-    expect(studio()?.textContent).toContain('Newer words');
-    await press('marketing-os-brand-compare');
+    expect(find('marketing-os-brand-status')?.textContent).toContain('Approved');
+    expect(studio()?.textContent).not.toContain('Newer words');
     await vi.waitFor(() => expect(find('marketing-os-compare-version')?.textContent).toContain('Newer'));
   });
 
@@ -516,11 +525,12 @@ describe('MarketingOsBrandBookComponent', () => {
       await show(book({ privateDraft: changed }));
       expect(find('marketing-os-draft-basis')?.textContent).toContain('Only you can see it');
       expect(find('marketing-os-draft-count')?.textContent).toContain('2 fields changed');
-      expect(studio()?.textContent).not.toContain('A better summary');
+      expect(find('marketing-os-book-overview')?.textContent).not.toContain('A better summary');
       await press('marketing-os-draft-keep');
-      expect(find('marketing-os-draft-card')).toBeNull();
+      expect(find('marketing-os-draft-preview')).toBeNull();
       expect(marketingOs.discardDraft).not.toHaveBeenCalled();
-      expect(find('marketing-os-brand-edit')?.textContent).toContain('Edit Your Draft');
+      await review();
+      expect(find('marketing-os-draft-edit')).not.toBeNull();
     });
 
     it.each([

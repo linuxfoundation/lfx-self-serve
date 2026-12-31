@@ -465,7 +465,25 @@ export interface MarketingOsBrandBookPrivateDraft {
 }
 
 /** `GET /api/brand-book`. */
+export interface MarketingOsBrandBuildIntent {
+  prompt: string;
+  model: string;
+  provider: string;
+  expectedCurrentId: string | null;
+}
+
+export interface MarketingOsBrandAccessRequest {
+  id: string;
+  chapter: MarketingOsBrandField | 'framework' | 'kit';
+  reason: string;
+  requesterId?: string;
+  status: 'pending' | 'acknowledged' | 'declined';
+  responseNote: string | null;
+}
+
 export interface MarketingOsBrandBookState {
+  accessRequests?: MarketingOsBrandAccessRequest[];
+  botKit?: { label: string; text: string }[];
   foundationName?: string;
   current: MarketingOsBrandBook | null;
   privateDraft: MarketingOsBrandBookPrivateDraft | null;
@@ -513,6 +531,7 @@ export interface MarketingOsBrandBookGenerateResult {
 }
 
 export interface MarketingOsBrandBookGenerateWebsiteRequest extends MarketingOsBrandBookWebsiteRequest {
+  notes?: string;
   generate: true;
   model: string;
 }
@@ -547,14 +566,13 @@ export interface MarketingOsBrandBookApproveRequest {
   revisionId: string;
   expectedCurrentId: string | null;
   confirm: true;
-  reviewedFramework?: true;
-  reviewedKit?: true;
+  reviewedRevisionId: string;
 }
 
 export interface MarketingOsBrandBookDeclineRequest {
   revisionId: string;
   expectedCurrentId: string | null;
-  note: string;
+  note: string | null;
   confirm: true;
 }
 
@@ -564,7 +582,18 @@ export interface MarketingOsBrandBookRestoreRequest {
 }
 
 /** POST actions below `/brand-book`, by the last part of their address. */
-export type MarketingOsBrandBookAction = 'website' | 'generate' | 'draft' | 'draft/submit' | 'draft/discard' | 'approve' | 'decline' | 'restore';
+export type MarketingOsBrandBookAction =
+  | 'website'
+  | 'generate'
+  | 'draft'
+  | 'draft/submit'
+  | 'draft/discard'
+  | 'draft/restore'
+  | 'access-requests'
+  | `access-requests/${string}/respond`
+  | 'approve'
+  | 'decline'
+  | 'restore';
 
 /** One version offered by the revision selector. */
 export interface MarketingOsBrandVersionOption {

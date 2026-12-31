@@ -19,6 +19,7 @@ import {
   MarketingOsApprovalDecisionResponse,
   MarketingOsApprovalLive,
   MarketingOsBrandBook,
+  MarketingOsBrandAccessRequest,
   MarketingOsBrandBookApproveRequest,
   MarketingOsBrandBookDeclineRequest,
   MarketingOsBrandBookDiscardDraftRequest,
@@ -179,6 +180,22 @@ export class MarketingOsService {
 
   public declineRevision(request: MarketingOsBrandBookDeclineRequest): Observable<{ revision: MarketingOsBrandBookRevision }> {
     return this.post('/brand-book/decline', request);
+  }
+
+  public readBrandDocument(file: File): Observable<{ text: string; shortened: boolean }> {
+    return this.post('/brand-book/document', file.slice(0, file.size, 'application/octet-stream'));
+  }
+
+  public requestBrandAccess(chapter: MarketingOsBrandAccessRequest['chapter'], reason: string): Observable<{ request: MarketingOsBrandAccessRequest }> {
+    return this.post('/brand-book/access-requests', { chapter, reason });
+  }
+
+  public respondToBrandAccess(id: string, status: 'acknowledged' | 'declined', responseNote: string): Observable<{ request: MarketingOsBrandAccessRequest }> {
+    return this.post(`/brand-book/access-requests/${encodeURIComponent(id)}/respond`, { status, responseNote });
+  }
+
+  public restorePrivateDraft(request: MarketingOsBrandBookRestoreRequest): Observable<{ privateDraft: MarketingOsBrandBookPrivateDraft }> {
+    return this.post('/brand-book/draft/restore', request);
   }
 
   public restoreRevision(request: MarketingOsBrandBookRestoreRequest): Observable<{ revision: MarketingOsBrandBookRevision }> {

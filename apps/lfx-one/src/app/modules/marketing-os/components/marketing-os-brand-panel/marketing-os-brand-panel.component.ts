@@ -7,7 +7,9 @@ import { Component, input } from '@angular/core';
 @Component({
   selector: 'lfx-marketing-os-brand-panel',
   templateUrl: './marketing-os-brand-panel.component.html',
-  host: { class: 'flex min-w-0 flex-col gap-[16px] rounded-ui-md bg-ui-background-100 p-[20px] shadow-border' },
+  host: {
+    class: 'flex min-w-0 flex-col gap-[16px] rounded-[16px] border border-ui-neutral-alpha-100 bg-ui-neutral-alpha-50 p-[20px] [overflow-wrap:anywhere]',
+  },
 })
 export class MarketingOsBrandPanelComponent {
   public readonly heading = input.required<string>();

@@ -135,7 +135,7 @@ describe('MarketingOsService', () => {
   it('keeps the page open when a role does not allow one action', () => {
     open();
     const error = vi.fn();
-    service.approveRevision({ revisionId: 'r', expectedCurrentId: null, confirm: true }).subscribe({ error });
+    service.approveRevision({ revisionId: 'r', reviewedRevisionId: 'r', expectedCurrentId: null, confirm: true }).subscribe({ error });
     refuse('/brand-book/approve', 'BRAND_MANAGEMENT_REQUIRED');
     // The access behind it is checked, and still stands.
     http.expectOne(`${base}/session`).flush(session, { headers: { 'MOS-Account': 'grant-1' } });

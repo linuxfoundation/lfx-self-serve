@@ -56,6 +56,8 @@ export const MARKETING_OS_MAX_ERROR_BYTES = 16_384;
 export const MARKETING_OS_MAX_ERROR_BLOB_BYTES = 64 * 1024;
 
 export const MARKETING_OS_MAX_CHAT_BYTES = 8 * 1024 * 1024;
+export const MARKETING_OS_DOCUMENT_BYTES = 8 * 1024 * 1024;
+export const MARKETING_OS_NOTES_LENGTH = 6000;
 export const MARKETING_OS_MAX_BRAND_BYTES = 128 * 1024;
 export const MARKETING_OS_MAX_DECISION_BYTES = 16 * 1024;
 export const MARKETING_OS_MAX_MODEL_SETTINGS_BYTES = 4096;
@@ -121,7 +123,7 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
     label: 'Spaces',
     icon: 'fa-light fa-layer-group',
     pages: [
-      { page: 'spaces/brand-manager', label: 'Brand Manager', icon: 'fa-light fa-palette' },
+      { page: 'spaces/brand-manager', label: 'Brand Book', icon: 'fa-light fa-file' },
       { page: 'spaces/agntcon-event', label: 'Agntcon Event', icon: 'fa-light fa-calendar-days' },
     ],
   },
@@ -514,6 +516,16 @@ h1, h2, h3, dt { break-after: avoid; }
 `;
 
 /** The Brand Book studio's tabs. Together they show every part of a book. */
+export const MARKETING_OS_SECTION_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  identity: 'Who this is, in the words Bots should use.',
+  messaging: 'What it stands for, who it serves and why it matters.',
+  voice: 'How writing should sound, with examples to copy.',
+  rules: 'What must always hold, and the words to use or avoid.',
+  visual: 'Colours, fonts, logos and the style of pictures.',
+  products: 'What it offers and why somebody should choose it.',
+  audiences: 'Who it speaks to, and the pages worth pointing at.',
+};
+
 export const MARKETING_OS_BRAND_TABS: readonly { value: MarketingOsBrandTab; label: string }[] = [
   { value: 'overview', label: 'Overview' },
   { value: 'messaging', label: 'Messaging Framework' },

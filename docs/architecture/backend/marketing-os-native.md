@@ -1,6 +1,6 @@
 # Native Marketing OS
 
-`/project/marketing-os` and `/foundation/marketing-os` show the CMO Agent (`/chat`), the Inbox (`/approvals`, also `/inbox`) and Brand Manager, which holds the Brand Book (`/spaces/brand-manager`, also `/brand-book`), as LFX One pages. `/spaces/agntcon-event` and `/files` are previews of what comes later: they make no request and save nothing. The sidebar has a Marketing OS section that links to each, with the Spaces in a group that opens and closes; the shell has no tabs or heading of its own. The chat's Library is an empty drawer for now, and its Bot Computer button is off. The LFX One server relays each call to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+`/project/marketing-os` and `/foundation/marketing-os` show the CMO Agent (`/chat`), the Inbox (`/approvals`, also `/inbox`) and Brand Book (`/spaces/brand-manager`, also `/brand-book`), as LFX One pages. `/spaces/agntcon-event` and `/files` are previews of what comes later: they make no request and save nothing. The sidebar has a Marketing OS section that links to each, with the Spaces in a group that opens and closes; the shell has no tabs or heading of its own. The chat's Library is an empty drawer for now, and its Bot Computer button is off. The LFX One server relays each call to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
 ## Turning it on
 
@@ -61,7 +61,15 @@ The [model settings](marketing-os-preview/model-settings.md) and [Brand Book](ma
 
 The Marketing OS session exposes `features.modelSettings` only to administrators on an enabled gateway. Under `/admin/model-settings`, an administrator can test a selection without sending a prompt. The service rechecks the selection on save and encrypts a replacement key. Only the service stores the credential. An omitted key retains the existing one.
 
-Brand Manager shows **Create from website** when the workbench grants `canGenerateFromWebsite` to a manager. The schema 7 client sends `generate: true`, a request ID, the disclosed drafting model and an HTTPS address to `POST …/brand-book/website`. The gateway restricts sources to the configured foundation and returns an unsaved proposal. Saving checks the private draft revision and the approved version. Approval remains a separate decision.
+Managers with `canGenerateFromWebsite` can prepare a Brand Manager conversation from the website form. The editable request includes the URL and any optional guide text. Express accepts an 8 MiB PDF or DOCX on the same-origin document route and checks management and generation access before extracting up to 6,000 characters. The original file stays out of chat.
+
+**Send** checks the current version and existing private or pending work. Schema 7 sends `generate: true`, a request ID, the disclosed model, the HTTPS address and any notes to `POST …/brand-book/website`. The gateway restricts sources to the configured foundation. The client saves the proposal privately against the current base. A failed save can be retried without repeating model work while the proposal is in memory.
+
+## Brand Book decisions
+
+Readers can use the approved version and request edit access. A manager can respond to a request. Responses do not change project permissions. Editors can compare a private draft, keep individual approved values and explicitly update a stale draft against the current book. Restore creates a private copy through `draft/restore`.
+
+When both features are available, the Inbox links to Brand Book revisions using `?review=`. Brand Book decisions come from the revision history. Requesting review shares the selected private revision. Approval is a separate action, including when the submitter approves. The client sends `reviewedRevisionId` matching the displayed revision and `expectedCurrentId` for the base. Rejection requires confirmation and sends the reason or an explicit null. The gateway needs migration 0076 for a rejection without a reason.
 
 ## Logos
 

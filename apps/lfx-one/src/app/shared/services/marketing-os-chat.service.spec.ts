@@ -26,6 +26,9 @@ describe('MarketingOsChatService', () => {
   let getThreadApprovals: ReturnType<typeof vi.fn>;
   let fetchMock: ReturnType<typeof vi.fn>;
   let chat: MarketingOsChatService;
+  const getBrandBook = vi.fn();
+  const generateFromWebsite = vi.fn();
+  const saveDraft = vi.fn();
 
   const stream = (...events: MarketingOsAgUiEvent[]) =>
     new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
@@ -63,6 +66,9 @@ describe('MarketingOsChatService', () => {
           provide: MarketingOsService,
           useValue: {
             session,
+            getBrandBook,
+            generateFromWebsite,
+            saveDraft,
             get,
             post,
             generation,
@@ -119,6 +125,109 @@ describe('MarketingOsChatService', () => {
     chat.reset();
     await chat.loadBots();
     expect(chat.botId()).toBe('general-assistant');
+  });
+
+  describe('prepared Brand Book request', () => {
+    const intent = { prompt: 'Build the brand book from https://www.example.org/', model: 'example/model', provider: 'openrouter', expectedCurrentId: null };
+    const book = {
+      current: null,
+      revisions: [],
+      canManage: true,
+      canGenerateFromWebsite: true,
+      draftModel: { models: ['example/model'], provider: 'openrouter' },
+    };
+    const result = { source: { text: 'Source' }, draft: { kit: {}, framework: {} } };
+    beforeEach(() => {
+      getBrandBook.mockReset().mockReturnValue(of(book));
+      generateFromWebsite.mockReset().mockReturnValue(of(result));
+      saveDraft.mockReset().mockReturnValue(of({ privateDraft: { id: 'draft' } }));
+      chat.reset();
+      get.mockImplementation((path: string) =>
+        of(
+          path === '/chat/info'
+            ? { agents: { 'general-assistant': { name: 'CMO' }, 'brand-manager': { name: 'Brand Manager' } } }
+            : { outside, conversations: [] }
+        )
+      );
+      chat.prepareBrandBuild(intent);
+      chat.chooseBrandManager();
+    });
+    it('uses only the edited website and notes, on Send, and saves privately once', async () => {
+      await chat.loadBots();
+      expect(chat.botId()).toBe('brand-manager');
+      expect(chat.returnedText()).toBe(intent.prompt);
+      expect(getBrandBook).not.toHaveBeenCalled();
+      expect(generateFromWebsite).not.toHaveBeenCalled();
+      const edited =
+        'Build the brand book from https://new.example.org/, and use our existing messaging document below for the messaging framework (vision, mission, positioning, tagline and pillars).\n\n--- Messaging document ---\nOur new mission';
+      await Promise.all([chat.send(edited), chat.send(edited)]);
+      expect(generateFromWebsite).toHaveBeenCalledExactlyOnceWith({
+        url: 'https://new.example.org/',
+        notes: 'Our new mission',
+        requestId: expect.any(String),
+        generate: true,
+        model: 'example/model',
+      });
+      expect(saveDraft).toHaveBeenCalledExactlyOnceWith({
+        ...result,
+        requestId: expect.any(String),
+        previous: null,
+        expectedCurrentId: null,
+        origin: 'source',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(chat.draftSaved()).toBe(true);
+      expect(chat.status()).toBe('idle');
+      chat.newChat();
+      expect(chat.draftSaved()).toBe(false);
+    });
+    it('never puts a guide into a fallback Bot’s message box', async () => {
+      get.mockImplementation((path: string) =>
+        of(path === '/chat/info' ? { agents: { 'general-assistant': { name: 'CMO' } } } : { outside, conversations: [] })
+      );
+      await chat.loadBots();
+      expect(chat.returnedText()).toBeNull();
+      expect(chat.failure()?.code).toBe('NO_BRAND_MANAGER');
+      expect(chat.brandBuild()).toBeNull();
+    });
+    it.each([
+      { privateDraft: { id: 'mine' } },
+      { revisions: [{ baseId: null }] },
+      { current: { id: 'new' } },
+      { canManage: false },
+      { draftModel: { models: ['another'], provider: 'openrouter' } },
+    ])('keeps the prompt on changed state %j', async (changed) => {
+      await chat.loadBots();
+      getBrandBook.mockReturnValue(of({ ...book, ...changed }));
+      await chat.send(intent.prompt);
+      expect(chat.returnedText()).toBe(intent.prompt);
+      expect(chat.status()).toBe('idle');
+      expect(generateFromWebsite).not.toHaveBeenCalled();
+      expect(saveDraft).not.toHaveBeenCalled();
+    });
+    it('retries the same save without a second model request', async () => {
+      await chat.loadBots();
+      saveDraft.mockReturnValueOnce(throwError(() => new Error('Response lost')));
+      await chat.send(intent.prompt);
+      expect(chat.draftSaved()).toBe(false);
+      await chat.send(intent.prompt);
+      expect(generateFromWebsite).toHaveBeenCalledTimes(1);
+      expect(saveDraft.mock.calls[1][0]).toEqual(saveDraft.mock.calls[0][0]);
+      expect(chat.draftSaved()).toBe(true);
+    });
+    it('drops the prompt and abandons unsaved work on ending the session', async () => {
+      await chat.loadBots();
+      const response = new Subject();
+      generateFromWebsite.mockReturnValue(response);
+      const task = chat.send(intent.prompt);
+      await vi.waitFor(() => expect(generateFromWebsite).toHaveBeenCalledTimes(1));
+      ended$.next();
+      response.next(result);
+      await task;
+      expect(chat.brandBuild()).toBeNull();
+      expect(chat.returnedText()).toBeNull();
+      expect(saveDraft).not.toHaveBeenCalled();
+    });
   });
 
   it('sends a message in the thread the service issued and shows the reply', async () => {

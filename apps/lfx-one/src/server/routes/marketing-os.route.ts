@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Router } from 'express';
+import { MARKETING_OS_DOCUMENT_BYTES } from '@lfx-one/shared/constants';
+import { raw, Router } from 'express';
 
 import { MarketingOsController } from '../controllers/marketing-os.controller';
 import { requireMarketingOsRequest } from '../middleware/marketing-os-request.middleware';
@@ -46,6 +47,15 @@ router.post(`${project}/brand-book/generate`, write, controller.brandBookAction(
 router.post(`${project}/brand-book/draft`, write, controller.brandBookAction('draft'));
 router.post(`${project}/brand-book/draft/submit`, write, controller.brandBookAction('draft/submit'));
 router.post(`${project}/brand-book/draft/discard`, write, controller.brandBookAction('draft/discard'));
+router.post(
+  `${project}/brand-book/document`,
+  write,
+  raw({ type: 'application/octet-stream', limit: MARKETING_OS_DOCUMENT_BYTES, inflate: false }),
+  controller.readBrandDocument
+);
+router.post(`${project}/brand-book/draft/restore`, write, controller.brandBookAction('draft/restore'));
+router.post(`${project}/brand-book/access-requests`, write, controller.brandBookAction('access-requests'));
+router.post(`${project}/brand-book/access-requests/:requestId/respond`, write, controller.respondToBrandAccess);
 router.post(`${project}/brand-book/approve`, write, controller.brandBookAction('approve'));
 router.post(`${project}/brand-book/decline`, write, controller.brandBookAction('decline'));
 router.post(`${project}/brand-book/restore`, write, controller.brandBookAction('restore'));

@@ -31,7 +31,7 @@
               {{ title() }}
             </h1>
           }
-          @if (!welcome()) {
+          @if (!welcome() || preparingBuild()) {
             <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-pen-to-square" (click)="newChat()" data-testid="marketing-os-new-chat"
               >New Chat</lfx-ui-button
             >
@@ -116,6 +116,12 @@
                       data-testid="marketing-os-message-user">
                       <span class="sr-only">You: </span><span class="whitespace-pre-wrap">{{ turn.question }}</span>
                     </div>
+                  }
+                  @if ($first && draftSaved()) {
+                    <p role="status" class="copy-14 text-ui-neutral-900" data-testid="marketing-os-brand-draft-saved">
+                      Your private Brand Book draft is saved. Only you can see it until you request review.
+                      <a class="font-medium underline" routerLink="../spaces/brand-manager" queryParamsHandling="preserve">Review changes in Brand Book</a>
+                    </p>
                   }
                   @if (turn.items.length || turn.steps.length || (last && activity())) {
                     <lfx-marketing-os-chat-reply

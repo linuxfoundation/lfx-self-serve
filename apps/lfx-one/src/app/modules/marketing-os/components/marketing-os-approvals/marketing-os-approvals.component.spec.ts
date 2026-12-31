@@ -29,7 +29,8 @@ describe('MarketingOsApprovalsComponent', () => {
   const approvals = signal<MarketingOsApproval[] | null>(null);
   const receipts = signal<MarketingOsApproval[]>([]);
   const marketingOs = {
-    session: signal({ features: { approvals: true } }),
+    session: signal({ features: { approvals: true, brand: false } }),
+    getBrandBook: vi.fn(),
     approvals,
     approvalsFailure: signal(null),
     receipts,
@@ -52,6 +53,7 @@ describe('MarketingOsApprovalsComponent', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    marketingOs.session.set({ features: { approvals: true, brand: false } });
     approvals.set([item(), item({ id: 'a2', title: 'Another request' })]);
     receipts.set([]);
     chat.bots.set(null);
@@ -79,6 +81,29 @@ describe('MarketingOsApprovalsComponent', () => {
     find('ui-tab-reviewed')?.click();
     await fixture.whenStable();
   };
+
+  it('links editors directly to a pending Brand Book revision and keeps decisions under Reviewed', async () => {
+    expect(marketingOs.getBrandBook).not.toHaveBeenCalled();
+    fixture.destroy();
+    marketingOs.session.set({ features: { approvals: true, brand: true } });
+    marketingOs.getBrandBook.mockReturnValue(
+      of({
+        canManage: true,
+        current: { id: 'live' },
+        revisions: [
+          { id: 'new', baseId: 'live', source: { title: 'New book' } },
+          { id: 'old', baseId: 'other', source: { title: 'Stale book' } },
+          { id: 'live', approvedAt: '2026-01-01', source: { title: 'Active book' } },
+        ],
+      })
+    );
+    fixture = TestBed.createComponent(MarketingOsApprovalsComponent);
+    await fixture.whenStable();
+    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
+    expect(fixture.nativeElement.textContent).not.toContain('Stale book');
+    await reviewed();
+    expect(find('marketing-os-inbox-brand-reviewed')?.textContent).toContain('Approved');
+  });
 
   it('lists what waits for an answer with its count, and everything each request holds', async () => {
     const long = `${'Long text. '.repeat(30)}\n  Indented`;

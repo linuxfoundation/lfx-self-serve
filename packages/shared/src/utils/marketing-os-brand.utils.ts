@@ -174,6 +174,41 @@ export function marketingOsFieldChanges(before: MarketingOsBrandBookDraft, after
 
 // ── Draft editor ────────────────────────────────────────────────────────────────
 
+/**
+ * Restore selected values directly from the approved version. Keep all unrelated data,
+ * including source excerpts, asset identifiers and older pillar representations.
+ */
+export function marketingOsKeepApproved(
+  approved: MarketingOsBrandBookDraft,
+  draft: MarketingOsBrandBookDraft,
+  choices: ReadonlySet<string>
+): MarketingOsBrandBookDraft {
+  const result = { ...draft };
+  for (const field of MARKETING_OS_BRAND_FIELDS) {
+    if (choices.has('Overview · ' + field.label)) result[field.key] = { text: approved[field.key].text, excerpt: null };
+  }
+  const restore = (target: Record<string, unknown>, original: Record<string, unknown>, key: string, label: string) => {
+    if (!choices.has(label)) return;
+    if (original[key] === undefined) delete target[key];
+    else target[key] = original[key];
+  };
+  const framework = { ...draft.framework };
+  const saved = asRecord(approved.framework);
+  for (const field of MARKETING_OS_BRAND_FRAMEWORK_FIELDS) {
+    restore(framework, saved, field.key, 'Messaging framework · ' + field.label);
+  }
+  restore(framework, saved, 'pillars', MARKETING_OS_BRAND_PILLAR_LIST.label);
+  if (framework.pillars?.length || MARKETING_OS_BRAND_FRAMEWORK_FIELDS.some(({ key }) => asRecord(framework)[key])) {
+    result.framework = { ...framework, pillars: framework.pillars ?? [] };
+  } else delete result.framework;
+  const kit = { ...draft.kit };
+  for (const field of MARKETING_OS_BRAND_KIT_FIELDS) restore(kit, asRecord(approved.kit), field.key, 'Brand details · ' + field.label);
+  for (const list of MARKETING_OS_BRAND_KIT_LISTS) restore(kit, asRecord(approved.kit), list.key, list.label);
+  if (Object.keys(kit).length) result.kit = kit;
+  else delete result.kit;
+  return result;
+}
+
 /** The editor's working copy of a draft. */
 export function marketingOsEditorValue(draft: MarketingOsBrandBookDraft): MarketingOsBrandEditorValue {
   const fields: Record<string, string> = {};

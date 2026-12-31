@@ -15,6 +15,9 @@ import {
   MarketingOsAgUiEvent,
   MarketingOsApproval,
   MarketingOsBot,
+  MarketingOsBrandBuildIntent,
+  MarketingOsBrandBookSaveDraftRequest,
+  MarketingOsBrandBookState,
   MarketingOsChatDisclosure,
   MarketingOsChatInfo,
   MarketingOsChatMessage,
@@ -27,8 +30,15 @@ import {
   MarketingOsRunStatus,
   MarketingOsTranscriptState,
 } from '@lfx-one/shared/interfaces';
-import { marketingOsBotCharacter, marketingOsHasApprovals, parseMarketingOsStream, reduceMarketingOsEvent } from '@lfx-one/shared/utils';
-import { firstValueFrom } from 'rxjs';
+import {
+  isMarketingOsRevisionReviewable,
+  marketingOsSafeUrl,
+  marketingOsBotCharacter,
+  marketingOsHasApprovals,
+  parseMarketingOsStream,
+  reduceMarketingOsEvent,
+} from '@lfx-one/shared/utils';
+import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 
 import { MarketingOsService } from './marketing-os.service';
 
@@ -74,6 +84,14 @@ export class MarketingOsChatService {
   private spareThread: Promise<string | null> | null = null;
   /** Asked for before the Bots were known. */
   private wantsBrandManager = false;
+  /** Kept only for this session. Neither the prompt nor the guide goes into browser history or another Bot’s chat. */
+  private queuedBuild: MarketingOsBrandBuildIntent | null = null;
+  private readonly build = signal<MarketingOsBrandBuildIntent | null>(null);
+  public readonly brandBuild = this.build.asReadonly();
+  public readonly buildProgress = signal('');
+  public readonly draftSaved = signal(false);
+  /** A failed write can be retried without another model call. */
+  private saveRetry: { message: string; request: MarketingOsBrandBookSaveDraftRequest } | null = null;
 
   public constructor() {
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.reset());
@@ -84,7 +102,7 @@ export class MarketingOsChatService {
     const generation = this.marketingOs.generation();
     try {
       const info = await firstValueFrom(this.marketingOs.get<MarketingOsChatInfo>('/chat/info'));
-      if (this.isOver(generation)) return;
+      if (this.isOver(generation) || this.bots()) return;
       const bots = Object.entries(info.agents).map(([id, agent]) => ({ id, name: agent.name, description: agent.description ?? '' }));
       this.bots.set(bots);
       this.failure.set(null);
@@ -92,6 +110,7 @@ export class MarketingOsChatService {
       this.wantsBrandManager = false;
       const first = brand ?? bots.find(({ id }) => id === MARKETING_OS_CMO_BOT_ID) ?? bots[0];
       if (first) this.selectBot(first.id);
+      this.activateBuild(brand);
     } catch (error) {
       if (!this.isOver(generation)) this.failure.set(this.marketingOs.failure(error, 'Chat couldn’t be loaded.'));
     }
@@ -111,6 +130,12 @@ export class MarketingOsChatService {
     this.wantsBrandManager = !bots;
     const brand = bots && this.brandManager(bots);
     if (brand) this.selectBot(brand.id);
+    if (bots) this.activateBuild(brand ?? undefined);
+  }
+
+  public prepareBrandBuild(intent: MarketingOsBrandBuildIntent): void {
+    this.queuedBuild = intent;
+    this.wantsBrandManager = true;
   }
 
   public newChat(): void {
@@ -134,6 +159,11 @@ export class MarketingOsChatService {
     const content = text.trim();
     if (!this.isBrowser || !botId || !content || this.status() !== 'idle') return;
 
+    const intent = this.build();
+    if (intent) {
+      if (marketingOsBotCharacter(botId) !== 'brand' || this.threadId()) return;
+      return this.sendBuild(content, intent);
+    }
     const signal = this.begin();
     // What the note on screen said when the person pressed Send, not what is learned after it.
     const told = this.outside() === true;
@@ -219,11 +249,144 @@ export class MarketingOsChatService {
     this.leaveThread();
     this.threadId.set(null);
     this.spareThread = null;
+    this.queuedBuild = null;
     this.wantsBrandManager = false;
     this.outside.set(null);
     this.bots.set(null);
     this.botId.set(null);
     this.conversations.set([]);
+  }
+
+  private activateBuild(brand: MarketingOsBot | undefined): void {
+    const intent = this.queuedBuild;
+    if (!intent) return;
+    this.queuedBuild = null;
+    if (!brand) {
+      this.failure.set({ code: 'NO_BRAND_MANAGER', status: 0, message: 'Brand Manager isn’t available here. Your request was not sent.' });
+      return;
+    }
+    this.newChat();
+    this.build.set(intent);
+    this.returnedText.set(intent.prompt);
+  }
+
+  /** A prepared request uses the complete website generator once, without a second model turn. */
+  private async sendBuild(message: string, intent: MarketingOsBrandBuildIntent): Promise<void> {
+    const input = this.buildInput(message);
+    this.returnedText.set(null);
+    this.failure.set(null);
+    if (!input) {
+      this.returnBuild(
+        message,
+        'Use “Build the brand book from https://example.org/” and up to 6,000 characters of notes. Open a new chat for other questions.'
+      );
+      return;
+    }
+    const signal = this.begin();
+    const cancelled = fromEvent(signal, 'abort');
+    this.status.set('sending');
+    this.buildProgress.set('Checking the current Brand Book…');
+    this.transcriptState.set({
+      ...MARKETING_OS_EMPTY_TRANSCRIPT,
+      entries: [{ kind: 'message', id: crypto.randomUUID(), role: 'user', text: message, streaming: false }],
+      settled: false,
+    });
+    try {
+      const book = await firstValueFrom(this.marketingOs.getBrandBook().pipe(takeUntil(cancelled)));
+      if (signal.aborted) return;
+      if (
+        !book.canManage ||
+        book.canGenerateFromWebsite !== true ||
+        book.draftModel?.provider !== intent.provider ||
+        !book.draftModel.models.includes(intent.model) ||
+        book.draftModel.modelError ||
+        book.modelError ||
+        (book.current?.id ?? null) !== intent.expectedCurrentId ||
+        book.privateDraft ||
+        book.revisions.some((item) => isMarketingOsRevisionReviewable(item, book.current))
+      ) {
+        this.returnBuild(message, 'The book, your access or the model changed. Open the Brand Book to review it before trying again.');
+        return;
+      }
+      if (this.saveRetry?.message !== message) {
+        this.buildProgress.set(input.url ? 'Reading the website and drafting your Brand Book…' : 'Drafting from your notes…');
+        const result = await this.generateBuild(input, intent.model, book, signal);
+        if (signal.aborted) return;
+        if (!result.source?.text || !result.draft || (input.url && (!result.draft.framework || !result.draft.kit))) {
+          this.returnBuild(message, 'The source didn’t return a complete draft. Check the address and try again.');
+          return;
+        }
+        this.saveRetry = {
+          message,
+          request: {
+            previous: null,
+            expectedCurrentId: intent.expectedCurrentId,
+            requestId: crypto.randomUUID(),
+            origin: 'source',
+            source: result.source,
+            draft: result.draft,
+          },
+        };
+      }
+      this.buildProgress.set('Saving your private draft…');
+      await firstValueFrom(this.marketingOs.saveDraft(this.saveRetry.request).pipe(takeUntil(cancelled)));
+      if (signal.aborted) return;
+      this.saveRetry = null;
+      this.build.set(null);
+      this.transcriptState.update((state) => ({ ...state, settled: true }));
+      this.draftSaved.set(true);
+    } catch (error) {
+      if (!signal.aborted) {
+        const fallback =
+          this.saveRetry?.message === message
+            ? 'Couldn’t confirm the save. Check the Brand Book for your draft or send again to retry.'
+            : 'Couldn’t prepare the draft. Check the source and try again.';
+        this.returnBuild(message, this.marketingOs.failure(error, fallback).message);
+      }
+    } finally {
+      if (!signal.aborted) {
+        this.buildProgress.set('');
+        this.status.set('idle');
+      }
+    }
+  }
+
+  /** Re-read the editable URL and notes on Send. Never use a hidden address from the original form. */
+  private buildInput(message: string): { url: string; notes: string } | null {
+    const match = /^Build the brand book from (https:\/\/\S+|our existing messaging document below)([\s\S]*)$/i.exec(message);
+    if (!match) return null;
+    const address = match[1].replace(/,$/, '');
+    const url = /^our /i.test(address) ? '' : marketingOsSafeUrl(address);
+    if (url === null || url.length > 2000 || /[?#@\\]/.test(address)) return null;
+    const notes = match[2]
+      .replace(
+        /^,?\s*(?:and use our existing messaging document below for|including) the messaging framework \(vision, mission, positioning, tagline and pillars\)\.\s*/i,
+        ''
+      )
+      .trim()
+      .replace(/^--- Messaging document ---\s*/, '')
+      .trim();
+    return notes.length <= 6000 && (url || notes) ? { url, notes } : null;
+  }
+
+  private async generateBuild(input: { url: string; notes: string }, model: string, book: MarketingOsBrandBookState, signal: AbortSignal) {
+    const { url, notes } = input;
+    const cancelled = fromEvent(signal, 'abort');
+    if (url) {
+      return firstValueFrom(
+        this.marketingOs.generateFromWebsite({ url, ...(notes && { notes }), requestId: crypto.randomUUID(), generate: true, model }).pipe(takeUntil(cancelled))
+      );
+    }
+    const source = { title: 'Messaging document', text: notes };
+    const { draft } = await firstValueFrom(this.marketingOs.generateDraft({ source, model }).pipe(takeUntil(cancelled)));
+    const guidance = book.current?.guidance;
+    return { source, draft: { ...draft, ...(guidance?.framework && { framework: guidance.framework }), ...(guidance?.kit && { kit: guidance.kit }) } };
+  }
+
+  private returnBuild(message: string, reason: string): void {
+    this.transcriptState.set(MARKETING_OS_EMPTY_TRANSCRIPT);
+    this.failure.set({ code: 'BRAND_BUILD', message: reason, status: 0 });
+    this.returnedText.set(message);
   }
 
   private brandManager(bots: MarketingOsBot[]): MarketingOsBot | undefined {
@@ -237,6 +400,10 @@ export class MarketingOsChatService {
   private leaveThread(): void {
     this.active?.abort();
     this.active = null;
+    this.build.set(null);
+    this.buildProgress.set('');
+    this.draftSaved.set(false);
+    this.saveRetry = null;
     this.transcriptState.set(MARKETING_OS_EMPTY_TRANSCRIPT);
     this.status.set('idle');
     this.failure.set(null);

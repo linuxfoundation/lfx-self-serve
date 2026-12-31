@@ -9,6 +9,7 @@ import { MARKETING_OS_EMPTY_TRANSCRIPT } from '@lfx-one/shared/constants';
 import {
   MarketingOsApproval,
   MarketingOsBot,
+  MarketingOsBrandBuildIntent,
   MarketingOsConversation,
   MarketingOsFailure,
   MarketingOsRunStatus,
@@ -49,6 +50,9 @@ describe('MarketingOsChatComponent', () => {
     returnedText,
     failure,
     pendingApprovals,
+    brandBuild: signal<MarketingOsBrandBuildIntent | null>(null),
+    buildProgress: signal(''),
+    draftSaved: signal(false),
     stopping: signal(false),
     loadBots: vi.fn(),
     selectBot: vi.fn(),
@@ -93,6 +97,9 @@ describe('MarketingOsChatComponent', () => {
     outside.set(null);
     filesOutside.set(false);
     returnedText.set(null);
+    chat.brandBuild.set(null);
+    chat.buildProgress.set('');
+    chat.draftSaved.set(false);
     failure.set(null);
     pendingApprovals.set([]);
     TestBed.configureTestingModule({
@@ -189,6 +196,40 @@ describe('MarketingOsChatComponent', () => {
     await fixture.whenStable();
     expect(composer().value).toBe('Not sent\n\nMore');
     expect(returnedText()).toBeNull();
+  });
+
+  it('prefills the Brand Manager composer, names the destination and waits for the edited message', async () => {
+    bots.set([{ id: 'brand-manager', name: 'Brand Manager', description: 'Edits brand guidance' }]);
+    botId.set('brand-manager');
+    const prompt = 'Build the brand book from https://www.example.org/';
+    chat.brandBuild.set({ prompt, provider: 'openrouter', model: 'example/model', expectedCurrentId: null });
+    returnedText.set(prompt);
+    await fixture.whenStable();
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(composer().value).toBe(prompt);
+    expect(find('marketing-os-outside-note')?.textContent).toContain('example/model at OpenRouter');
+    expect(document.activeElement).toBe(composer());
+    await type(prompt + 'about');
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith(prompt + 'about');
+    chat.buildProgress.set('Reading the website…');
+    await fixture.whenStable();
+    expect(find('marketing-os-chat-status')?.textContent).toContain('Reading the website…');
+    expect(find('marketing-os-brand-draft-saved')).toBeNull();
+    transcript.set({ ...MARKETING_OS_EMPTY_TRANSCRIPT, entries: [{ kind: 'message', role: 'user', text: prompt + 'about', id: 'build', streaming: false }] });
+    status.set('idle');
+    chat.draftSaved.set(true);
+    await fixture.whenStable();
+    expect(find('marketing-os-brand-draft-saved')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
+  });
+
+  it('retains unsent setup edits when returning to the Brand Book within the session', async () => {
+    const prompt = 'Build the brand book from https://example.org/';
+    chat.brandBuild.set({ prompt, provider: 'openrouter', model: 'example/model', expectedCurrentId: null });
+    await type(prompt + 'about');
+    fixture.destroy();
+    expect(chat.returnedText()).toBe(prompt + 'about');
+    expect(chat.send).not.toHaveBeenCalled();
   });
 
   it('draws replies and cards as restricted Markdown, and the person’s own words as text', async () => {

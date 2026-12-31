@@ -1,10 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, DestroyRef, computed, inject, signal, Signal } from '@angular/core';
 import { MARKETING_OS_APPROVAL_STATUS } from '@lfx-one/shared/constants';
-import { MarketingOsApproval, UiTabItem } from '@lfx-one/shared/interfaces';
-import { marketingOsHasApprovals } from '@lfx-one/shared/utils';
+import { MarketingOsBrandBookState, MarketingOsApproval, UiTabItem } from '@lfx-one/shared/interfaces';
+import { marketingOsHasBrandBook, isMarketingOsRevisionReviewable, marketingOsHasApprovals } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -20,12 +22,24 @@ import { MarketingOsApprovalCardComponent } from '../marketing-os-approval-card/
  */
 @Component({
   selector: 'lfx-marketing-os-approvals',
-  imports: [MarketingOsApprovalCardComponent, UiButtonComponent, UiEmptyStateComponent, UiNoteComponent, UiSpinnerComponent, UiTabsComponent],
+  imports: [RouterLink, MarketingOsApprovalCardComponent, UiButtonComponent, UiEmptyStateComponent, UiNoteComponent, UiSpinnerComponent, UiTabsComponent],
   templateUrl: './marketing-os-approvals.component.html',
 })
 export class MarketingOsApprovalsComponent {
   private readonly marketingOs = inject(MarketingOsService);
 
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly brand = signal<MarketingOsBrandBookState | null>(null);
+  protected readonly brandFailed = signal(false);
+  protected readonly brandWaiting = computed(() => {
+    const book = this.brand();
+    return book?.canManage ? book.revisions.filter((row) => isMarketingOsRevisionReviewable(row, book.current)) : [];
+  });
+  protected readonly brandReviewed = computed(() => {
+    const book = this.brand();
+    return book?.canManage ? book.revisions.filter((row) => row.approvedAt || row.declinedAt) : [];
+  });
+  protected readonly count = computed(() => this.pending().length + this.brandWaiting().length);
   protected readonly loadFailure = this.marketingOs.approvalsFailure;
   protected readonly receipts = this.marketingOs.receipts;
 
@@ -33,7 +47,7 @@ export class MarketingOsApprovalsComponent {
   protected readonly loaded: Signal<boolean> = computed(() => this.marketingOs.approvals() !== null);
   protected readonly pending: Signal<MarketingOsApproval[]> = computed(() => this.marketingOs.approvals() ?? []);
   protected readonly tabs: Signal<UiTabItem[]> = computed(() => [
-    { value: 'open', label: 'Open', count: this.pending().length, countLabel: `${this.pending().length} waiting for your review` },
+    { value: 'open', label: 'Open', count: this.count(), countLabel: `${this.count()} waiting for your review` },
     { value: 'reviewed', label: 'Reviewed' },
   ]);
   /** An answered request leaves the list, so its outcome is said here. */
@@ -48,10 +62,19 @@ export class MarketingOsApprovalsComponent {
 
   public constructor() {
     // The router draws this page a moment before the shell can say that approvals are off.
-    if (marketingOsHasApprovals(this.marketingOs.session())) this.marketingOs.loadApprovals();
+    if (marketingOsHasApprovals(this.marketingOs.session())) this.reload();
   }
 
   protected reload(): void {
     this.marketingOs.loadApprovals();
+    if (!marketingOsHasBrandBook(this.marketingOs.session())) return;
+    this.brandFailed.set(false);
+    this.marketingOs
+      .getBrandBook()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (book) => this.brand.set(book),
+        error: () => this.brandFailed.set(true),
+      });
   }
 }

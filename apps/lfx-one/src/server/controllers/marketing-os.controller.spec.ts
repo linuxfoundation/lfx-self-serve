@@ -175,6 +175,8 @@ describe('/api/marketing-os', () => {
     ['the max UUID', () => get('/session', 'ffffffff-ffff-ffff-ffff-ffffffffffff')],
     ['a project in capitals', () => get('/session', 'ABCDEFAB-2222-4333-8444-555555555555')],
     ['a project of no known UUID version', () => get('/session', uid.replace('4333', '9333'))],
+    ['a malformed access request ID', () => post('/brand-book/access-requests/no/respond')],
+    ['a document sent as JSON', () => post('/brand-book/document')],
     ['a logo without its version', () => post('/brand-book/logo', { url: 'https://brand.example/a.png' })],
     ['a logo without an address', () => post('/brand-book/logo', { approvedId: approvalId })],
     ['an encoded path in a thread ID', () => get('/chat/threads/..%2F..%2Fsession/messages?agentId=cmo')],
@@ -196,6 +198,29 @@ describe('/api/marketing-os', () => {
     expect(proxyRawRequest).not.toHaveBeenCalled();
   });
 
+  it.each(['/brand-book/draft/restore', '/brand-book/access-requests', `/brand-book/access-requests/${approvalId}/respond`])(
+    'relays only the requested Brand Book action %s',
+    async (path) => {
+      const data = { note: 'Ready' };
+      expect((await post(path, data)).status).toBe(200);
+      expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api${path}`);
+    }
+  );
+
+  it.each([
+    { canManage: false, canGenerateFromWebsite: true },
+    { canManage: true, canGenerateFromWebsite: false },
+  ])('checks the workspace before extracting text for %j', async (state) => {
+    proxyRawRequest.mockResolvedValue(answer(state));
+    const response = await fetch(`${base}/${uid}/brand-book/document`, {
+      method: 'POST',
+      headers: { ...page, Origin: 'https://app.example', 'Content-Type': 'application/octet-stream' },
+      body: '%PDF-1.4',
+    });
+    expect(response.status).toBe(403);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a Brand Book body over the service’s limit', async () => {
     expect((await post('/brand-book/draft', { text: 'x'.repeat(130 * 1024) })).status).toBe(413);
     expect(proxyRawRequest).not.toHaveBeenCalled();
@@ -215,6 +240,10 @@ describe('/api/marketing-os', () => {
     ['POST', '/brand-book/logo'],
     ['POST', '/brand-book/draft'],
     ['POST', '/brand-book/approve'],
+    ['POST', '/brand-book/document'],
+    ['POST', '/brand-book/draft/restore'],
+    ['POST', '/brand-book/access-requests'],
+    ['POST', `/brand-book/access-requests/${approvalId}/respond`],
     ['GET', '/model-settings'],
     ['POST', '/model-settings/test'],
     ['POST', '/model-settings'],

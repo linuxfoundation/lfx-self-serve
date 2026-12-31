@@ -1,12 +1,20 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
+@if (readerPreview()) {
+  <div class="flex flex-wrap items-center justify-between gap-[8px] bg-ui-neutral-alpha-50 px-[16px] py-[8px]">
+    <span class="copy-14">Reader preview</span>
+    <lfx-ui-button variant="secondary" size="small" (click)="preview(false)">Return to Manage</lfx-ui-button>
+  </div>
+}
+
 <lfx-ui-tabs
+  class="min-w-0"
   ariaLabel="Parts of the Brand Book"
   idPrefix="marketing-os-book"
-  collapseToSelect
   [tabs]="tabs()"
-  [(value)]="tab"
+  [value]="tab()"
+  (valueChange)="choose($event)"
   data-testid="marketing-os-book-tabs" />
 
 <div
@@ -15,7 +23,48 @@
   [attr.id]="'marketing-os-book-panel-' + tab()"
   [attr.aria-labelledby]="'marketing-os-book-tab-' + tab()"
   [attr.data-testid]="'marketing-os-book-' + tab()">
-  @if (emptyTab()) {
+  <div class="flex flex-wrap items-center justify-between gap-[8px]">
+    <fieldset
+      class="inline-flex flex-wrap gap-[4px] rounded-ui-sm border border-ui-neutral-alpha-100 bg-ui-neutral-alpha-50 p-[4px]"
+      aria-label="Brand Book view">
+      @for (item of modes(); track item) {
+        <lfx-ui-button size="small" [ariaPressed]="mode() === item" [variant]="mode() === item ? 'secondary' : 'tertiary'" (click)="mode.set(item)">{{
+          item
+        }}</lfx-ui-button>
+      }
+    </fieldset>
+    @if (!canEdit() && !readerPreview()) {
+      <lfx-ui-button size="small" variant="secondary" (click)="accessRequested.emit()">Request edit access</lfx-ui-button>
+    } @else if (editable() && mode() === 'Manage' && approved()) {
+      <lfx-ui-button size="small" variant="secondary" (click)="preview(true)">Preview as reader</lfx-ui-button>
+    }
+  </div>
+  @if (editable() && undo()?.saved) {
+    <div class="flex flex-wrap items-center justify-between gap-[8px] rounded-ui-sm border border-ui-neutral-alpha-100 bg-ui-background-100 p-[12px]">
+      <p role="status">Rule removed from your private draft.</p>
+      <lfx-ui-button variant="secondary" size="small" [disabled]="!canChangeRules()" (click)="undoRemoval()">Undo</lfx-ui-button>
+    </div>
+  }
+  <ng-content />
+  @if (mode() === 'Use' && approved()) {
+    <lfx-marketing-os-brand-materials [approved]="draft()" [logos]="logos()" [version]="versionNumber() ?? undefined" />
+  } @else if (mode() === 'Manage' && editable()) {
+    <lfx-marketing-os-brand-panel heading="Manage brand book">
+      <div class="flex flex-wrap gap-[8px]">
+        @for (item of shortcuts; track item[0]) {
+          <lfx-ui-button variant="secondary" size="small" (click)="edit(item[0])">{{ item[1] }}</lfx-ui-button>
+        }
+        <lfx-ui-button size="small" (click)="historyRequested.emit()">Review history and sources</lfx-ui-button>
+      </div>
+    </lfx-marketing-os-brand-panel>
+    <lfx-marketing-os-brand-panel heading="Assets, copy and proof">
+      <div class="flex flex-wrap gap-[8px]">
+        <lfx-ui-button variant="secondary" size="small" (click)="edit('assets')">Add asset</lfx-ui-button>
+        <lfx-ui-button variant="secondary" size="small" (click)="edit('copy')">Add audience copy</lfx-ui-button>
+        <lfx-ui-button variant="secondary" size="small" (click)="edit('claims')">Add proof point</lfx-ui-button>
+      </div>
+    </lfx-marketing-os-brand-panel>
+  } @else if (emptyTab() && !editable()) {
     <lfx-ui-empty-state
       size="small"
       icon="fa-light fa-book-open"
@@ -27,60 +76,56 @@
     @switch (tab()) {
       @case ('overview') {
         <lfx-marketing-os-brand-panel heading="Identity & Story">
-          @if (canEdit()) {
-            <lfx-ui-button
-              panelAction
-              variant="secondary"
-              size="small"
-              icon="fa-light fa-pen"
-              (click)="editRequested.emit()"
-              data-testid="marketing-os-edit-identity"
-              >Edit Identity</lfx-ui-button
-            >
-          }
-          @if (framework().tagline; as tagline) {
+          <div panelAction class="flex flex-wrap items-center gap-[8px]">
+            @if (approved() && copyOptions().length) {
+              <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-copy" trailingIcon="fa-light fa-chevron-down" [menu]="copyMenu"
+                >Copy for campaign</lfx-ui-button
+              >
+            }
+            <ng-container [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'identity', label: 'Identity' }" />
+          </div>
+          <span role="status" class="copy-13 empty:hidden">{{ copyResult() }}</span>
+          @if (framework().tagline || kit().name; as tagline) {
             <p class="font-inter text-[24px] font-semibold leading-[32px] tracking-tight break-words text-ui-neutral-900" data-testid="marketing-os-tagline">
               {{ tagline }}
             </p>
           }
           <ng-container [ngTemplateOutlet]="chapter" [ngTemplateOutletContext]="{ $implicit: draft().summary }" />
-          @if (kit().introduction; as introduction) {
-            <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: 'Short introduction', text: introduction }" />
-          }
-          @if (kit().boilerplate; as boilerplate) {
-            <details class="group flex flex-col gap-[8px]" data-testid="marketing-os-boilerplate">
-              <summary
-                class="label-14 inline-flex cursor-pointer list-none items-center gap-[8px] rounded-ui-xs font-medium text-ui-accent-700 hover:underline focus-visible:shadow-focus focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-                <i class="ui-icon fa-solid fa-caret-right text-[12px] group-open:rotate-90" aria-hidden="true"></i>Full boilerplate
-              </summary>
-              <p class="copy-14 mt-[8px] whitespace-pre-wrap break-words text-ui-neutral-900">{{ boilerplate }}</p>
-            </details>
-          }
-          @if (kit().name || kit().shortName || kit().website) {
-            <dl class="copy-13 flex flex-wrap gap-x-[28px] gap-y-[8px] border-t border-ui-neutral-alpha-200 pt-[14px]">
-              @if (kit().name; as name) {
-                <div class="flex gap-[6px]">
-                  <dt class="text-ui-neutral-600">Name</dt>
-                  <dd class="break-words text-ui-neutral-900">{{ name }}</dd>
-                </div>
+          <details class="group" [class.hidden]="!kit().boilerplate && !kit().introduction && !kit().name && !kit().shortName && !kit().website">
+            <summary class="label-14 cursor-pointer py-[4px] text-ui-accent-700">Full boilerplate</summary>
+            <div class="mt-[12px] flex flex-col gap-[12px]">
+              @if (kit().introduction; as introduction) {
+                <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: 'Short introduction', text: introduction }" />
               }
-              @if (kit().shortName; as shortName) {
-                <div class="flex gap-[6px]">
-                  <dt class="text-ui-neutral-600">Short name</dt>
-                  <dd class="break-words text-ui-neutral-900">{{ shortName }}</dd>
-                </div>
+              @if (kit().boilerplate; as boilerplate) {
+                <p class="copy-14 whitespace-pre-wrap break-words" data-testid="marketing-os-boilerplate">{{ boilerplate }}</p>
               }
-              @if (kit().website; as address) {
-                <div class="flex min-w-0 gap-[6px]">
-                  <dt class="text-ui-neutral-600">Website</dt>
-                  <dd class="break-all text-ui-neutral-900">
-                    <ng-container [ngTemplateOutlet]="addressText" [ngTemplateOutletContext]="{ href: website(), text: address }" />
-                  </dd>
-                </div>
+              @if (kit().name || kit().shortName || kit().website) {
+                <dl class="copy-13 flex flex-wrap gap-x-[28px] gap-y-[8px] border-t border-ui-neutral-alpha-200 pt-[14px]">
+                  @if (kit().name; as name) {
+                    <div class="flex gap-[6px]">
+                      <dt class="text-ui-neutral-600">Name</dt>
+                      <dd class="break-words text-ui-neutral-900">{{ name }}</dd>
+                    </div>
+                  }
+                  @if (kit().shortName; as shortName) {
+                    <div class="flex gap-[6px]">
+                      <dt class="text-ui-neutral-600">Short name</dt>
+                      <dd class="break-words text-ui-neutral-900">{{ shortName }}</dd>
+                    </div>
+                  }
+                  @if (kit().website; as address) {
+                    <div class="flex min-w-0 gap-[6px]">
+                      <dt class="text-ui-neutral-600">Website</dt>
+                      <dd class="break-all text-ui-neutral-900">
+                        <ng-container [ngTemplateOutlet]="addressText" [ngTemplateOutletContext]="{ href: website(), text: address }" />
+                      </dd>
+                    </div>
+                  }
+                </dl>
               }
-            </dl>
-          }
-        </lfx-marketing-os-brand-panel>
+            </div></details
+        ></lfx-marketing-os-brand-panel>
 
         <lfx-marketing-os-brand-panel heading="Visual Identity">
           <lfx-ui-button
@@ -88,67 +133,121 @@
             variant="tertiary-accent"
             size="small"
             trailingIcon="fa-light fa-arrow-right"
-            (click)="tab.set('visual')"
+            (click)="choose('visual')"
             data-testid="marketing-os-explore-visuals"
             >Explore visuals</lfx-ui-button
           >
-          <div class="grid gap-[20px] sm:grid-cols-3">
-            <div class="flex min-w-0 flex-col gap-[8px]">
-              <h3 class="label-13 text-ui-neutral-600">Logos</h3>
+          <div class="grid grid-cols-1 gap-[20px] sm:grid-cols-[2fr_1.3fr_1fr]">
+            <div class="flex flex-wrap items-start gap-[16px]">
               @if (logoCards()[0]; as logo) {
                 @if (logo.image) {
-                  <span class="edge grid h-[72px] place-items-center rounded-ui-sm bg-ui-white p-[12px]">
-                    <img class="max-h-full max-w-full object-contain" [src]="logo.image" [alt]="logo.label" />
-                  </span>
+                  <span class="grid h-[76px] w-[min(194px,100%)] place-items-center rounded-ui-sm bg-ui-white p-[12px]"
+                    ><img class="max-h-[52px] max-w-full object-contain" [src]="logo.image" [alt]="logo.label"
+                  /></span>
                 }
-                <p class="copy-14 break-words text-ui-neutral-900">{{ logoCards().length }} {{ logoCards().length === 1 ? 'logo' : 'logos' }}</p>
-              } @else {
-                <p class="copy-14 text-ui-neutral-600">No logos in this version</p>
-              }
-            </div>
-            <div class="flex min-w-0 flex-col gap-[8px]">
-              <h3 class="label-13 text-ui-neutral-600">Colors</h3>
-              @if (swatches().length) {
-                <ul class="flex flex-wrap gap-[6px]">
-                  @for (color of swatches(); track $index) {
-                    <li class="edge h-[32px] w-[32px] rounded-ui-xs" [style.background-color]="color.swatch?.value ?? null">
-                      <span class="sr-only">{{ color.name }} {{ color.value }}</span>
-                    </li>
+                <div class="flex min-w-[120px] flex-1 flex-col items-start gap-[6px]">
+                  <h3 class="heading-14">{{ logoCards().length }} logo {{ logoCards().length === 1 ? 'variant' : 'variants' }}</h3>
+                  <p class="copy-13 text-ui-neutral-600">{{ logo.label }}</p>
+                  @if (logo.image && approved() && logo.downloadable) {
+                    <a
+                      class="label-13 rounded-ui-full bg-ui-background-100 px-[12px] py-[6px] shadow-border hover:underline"
+                      [href]="logo.image"
+                      [attr.download]="logo.label"
+                      >Download logo</a
+                    >
                   }
-                </ul>
+                </div>
               } @else {
-                <p class="copy-14 text-ui-neutral-600">No colors in this version</p>
+                <p>No logos in this version</p>
               }
             </div>
             <div class="flex min-w-0 flex-col gap-[8px]">
-              <h3 class="label-13 text-ui-neutral-600">Typography</h3>
-              @for (font of kit().fonts ?? []; track $index) {
-                <p class="copy-14 break-words text-ui-neutral-900">{{ font.family }}</p>
-              } @empty {
-                <p class="copy-14 text-ui-neutral-600">No fonts in this version</p>
-              }
+              <h3 class="heading-14">Color palette</h3>
+              <div class="flex flex-wrap gap-[10px]">
+                @for (color of swatches().slice(0, 3); track $index) {
+                  <button
+                    type="button"
+                    class="copy-13-mono flex items-center gap-[8px] rounded-ui-xs focus-visible:shadow-focus"
+                    [attr.aria-label]="'Copy ' + color.name + ' ' + color.value"
+                    [disabled]="!approved()"
+                    (click)="copy(color.value)">
+                    <span class="edge h-[16px] w-[16px] rounded-ui-full" [style.background-color]="color.swatch?.value ?? null"></span>{{ color.value }}
+                  </button>
+                } @empty {
+                  <p>No colors in this version</p>
+                }
+              </div>
+            </div>
+            <div class="flex min-w-0 flex-col gap-[8px]">
+              <h3 class="heading-14">Typography</h3>
+              <p class="copy-14 text-ui-neutral-700">
+                @for (font of kit().fonts ?? []; track $index; let last = $last) {
+                  {{ font.family }}{{ last ? '' : ', ' }}
+                } @empty {
+                  No fonts in this version
+                }
+              </p>
             </div>
           </div>
+        </lfx-marketing-os-brand-panel>
+        @if (ladder().length || pillars().length) {
+          <lfx-marketing-os-brand-panel heading="Messaging Framework">
+            <lfx-ui-button panelAction variant="tertiary-accent" size="small" trailingIcon="fa-light fa-arrow-right" (click)="choose('messaging')"
+              >Explore messaging</lfx-ui-button
+            >
+            <ng-container [ngTemplateOutlet]="strategy" />
+            <div class="grid gap-[16px] sm:grid-cols-2">
+              @for (pillar of pillars(); track $index) {
+                <div class="flex items-start gap-[12px] border-t border-ui-neutral-alpha-100 py-[12px]">
+                  <span class="label-14 text-ui-accent-700">0{{ $index + 1 }}</span>
+                  <div>
+                    <h3 class="heading-14">{{ pillar.title }}</h3>
+                    <p class="copy-14">{{ pillar.message || pillar.value }}</p>
+                  </div>
+                </div>
+              }
+            </div>
+          </lfx-marketing-os-brand-panel>
+        }
+        <div class="grid gap-[20px] sm:grid-cols-2">
+          <lfx-marketing-os-brand-panel heading="Rules & Guardrails">
+            <lfx-ui-button panelAction variant="tertiary-accent" size="small" trailingIcon="fa-light fa-arrow-right" (click)="choose('rules')"
+              >Read rules</lfx-ui-button
+            >
+            <p>{{ (kit().rules?.length ?? 0) + (kit().lookupRules?.length ?? 0) }} active rules</p>
+            <p class="copy-14">{{ kit().rules?.[0] || kit().lookupRules?.[0] || 'No rules yet.' }}</p>
+          </lfx-marketing-os-brand-panel>
+          <lfx-marketing-os-brand-panel heading="Voice & Writing">
+            <lfx-ui-button panelAction variant="tertiary-accent" size="small" trailingIcon="fa-light fa-arrow-right" (click)="choose('voice')"
+              >Explore voice</lfx-ui-button
+            >
+            <div class="flex flex-wrap gap-[8px]">
+              @for (item of kit().traits; track $index) {
+                <span class="label-13 rounded-ui-full bg-ui-background-100 px-[12px] py-[4px]">{{ item.name }}</span>
+              }
+            </div>
+            <p class="copy-14">{{ draft().voice.text }}</p>
+          </lfx-marketing-os-brand-panel>
+        </div>
+        <lfx-marketing-os-brand-panel heading="Products & Audiences">
+          <lfx-ui-button panelAction variant="tertiary-accent" size="small" trailingIcon="fa-light fa-arrow-right" (click)="choose('products')"
+            >Explore products</lfx-ui-button
+          >
+          <p>{{ kit().products || draft().audience.text }}</p>
         </lfx-marketing-os-brand-panel>
       }
 
       @case ('messaging') {
-        @if (ladder().length) {
-          <div class="grid gap-[16px] md:grid-cols-2">
-            @for (line of ladder(); track line.label) {
-              <lfx-marketing-os-brand-panel [heading]="line.label">
-                <span panelAction class="label-12 text-ui-neutral-600">{{ line.reader }}</span>
-                <p class="copy-14 whitespace-pre-wrap break-words text-ui-neutral-900">{{ line.text }}</p>
-              </lfx-marketing-os-brand-panel>
-            }
-          </div>
-        }
+        <lfx-marketing-os-brand-panel heading="Strategy ladder">
+          <ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'messaging', label: 'Messaging Framework' }" />
+          <ng-container [ngTemplateOutlet]="strategy" />
+        </lfx-marketing-os-brand-panel>
         @if (pillars().length) {
-          <section class="flex flex-col gap-[12px]" aria-label="Messaging pillars">
-            <h2 class="heading-16 text-ui-neutral-900">Messaging pillars</h2>
-            <ul class="grid items-start gap-[16px] md:grid-cols-2 xl:grid-cols-3">
+          <lfx-marketing-os-brand-panel heading="Pillar matrix">
+            <ul class="grid items-start gap-[16px] sm:grid-cols-2 lg:grid-cols-4">
               @for (pillar of pillars(); track $index) {
-                <li class="flex min-w-0 flex-col gap-[14px] rounded-ui-md bg-ui-background-100 p-[20px] shadow-small" data-testid="marketing-os-pillar">
+                <li class="flex min-w-0 flex-col gap-[14px] rounded-ui-md border border-ui-neutral-alpha-100 p-[14px]" data-testid="marketing-os-pillar">
+                  <span class="label-13 text-ui-accent-700">0{{ $index + 1 }}</span>
                   <h3 class="heading-16 break-words text-ui-neutral-900">{{ pillar.title }}</h3>
                   @if (pillar.value) {
                     <ng-container [ngTemplateOutlet]="pillarPart" [ngTemplateOutletContext]="{ label: 'Value proposition', texts: [pillar.value] }" />
@@ -170,7 +269,7 @@
                 </li>
               }
             </ul>
-          </section>
+          </lfx-marketing-os-brand-panel>
         }
         @if (draft().keyMessages.text) {
           <lfx-marketing-os-brand-panel heading="Key messages">
@@ -180,37 +279,41 @@
       }
 
       @case ('visual') {
-        <ng-container [ngTemplateOutlet]="textPanel" [ngTemplateOutletContext]="{ heading: 'Design language', text: kit().design }" />
-        @if (swatches().length) {
-          <lfx-marketing-os-brand-panel heading="Colors">
-            <ul class="grid grid-cols-2 gap-[12px] sm:grid-cols-3 lg:grid-cols-4">
-              @for (color of swatches(); track $index) {
-                <li class="edge flex min-w-0 flex-col overflow-hidden rounded-ui-sm bg-ui-background-100" data-testid="marketing-os-swatch">
-                  @if (color.swatch; as swatch) {
-                    <div
-                      class="label-14 flex h-[72px] items-end p-[12px] font-medium"
-                      [class.text-ui-white]="swatch.textOn === 'white'"
-                      [class.text-ui-black]="swatch.textOn === 'black'"
-                      [style.background-color]="swatch.value"
-                      aria-hidden="true">
-                      Aa
-                    </div>
-                  }
-                  <div class="flex flex-col gap-[4px] p-[12px]">
-                    <span class="label-14 break-words font-medium text-ui-neutral-900">{{ color.name }}</span>
-                    <span class="copy-13-mono text-ui-neutral-600">{{ color.swatch?.value ?? color.value }}</span>
-                    @if (color.swatch; as swatch) {
-                      <span class="copy-13 text-ui-neutral-600"
-                        >{{ swatch.textOn === 'white' ? 'White' : 'Black' }} text {{ swatch.contrast }}:1,
-                        {{ swatch.passesAa ? 'passes AA' : 'below AA' }}</span
-                      >
-                    }
+        <lfx-marketing-os-brand-panel heading="Presentation templates">
+          <lfx-ui-button
+            panelAction
+            variant="secondary"
+            size="small"
+            icon="fa-light fa-presentation-screen"
+            (click)="view('templates', 'Presentation templates')"
+            >View templates</lfx-ui-button
+          >
+          <p class="copy-14 text-ui-neutral-600">Decks use the Brand Book theme.</p>
+        </lfx-marketing-os-brand-panel>
+        <lfx-marketing-os-brand-panel heading="Color palette">
+          <ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'visual', label: 'Visual Identity' }" />
+          <ul class="grid grid-cols-2 gap-[12px] sm:grid-cols-3">
+            @for (color of swatches(); track $index) {
+              <li class="flex min-w-0 flex-col" data-testid="marketing-os-swatch">
+                @if (color.swatch; as swatch) {
+                  <div
+                    class="label-14 flex h-[60px] items-end rounded-ui-full p-[12px] font-medium"
+                    [class.text-ui-white]="swatch.textOn === 'white'"
+                    [class.text-ui-black]="swatch.textOn === 'black'"
+                    [style.background-color]="swatch.value"
+                    aria-hidden="true">
+                    Aa
                   </div>
-                </li>
-              }
-            </ul>
-          </lfx-marketing-os-brand-panel>
-        }
+                }
+                <div class="flex flex-col gap-[4px] p-[12px]">
+                  <span class="label-14 break-words font-medium text-ui-neutral-900">{{ color.name }}</span>
+                  <span class="copy-13-mono text-ui-neutral-600">{{ color.swatch?.value ?? color.value }}</span>
+                </div>
+              </li>
+            }
+          </ul>
+        </lfx-marketing-os-brand-panel>
+        <ng-container [ngTemplateOutlet]="textPanel" [ngTemplateOutletContext]="{ heading: 'Design language', text: kit().design }" />
         @if (kit().fonts?.length) {
           <lfx-marketing-os-brand-panel heading="Typography">
             <ul class="grid gap-[12px] sm:grid-cols-2 lg:grid-cols-3">
@@ -250,12 +353,23 @@
       }
 
       @case ('voice') {
+        <lfx-marketing-os-brand-panel heading="Voice & Writing">
+          <ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'voice', label: 'Voice & Writing' }" />
+          <div class="grid gap-[28px] sm:grid-cols-2">
+            @for (item of kit().traits; track $index) {
+              <div>
+                <h3 class="heading-14 mb-[6px]">{{ item.name }}</h3>
+                <p class="copy-14">{{ item.description }}</p>
+              </div>
+            }
+          </div>
+        </lfx-marketing-os-brand-panel>
         @if (draft().voice.text) {
-          <lfx-marketing-os-brand-panel heading="Voice">
+          <lfx-marketing-os-brand-panel heading="Voice and tone">
             <ng-container [ngTemplateOutlet]="chapter" [ngTemplateOutletContext]="{ $implicit: draft().voice }" />
           </lfx-marketing-os-brand-panel>
         }
-        <ng-container [ngTemplateOutlet]="namedPanel" [ngTemplateOutletContext]="{ heading: 'Voice traits', items: kit().traits }" />
+
         <ng-container [ngTemplateOutlet]="textPanel" [ngTemplateOutletContext]="{ heading: 'Writing style', text: kit().writingStyle }" />
         @if (kit().examples?.length) {
           <lfx-marketing-os-brand-panel heading="Writing examples">
@@ -287,13 +401,70 @@
       }
 
       @case ('rules') {
-        <ng-container [ngTemplateOutlet]="listPanel" [ngTemplateOutletContext]="{ heading: 'Rules', items: kit().rules }" />
-        <ng-container [ngTemplateOutlet]="listPanel" [ngTemplateOutletContext]="{ heading: 'Rules to look up', items: kit().lookupRules }" />
+        <lfx-marketing-os-brand-panel heading="Rules & Guardrails">
+          <ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'rules', label: 'Rules & Guardrails' }" />
+          @if (editable()) {
+            <form class="flex flex-wrap items-center gap-[12px]" (submit)="$event.preventDefault(); updateRules(-1)">
+              <lfx-ui-input
+                class="min-w-[min(210px,100%)] flex-1"
+                size="small"
+                ariaLabel="Quick-add rule"
+                placeholder="A rule every Bot should remember…"
+                [maxlength]="300"
+                [(value)]="rule"
+                [disabled]="!canChangeRules()" />
+              <lfx-ui-button type="submit" [disabled]="!canChangeRules() || !rule().trim() || allRules().length >= maxRules">Add rule</lfx-ui-button>
+            </form>
+          }
+          <ol class="flex flex-col gap-[12px]">
+            @for (item of allRules(); track $index; let i = $index; let last = $last) {
+              <li class="flex flex-col gap-[8px] rounded-ui-sm border border-ui-neutral-alpha-100 p-[16px]">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <span class="label-13 rounded-ui-full bg-ui-background-100 px-[12px] py-[6px]">
+                    @if (editable() && privateRules()) {
+                      Private draft
+                    } @else {
+                      {{ i < onPrompt() ? 'In Bot prompt' : 'Available on demand' }}
+                    }
+                  </span>
+                  @if (editable()) {
+                    <lfx-ui-button variant="tertiary" size="small" [disabled]="!canChangeRules() || !i" (click)="updateRules(i, 0)">Move to top</lfx-ui-button>
+                    <lfx-ui-button
+                      variant="tertiary"
+                      size="small"
+                      [ariaLabel]="'Move rule ' + (i + 1) + ' up'"
+                      [disabled]="!canChangeRules() || !i"
+                      (click)="updateRules(i, i - 1)"
+                      >Move up</lfx-ui-button
+                    >
+                    <lfx-ui-button
+                      variant="tertiary"
+                      size="small"
+                      [ariaLabel]="'Move rule ' + (i + 1) + ' down'"
+                      [disabled]="!canChangeRules() || last"
+                      (click)="updateRules(i, i + 1)"
+                      >Move down</lfx-ui-button
+                    >
+                    <lfx-ui-button
+                      variant="tertiary"
+                      size="small"
+                      [ariaLabel]="'Remove rule ' + (i + 1)"
+                      [disabled]="!canChangeRules()"
+                      (click)="updateRules(i)"
+                      >Remove</lfx-ui-button
+                    >
+                  }
+                </div>
+                <p class="copy-14 whitespace-pre-wrap">{{ item }}</p>
+              </li>
+            }
+          </ol>
+        </lfx-marketing-os-brand-panel>
         <ng-container [ngTemplateOutlet]="recordPanel" [ngTemplateOutletContext]="{ heading: 'Proof', rows: records()['claims'] }" />
-        @if (kit().vocabulary?.length) {
-          <lfx-marketing-os-brand-panel heading="Preferred wording">
+        @if (workingRules().vocabulary?.length || editable()) {
+          <lfx-marketing-os-brand-panel heading="Vocabulary">
             <ul class="edge flex flex-col divide-y divide-ui-neutral-alpha-200 rounded-ui-sm bg-ui-background-100 px-[14px]">
-              @for (term of kit().vocabulary; track $index) {
+              @for (term of workingRules().vocabulary; track $index) {
                 <li class="copy-14 flex flex-wrap items-center gap-[10px] py-[10px]" data-testid="marketing-os-term">
                   <span class="sr-only">Avoid</span>
                   <del class="break-words text-ui-neutral-600">{{ term.avoid }}</del>
@@ -303,16 +474,52 @@
                 </li>
               }
             </ul>
+            @if (editable()) {
+              <form class="flex flex-wrap items-center gap-[12px]" (submit)="$event.preventDefault(); addTerm()">
+                <lfx-ui-input
+                  class="min-w-[min(140px,100%)] flex-1"
+                  size="small"
+                  ariaLabel="Avoid word"
+                  placeholder="Avoid"
+                  [maxlength]="100"
+                  [(value)]="avoid"
+                  [disabled]="!canChangeRules()" />
+                <lfx-ui-input
+                  class="min-w-[min(140px,100%)] flex-1"
+                  size="small"
+                  ariaLabel="Use word"
+                  placeholder="Use instead"
+                  [maxlength]="100"
+                  [(value)]="useInstead"
+                  [disabled]="!canChangeRules()" />
+                <lfx-ui-button
+                  type="submit"
+                  [disabled]="!canChangeRules() || !avoid().trim() || !useInstead().trim() || (workingRules().vocabulary?.length ?? 0) >= 24"
+                  >Add vocabulary</lfx-ui-button
+                >
+              </form>
+            }
           </lfx-marketing-os-brand-panel>
         }
       }
 
       @case ('products') {
-        <ng-container [ngTemplateOutlet]="textPanel" [ngTemplateOutletContext]="{ heading: 'Products', text: kit().products }" />
-        <ng-container [ngTemplateOutlet]="namedPanel" [ngTemplateOutletContext]="{ heading: 'Features', items: kit().features }" />
+        <lfx-marketing-os-brand-panel heading="Products">
+          <ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'products', label: 'Products' }" />
+          <p class="copy-14">{{ kit().products }}</p>
+          <div class="grid gap-[12px] sm:grid-cols-2">
+            @for (item of kit().features; track $index) {
+              <div class="rounded-ui-sm border border-ui-neutral-alpha-100 p-[16px]">
+                <h3 class="heading-16 mb-[8px]">{{ item.name }}</h3>
+                <p class="copy-14">{{ item.description }}</p>
+              </div>
+            }
+          </div>
+        </lfx-marketing-os-brand-panel>
         <ng-container [ngTemplateOutlet]="listPanel" [ngTemplateOutletContext]="{ heading: 'Differentiators', items: kit().differentiators }" />
         @if (draft().audience.text) {
-          <lfx-marketing-os-brand-panel heading="Audience">
+          <lfx-marketing-os-brand-panel heading="Audience"
+            ><ng-container panelAction [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ key: 'audiences', label: 'Audiences' }" />
             <ng-container [ngTemplateOutlet]="chapter" [ngTemplateOutletContext]="{ $implicit: draft().audience }" />
           </lfx-marketing-os-brand-panel>
         }
@@ -427,4 +634,246 @@
   } @else {
     <span class="whitespace-pre-wrap">{{ text }}</span>
   }
+</ng-template>
+
+<ng-template #actions let-key="key" let-label="label">
+  <div class="flex flex-wrap items-center gap-[8px]">
+    <lfx-ui-button size="small" variant="tertiary" [ariaLabel]="'View ' + label" (click)="view(key, label)">View</lfx-ui-button>
+    @if (editable()) {
+      <lfx-ui-button size="small" variant="secondary" (click)="edit(key)" [attr.data-testid]="'marketing-os-edit-' + key">Edit {{ label }}</lfx-ui-button>
+    }
+  </div>
+</ng-template>
+<ng-template #copyMenu>
+  <lfx-ui-menu ariaLabel="Copy for campaign">
+    @for (item of copyOptions(); track item.label) {
+      <lfx-ui-menu-item (triggered)="copy(item.text || '')">{{ item.label }}</lfx-ui-menu-item>
+    }
+  </lfx-ui-menu>
+</ng-template>
+<ng-template #strategy>
+  <div class="flex flex-col divide-y divide-ui-neutral-alpha-100">
+    @for (line of ladder(); track line.label) {
+      <details class="p-[12px]">
+        <summary class="label-14 cursor-pointer text-ui-accent-700">
+          {{ line.label }} <span class="copy-13 ml-[8px] text-ui-neutral-600">{{ line.reader }}</span>
+        </summary>
+        <p class="copy-14 mt-[8px] whitespace-pre-wrap">{{ line.text }}</p>
+      </details>
+    }
+  </div>
+</ng-template>
+<ng-template #details>
+  <lfx-ui-drawer [heading]="sectionName()">
+    <div class="flex min-w-0 flex-col gap-[20px] [overflow-wrap:anywhere]">
+      <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: section(), print: false }" />
+    </div>
+    @if (editable() && labels[section()]) {
+      <lfx-ui-button drawerFooter fullWidth (click)="edit(section())">Edit {{ sectionName() }}</lfx-ui-button>
+    }
+  </lfx-ui-drawer>
+</ng-template>
+<ng-template #sectionBody let-key let-print="print">
+  @switch (key) {
+    @case ('identity') {
+      @for (
+        item of [
+          ['Name', kit().name],
+          ['Short name', kit().shortName],
+          ['Website address', kit().website],
+          ['One-liner', draft().summary.text],
+          ['Tagline', framework().tagline],
+          ['Elevator pitch', kit().boilerplate],
+          ['Short introduction', kit().introduction],
+        ];
+        track $index
+      ) {
+        @if (item[1]) {
+          <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: item[0], text: item[1] }" />
+        }
+      }
+    }
+    @case ('visual') {
+      <p>{{ kit().design }}</p>
+      <div class="grid grid-cols-2 gap-[12px]">
+        @for (color of swatches(); track $index) {
+          <div>
+            <div class="mb-[8px] h-[40px] rounded-ui-full" [style.background-color]="color.swatch?.value ?? null"></div>
+            {{ color.name }} · {{ color.value }}
+            @if (color.swatch; as swatch) {
+              <p class="copy-13">
+                {{ swatch.textOn === 'white' ? 'White' : 'Black' }} text {{ swatch.contrast }}:1, {{ swatch.passesAa ? 'passes AA' : 'below AA' }}
+              </p>
+            }
+          </div>
+        }
+      </div>
+      @for (font of kit().fonts; track $index) {
+        <p [style.font-family]="fontStack(font.family)">{{ font.name }} · {{ font.family }}</p>
+      }
+      @for (logo of logoCards(); track $index) {
+        <div>
+          @if (logo.image) {
+            <img [src]="logo.image" [alt]="logo.label" class="max-h-[60px] max-w-full" />
+          }
+          {{ logo.label }}
+        </div>
+      }
+      <p>{{ kit().photographyStyle }}</p>
+      <p>{{ kit().illustrationStyle }}</p>
+    }
+    @case ('templates') {
+      @for (link of templates(); track $index) {
+        <a [href]="link.url" target="_blank" rel="noopener noreferrer" class="text-ui-accent-700 underline">{{ link.label }}</a>
+      } @empty {
+        <p>No template links in this version.</p>
+      }
+    }
+    @case ('voice') {
+      @for (item of kit().traits; track $index) {
+        <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: item.name, text: item.description }" />
+      }
+      <p>{{ draft().voice.text }}</p>
+      <p>{{ kit().writingStyle }}</p>
+      <p>{{ kit().formatting }}</p>
+      <p>{{ draft().terminology.text }}</p>
+      @for (line of kit().examples; track $index) {
+        <p>
+          <del>{{ line.before }}</del> {{ line.after }}
+        </p>
+      }
+    }
+    @case ('rules') {
+      @for (ruleText of kit().rules; track $index) {
+        <div>
+          <p>{{ ruleText }}</p>
+          <small>In Bot prompt</small>
+        </div>
+      }
+      @for (ruleText of kit().lookupRules; track $index) {
+        <div>
+          <p>{{ ruleText }}</p>
+          <small>Loaded on demand</small>
+        </div>
+      }
+      @for (pair of kit().vocabulary; track $index) {
+        <p>
+          <del>{{ pair.avoid }}</del> → {{ pair.use }}
+        </p>
+      }
+    }
+    @case ('products') {
+      <p>{{ kit().products }}</p>
+      @for (item of kit().features; track $index) {
+        <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: item.name, text: item.description }" />
+      }
+      @for (line of kit().differentiators; track $index) {
+        <p>{{ line }}</p>
+      }
+      @for (claim of kit().claims; track $index) {
+        <p>{{ claim.text }} · {{ claim.source }} · {{ claim.verifiedOn }} – {{ claim.expiresOn }}</p>
+      }
+    }
+    @case ('context') {
+      @if (approved() && botContext(); as context) {
+        <p class="copy-13-mono">{{ context.length }} characters</p>
+        <pre class="copy-13-mono rounded-ui-sm bg-ui-neutral-alpha-50 p-[16px] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ context }}</pre>
+      } @else {
+        <p>Bot context is unavailable for this version.</p>
+      }
+    }
+  }
+  @if (key === 'audiences' || (key === 'products' && print)) {
+    <p>{{ draft().audience.text }}</p>
+    @for (item of kit().audiences; track $index) {
+      <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: item.name, text: item.description }" />
+    }
+    @for (item of kit().links; track $index) {
+      <p>{{ item.label }} · {{ item.url }}</p>
+    }
+  }
+  @if (key === 'messaging') {
+    @for (line of ladder(); track line.label) {
+      <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ label: line.label, text: line.text }" />
+    }
+    <p>{{ draft().keyMessages.text }}</p>
+  }
+  @if (key === 'pillars' || (key === 'messaging' && !print)) {
+    @for (item of pillars(); track $index) {
+      <div class="flex flex-col gap-[6px]">
+        <h3 class="heading-16">0{{ $index + 1 }} · {{ item.title }}</h3>
+        <p>{{ item.value }}</p>
+        <p>{{ item.message }}</p>
+        @for (line of item.proofs; track $index) {
+          <p>{{ line }}</p>
+        }
+        @for (line of item.bites; track $index) {
+          <blockquote class="italic">{{ line }}</blockquote>
+        }
+      </div>
+    }
+  }
+</ng-template>
+<ng-template #magazine>
+  <div class="magazine" (keydown.arrowLeft)="turn($event, -1)" (keydown.arrowRight)="turn($event, 1)">
+    <div class="flex flex-wrap items-center gap-[12px] border-b border-ui-neutral-alpha-200 p-[12px]">
+      <h2 class="heading-16 min-w-[min(160px,100%)] flex-1 [overflow-wrap:anywhere]">{{ kit().name }} · Brand Book v{{ versionNumber() }}</h2>
+      <button type="button" [disabled]="spread() === 0" (click)="turn($event, -1)">← Prev</button>
+      <span class="copy-14" role="status">Spread {{ spread() + 1 }} / 5</span>
+      <button type="button" [disabled]="spread() === 4" (click)="turn($event, 1)">Next →</button>
+      <button type="button" class="bg-ui-white text-ui-black" (click)="close()">Close (Esc)</button>
+    </div>
+    <div class="pages">
+      @for (page of pages(); track page.section) {
+        <article class="page">
+          <div class="page-content">
+            @if (page.title) {
+              <h3 class="page-title">{{ page.title }}</h3>
+            }
+            @if (editable() && labels[page.section]) {
+              <div class="flex flex-wrap gap-[8px]">
+                <lfx-ui-button size="small" variant="secondary" (click)="edit(page.section)">Edit {{ labels[page.section] }}</lfx-ui-button>
+                @if (page.section === 'products') {
+                  <lfx-ui-button size="small" variant="secondary" (click)="edit('audiences')">Edit audiences</lfx-ui-button>
+                }
+              </div>
+            }
+            @switch (page.section) {
+              @case ('cover') {
+                <div class="my-auto flex flex-col items-start gap-[18px]">
+                  @if (logoCards().at(0)?.image; as image) {
+                    <img class="max-h-[96px] max-w-[180px]" [src]="image" [alt]="logoCards()[0].label" />
+                  }
+                  <p class="copy-14 tracking-widest">BRAND BOOK · VERSION {{ versionNumber() }}</p>
+                  <h3 class="page-title cover-title">{{ kit().name }}</h3>
+                  <p class="page-title italic">{{ framework().tagline || draft().summary.text }}</p>
+                  @if (approvedAt()) {
+                    <p>{{ approvedAt() | date: 'longDate' }}</p>
+                  }
+                </div>
+              }
+              @case ('contents') {
+                <p class="page-title italic">What every Bot remembers</p>
+                @for (chapterItem of chapters; track chapterItem.section) {
+                  <button class="w-full text-left" type="button" (click)="spread.set(chapterItem.spread)">{{ chapterItem.title }}</button>
+                }
+                <p class="rounded-ui-sm border border-ui-neutral-alpha-200 p-[16px]">
+                  Approved version {{ versionNumber() }}. {{ kit().rules?.length ?? 0 }} of
+                  {{ (kit().rules?.length ?? 0) + (kit().lookupRules?.length ?? 0) }} rules travel with every built-in Bot turn. The complete book stays
+                  available on demand.
+                </p>
+              }
+              @default {
+                <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: page.section, print: true }" />
+              }
+            }
+          </div>
+          <footer class="copy-13 flex items-center justify-between border-t border-ui-neutral-alpha-100 pt-[12px]">
+            <span>{{ kit().shortName || kit().name }}</span
+            ><span>{{ (spread() * 2 + $index + 1).toString().padStart(2, '0') }}</span>
+          </footer>
+        </article>
+      }
+    </div>
+  </div>
 </ng-template>

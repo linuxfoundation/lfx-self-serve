@@ -8,17 +8,21 @@ last_updated: 2026-12-30
 intercom_collection: Dashboards
 ---
 
-Open **Marketing OS → Spaces → Brand Manager** for your project. If you can manage the Brand Book and website generation is enabled, you can create a draft from one website address. The Linux Foundation preview supports `https://www.linuxfoundation.org` and checks the site’s About and Brand Guidelines pages for supporting details.
+Open **Marketing OS → Spaces → Brand Book**. Readers can search approved materials in **Use**, explore six sections in **Read**, and select **Request edit access**. Editors also have **Manage**.
 
-1. Select **Create from website** and enter the main website address, starting with `https://`.
-2. Check the model and where the page content will be sent. Select **Create Brand Book**.
-3. Review the overview, messaging framework and brand kit. Check claims, colors and logos against your official materials, then correct or add details.
-4. Select **Save Draft** to keep the new book privately. If you already have a private draft, saving replaces it. Cancel and discard the unsaved changes to keep your previous draft instead.
+## Build from a website
 
-Saving leaves the approved Brand Book unchanged. Select **Review changes** when you’re ready to request review.
+1. Open **History & Rebuild** from the **More actions** menu. On an empty book, open the website form. For The Linux Foundation, enter `https://www.linuxfoundation.org`. You can add notes or extract text from a PDF or Word document.
+2. Check the provider and model. Choose **Ask the Brand Manager**. Review the address and optional text in chat, then choose **Send** to start research. You can edit the request before sending.
+3. Open the saved private draft. Check the overview, messaging, visuals, voice, rules and audiences against your official materials. The approved book remains in use.
 
-## If the website can’t be read
+If a private draft or review already exists, finish reviewing it first. If the save fails after drafting, retry the save in the same conversation. If the website cannot be read, check that its address is public and supported for the project.
 
-Check that the address is public or select **Paste text instead**. Enter a source title and text, then select **Write Draft** to draft the overview or **Write It Myself** to edit the book manually.
+## Review a change
 
-If you see **Start from a Source**, you can paste text or use **Read Page** when available. Review the extracted text before continuing.
+1. Edit a section and select **Review changes**, then **Save private draft**. You can also edit the entire draft from **More actions**.
+2. Choose **Review changes** on the private draft. Keep the approved value for any fields you want to revert, then save your choices. **Keep draft** folds the preview and leaves your work private.
+3. Select **Request review** to share this revision. An editor, including the author, can open it from the Brand Book or Inbox.
+4. Compare the versions. **Approve Brand Book** makes the reviewed revision active. **Reject** opens a confirmation with an optional reason. Rejecting leaves the approved version unchanged.
+
+To reuse an earlier approved version, choose **Restore** in **History & Rebuild** and confirm **Create private draft**. Review and approval are still required.

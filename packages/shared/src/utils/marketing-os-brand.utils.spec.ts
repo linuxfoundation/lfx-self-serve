@@ -13,6 +13,7 @@ import {
   marketingOsEditorRow,
   marketingOsEditorValue,
   marketingOsFieldChanges,
+  marketingOsKeepApproved,
   marketingOsReadableLogos,
   marketingOsSafeUrl,
   marketingOsSwatch,
@@ -41,6 +42,34 @@ const draft: MarketingOsBrandBookDraft = {
     ],
   },
 };
+
+describe('keeping approved fields', () => {
+  it('restores the chosen wording, framework, and lists without mutating either version', () => {
+    const changed = {
+      ...draft,
+      summary: quoted('New'),
+      voice: quoted('Bold'),
+      framework: { vision: 'New', pillars: [] },
+      kit: { ...draft.kit, colors: [{ name: 'Red', value: '#ff0000' }], rules: ['New'] },
+    };
+    const fields = marketingOsFieldChanges(draft, changed);
+    const selected = new Set(fields.filter((field) => !field.label.includes('Voice')).map((field) => field.label));
+    const saved = marketingOsKeepApproved(draft, changed, selected);
+    expect(saved.summary).toEqual({ text: 'A summary', excerpt: null });
+    expect(saved.voice.text).toBe('Bold');
+    expect(saved.framework).toEqual(draft.framework);
+    expect(saved.kit).toEqual(draft.kit);
+    expect(changed.summary.text).toBe('New');
+    expect(changed.kit.rules).toEqual(['New']);
+  });
+  it('removes new optional sections when all their fields are reverted', () => {
+    const before = { ...draft, kit: undefined, framework: undefined };
+    const fields = marketingOsFieldChanges(before, draft);
+    const saved = marketingOsKeepApproved(before, draft, new Set(fields.map((row) => row.label)));
+    expect(saved.kit).toBeUndefined();
+    expect(saved.framework).toBeUndefined();
+  });
+});
 
 describe('the reader', () => {
   it('shows every part that has something in it, and none that is empty', () => {

@@ -366,8 +366,8 @@ describe('SidebarNavService', () => {
               testId: `sidebar-${lens}-marketing-os-spaces`,
               items: [
                 {
-                  label: 'Brand Manager',
-                  icon: 'fa-light fa-palette',
+                  label: 'Brand Book',
+                  icon: 'fa-light fa-file',
                   routerLink: `/${lens}/marketing-os/spaces/brand-manager`,
                   testId: `sidebar-${lens}-marketing-os-spaces-brand-manager`,
                 },

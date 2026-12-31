@@ -12,6 +12,7 @@ import {
   MARKETING_OS_MAX_MODEL_SETTINGS_BYTES,
   MARKETING_OS_MAX_NOTE_LENGTH,
   MARKETING_OS_MAX_URL_LENGTH,
+  MARKETING_OS_NOTES_LENGTH,
   MARKETING_OS_PROJECT_UID_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
@@ -31,6 +32,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { closeMarketingOsStreams, relayMarketingOsStream } from '../helpers/marketing-os-sse.helper';
 import { logger } from '../services/logger.service';
+import { MktgSourceTextService } from '../services/mktg-source-text.service';
 import { MarketingOsService } from '../services/marketing-os.service';
 import { addShutdownHook, isShuttingDown } from '../utils/shutdown';
 
@@ -91,6 +93,34 @@ export class MarketingOsController {
   );
 
   public readonly getBrandBook = this.jsonHandler('get_marketing_os_brand_book', (req, projectUid) => this.service.getBrandBook(req, projectUid));
+
+  public readonly respondToBrandAccess = this.jsonHandler('marketing_os_brand_access_response', (req, projectUid) =>
+    this.service.brandBookAction(
+      req,
+      projectUid,
+      `access-requests/${uuid(req.params['requestId'], 'requestId')}/respond`,
+      jsonObject(req.body, MARKETING_OS_MAX_DECISION_BYTES)
+    )
+  );
+
+  /** Read into the editor only. The file never goes to the model or storage. */
+  public readonly readBrandDocument = this.jsonHandler('marketing_os_brand_document', async (req, projectUid) => {
+    if (!Buffer.isBuffer(req.body)) throw invalid('file', 'Choose a PDF or Word document');
+    const header = req.body.subarray(0, 1024).toString('latin1');
+    const pdf = header.includes('%PDF-');
+    if (!pdf && !header.startsWith('PK\u0003\u0004')) throw invalid('file', 'Choose a PDF or Word document');
+    const { data, account } = await this.service.getBrandBook(req, projectUid);
+    if (!data.canManage || !data.canGenerateFromWebsite) {
+      throw new MicroserviceError('Brand Book editing unavailable', 403, 'BRAND_MANAGEMENT_REQUIRED', {
+        operation: 'marketing_os_brand_document',
+        service: 'marketing_os_controller',
+      });
+    }
+    const read = await new MktgSourceTextService().readFile(req, pdf ? 'notes.pdf' : 'notes.docx', req.body, MARKETING_OS_NOTES_LENGTH);
+    if (!read.text) throw invalid('file', 'Choose a Word document or a PDF with selectable text');
+    const text = read.text.slice(0, MARKETING_OS_NOTES_LENGTH).replace(/[\ud800-\udbff]$/, '');
+    return { account, status: 200, data: { text, shortened: read.truncated } };
+  });
 
   public constructor(private readonly service: MarketingOsService = new MarketingOsService()) {
     addShutdownHook(closeMarketingOsStreams);

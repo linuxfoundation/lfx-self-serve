@@ -88,6 +88,8 @@ export class MarketingOsChatComponent {
   protected readonly failure = this.chat.failure;
   protected readonly stopping = this.chat.stopping;
   protected readonly pendingApprovals = this.chat.pendingApprovals;
+  protected readonly preparingBuild = this.chat.brandBuild;
+  protected readonly draftSaved = this.chat.draftSaved;
 
   protected readonly draft = signal('');
   protected readonly detailsDocked = signal(false);
@@ -103,6 +105,11 @@ export class MarketingOsChatComponent {
   protected readonly greeting: Signal<string> = this.initGreeting();
   protected readonly activity: Signal<string> = this.initActivity();
   protected readonly disclosure: Signal<string> = computed(() => {
+    const build = this.chat.brandBuild();
+    if (build) {
+      const provider = build.provider === 'openrouter' ? 'OpenRouter' : build.provider;
+      return 'When you send, website text and any notes go to ' + build.model + ' at ' + provider + ' and its model provider.';
+    }
     if (!this.chat.outside()) return '';
     const files = this.chat.filesOutside() ? ' and the files in this chat' : '';
     return `Replies come from OpenRouter, an outside service. Your messages${files} are sent there.`;
@@ -127,6 +134,9 @@ export class MarketingOsChatComponent {
   public constructor() {
     void this.chat.loadBots();
     this.takeBackUnsent();
+    afterRenderEffect(() => {
+      if (this.chat.brandBuild() && this.welcome()) this.composer()?.focus();
+    });
     this.followText();
     // The conversation fills the window, so the app's footer would only push it off the screen.
     const releaseFooter = inject(AppService).claimFooter();
@@ -137,6 +147,10 @@ export class MarketingOsChatComponent {
     }
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeDrawer());
     inject(DestroyRef).onDestroy(() => {
+      // Leave an edited setup in this session's Brand Manager chat when navigating back to the book.
+      if (this.chat.brandBuild() && this.status() === 'idle' && this.chat.returnedText() === null) {
+        this.chat.returnedText.set(this.draft());
+      }
       releaseFooter();
       this.removeDrawer();
     });
@@ -147,6 +161,7 @@ export class MarketingOsChatComponent {
   }
 
   protected selectBot(id: string): void {
+    if (id === this.chat.botId()) return;
     this.startOver();
     this.chat.selectBot(id);
   }
@@ -222,6 +237,7 @@ export class MarketingOsChatComponent {
 
   /** Nothing opened for one conversation stays for the next. */
   private startOver(): void {
+    if (this.chat.brandBuild()) this.draft.set('');
     this.closeDetails();
     this.away.set(false);
     this.chatCount.update((count) => count + 1);
@@ -285,7 +301,7 @@ export class MarketingOsChatComponent {
     return computed(() => {
       switch (this.status()) {
         case 'sending':
-          return 'Sending…';
+          return this.chat.buildProgress() || 'Sending…';
         case 'reconnecting':
           return 'Connecting to the conversation…';
         case 'running': {

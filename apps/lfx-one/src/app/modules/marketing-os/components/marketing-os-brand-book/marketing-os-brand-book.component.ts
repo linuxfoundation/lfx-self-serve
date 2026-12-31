@@ -6,9 +6,9 @@ import { DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { MARKETING_OS_BRAND_STATUS, MARKETING_OS_MAX_NOTE_LENGTH } from '@lfx-one/shared/constants';
+import { MARKETING_OS_BRAND_STATUS, MARKETING_OS_BRAND_TABS, MARKETING_OS_SECTION_DESCRIPTIONS } from '@lfx-one/shared/constants';
 import {
-  MarketingOsBrandBookApproveRequest,
+  MarketingOsBrandAccessRequest,
   MarketingOsBrandBookChanges,
   MarketingOsBrandBookDraft,
   MarketingOsBrandBookPrivateDraft,
@@ -23,6 +23,8 @@ import {
 import {
   formatRelativeTime,
   marketingOsBookChanges,
+  marketingOsKeepApproved,
+  isMarketingOsRevisionReviewable,
   marketingOsDraftFromBook,
   marketingOsFieldChanges,
   marketingOsReadableLogos,
@@ -36,7 +38,8 @@ import { catchError, concatMap, EMPTY, finalize, firstValueFrom, from, map, Obse
 import { UiAvatarComponent } from '../../../../shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
-import { UiCheckboxComponent } from '../../../../shared/uikit/checkbox/checkbox.component';
+import { MARKETING_OS_EDITOR_SECTIONS } from '@lfx-one/shared/constants/marketing-os-brand-editor.constants';
+import { MarketingOsBrandBookViewComponent } from '../marketing-os-brand-book-view/marketing-os-brand-book-view.component';
 import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
 import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
@@ -69,7 +72,7 @@ import { MarketingOsWordingComponent } from '../marketing-os-wording/marketing-o
     UiAvatarComponent,
     UiBadgeComponent,
     UiButtonComponent,
-    UiCheckboxComponent,
+    MarketingOsBrandBookViewComponent,
     UiDrawerComponent,
     UiEmptyStateComponent,
     UiMenuComponent,
@@ -91,23 +94,57 @@ export class MarketingOsBrandBookComponent {
   private readonly document = inject(DOCUMENT);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  protected readonly maxNoteLength = MARKETING_OS_MAX_NOTE_LENGTH;
-
+  protected readonly studio = viewChild(MarketingOsBrandStudioComponent);
+  protected readonly readerPreview = signal(false);
+  protected readonly section = signal('all');
+  protected readonly reviewing = signal(false);
+  protected readonly rejecting = signal(false);
+  protected readonly restoring = signal(false);
+  protected readonly choices = signal<ReadonlySet<string>>(new Set());
+  protected readonly request = signal<MarketingOsBrandAccessRequest | null>(null);
+  protected readonly sectionTitle = computed(() => MARKETING_OS_EDITOR_SECTIONS.find((row) => row.key === this.section())?.label ?? 'Edit your draft');
+  protected readonly sectionHelp = computed(() => {
+    if (this.reviewing()) return 'Save a private draft, then request review when you’re ready.';
+    return [MARKETING_OS_SECTION_DESCRIPTIONS[this.section()], 'Save privately before requesting review.'].filter(Boolean).join(' ');
+  });
+  protected readonly tabLabel = computed(() => MARKETING_OS_BRAND_TABS.find((t) => t.value === this.studio()?.tab())?.label ?? 'Overview');
+  protected readonly context = computed(() =>
+    this.book()
+      ?.botKit?.map((item) => item.label + ' · ' + item.text)
+      .join('\n')
+  );
+  protected readonly pending = computed(() => {
+    const state = this.book();
+    return state?.canManage ? state.revisions.filter((rev) => isMarketingOsRevisionReviewable(rev, state.current)) : [];
+  });
+  protected readonly currentDraft = computed(() => marketingOsDraftFromBook(this.book()?.current ?? null));
+  protected readonly canDecide = computed(() => this.pending().some((item) => item.id === this.chosenId()));
+  protected readonly approvedRevision = computed(() => this.book()?.revisions.find((item) => item.id === this.book()?.current?.id));
+  protected readonly publishedLogo = computed(() => {
+    const logo = this.book()?.current?.guidance.kit?.logos?.[0];
+    return logo ? this.logos()[logo.url] : undefined;
+  });
+  protected readonly draftKept = signal(false);
+  protected readonly active = computed(() => (this.book()?.current ? this.currentDraft() : this.shown()));
+  protected readonly mineVisible = computed(() => this.canManage() && !this.readerPreview() && !!this.book()?.privateDraft);
+  protected readonly requests = computed(() => this.book()?.accessRequests ?? []);
+  private readonly editorSheet = viewChild.required<TemplateRef<unknown>>('editorSheet');
+  private readonly historySheet = viewChild.required<TemplateRef<unknown>>('historySheet');
+  private readonly decisionSheet = viewChild.required<TemplateRef<unknown>>('compareVersion');
+  private readonly accessSheet = viewChild.required<TemplateRef<unknown>>('accessSheet');
+  private openedReview = false;
   protected readonly book = signal<MarketingOsBrandBookState | null>(null);
   protected readonly loadProblem = signal<string | null>(null);
   protected readonly problem = signal<string | null>(null);
   /** The action being sent. One at a time. */
   protected readonly busy = signal<string | null>(null);
-  protected readonly mode = signal<'read' | 'website' | 'edit'>('read');
+
   protected readonly seed = signal<MarketingOsBrandEditorSeed | null>(null);
   protected readonly unsaved = signal(false);
   protected readonly chosenId = signal<string | null>(null);
   protected readonly note = signal('');
   /** Logos of the approved book as local images, by address. Empty while another version is on screen. */
   protected readonly logos = signal<Record<string, string>>({});
-  protected readonly frameworkReviewed = signal(false);
-  protected readonly kitReviewed = signal(false);
-
   protected readonly canManage: Signal<boolean> = computed(() => this.book()?.canManage === true);
   protected readonly versions: Signal<MarketingOsBrandVersionOption[]> = this.initVersions();
   protected readonly version: Signal<MarketingOsBrandVersionOption | null> = computed(
@@ -131,16 +168,10 @@ export class MarketingOsBrandBookComponent {
     const name = this.foundationName();
     return name === 'Brand Book' ? name : `${name} Brand Book`;
   });
-  /** An edit starts from the person's draft, or from the version on screen when the service still has its source. */
-  protected readonly canEdit: Signal<boolean> = computed(() => this.canManage() && !!(this.book()?.privateDraft || this.revision()));
+  protected readonly canEdit = computed(() => this.canManage() && !!(this.book()?.privateDraft || this.approvedRevision() || this.revision()));
   protected readonly canCreateFromWebsite: Signal<boolean> = computed(() => this.canManage() && this.book()?.canGenerateFromWebsite === true);
-  /** Earlier deployments offer only the source editor, and only before a draft exists. */
-  protected readonly canStartFromSource: Signal<boolean> = computed(() => this.canManage() && !this.canCreateFromWebsite() && !this.book()?.privateDraft);
+
   protected readonly newFromSource = signal(false);
-  protected readonly showsDraftCard: Signal<boolean> = computed(() => {
-    const status = this.version()?.status;
-    return status === 'draft' || (status === 'approved' && !this.draftKept());
-  });
   /** The approved version in a few words, for the comparison. */
   protected readonly activeName: Signal<string> = computed(() => {
     const current = this.book()?.current;
@@ -154,22 +185,39 @@ export class MarketingOsBrandBookComponent {
     return current.version ? `Based on Version ${current.version}` : 'Based on the approved version';
   });
   protected readonly draftChanges: Signal<MarketingOsBrandFieldChange[]> = computed(() => this.changesTo(this.book()?.privateDraft?.draft ?? null));
-  protected readonly versionChanges: Signal<MarketingOsBrandFieldChange[]> = computed(() => this.changesTo(this.shown()));
-  /** The service asks for these when either version has the part, because approving may also remove it. */
-  protected readonly asksFramework: Signal<boolean> = computed(() => !!this.revision()?.draft.framework || !!this.book()?.current?.guidance.framework);
-  protected readonly asksKit: Signal<boolean> = computed(() => !!this.revision()?.draft.kit || !!this.book()?.current?.guidance.kit);
-  protected readonly canConfirmApproval: Signal<boolean> = computed(
-    () => (!this.asksFramework() || this.frameworkReviewed()) && (!this.asksKit() || this.kitReviewed())
+  protected readonly otherChanges = computed(() =>
+    this.draftChanges()
+      .slice(1)
+      .map((change) => change.label)
+      .join(', ')
   );
-
+  protected readonly decisionHeading = computed(() => {
+    const item = this.revision();
+    if (!item) return 'Brand Book';
+    if (this.restoring()) return 'Restore ' + this.revisionName(item).toLowerCase() + '?';
+    if (item.approvedAt) return 'Brand Book approved';
+    return 'Brand book draft';
+  });
+  protected readonly decisionHelp = computed(() => {
+    if (this.restoring()) return 'This creates a private draft. The current book stays active until you request review and an editor approves it.';
+    if (this.canDecide())
+      return 'Approving updates the book used by readers and Bots. Existing materials stay unchanged. Rejecting leaves the current book as it is.';
+    return this.revision()?.declinedAt ? 'Rejected. The approved book stayed active.' : '';
+  });
+  // Keep the comparison that was opened, including its original baseline after a decision.
+  protected readonly comparison = signal<{
+    base: MarketingOsBrandBookDraft | null;
+    name: string;
+    fields: MarketingOsBrandFieldChange[];
+    removed: string[];
+  } | null>(null);
+  private readonly sheets = new Set<DialogRef>();
   /** Compared by its text, so reading the same book again does not read its logos again. */
   private readonly logoKey: Signal<string> = this.initLogoKey();
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private readonly printer = viewChild(MarketingOsBrandBookPrintComponent);
   private dialog: DialogRef<boolean> | null = null;
   private drawer: DialogRef | null = null;
-  /** The person put the draft card away. The draft itself stays, under Edit and in the versions. */
-  private readonly draftKept = signal(false);
   /** The session this page was drawn for. A new one draws the page again. */
   private readonly drawnFor = this.marketingOs.generation();
   /** Kept while the same text is saved again, so a retry after a lost answer does not make a second save. */
@@ -198,7 +246,13 @@ export class MarketingOsBrandBookComponent {
     this.loadProblem.set(null);
     try {
       const book = await firstValueFrom(this.marketingOs.getBrandBook());
-      if (generation === this.marketingOs.generation()) this.book.set(book);
+      if (generation !== this.marketingOs.generation()) return;
+      this.book.set(book);
+      const id = this.route.snapshot?.queryParamMap?.get('review');
+      if (!this.openedReview && id && book.canManage && book.revisions.some((item) => item.id === id)) {
+        this.openedReview = true;
+        this.choose(id);
+      }
     } catch (error) {
       if (generation !== this.marketingOs.generation()) return;
       const { message } = this.marketingOs.failure(error, 'The Brand Book couldn’t be loaded.');
@@ -208,9 +262,47 @@ export class MarketingOsBrandBookComponent {
     }
   }
 
-  protected choose(id: string | null): void {
+  protected choose(id: string | null, restore = false): void {
+    if (this.busy() || this.readerPreview() || !this.canManage()) return;
+    const revision = this.book()?.revisions.find((r) => r.id === id);
     this.chosenId.set(id);
-    this.problem.set(null);
+    if (!revision) return;
+    this.comparison.set({
+      base: this.book()?.current ? this.currentDraft() : null,
+      name: this.activeName(),
+      fields: this.changesTo(revision.draft),
+      removed: this.changes()?.removed ?? [],
+    });
+    this.restoring.set(restore && !!revision.approvedAt && revision.id !== this.book()?.current?.id);
+    this.rejecting.set(false);
+    this.note.set('');
+    this.openSheet(this.decisionSheet(), 574);
+  }
+
+  protected revisionName(item: MarketingOsBrandBookRevision): string {
+    const state = this.book();
+    if (!state) return 'Brand book draft';
+    const approved = state.revisions.filter((row) => row.approvedAt).sort((a, b) => b.approvedAt!.localeCompare(a.approvedAt!));
+    const current = state.current?.version ?? approved.length;
+    const index = approved.findIndex((row) => row.id === item.id);
+    if (index >= 0 && current > index) return 'Version ' + (current - index);
+    if (isMarketingOsRevisionReviewable(item, state.current) && this.pending().length === 1) return 'Version ' + (current + 1);
+    return 'Draft · ' + this.timeOf(item.createdAt);
+  }
+
+  protected revisionStatus(item: MarketingOsBrandBookRevision): string {
+    if (item.id === this.book()?.current?.id) return 'Current';
+    if (item.approvedAt) return 'Superseded';
+    if (item.declinedAt) return 'Declined';
+    return this.pending().some((r) => r.id === item.id) ? 'Awaiting review' : 'Out of date';
+  }
+
+  protected overview(): void {
+    this.studio()?.tab.set('overview');
+  }
+
+  protected back(): void {
+    void this.router.navigate(['../../chat'], { relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { review: null } });
   }
 
   protected versionName(version: MarketingOsBrandVersionOption): string {
@@ -227,18 +319,50 @@ export class MarketingOsBrandBookComponent {
   }
 
   protected askBrandManager(): void {
+    this.drawer?.close();
     this.chat.chooseBrandManager();
     void this.router.navigate(['../../chat'], { relativeTo: this.route, queryParamsHandling: 'preserve' });
   }
 
   protected keepDraft(): void {
     this.draftKept.set(true);
-    if (this.version()?.status === 'draft') this.choose(null);
   }
 
   protected openCompare(template: TemplateRef<unknown>): void {
+    if (!this.mineVisible()) return;
+    this.choices.set(new Set());
+    this.openSheet(template, 560);
+  }
+
+  protected toggleChoice(label: string): void {
+    this.choices.update((set) => {
+      const next = new Set(set);
+      if (next.has(label)) next.delete(label);
+      else next.add(label);
+      return next;
+    });
+  }
+
+  protected closeSheet(): void {
     this.drawer?.close();
-    this.drawer = this.drawers.open(template, { width: 640 });
+  }
+
+  protected openAccess(item: MarketingOsBrandAccessRequest | null = null): void {
+    if (this.readerPreview()) return;
+    this.request.set(item);
+    this.note.set('');
+    this.openSheet(this.accessSheet(), 448);
+  }
+
+  protected async sendAccess(status: 'acknowledged' | 'declined' = 'acknowledged'): Promise<void> {
+    const note = this.note().trim();
+    if (!note || this.busy()) return;
+    const request = this.request();
+    const call = request ? this.marketingOs.respondToBrandAccess(request.id, status, note) : this.marketingOs.requestBrandAccess('summary', note);
+    await this.run('access', 'The request couldn’t be saved.', call, ({ request: response }) => {
+      this.book.update((state) => state && { ...state, accessRequests: [response, ...(state.accessRequests ?? []).filter((row) => row.id !== response.id)] });
+      this.drawer?.close();
+    });
   }
 
   protected print(): void {
@@ -263,64 +387,63 @@ export class MarketingOsBrandBookComponent {
   // ── Drafting ────────────────────────────────────────────────────────────────
 
   protected startFromSource(): void {
-    if (this.busy() || !(this.canCreateFromWebsite() || this.canStartFromSource())) return;
-    this.problem.set(null);
-    this.mode.set('website');
+    if (!this.busy()) this.openSheet(this.historySheet(), 448);
   }
 
-  /** Opens the person's own draft, or a new one with the wording of the version on screen. */
-  protected edit(): void {
-    const book = this.book();
-    const from = book?.privateDraft ?? this.revision();
-    if (!book || !from) return;
-    this.openEditor({ origin: this.originOf(from), source: from.source, draft: from.draft }, false);
+  protected edit(section = 'all', copy = false): void {
+    const state = this.book();
+    if (!state || !state.canManage || this.readerPreview() || this.busy() || (copy && state.privateDraft)) return;
+    const from = copy ? this.revision() : (state.privateDraft ?? this.approvedRevision() ?? this.revision());
+    if (!from) return;
+    this.openEditor({ origin: this.originOf(from), source: from.source, draft: from.draft }, copy, section);
   }
 
-  protected openEditor(seed: MarketingOsBrandEditorSeed, newFromSource: boolean): void {
-    if (!this.canManage()) return;
-    this.drawer?.close();
-    this.problem.set(null);
+  protected openEditor(seed: MarketingOsBrandEditorSeed, newFromSource: boolean, section = 'all'): void {
+    if (!this.canManage() || this.readerPreview()) return;
     this.saveAttempt = null;
+    this.section.set(section);
+    this.reviewing.set(false);
     this.seed.set(seed);
     this.newFromSource.set(newFromSource);
     this.unsaved.set(newFromSource);
-    this.mode.set('edit');
+    this.openSheet(this.editorSheet(), section === 'all' ? 640 : 576, true);
   }
 
   protected async cancelEditing(): Promise<void> {
-    if (!(await this.canLeave())) return;
-    this.closeEditor();
+    if (await this.canLeave()) this.drawer?.close();
   }
 
   protected save(draft: MarketingOsBrandBookDraft): void {
-    const book = this.book();
     const seed = this.seed();
-    if (!book || !seed) return;
-    const mine = book.privateDraft;
-    const text = JSON.stringify(draft);
-    if (this.saveAttempt?.text !== text) this.saveAttempt = { text, requestId: crypto.randomUUID() };
-    const request: MarketingOsBrandBookSaveDraftRequest = {
-      previous: mine ? { draftId: mine.id, revision: mine.revision } : null,
-      expectedCurrentId: mine ? mine.baseId : (book.current?.id ?? null),
-      requestId: this.saveAttempt.requestId,
-      origin: seed.origin,
-      source: seed.source,
-      draft,
-    };
-    void this.run('save', 'Your draft couldn’t be saved. Your text is still here.', this.marketingOs.saveDraft(request), ({ privateDraft }) => {
-      this.book.update((current) => current && { ...current, privateDraft });
-      this.chosenId.set(privateDraft.id);
-      this.closeEditor();
-    });
+    if (seed) this.persist(draft, seed, 'edit');
+  }
+
+  protected saveChoices(): void {
+    const mine = this.book()?.privateDraft;
+    if (!mine || (!this.choices().size && !this.draftOutdated())) return;
+    const draft = marketingOsKeepApproved(this.currentDraft(), mine.draft, this.choices());
+    this.persist(draft, { draft, source: mine.source, origin: this.originOf(mine) }, 'compare');
+  }
+
+  protected saveRules(value: { rules: string[]; lookupRules: string[]; vocabulary?: { avoid: string; use: string }[] }): void {
+    const from = this.book()?.privateDraft ?? this.approvedRevision();
+    if (!from || this.draftOutdated() || this.readerPreview()) return;
+    const kit = { ...from.draft.kit };
+    if (value.vocabulary) kit.vocabulary = value.vocabulary;
+    if (value.rules.length) kit.rules = value.rules;
+    else delete kit.rules;
+    if (value.lookupRules.length) kit.lookupRules = value.lookupRules;
+    else delete kit.lookupRules;
+    const draft = { ...from.draft, kit: Object.keys(kit).length ? kit : undefined };
+    this.persist(draft, { draft, source: from.source, origin: this.originOf(from) }, 'rules');
   }
 
   protected async submitDraft(): Promise<void> {
     const mine = this.book()?.privateDraft;
-    if (!mine) return;
+    if (!mine || this.busy() || this.pending().length || this.draftOutdated() || this.choices().size) return;
     const request = { draftId: mine.id, revision: mine.revision, expectedCurrentId: mine.baseId, confirm: true } as const;
-    await this.change('submit', 'The draft couldn’t be sent for review.', this.marketingOs.submitDraft(request).pipe(map(({ revision }) => revision.id)));
-    // How it went is said on the page.
-    this.drawer?.close();
+    await this.change('submit', 'The draft couldn’t be sent for review.', this.marketingOs.submitDraft(request).pipe(map(() => null)));
+    if (!this.problem()) this.drawer?.close();
   }
 
   protected async discardDraft(dialog: TemplateRef<unknown>): Promise<void> {
@@ -328,44 +451,102 @@ export class MarketingOsBrandBookComponent {
     if (!mine || !(await this.ask(dialog))) return;
     const request = { draftId: mine.id, revision: mine.revision, confirm: true } as const;
     await this.change('discard', 'The draft couldn’t be discarded.', this.marketingOs.discardDraft(request).pipe(map(() => null)));
-    this.drawer?.close();
+    if (!this.problem()) this.drawer?.close();
   }
 
   // ── Review ──────────────────────────────────────────────────────────────────
 
-  protected async approve(dialog: TemplateRef<unknown>): Promise<void> {
+  protected async approve(): Promise<void> {
     const target = this.target();
-    this.frameworkReviewed.set(false);
-    this.kitReviewed.set(false);
-    if (!target || !(await this.ask(dialog)) || !this.canConfirmApproval()) return;
-    const request: MarketingOsBrandBookApproveRequest = {
-      ...target,
-      confirm: true,
-      ...(this.asksFramework() && { reviewedFramework: true }),
-      ...(this.asksKit() && { reviewedKit: true }),
-    };
-    await this.change('approve', 'The version couldn’t be approved.', this.marketingOs.approveRevision(request).pipe(map(() => null)));
+    if (!target || !this.canDecide() || this.busy()) return;
+    await this.change(
+      'approve',
+      'The version couldn’t be approved.',
+      this.marketingOs
+        .approveRevision({
+          ...target,
+          confirm: true,
+          reviewedRevisionId: target.revisionId,
+        })
+        .pipe(map(() => target.revisionId))
+    );
   }
 
-  protected async decline(dialog: TemplateRef<unknown>): Promise<void> {
+  protected async decline(): Promise<void> {
     const target = this.target();
-    this.note.set('');
-    if (!target || !(await this.ask(dialog))) return;
-    const note = this.note().trim();
-    if (!note) return;
-    const request = { ...target, note, confirm: true } as const;
-    await this.change('decline', 'The version couldn’t be declined.', this.marketingOs.declineRevision(request).pipe(map(({ revision }) => revision.id)));
+    if (!target || !this.canDecide() || !this.rejecting() || this.busy()) return;
+    await this.change(
+      'decline',
+      'The version couldn’t be rejected.',
+      this.marketingOs
+        .declineRevision({
+          ...target,
+          note: this.note().trim() || null,
+          confirm: true,
+        })
+        .pipe(map(() => target.revisionId))
+    );
+    if (!this.problem()) this.rejecting.set(false);
   }
 
-  /** Makes a new version for review with the old wording. The approved book stays until that one is approved. */
   protected restore(): void {
     const target = this.target();
-    if (!target) return;
-    void this.change('restore', 'The version couldn’t be restored.', this.marketingOs.restoreRevision(target).pipe(map(({ revision }) => revision.id)));
+    if (!target || !this.restoring() || this.book()?.privateDraft || this.busy()) return;
+    void this.run('restore', 'The version couldn’t be restored.', this.marketingOs.restorePrivateDraft(target), ({ privateDraft }) => {
+      this.book.update((state) => state && { ...state, privateDraft });
+      this.draftKept.set(false);
+      this.drawer?.close();
+    });
   }
 
   protected closeDialog(confirmed: boolean): void {
     this.dialog?.close(confirmed);
+  }
+
+  private openSheet(template: TemplateRef<unknown>, width: number, editing = false): void {
+    this.drawer?.close();
+    this.problem.set(null);
+    const ref = this.drawers.open(template, { width, canClose: () => (editing ? this.canLeave() : !this.busy()) });
+    this.drawer = ref;
+    this.sheets.add(ref);
+    ref.closed.subscribe(() => {
+      this.sheets.delete(ref);
+      if (this.drawer !== ref) return;
+      this.drawer = null;
+      this.comparison.set(null);
+      if (editing) this.closeEditor();
+      this.chosenId.set(null);
+      this.choices.set(new Set());
+      this.note.set('');
+      this.problem.set(null);
+    });
+  }
+
+  private persist(draft: MarketingOsBrandBookDraft, seed: MarketingOsBrandEditorSeed, action: 'edit' | 'compare' | 'rules'): void {
+    const book = this.book();
+    if (!book?.canManage || this.busy()) return;
+    const mine = book.privateDraft;
+    const previous = mine ? { draftId: mine.id, revision: mine.revision } : null;
+    const expectedCurrentId = mine && action !== 'compare' ? mine.baseId : (book.current?.id ?? null);
+    const text = JSON.stringify({ draft, previous, expectedCurrentId, source: seed.source, origin: seed.origin });
+    if (this.saveAttempt?.text !== text) this.saveAttempt = { text, requestId: crypto.randomUUID() };
+    const request: MarketingOsBrandBookSaveDraftRequest = {
+      previous,
+      expectedCurrentId,
+      requestId: this.saveAttempt.requestId,
+      origin: seed.origin,
+      source: seed.source,
+      draft,
+    };
+    void this.run('save', 'Your draft couldn’t be saved. Your text is still here.', this.marketingOs.saveDraft(request), ({ privateDraft }) => {
+      this.book.update((current) => current && { ...current, privateDraft });
+      this.draftKept.set(false);
+      this.choices.set(new Set());
+      this.saveAttempt = null;
+      this.chosenId.set(null);
+      this.unsaved.set(false);
+      if (action === 'edit') this.drawer?.close();
+    });
   }
 
   /**
@@ -374,7 +555,9 @@ export class MarketingOsBrandBookComponent {
    */
   private removeOverlays(): void {
     this.dialog?.close(false);
-    this.drawer?.overlayRef.dispose();
+    for (const sheet of this.sheets) sheet.overlayRef.dispose();
+    this.sheets.clear();
+    this.comparison.set(null);
     this.drawer = null;
   }
 
@@ -392,7 +575,6 @@ export class MarketingOsBrandBookComponent {
   }
 
   private closeEditor(): void {
-    this.mode.set('read');
     this.seed.set(null);
     this.unsaved.set(false);
     this.saveAttempt = null;
@@ -407,12 +589,10 @@ export class MarketingOsBrandBookComponent {
 
   /** Sends a change that moves versions, then reads the book again. It is read after a failure too: the answer may be what was lost. */
   private async change(name: string, fallback: string, request: Observable<string | null>): Promise<void> {
-    const generation = this.marketingOs.generation();
-    await this.run(name, fallback, request, (chosenId) => this.chosenId.set(chosenId));
-    if (generation === this.marketingOs.generation()) await this.load();
+    await this.run(name, fallback, request, (chosenId) => this.chosenId.set(chosenId), true);
   }
 
-  private async run<T>(name: string, fallback: string, request: Observable<T>, done: (value: T) => void): Promise<void> {
+  private async run<T>(name: string, fallback: string, request: Observable<T>, done: (value: T) => void, refresh = false): Promise<void> {
     if (this.busy()) return;
     const generation = this.marketingOs.generation();
     this.busy.set(name);
@@ -423,6 +603,7 @@ export class MarketingOsBrandBookComponent {
     } catch (error) {
       if (generation === this.marketingOs.generation()) this.problem.set(this.marketingOs.failure(error, fallback).message);
     } finally {
+      if (refresh && generation === this.marketingOs.generation()) await this.load();
       this.busy.set(null);
     }
   }
@@ -464,7 +645,7 @@ export class MarketingOsBrandBookComponent {
   private initLogoKey(): Signal<string> {
     return computed(() => {
       const book = this.book();
-      if (!book?.current || this.version()?.status !== 'approved') return '';
+      if (!book?.current) return '';
       const urls = [...new Set(marketingOsReadableLogos(book))];
       return urls.length ? JSON.stringify({ approvedId: book.current.id, urls }) : '';
     });

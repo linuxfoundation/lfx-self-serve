@@ -4,7 +4,7 @@
 <section class="mx-auto flex w-full max-w-[760px] flex-col gap-[20px]" aria-label="Inbox" data-testid="marketing-os-approvals">
   <header class="flex flex-col gap-[6px]">
     <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Inbox</h1>
-    <p class="copy-14 text-ui-neutral-600">Proposals, drafts and requests waiting on you to review.</p>
+    <p class="copy-14 text-ui-neutral-600">Review proposals, drafts and requests.</p>
   </header>
 
   @if (loadFailure(); as failure) {
@@ -14,6 +14,11 @@
     </lfx-ui-note>
   }
 
+  @if (brandFailed()) {
+    <lfx-ui-note variant="error" announce
+      >Brand Book reviews couldn’t be loaded.<lfx-ui-button note-action variant="secondary" (click)="reload()">Try Again</lfx-ui-button></lfx-ui-note
+    >
+  }
   @if (loaded()) {
     <lfx-ui-tabs class="self-start" variant="secondary" ariaLabel="Requests" idPrefix="marketing-os-inbox" [tabs]="tabs()" [(value)]="view" />
 
@@ -32,15 +37,26 @@
           <lfx-ui-button note-action variant="secondary" (click)="view.set('reviewed')" data-testid="marketing-os-approval-outcome-view">View</lfx-ui-button>
         </lfx-ui-note>
       }
+      @for (row of brandWaiting(); track row.id) {
+        <article class="edge flex flex-col gap-2 rounded-ui-md p-4" data-testid="marketing-os-inbox-brand">
+          <h2 class="heading-16">Brand book draft</h2>
+          <p class="copy-14 break-words">{{ row.source.title }}</p>
+          <a class="self-start underline" [routerLink]="['../spaces/brand-manager']" [queryParams]="{ review: row.id }" queryParamsHandling="merge"
+            >Review changes</a
+          >
+        </article>
+      }
       @for (item of pending(); track item.id) {
         <lfx-marketing-os-approval-card [item]="item" />
       } @empty {
-        <lfx-ui-empty-state
-          icon="fa-light fa-inbox"
-          heading="Nothing to review"
-          description="Requests from your chats appear here before anything happens."
-          [headingLevel]="2"
-          data-testid="marketing-os-approvals-empty" />
+        @if (!brandWaiting().length && !brandFailed()) {
+          <lfx-ui-empty-state
+            icon="fa-light fa-inbox"
+            heading="Nothing to review"
+            description="Requests from your chats appear here before anything happens."
+            [headingLevel]="2"
+            data-testid="marketing-os-approvals-empty" />
+        }
       }
     </div>
     @if (view() === 'reviewed') {
@@ -50,15 +66,24 @@
         id="marketing-os-inbox-panel-reviewed"
         aria-labelledby="marketing-os-inbox-tab-reviewed"
         data-testid="marketing-os-approvals-receipts">
+        @for (row of brandReviewed(); track row.id) {
+          <article class="edge rounded-ui-md p-4 flex flex-col gap-2" data-testid="marketing-os-inbox-brand-reviewed">
+            <h2 class="heading-16">Brand book draft · {{ row.approvedAt ? 'Approved' : 'Declined' }}</h2>
+            <p class="copy-14 break-words">{{ row.source.title }}</p>
+            <a class="self-start underline" [routerLink]="['../spaces/brand-manager']" [queryParams]="{ review: row.id }" queryParamsHandling="merge">View</a>
+          </article>
+        }
         @for (item of receipts(); track item.id) {
           <lfx-marketing-os-approval-card [item]="item" />
         } @empty {
-          <lfx-ui-empty-state
-            icon="fa-light fa-circle-check"
-            heading="Nothing reviewed yet"
-            description="What you approve or decline stays here until you leave Marketing OS."
-            [headingLevel]="2"
-            data-testid="marketing-os-receipts-empty" />
+          @if (!brandReviewed().length && !brandFailed()) {
+            <lfx-ui-empty-state
+              icon="fa-light fa-circle-check"
+              heading="Nothing reviewed yet"
+              description="What you approve or decline stays here until you leave Marketing OS."
+              [headingLevel]="2"
+              data-testid="marketing-os-receipts-empty" />
+          }
         }
       </div>
     }
