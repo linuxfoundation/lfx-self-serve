@@ -3105,6 +3105,13 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ campaignBudget: true })).toMatchObject({ campaignBudget: true });
     });
 
+    it('refuses a special ad category beside targeting Meta does not allow, creating nothing, and sends it alone (#7975)', async () => {
+      expect(await sendWith({ specialAdCategories: ['EMPLOYMENT'], targeting: { ageMin: 30 } })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.specialAdCategories');
+      expect(await sendWith({ specialAdCategories: ['employment'] })).toMatchObject({ specialAdCategories: ['EMPLOYMENT'] });
+    });
+
     it('refuses an Advantage+ campaign whose other settings would not count, creating nothing (#7974)', async () => {
       expect(await sendWith({ advantagePlus: true, campaignBudget: true, advantagePlacements: true })).toBeNull();
       const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;

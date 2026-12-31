@@ -79,6 +79,7 @@ import type {
   MetaAttributionSettingChoice,
   MetaBrandSafetyLevel,
   MetaBrandSafetyTierView,
+  MetaSpecialAdCategory,
   MetaCreateControlKey,
   MetaAdSchedule,
   MetaAdScheduleDayOption,
@@ -1899,6 +1900,12 @@ export const META_BRAND_SAFETY_LEVELS: readonly { level: MetaBrandSafetyLevel; l
   { level: 'STANDARD', label: 'Moderate' },
   { level: 'STRICT', label: 'Limited' },
 ];
+/** The special ad categories a Meta create may declare (campaign-service `specialAdCategories`). Meta's political one is not supported. */
+export const META_SPECIAL_AD_CATEGORIES: readonly { value: MetaSpecialAdCategory; label: string }[] = [
+  { value: 'HOUSING', label: 'Housing' },
+  { value: 'EMPLOYMENT', label: 'Employment' },
+  { value: 'FINANCIAL_PRODUCTS_SERVICES', label: 'Financial products and services' },
+];
 /** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
 export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
 /** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
@@ -1929,6 +1936,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   advantagePlacements: 'Meta Advantage+ placements are not available on this deployment. Turn them off to create the campaign.',
   campaignBudget: 'A Meta campaign budget is not available on this deployment. Turn it off to create the campaign.',
   advantagePlus: 'A Meta Advantage+ campaign is not available on this deployment. Turn it off to create the campaign.',
+  specialAdCategories: 'Meta special ad categories are not available on this deployment. Create this campaign in Meta Ads Manager.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1938,6 +1946,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   advantagePlacements: 'Checking whether Meta Advantage+ placements can be sent.',
   campaignBudget: 'Checking whether a Meta campaign budget can be sent.',
   advantagePlus: 'Checking whether a Meta Advantage+ campaign can be created.',
+  specialAdCategories: 'Checking whether a Meta special ad category can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1947,6 +1956,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   advantagePlacements: "Meta Advantage+ placements can't be checked until this brief is saved. Save the brief, or turn them off.",
   campaignBudget: "A Meta campaign budget can't be checked until this brief is saved. Save the brief, or turn it off.",
   advantagePlus: "A Meta Advantage+ campaign can't be checked until this brief is saved. Save the brief, or turn it off.",
+  specialAdCategories: "A Meta special ad category can't be checked until this brief is saved. Save the brief first.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1956,6 +1966,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   advantagePlacements: 'Could not confirm that Meta Advantage+ placements can be sent. Retry the check, or turn them off.',
   campaignBudget: 'Could not confirm that a Meta campaign budget can be sent. Retry the check, or turn it off.',
   advantagePlus: 'Could not confirm that a Meta Advantage+ campaign can be created. Retry the check, or turn it off.',
+  specialAdCategories: 'Could not confirm that a Meta special ad category can be sent. Retry the check.',
 };
 
 /**
