@@ -5634,9 +5634,9 @@ export class ImplementationTabComponent implements OnInit {
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
-  /** Whether that seed decides now: it waits while a custom conversion is held (#7979), and decides again once it is cleared. */
+  /** Whether that seed decides now: it waits while a custom conversion (#7979) or a promoted post (#7981) is held, and decides again once it is cleared. */
   private readonly metaEventObjectiveSeedActive = computed<boolean>(
-    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === ''
+    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === '' && !this.metaBoostPost()
   );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
   private readonly metaEventObjectiveInput = computed(() => ({
