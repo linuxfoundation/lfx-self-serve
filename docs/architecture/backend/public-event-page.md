@@ -37,10 +37,11 @@ A served event's server render writes `description`, the canonical link, Open Gr
 
 For a signed-in visitor who is not impersonating, the browser adds (#7939):
 
-| Piece                              | Read                                                        | Flag that gates the read |
-| ---------------------------------- | ----------------------------------------------------------- | ------------------------ |
-| Ticket card, cancel and colleagues | `GET /api/events/:slug/register/setup` (`registered` state) | `event-registration`     |
-| Wallet button                      | `GET /api/events/:slug/my-pass`                             | `event-wallet-pass`      |
-| Company code row                   | `GET /api/events/company-codes/mine`                        | `event-company-codes`    |
+| Piece                              | Read                                                        | Flag that gates the read       |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------ |
+| Ticket card, cancel and colleagues | `GET /api/events/:slug/register/setup` (`registered` state) | `event-registration`           |
+| Wallet button                      | `GET /api/events/:slug/my-pass`                             | `event-wallet-pass`            |
+| Company code row                   | `GET /api/events/company-codes/mine`                        | `event-company-codes`          |
+| Discounted price                   | `POST /api/events/:slug/register/discount-check`            | `event-registration-discounts` |
 
 A read that does not answer leaves its piece out. The code row also needs the setup read to return a form that takes codes (`event-registration` and `event-registration-discounts`), and is left out when the visitor came with a share link's `?code=`. An event registered on Cvent asks none of them. The server render and the signed-out page are unchanged. The code itself is never written into the page: Register does a full page load to the path the read returns. An impersonated session sees the event with no Register, cancel or code.

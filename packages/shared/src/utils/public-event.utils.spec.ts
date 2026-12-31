@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildPublicEventJsonLd, buildPublicEventOffer, buildPublicEventSummary, formatPublicEventDate, formatPublicEventPrice } from './public-event.utils';
+import {
+  buildPublicEventJsonLd,
+  buildPublicEventOffer,
+  buildPublicEventSummary,
+  findPublicEventCode,
+  findPublicEventPricedTicket,
+  formatPublicEventDate,
+  formatPublicEventPrice,
+} from './public-event.utils';
 
 describe('formatPublicEventDate', () => {
   it('formats one day with its hours in the event time zone', () => {
@@ -43,7 +51,7 @@ describe('formatPublicEventPrice', () => {
   });
 });
 
-describe('buildPublicEventOffer', () => {
+describe('public event company code', () => {
   const event = { slug: 'test-summit', name: 'Test Summit', price_from: 200, currency: 'USD' };
   const code = (over: object = {}) => ({
     eventUid: 'e1',
@@ -54,37 +62,50 @@ describe('buildPublicEventOffer', () => {
     registerPath: '/events/test-summit/register?code=HELD',
     ...over,
   });
+  const fee = (amount_minor: number, currency = 'USD') => ({ amount_minor, currency });
+  const check = (before: number, after: number, currency?: string) => ({
+    valid: true,
+    price_before: fee(before, currency),
+    price_after: fee(after, currency),
+    route: 'cvent' as const,
+  });
 
-  it('takes the percent off the price', () => {
-    expect(buildPublicEventOffer([code()], event)).toEqual({
-      companyName: 'Example Co',
-      discountLabel: '25% off',
-      originalPrice: 'From $200',
-      price: 'From $150',
-      registerPath: '/events/test-summit/register?code=HELD',
+  it('finds the code shared for this event only', () => {
+    expect(findPublicEventCode([code()], event)?.companyName).toBe('Example Co');
+    expect(findPublicEventCode([code({ registerPath: '/events/test-summit-2/register?code=HELD' })], event)).toBeNull();
+    expect(findPublicEventCode([code({ registerPath: 'https://example.com/events/test-summit/register?code=HELD' })], event)).toBeNull();
+  });
+
+  it('finds none without a price, for a free event, or for an event registered on Cvent', () => {
+    expect(findPublicEventCode([code()], { slug: 'test-summit', name: 'Test Summit' })).toBeNull();
+    expect(findPublicEventCode([code()], { ...event, price_from: 0 })).toBeNull();
+    expect(findPublicEventCode([code()], { ...event, registration_url: 'https://register.example.org/d/abc' })).toBeNull();
+  });
+
+  it('prices against the cheapest paid ticket', () => {
+    const ticket = (admission_item_id: string, amount: number, registration: 'native' | 'cvent' = 'cvent') => ({
+      registration_type_id: 'r',
+      admission_item_id,
+      name: admission_item_id,
+      fee: fee(amount),
+      registration,
     });
+
+    expect(findPublicEventPricedTicket([ticket('dear', 500), ticket('free', 0, 'native'), ticket('cheap', 200)])?.admission_item_id).toBe('cheap');
+    expect(findPublicEventPricedTicket([ticket('free', 0, 'native')])).toBeNull();
   });
 
-  it('shows a full discount as 100% off and Free', () => {
-    expect(buildPublicEventOffer([code({ discount: { method: 'percent', value: 100 } })], event)).toMatchObject({ discountLabel: '100% off', price: 'Free' });
-  });
-
-  it('takes an amount off in the same currency only, never below zero', () => {
-    expect(buildPublicEventOffer([code({ discount: { method: 'fixed', value: 500, currency: 'USD' } })], event)?.price).toBe('Free');
-    expect(buildPublicEventOffer([code({ discount: { method: 'fixed', value: 50, currency: 'EUR' } })], event)).toBeNull();
+  it("shows the event service's prices, in the currency's own minor units", () => {
+    expect(buildPublicEventOffer(code(), check(20000, 15000))).toMatchObject({ discountLabel: '25% off', originalPrice: 'From $200', price: 'From $150' });
+    expect(buildPublicEventOffer(code(), check(20000, 0)).price).toBe('Free');
+    expect(buildPublicEventOffer(code(), check(199, 99, 'JPY'))).toMatchObject({ originalPrice: 'From ¥199', price: 'From ¥99' });
   });
 
   it.each([
-    ['another event', code({ registerPath: '/events/test-summit-2/register?code=HELD' })],
-    ['a path off this site', code({ registerPath: 'https://example.com/events/test-summit/register?code=HELD' })],
-  ])('ignores a code for %s', (_label, other) => {
-    expect(buildPublicEventOffer([other], event)).toBeNull();
-  });
-
-  it('offers nothing without a price, for a free event, or for an event registered on Cvent', () => {
-    expect(buildPublicEventOffer([code()], { slug: 'test-summit', name: 'Test Summit' })).toBeNull();
-    expect(buildPublicEventOffer([code()], { ...event, price_from: 0 })).toBeNull();
-    expect(buildPublicEventOffer([code()], { ...event, registration_url: 'https://register.example.org/d/abc' })).toBeNull();
+    ['the code does not apply to the ticket', { ...check(20000, 20000), valid: false }],
+    ['there was no check', null],
+  ])('shows no price when %s', (_label, result) => {
+    expect(buildPublicEventOffer(code(), result)).toEqual({ companyName: 'Example Co', discountLabel: '25% off', registerPath: code().registerPath });
   });
 });
 

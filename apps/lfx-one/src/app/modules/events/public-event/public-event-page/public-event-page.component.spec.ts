@@ -279,7 +279,8 @@ describe('PublicEventPageComponent', () => {
       expect(card.textContent).toContain('In person');
       expect(card.textContent).toContain('A calendar invite went to alex@example.com. It updates if times change.');
       expect(card.closest('[data-dd-privacy="mask"]')).not.toBeNull();
-      expect(hrefs()).toEqual(expect.arrayContaining(['/events/test-summit/register?for=other', '/events/test-summit/register', '/events']));
+      expect(card.getAttribute('data-dd-action-name')).toBe('Event ticket');
+      expect(hrefs()).toEqual(expect.arrayContaining(['/events/test-summit/register?for=other', '/events/test-summit/register', '/events?mine=true']));
       expect(find('public-event-registration')).toBeNull();
       expect(find('public-event-ticket-cancel')).not.toBeNull();
       expect(find('public-event-register-bar')?.textContent).toContain('My ticket');
@@ -296,6 +297,26 @@ describe('PublicEventPageComponent', () => {
       expect(find('public-event-ticket-cancel')).toBeNull();
       expect(find('public-event-ticket-colleague')).toBeNull();
       expect(find('public-event-register-bar')?.textContent).not.toContain('Register a colleague');
+    });
+
+    it('moves focus to the ticket from the phone bar', async () => {
+      await setup({ signedIn: true, viewer: { ticket, offer: null } });
+      document.body.appendChild(fixture.nativeElement);
+      const card = find('public-event-ticket')!;
+      card.scrollIntoView = vi.fn();
+      [...find('public-event-register-bar')!.querySelectorAll('button')].at(-1)!.click();
+
+      expect(document.activeElement).toBe(card.querySelector('h2'));
+    });
+
+    it('shows the code row beside the normal price when the code does not apply to that ticket', async () => {
+      const { originalPrice, price, ...unpriced } = offer;
+      await setup({ signedIn: true, viewer: { ticket: null, offer: unpriced } });
+
+      expect(originalPrice && price).toBeTruthy();
+      expect(find('public-event-offer')?.textContent).toContain('Example Co code');
+      expect(find('public-event-price')?.textContent?.trim()).toBe('From $10');
+      expect(find('public-event-price')?.querySelector('s')).toBeNull();
     });
 
     it('opens the wallet pass drawer for the event', async () => {

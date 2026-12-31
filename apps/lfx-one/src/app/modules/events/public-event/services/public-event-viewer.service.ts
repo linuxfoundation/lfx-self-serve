@@ -3,11 +3,20 @@
 
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS } from '@lfx-one/shared/constants';
-import { EventRegisterPageState, MyPassResponse, PublicEvent, PublicEventTicket, PublicEventViewer } from '@lfx-one/shared/interfaces';
-import { buildPublicEventOffer } from '@lfx-one/shared/utils';
+import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import {
+  EventRegisterPageState,
+  EventServiceDiscountCheckResult,
+  EventServiceFormTicket,
+  MyPassResponse,
+  PublicEvent,
+  PublicEventOffer,
+  PublicEventTicket,
+  PublicEventViewer,
+} from '@lfx-one/shared/interfaces';
+import { buildPublicEventOffer, findPublicEventCode, findPublicEventPricedTicket } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
-import { catchError, forkJoin, map, Observable, of, switchMap, throwError, timeout } from 'rxjs';
+import { catchError, map, Observable, of, startWith, switchMap, throwError, timeout } from 'rxjs';
 
 /**
  * The signed-in visitor's own reads for the public event page (#7939). Each read is gated by its own flag in the BFF, and a read that does not
@@ -22,24 +31,44 @@ export class PublicEventViewerService {
     // An event registered on Cvent has no LFX registration to read, and its Register link takes no code.
     if (event.registration_url) return of({ ticket: null, offer: null });
 
-    return forkJoin({
-      registration: this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(event.slug)}/register/setup`).pipe(
-        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
-        catchError((error) => this.hide('registration', error, null))
-      ),
-      codes: this.eventsService.getMyCompanyCodes().pipe(
-        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
-        map((list) => list.codes),
-        catchError((error) => this.hide('company codes', error, []))
-      ),
-    }).pipe(
-      switchMap(({ registration, codes }) => {
+    return this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(event.slug)}/register/setup`).pipe(
+      timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
+      catchError((error) => this.hide('registration', error, null)),
+      switchMap((registration) => {
         if (registration?.kind === 'registered') return this.ticket(event.slug, registration).pipe(map((ticket) => ({ ticket, offer: null })));
         // The register page applies a code only on a form that takes codes; anywhere else the discounted price would not happen.
-        const takesCodes = registration?.kind === 'form' && registration.discountCodes === true;
-        return of({ ticket: null, offer: takesCodes ? buildPublicEventOffer(codes, event) : null });
+        if (registration?.kind !== 'form' || registration.discountCodes !== true) return of({ ticket: null, offer: null });
+        return this.offer(event, registration.form.tickets).pipe(map((offer) => ({ ticket: null, offer })));
       })
     );
+  }
+
+  private offer(event: PublicEvent, tickets: EventServiceFormTicket[]): Observable<PublicEventOffer | null> {
+    return this.eventsService.getMyCompanyCodes().pipe(
+      timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
+      map((list) => findPublicEventCode(list.codes, event)),
+      catchError((error) => this.hide('company codes', error, null)),
+      switchMap((code) => {
+        if (!code) return of(null);
+        return this.checkCode(event.slug, code.registerPath, findPublicEventPricedTicket(tickets)).pipe(map((check) => buildPublicEventOffer(code, check)));
+      })
+    );
+  }
+
+  /** The register page's own discount check, so a price is shown only when the code applies to that ticket. The code goes in the body only. */
+  private checkCode(slug: string, registerPath: string, ticket: EventServiceFormTicket | null): Observable<EventServiceDiscountCheckResult | null> {
+    const code = new URLSearchParams(registerPath.slice(registerPath.indexOf('?'))).get(EVENT_REGISTER_DISCOUNT_CODE_PARAM)?.trim().toUpperCase();
+    if (!ticket || !code) return of(null);
+    return this.http
+      .post<EventServiceDiscountCheckResult>(`/api/events/${encodeURIComponent(slug)}/register/discount-check`, {
+        registrationTypeId: ticket.registration_type_id,
+        admissionItemId: ticket.admission_item_id,
+        discountCode: code,
+      })
+      .pipe(
+        timeout(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS),
+        catchError((error) => this.hide('discount check', error, null))
+      );
   }
 
   /**
@@ -51,6 +80,11 @@ export class PublicEventViewerService {
   }
 
   private ticket(slug: string, registration: Extract<EventRegisterPageState, { kind: 'registered' }>): Observable<PublicEventTicket> {
+    const details = {
+      ticketName: registration.ticketName,
+      canCancel: !!registration.canCancel,
+      registerOthers: !!registration.registerOthers,
+    };
     // The slug route does not know an event ID, which this page can also be opened on; the by-event route does.
     return this.eventsService.getMyPass(slug).pipe(
       map((pass) => ({ pass, byEventId: false })),
@@ -59,13 +93,13 @@ export class PublicEventViewerService {
       ),
       catchError((error) => this.hide<{ pass: MyPassResponse | null; byEventId: boolean }>('wallet pass', error, { pass: null, byEventId: false })),
       map(({ pass, byEventId }) => ({
-        ticketName: registration.ticketName,
-        canCancel: !!registration.canCancel,
-        registerOthers: !!registration.registerOthers,
+        ...details,
         appleWallet: !!pass?.passUrls.apple,
         googleWallet: !!pass?.passUrls.google,
         ...(byEventId ? { passByEventId: true } : {}),
-      }))
+      })),
+      // Manage and Cancel do not wait for the wallet read.
+      startWith({ ...details, appleWallet: false, googleWallet: false })
     );
   }
 }

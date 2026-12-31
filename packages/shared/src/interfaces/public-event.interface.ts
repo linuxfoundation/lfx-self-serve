@@ -54,9 +54,9 @@ export interface PublicEventOffer {
   companyName: string;
   /** "100% off", or the amount off. */
   discountLabel: string;
-  /** The page's price before and after the code, as shown. */
-  originalPrice: string;
-  price: string;
+  /** The ticket's price before and after the code, as shown; only when the event service says the code applies to it. */
+  originalPrice?: string;
+  price?: string;
   /** Carries the code: used for a full page load only, never put in the page or a log. */
   registerPath: string;
 }

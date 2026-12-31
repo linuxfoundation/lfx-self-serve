@@ -6,8 +6,9 @@
   id="public-event-ticket"
   class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5"
   data-dd-privacy="mask"
+  data-dd-action-name="Event ticket"
   data-testid="public-event-ticket">
-  <h2 class="break-words text-lg font-semibold">
+  <h2 id="public-event-ticket-heading" tabindex="-1" class="break-words text-lg font-semibold">
     @if (firstName()) {
       You're in, {{ firstName() }}
     } @else {
@@ -41,7 +42,7 @@
   }
 
   <div class="flex flex-wrap justify-between gap-2 text-sm font-semibold">
-    <a href="/events" class="text-blue-600 hover:text-blue-700" data-testid="public-event-ticket-manage">Manage in My events</a>
+    <a href="/events?mine=true" class="text-blue-600 hover:text-blue-700" data-testid="public-event-ticket-manage">Manage in My events</a>
     @if (ticket().canCancel) {
       <a [href]="registerPath()" class="text-gray-600 hover:text-gray-800" data-testid="public-event-ticket-cancel">Cancel registration</a>
     }

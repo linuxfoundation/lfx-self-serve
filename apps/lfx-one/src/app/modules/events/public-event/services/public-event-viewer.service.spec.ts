@@ -26,6 +26,13 @@ const codes = {
 };
 const pass = { passUrls: { apple: '/api/apple', google: null } };
 const off = { status: 404, statusText: 'Not Found' };
+const fee = (amount: number) => ({ amount_minor: amount, currency: 'USD' });
+const form = {
+  kind: 'form',
+  discountCodes: true,
+  form: { tickets: [{ registration_type_id: 'r1', admission_item_id: 'a1', name: 'In person', fee: fee(20000), registration: 'cvent' }] },
+};
+const applies = { valid: true, price_before: fee(20000), price_after: fee(0), route: 'native' };
 
 describe('PublicEventViewerService', () => {
   let http: HttpTestingController;
@@ -44,76 +51,81 @@ describe('PublicEventViewerService', () => {
   const request = (path: string) => http.expectOne((req: HttpRequest<unknown>) => req.url === path);
   const setup = () => request('/api/events/test-summit/register/setup');
   const mine = () => request('/api/events/company-codes/mine');
+  const discountCheck = () => request('/api/events/test-summit/register/discount-check');
   const myPass = () => request('/api/events/test-summit/my-pass');
   const byEventPass = () => request('/api/events/by-event/test-summit/my-pass');
 
-  it('shows the ticket, and no code row, to a registered visitor', () => {
+  it('shows the ticket to a registered visitor, without reading company codes', () => {
     load();
     setup().flush(registered);
-    mine().flush(codes);
-    myPass().flush(pass);
 
+    expect(viewer?.ticket).toMatchObject({ ticketName: 'In person', canCancel: true, appleWallet: false });
+    myPass().flush(pass);
     expect(viewer).toEqual({
       ticket: { ticketName: 'In person', canCancel: true, registerOthers: true, appleWallet: true, googleWallet: false },
       offer: null,
     });
-  });
-
-  it('offers the company code to a visitor who is not registered', () => {
-    load();
-    setup().flush({ kind: 'form', form: {}, discountCodes: true });
-    mine().flush(codes);
-
-    expect(viewer?.ticket).toBeNull();
-    expect(viewer?.offer).toMatchObject({ companyName: 'Example Co', discountLabel: '100% off', price: 'Free' });
     http.verify();
   });
 
-  it('shows no ticket, Manage, Cancel or colleague link with event-registration off', () => {
+  it('offers the company code, priced by checking it against the ticket', () => {
     load();
-    setup().flush({ kind: 'unavailable' });
-    mine().flush({ codes: [] });
+    setup().flush(form);
+    mine().flush(codes);
+    const check = discountCheck();
+    expect(check.request.body).toEqual({ registrationTypeId: 'r1', admissionItemId: 'a1', discountCode: 'HELD' });
+    check.flush(applies);
+
+    expect(viewer?.offer).toMatchObject({ companyName: 'Example Co', discountLabel: '100% off', originalPrice: 'From $200', price: 'Free' });
+    http.verify();
+  });
+
+  it.each([
+    ['the code is limited to other tickets', { ...applies, valid: false }, undefined],
+    ['the check fails', {}, { status: 429, statusText: 'Too Many Requests' }],
+  ])('shows the code row without a price when %s', (_label, body, options) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    load();
+    setup().flush(form);
+    mine().flush(codes);
+    discountCheck().flush(body, options);
+
+    expect(viewer?.offer).toEqual({ companyName: 'Example Co', discountLabel: '100% off', registerPath: codes.codes[0].registerPath });
+  });
+
+  it.each([
+    ['event-registration is off', { kind: 'unavailable' }],
+    ['the register form takes no codes', { ...form, discountCodes: false }],
+  ])('shows nothing, and reads no codes, when %s', (_label, state) => {
+    load();
+    setup().flush(state);
 
     expect(viewer).toEqual({ ticket: null, offer: null });
     http.verify();
   });
 
-  it('shows no code row with event-company-codes off, keeping the ticket', () => {
+  it('shows no code row with event-company-codes off', () => {
     load();
-    setup().flush(registered);
+    setup().flush(form);
     mine().flush({}, off);
-    myPass().flush(pass);
 
-    expect(viewer?.offer).toBeNull();
-    expect(viewer?.ticket).not.toBeNull();
+    expect(viewer).toEqual({ ticket: null, offer: null });
+    http.verify();
   });
 
   it('shows no wallet button with event-wallet-pass off, keeping the ticket', () => {
     load();
     setup().flush(registered);
-    mine().flush({ codes: [] });
     myPass().flush({}, off);
     byEventPass().flush({}, off);
 
     expect(viewer?.ticket).toMatchObject({ appleWallet: false, googleWallet: false, ticketName: 'In person' });
   });
 
-  it.each([
-    ['registration is not offered', { kind: 'unavailable' }],
-    ['the register form takes no codes', { kind: 'form', form: {} }],
-  ])('shows no code row when %s', (_label, state) => {
-    load();
-    setup().flush(state);
-    mine().flush(codes);
-
-    expect(viewer?.offer).toBeNull();
-  });
-
-  it('shows no code row when the registration read fails, and logs the status only', () => {
+  it('logs a failed registration read by status only', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     load();
     setup().flush({}, { status: 503, statusText: 'Unavailable' });
-    mine().flush(codes);
 
     expect(viewer).toEqual({ ticket: null, offer: null });
     expect(error).toHaveBeenCalledWith('Public event registration could not be read', 503);
@@ -122,7 +134,6 @@ describe('PublicEventViewerService', () => {
   it('finds the pass by event ID when the page was opened on the ID', () => {
     load();
     setup().flush(registered);
-    mine().flush({ codes: [] });
     myPass().flush({}, off);
     byEventPass().flush(pass);
 
@@ -134,7 +145,6 @@ describe('PublicEventViewerService', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     load();
     setup();
-    mine().flush(codes);
     vi.advanceTimersByTime(PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS);
 
     expect(viewer).toEqual({ ticket: null, offer: null });

@@ -141,6 +141,8 @@ export class PublicEventPageComponent {
 
   protected showTicket(): void {
     this.document.getElementById('public-event-ticket')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Keyboard and screen-reader focus follow the jump.
+    this.document.getElementById('public-event-ticket-heading')?.focus({ preventScroll: true });
   }
 
   /** A full page load, not a link: the company code is in no `href`, and the app takes it out of the address first. */
