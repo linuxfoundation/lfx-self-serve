@@ -308,7 +308,10 @@ describe('PublicEventPageComponent', () => {
     });
 
     it('does nothing more when the visitor closes the share sheet', async () => {
-      phone(true, vi.fn(() => Promise.reject(new DOMException('closed', 'AbortError'))));
+      phone(
+        true,
+        vi.fn(() => Promise.reject(new DOMException('closed', 'AbortError')))
+      );
       await setup();
       share();
       await fixture.whenStable();
@@ -317,7 +320,10 @@ describe('PublicEventPageComponent', () => {
     });
 
     it('copies the link when the share sheet fails', async () => {
-      phone(true, vi.fn(() => Promise.reject(new DOMException('no', 'NotAllowedError'))));
+      phone(
+        true,
+        vi.fn(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+      );
       await setup();
       share();
       await new Promise((resolve) => setTimeout(resolve));
