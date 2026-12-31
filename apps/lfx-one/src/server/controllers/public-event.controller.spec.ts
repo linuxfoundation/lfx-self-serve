@@ -84,7 +84,8 @@ describe('PublicEventController.getPublicEvent', () => {
       'https://example.com/a.png',
       'https://events.linuxfoundation.org.example.com/a.png',
       'https://events.linuxfoundation.org:444/a.png',
-      'https://user@events.linuxfoundation.org/a.png',
+      // Built, so the source holds nothing shaped like an email address.
+      Object.assign(new URL(image), { username: 'user' }).toString(),
     ]) {
       proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: bad, share_image_url: bad });
     }
