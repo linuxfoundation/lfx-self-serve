@@ -140,6 +140,7 @@
                   }
                   @if (turn.items.length || turn.steps.length || (last && activity())) {
                     <lfx-marketing-os-chat-reply
+                      [attr.data-latest-reply]="last ? '' : null"
                       [turn]="turn"
                       [bot]="current"
                       [expression]="last ? expression() : null"

@@ -106,7 +106,7 @@ describe('MarketingOsChatComponent', () => {
       providers: [
         provideRouter([]),
         { provide: MarketingOsChatService, useValue: chat },
-        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true } }), ended$ } },
+        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true, files: true, documents: false } }), ended$ } },
         { provide: UserService, useValue: { user: signal({ given_name: 'Sam', name: 'Sam Example' }) } },
         { provide: AppService, useValue: { claimFooter: () => releaseFooter } },
       ],
@@ -440,13 +440,35 @@ describe('MarketingOsChatComponent', () => {
     expect(document.getElementById(described ?? '')?.textContent).toContain('coming soon');
   });
 
-  it('opens the Library, with links to Brand Manager and Files', async () => {
+  it('offers Files without mounting the conversation documents endpoint in a files-only workspace', async () => {
+    threadId.set('f593d89c-3757-45b7-992a-df482eb20a12');
     await click(find('marketing-os-library-button'));
     const library = find('marketing-os-library-drawer');
+    expect(library?.querySelector('lfx-marketing-os-saved-outputs')).toBeNull();
     expect(library?.textContent).toContain('Library');
     expect(library?.textContent).toContain('No replies yet');
     expect(find('marketing-os-library-brand-manager')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
     expect(find('marketing-os-library-files')?.querySelector('a')?.getAttribute('href')).toContain('files');
+  });
+
+  it('does not move a reader who scrolled away or mark an earlier answer as the latest reply', async () => {
+    await conversation();
+    const scroller = find('marketing-os-transcript')!;
+    expect(scroller.querySelector('[data-latest-reply]')).toBeTruthy();
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 } });
+    scroller.scrollTop = 127;
+    scroller.dispatchEvent(new Event('scroll'));
+    transcript.update((state) => ({ ...state, notice: 'Source unavailable.' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(127);
+    await click(find('marketing-os-scroll-end'));
+    expect(scroller.scrollTop).toBe(1000);
+    transcript.update((state) => ({
+      ...state,
+      entries: [...state.entries, { kind: 'message', id: 'next', role: 'user', text: 'What next?', streaming: false }],
+    }));
+    await fixture.whenStable();
+    expect(scroller.querySelector('[data-latest-reply]')).toBeNull();
   });
 
   it('lets me reuse a finished reply without sending it or replacing a draft', async () => {

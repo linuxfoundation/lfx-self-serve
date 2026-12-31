@@ -327,7 +327,7 @@ export class MarketingOsChatComponent {
       const element = this.scroller()?.nativeElement;
       if (!element || untracked(this.away)) return;
       // Long figures can fill the entire phone viewport. Start with the reply and keep its controls in the scroll flow.
-      const reply = element.querySelector('lfx-marketing-os-chat-reply:last-child');
+      const reply = element.querySelector('lfx-marketing-os-chat-reply[data-latest-reply]');
       if (reply?.querySelector('lfx-marketing-os-chat-figure') && reply.clientHeight > element.clientHeight) {
         element.scrollTop += reply.getBoundingClientRect().top - element.getBoundingClientRect().top;
         return;

@@ -23,6 +23,8 @@ type Scene =
   | 'checkpoint'
   | 'pickEvent'
   | 'history'
+  | 'historyNotice'
+  | 'historyError'
   | 'welcome'
   | 'brand'
   | 'working'
@@ -152,13 +154,13 @@ function chatFixture(scene: Scene) {
     failure.set(null);
     pendingApprovals.set([]);
     status.set(running ? 'running' : 'idle');
-    if (next === 'checkpoint' || next === 'history') {
+    if (next === 'checkpoint' || next === 'history' || next === 'historyNotice' || next === 'historyError') {
       const lastCount = { on: '2026-12-13', confirmed: 312, target: 350 };
       const result = JSON.stringify({
         event: 'Sample community summit',
         goal: 400,
         lastCount,
-        ...(next === 'history' && {
+        ...(next !== 'checkpoint' && {
           registrationCheckpoints: [
             { on: '2026-11-22', confirmed: 120 },
             { on: '2026-11-29', confirmed: 205 },
@@ -177,6 +179,9 @@ function chatFixture(scene: Scene) {
           ],
         })
       );
+      if (next === 'historyNotice') transcript.update((state) => ({ ...state, notice: 'The next count is not available yet.' }));
+      if (next === 'historyError')
+        transcript.update((state) => ({ ...state, error: { code: 'DISCONNECTED', message: 'Connection lost. Reconnect to continue.' } }));
       return;
     }
     const scenes = figureScenes();
@@ -225,7 +230,9 @@ function chatFixture(scene: Scene) {
         botIds: [MARKETING_OS_CMO_BOT_ID],
         name: 'Forum',
         summary:
-          ['checkpoint', 'pickEvent', 'history'].includes(scene) || Object.hasOwn(figureScenes(), scene) ? 'Sample summit' : 'Community forum invitation',
+          ['checkpoint', 'pickEvent', 'history', 'historyNotice', 'historyError'].includes(scene) || Object.hasOwn(figureScenes(), scene)
+            ? 'Sample summit'
+            : 'Community forum invitation',
         lastMessageAt: null,
       },
     ]),
@@ -450,6 +457,26 @@ export const SortChannels: Story = {
 /** Select the sample event and send a question to see its saved registration counts. */
 export const AskAboutEvent: Story = chat('pickEvent');
 export const CheckpointHistory: Story = chat('history');
+
+async function checkHistoryPosition(canvasElement: HTMLElement, message: string) {
+  const canvas = within(canvasElement);
+  const scroller = await canvas.findByTestId('marketing-os-transcript');
+  const reply = await canvas.findByTestId('marketing-os-reply');
+  await canvas.findByTestId(message);
+  await canvas.findByTestId('marketing-os-figure');
+  if (reply.clientHeight > scroller.clientHeight) {
+    await waitFor(() => expect(Math.abs(reply.getBoundingClientRect().top - scroller.getBoundingClientRect().top)).toBeLessThan(2));
+  }
+}
+
+export const HistoryWithNotice: Story = {
+  ...chat('historyNotice'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-chat-notice'),
+};
+export const HistoryWithError: Story = {
+  ...chat('historyError'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-run-error'),
+};
 
 export const EventCheckpoint: Story = {
   ...chat('checkpoint'),
