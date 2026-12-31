@@ -100,6 +100,14 @@ export class OrgAuditLogToolbarComponent {
 
   public readonly filterChange = outputFromObservable(merge(this.changes$, this.initSearchChanges()));
 
+  /** Drops what only the toolbar holds, typed text not yet in the URL and a Custom choice, for a reset the page writes itself. */
+  public resetLocalState(): void {
+    this.sentSearches.length = 0;
+    this.sentWindows.length = 0;
+    this.customWindow.set(null);
+    this.searchText.set('');
+  }
+
   protected onDateRange(value: string | null): void {
     if (value === 'custom') {
       this.customWindow.set(this.dateWindowKey());
@@ -134,14 +142,6 @@ export class OrgAuditLogToolbarComponent {
   protected removeHighImpact(): void {
     this.changes$.next({ [ORG_AUDIT_LOG_QUERY_PARAMS.highImpact]: null });
     this.searchInput().focus();
-  }
-
-  /** Drops what only the toolbar holds, typed text not yet in the URL and a Custom choice, for a reset the page writes itself. */
-  public resetLocalState(): void {
-    this.sentSearches.length = 0;
-    this.sentWindows.length = 0;
-    this.customWindow.set(null);
-    this.searchText.set('');
   }
 
   protected clearFilters(): void {
