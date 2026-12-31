@@ -50,6 +50,7 @@ const ON = {
   valueBidding: true,
   customConversionId: true,
   dynamicCreative: true,
+  boostPost: true,
 };
 const OFF = {
   spendCap: false,
@@ -62,6 +63,7 @@ const OFF = {
   valueBidding: false,
   customConversionId: false,
   dynamicCreative: false,
+  boostPost: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -74,6 +76,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   valueBidding: true,
   customConversionId: true,
   dynamicCreative: true,
+  boostPost: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -86,6 +89,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   valueBidding: null,
   customConversionId: null,
   dynamicCreative: null,
+  boostPost: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -377,6 +381,26 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('a promoted Page post (#7981)', () => {
+    const meta = { objective: 'traffic', boostPost: ' 11_22 ' };
+
+    it('is refused while its flag is off and by its own rules, before what another control asks of the objective', () => {
+      expect(metaCreateControlsRefusal(meta, { ...ON, boostPost: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.boostPost);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, dynamicCreative: true }, ON)?.field).toBe('metaConfig.boostPost');
+      expect(metaCreateControlsRefusal({ ...meta, customConversionId: '11' }, ON)?.field).toBe('metaConfig.boostPost');
+      expect(metaConfigKeyVariant({ BoostPost: '11_22' })).toBe('metaConfig.boostPost');
+    });
+
+    it('goes from the draft to campaign-service trimmed with the boost format, only on its explicit yes', () => {
+      const held = draft({ boostPost: ' 11_22 ' });
+      expect(metaCreateControlsToSend(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES)))).toEqual({ boostPost: '11_22', format: 'boost' });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, boostPost: null })).toEqual({});
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED).boostPost).toBe(true);
+      expect(compactMetaCreateControls({ boostPost: ' ' })).toEqual({});
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -439,6 +463,7 @@ describe('the Implement tab draft', () => {
         valueBidding: null,
         customConversionId: null,
         dynamicCreative: null,
+        boostPost: null,
       },
       { spendCap: 500 },
     ],
@@ -512,6 +537,7 @@ describe('the Implement tab draft', () => {
         valueBidding: false,
         customConversionId: false,
         dynamicCreative: false,
+        boostPost: false,
       },
     ],
     [
@@ -529,6 +555,7 @@ describe('the Implement tab draft', () => {
         valueBidding: true,
         customConversionId: true,
         dynamicCreative: true,
+        boostPost: true,
       },
     ],
     [
@@ -546,6 +573,7 @@ describe('the Implement tab draft', () => {
         valueBidding: false,
         customConversionId: false,
         dynamicCreative: false,
+        boostPost: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -565,6 +593,7 @@ describe('the Implement tab draft', () => {
       valueBidding: null,
       customConversionId: null,
       dynamicCreative: null,
+      boostPost: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -578,6 +607,7 @@ describe('the Implement tab draft', () => {
       valueBidding: null,
       customConversionId: null,
       dynamicCreative: null,
+      boostPost: null,
     });
   });
 });

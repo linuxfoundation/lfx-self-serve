@@ -646,6 +646,7 @@ import {
   canSetMetaAdvantagePlus,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
+  canSetMetaBoostPost,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
   canSetMetaRegionTargeting,
@@ -12609,7 +12610,7 @@ export class CampaignController {
    * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
    * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
-   * (`metaDynamicCreativeFromVariants`, #7980).
+   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post with the `boost` format and no variants (#7981).
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -12638,6 +12639,7 @@ export class CampaignController {
     delete rest.valueBidding;
     delete rest.customConversionId;
     delete rest.dynamicCreative;
+    delete rest.boostPost;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
     return {
@@ -12649,7 +12651,7 @@ export class CampaignController {
       ...delivery,
       ...(format !== null ? { format } : {}),
       ...metaCreateControlsToSend(createControls),
-      ...(variants !== undefined && !createControls.dynamicCreative ? { variants } : {}),
+      ...(variants !== undefined && !createControls.dynamicCreative && createControls.boostPost === undefined ? { variants } : {}),
       ...(createControls.dynamicCreative ? { dynamicCreative: metaDynamicCreativeFromVariants(variants) } : {}),
     };
   }
@@ -12735,12 +12737,12 @@ export class CampaignController {
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
-   * `customConversionId` (#7979) and `dynamicCreative` (#7980) a create sends:
+   * `customConversionId` (#7979), `dynamicCreative` (#7980) and `boostPost` (#7981) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
-   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists or a custom conversion from a caller without `global_marketing_ops` on the project: 403; a check
    *   that cannot be made: 503. Both belong to the ad account every foundation shares, and campaign-service checks the same
@@ -12763,6 +12765,7 @@ export class CampaignController {
       valueBidding: canSetMetaValueBidding(),
       customConversionId: canSetMetaCustomConversion(),
       dynamicCreative: canSetMetaDynamicCreative(),
+      boostPost: canSetMetaBoostPost(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

@@ -539,6 +539,8 @@ describe('metaCreateRefusal', () => {
     // Dynamic creative (#7980): the image notice before its own "needs an image".
     [{ dynamicCreative: true, imageHeld: true, createControlsError: 'Dynamic creative needs an image.' }, 'Meta Ads: resolve the image notice.'],
     [{ dynamicCreative: true, variants: [], createControlsError: 'Dynamic creative needs a headline.' }, 'Meta Ads: Dynamic creative needs a headline.'],
+    // A promoted post (#7981) needs neither copy nor a video, and keeps every other check.
+    [{ boostPost: true, variants: [], video: 'Meta Ads: x', hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
   ] as [Partial<MetaCreateRefusalInput>, string][])('refuses %j with %j', (overrides, expected) => {
     expect(metaCreateRefusal({ ...clear, ...overrides })).toBe(expected);
   });

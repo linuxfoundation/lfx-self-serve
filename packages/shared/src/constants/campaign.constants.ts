@@ -1948,6 +1948,11 @@ export const META_CUSTOM_CONVERSIONS_REASONS = {
   empty: 'The Meta ad account has no custom conversion to use. Make one in Meta Events Manager, then reload.',
 } as const;
 
+/** A Facebook Page post id (#7981), `<page id>_<post id>`, as campaign-service's `boostPostRE` has it. */
+export const META_BOOST_POST_PATTERN = /^[1-9][0-9]{0,19}_[1-9][0-9]{0,19}$/;
+/** The objectives a promoted post may have: it can be given neither a form nor a registration link. */
+export const META_BOOST_OBJECTIVES = ['awareness', 'engagement', 'traffic'] as const;
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -1970,6 +1975,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   valueBidding: 'Aiming for purchase value is not available for Meta on this deployment. Turn it off to create the campaign.',
   customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
   dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
+  boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1983,6 +1989,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   valueBidding: 'Checking whether Meta can aim for purchase value.',
   customConversionId: 'Checking whether a Meta custom conversion can be sent.',
   dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
+  boostPost: 'Checking whether an existing Facebook post can be promoted.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1996,6 +2003,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   valueBidding: "Aiming for purchase value on Meta can't be checked until this brief is saved. Save the brief, or turn it off.",
   customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
   dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+  boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2009,6 +2017,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   valueBidding: 'Could not confirm that Meta can aim for purchase value. Retry the check, or turn it off.',
   customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
   dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
+  boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
 };
 
 /**

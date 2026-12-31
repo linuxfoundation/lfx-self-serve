@@ -1287,6 +1287,10 @@ export function canSetMetaCustomConversion(): boolean {
 export function canSetMetaDynamicCreative(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaDynamicCreative);
 }
+/** The same for `metaConfig.boostPost` (#7981). */
+export function canSetMetaBoostPost(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBoostPost);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2093,6 +2097,7 @@ export class CampaignServiceClient {
         metaValueBiddingEnabled: canSetMetaValueBidding(),
         metaCustomConversionEnabled: canSetMetaCustomConversion(),
         metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
+        metaBoostPostEnabled: canSetMetaBoostPost(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2256,6 +2261,7 @@ export class CampaignServiceClient {
       metaValueBiddingEnabled: canSetMetaValueBidding(),
       metaCustomConversionEnabled: canSetMetaCustomConversion(),
       metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
+      metaBoostPostEnabled: canSetMetaBoostPost(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

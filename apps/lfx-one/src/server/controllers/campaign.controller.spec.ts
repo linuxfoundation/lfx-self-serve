@@ -3183,6 +3183,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(sent).not.toHaveProperty('variants');
     });
 
+    it('sends a promoted post with the boost format and no variants, and refuses it beside ads, creating nothing (#7981)', async () => {
+      const meta = { objective: 'traffic', boostPost: ' 11_22 ' };
+      expect(await sendWith({ ...meta, variants: [{ primaryText: 'P', headline: 'H' }] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.boostPost');
+
+      const sent = await sendWith({ ...meta, variants: [] });
+      expect(sent).toMatchObject({ format: 'boost', boostPost: '11_22' });
+      expect(sent).not.toHaveProperty('variants');
+    });
+
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
 

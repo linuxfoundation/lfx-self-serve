@@ -4515,7 +4515,7 @@ export interface RedditCampaignCreateResult {
 // Meta Ads — Campaign Creation
 // ---------------------------------------------------------------------------
 
-/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. */
+/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. A `boostPost` create sends campaign-service `boost` instead. */
 export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
@@ -4681,6 +4681,8 @@ export interface MetaCreateRefusalInput {
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
   video?: string | null;
+  /** Whether the campaign promotes an existing post (#7981), which takes the place of the variants and their videos. */
+  boostPost?: boolean;
   /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */
   carousel?: { refusal: string | null };
 }
@@ -4855,6 +4857,11 @@ export interface MetaCampaignCreateRequest {
    * create route sends campaign-service's `dynamicCreative` object in place of `variants`. Same gate, on `metaDynamicCreativeEnabled`.
    */
   dynamicCreative?: boolean;
+  /**
+   * An existing post of the connected Facebook Page to promote (#7981; campaign-service #1136), as `<page id>_<post id>`, in place
+   * of `variants`, which must then be empty. The create route adds `format: "boost"`. Same gate, on `metaBoostPostEnabled`.
+   */
+  boostPost?: string;
 }
 
 /** campaign-service's `metaConfig.dynamicCreative`: every image and text of the one ad Meta mixes. No `descriptions` lets Meta take it from the linked page. */
@@ -6152,7 +6159,8 @@ export type MetaCreateControlKey =
   | 'specialAdCategories'
   | 'valueBidding'
   | 'customConversionId'
-  | 'dynamicCreative';
+  | 'dynamicCreative'
+  | 'boostPost';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6182,11 +6190,11 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding or dynamic creative depends on. */
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative or a promoted post depends on. */
 export type MetaCreateControlsContext = Partial<
   Pick<
     MetaCampaignCreateRequest,
-    'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId' | 'conversionEvent' | 'bidding' | 'variants' | 'format'
+    'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId' | 'conversionEvent' | 'bidding' | 'variants' | 'format' | 'callToAction'
   >
 >;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
@@ -6215,6 +6223,8 @@ export interface MetaCreateControlsDraft {
   customConversionId: string;
   /** Dynamic creative (#7980): off, so each variant is an ad of its own, unless turned on. */
   dynamicCreative: boolean;
+  /** The Page post to promote as typed (#7981); blank is none. */
+  boostPost: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12542,6 +12552,8 @@ export interface CampaignListResult {
   metaCustomConversionEnabled?: boolean;
   /** The same for `metaConfig.dynamicCreative` (#7980), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_DYNAMIC_CREATIVE`. */
   metaDynamicCreativeEnabled?: boolean;
+  /** The same for `metaConfig.boostPost` (#7981), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST`. */
+  metaBoostPostEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
