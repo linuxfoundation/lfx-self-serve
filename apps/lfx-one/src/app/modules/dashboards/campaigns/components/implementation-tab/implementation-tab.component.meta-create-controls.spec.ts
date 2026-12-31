@@ -323,6 +323,9 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), messageApp: 'instagram' });
     expect(c(f)['createBlockedReason']()).toContain('Instagram account ID');
     c(f)['metaInstagramDsaForm'].patchValue({ instagramUserId: '17841400000000000' });
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), instagramFeed: false });
+    expect(c(f)['createBlockedReason']()).toContain('a placement on Instagram');
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), instagramFeed: true });
     expect(c(f)['createBlockedReason']()).toContain('an image or a video in every ad');
     c(f)['metaImageUrl'].set('https://cdn.example/x.png');
     expect(c(f)['createBlockedReason']()).toBeNull();

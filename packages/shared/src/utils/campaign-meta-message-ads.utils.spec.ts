@@ -48,6 +48,12 @@ describe('metaMessageAppRefusal (#7982)', () => {
     ['no objective, which runs as traffic', 'messenger', {}, 'need the Engagement objective'],
     ['Instagram without an account', 'instagram', { ...INSTAGRAM, instagramUserId: ' ' }, "need the campaign's Instagram account ID"],
     ['Instagram without a placement there', 'instagram', { ...INSTAGRAM, placements: { instagramFeed: false } }, 'need a placement on Instagram'],
+    [
+      'Instagram without a placement there, so without the account',
+      'instagram',
+      { ...ENGAGEMENT, placements: { instagramFeed: false } },
+      'need a placement on Instagram',
+    ],
     ['Instagram with an ad without media', 'instagram', { ...INSTAGRAM, variants: [...INSTAGRAM.variants, {}] }, 'need an image or a video in every ad'],
   ])('refuses %s', (_name, value, meta, message) => {
     const refusal = metaMessageAppRefusal(value, meta);

@@ -21,11 +21,14 @@ export function metaMessageAppToSend(value: unknown): MetaMessageApp | null {
   return META_MESSAGE_APPS.find((known) => known.value === app)?.value ?? null;
 }
 
-/** Why an Instagram chat cannot be opened by these ads, or `null`: the account, a placement on Instagram, and media in every ad. */
+/**
+ * Why an Instagram chat cannot be opened by these ads, or `null`: a placement on Instagram, the account, and media in every ad.
+ * The placement comes first because the Implement tab leaves the account out while no placement is on Instagram.
+ */
 function instagramChatNeed(meta: Record<string, unknown>): string | null {
-  if (!held(meta['instagramUserId'])) return "the campaign's Instagram account ID";
   const placements = { ...META_DEFAULT_PLACEMENTS, ...metaConfigRecord(meta['placements']) } as MetaPlacement;
   if (!metaUsesInstagram(placements)) return 'a placement on Instagram';
+  if (!held(meta['instagramUserId'])) return "the campaign's Instagram account ID";
   const variants = Array.isArray(meta['variants']) ? (meta['variants'] as unknown[]) : [];
   const hasMedia = (entry: unknown): boolean => {
     const variant = metaConfigRecord(entry);
