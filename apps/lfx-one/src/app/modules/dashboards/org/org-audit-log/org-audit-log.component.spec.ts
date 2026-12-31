@@ -396,4 +396,38 @@ describe('OrgAuditLogComponent', () => {
     expect(byTestId('org-audit-log-empty')).not.toBeNull();
     expect(byTestId('org-audit-log-no-results')).toBeNull();
   });
+
+  it('puts the filter toolbar in the log card, showing the filters the URL carries', () => {
+    render({ performedBy: 'lf_staff', highImpact: 'true' });
+    answer(page(12));
+
+    const toolbar = byTestId('org-audit-log-toolbar-slot')?.querySelector('[data-testid="org-audit-log-toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-performed-by"] [data-testid="ui-select-value"]')?.textContent?.trim()).toBe('LF staff');
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-high-impact"]')).not.toBeNull();
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-clear"]')).not.toBeNull();
+  });
+
+  it('writes a toolbar change to the URL and goes back to the first page', () => {
+    render({ highImpact: 'true', page: '2' });
+    answer(page(60, 10, { page: 2 }));
+
+    byTestId('org-audit-log-toolbar-high-impact')?.querySelector<HTMLElement>('[data-testid="ui-chip-dismiss"]')?.click();
+    fixture.detectChanges();
+
+    expect(lastNavigation()).toEqual({ page: null, highImpact: null });
+  });
+
+  it('keeps the toolbar on screen while a filter change reloads after an empty result', () => {
+    render({ performedBy: 'lf_staff' });
+    answer(page(0));
+    const toolbar = byTestId('org-audit-log-toolbar');
+
+    queryParamMap.next(convertToParamMap({ performedBy: 'automated' }));
+    fixture.detectChanges();
+
+    expect(byTestId('org-audit-log-toolbar')).toBe(toolbar);
+    expect(byTestId('org-audit-log-card')?.querySelector('[data-testid="org-audit-log-loading"]')).not.toBeNull();
+    expect(byTestId('org-audit-log-no-results')).toBeNull();
+  });
 });

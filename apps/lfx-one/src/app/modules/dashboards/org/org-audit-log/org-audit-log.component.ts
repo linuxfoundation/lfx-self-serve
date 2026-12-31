@@ -11,10 +11,10 @@ import {
   ORG_AUDIT_LOG_DEFAULT_PAGE_SIZE,
   ORG_AUDIT_LOG_DEFAULT_SORT,
   ORG_AUDIT_LOG_DEFAULT_SORT_DIRECTION,
-  ORG_AUDIT_LOG_FILTER_PARAMS,
   ORG_AUDIT_LOG_QUERY_PARAMS,
 } from '@lfx-one/shared/constants';
 import type {
+  OrgAuditLogFilterPatch,
   OrgAuditLogLoad,
   OrgAuditLogPageSize,
   OrgAuditLogQuery,
@@ -24,7 +24,7 @@ import type {
   OrgAuditLogSortChange,
   OrgAuditLogViewState,
 } from '@lfx-one/shared/interfaces';
-import { orgAuditLogDefaultQuery, orgAuditLogLastPage, parseOrgAuditLogQuery, redactLoggedUrl } from '@lfx-one/shared/utils';
+import { orgAuditLogClearedFilterParams, orgAuditLogDefaultQuery, orgAuditLogLastPage, parseOrgAuditLogQuery, redactLoggedUrl } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgAuditLogService } from '@services/org-audit-log.service';
 import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
@@ -32,10 +32,11 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, scan, startWith, switchMap, tap } from 'rxjs';
 
 import { OrgAuditLogTableComponent } from './components/org-audit-log-table/org-audit-log-table.component';
+import { OrgAuditLogToolbarComponent } from './components/org-audit-log-toolbar/org-audit-log-toolbar.component';
 
 @Component({
   selector: 'lfx-org-audit-log',
-  imports: [PageHeaderComponent, EmptyStateComponent, SkeletonModule, OrgAuditLogTableComponent],
+  imports: [PageHeaderComponent, EmptyStateComponent, SkeletonModule, OrgAuditLogTableComponent, OrgAuditLogToolbarComponent],
   templateUrl: './org-audit-log.component.html',
 })
 export class OrgAuditLogComponent {
@@ -44,7 +45,7 @@ export class OrgAuditLogComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly today = new Date();
+  protected readonly today = new Date();
   private readonly defaultQuery = orgAuditLogDefaultQuery(this.today);
   private loadedOrgUid: string | null = null;
 
@@ -85,10 +86,12 @@ export class OrgAuditLogComponent {
     });
   }
 
+  protected onFilterChange(patch: OrgAuditLogFilterPatch): void {
+    this.writeQueryParams({ [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null, ...patch });
+  }
+
   protected clearFilters(): void {
-    const cleared: Params = { [ORG_AUDIT_LOG_QUERY_PARAMS.page]: null };
-    for (const name of ORG_AUDIT_LOG_FILTER_PARAMS) cleared[name] = null;
-    this.writeQueryParams(cleared);
+    this.onFilterChange(orgAuditLogClearedFilterParams());
   }
 
   private initTitle(): Signal<string> {
