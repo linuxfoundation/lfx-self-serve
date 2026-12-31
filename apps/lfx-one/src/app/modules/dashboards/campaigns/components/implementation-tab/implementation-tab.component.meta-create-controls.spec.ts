@@ -41,6 +41,8 @@ describe('ImplementationTabComponent meta create controls', () => {
     boostPost: true,
     messageApp: true,
     callPhoneNumber: true,
+    partnerPageId: true,
+    partnerInstagramUserId: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -123,6 +125,8 @@ describe('ImplementationTabComponent meta create controls', () => {
       boostPost: null,
       messageApp: null,
       callPhoneNumber: null,
+      partnerPageId: null,
+      partnerInstagramUserId: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -359,6 +363,20 @@ describe('ImplementationTabComponent meta create controls', () => {
     TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
     TestBed.tick();
     expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
+
+  it("sends a partner beside the campaign's own Instagram account, and refuses that account as the partner (#7985)", STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['metaInstagramDsaForm'].patchValue({ instagramUserId: '333' });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), partnerInstagramUserId: '333' });
+    expect(c(f)['createBlockedReason']()).toContain("can't be the campaign's own");
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), partnerPageId: '111', partnerInstagramUserId: '222' });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ partnerPageId: '111', partnerInstagramUserId: '222', instagramUserId: '333' });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

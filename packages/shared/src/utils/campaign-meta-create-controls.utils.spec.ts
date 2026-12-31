@@ -53,6 +53,8 @@ const ON = {
   boostPost: true,
   messageApp: true,
   callPhoneNumber: true,
+  partnerPageId: true,
+  partnerInstagramUserId: true,
 };
 const OFF = {
   spendCap: false,
@@ -68,6 +70,8 @@ const OFF = {
   boostPost: false,
   messageApp: false,
   callPhoneNumber: false,
+  partnerPageId: false,
+  partnerInstagramUserId: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -83,6 +87,8 @@ const ALL_YES: MetaCreateControlsEnabled = {
   boostPost: true,
   messageApp: true,
   callPhoneNumber: true,
+  partnerPageId: true,
+  partnerInstagramUserId: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -98,6 +104,8 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   boostPost: null,
   messageApp: null,
   callPhoneNumber: null,
+  partnerPageId: null,
+  partnerInstagramUserId: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -465,6 +473,27 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('a partner named on the ads (#7985)', () => {
+    it('is refused while the flag is off and by its own rules', () => {
+      expect(metaCreateControlsRefusal({ partnerPageId: '111' }, { ...ON, partnerPageId: false })?.message).toBe(
+        META_CREATE_CONTROL_OFF_MESSAGES.partnerPageId
+      );
+      expect(metaCreateControlsRefusal({ partnerPageId: '111', partnerInstagramUserId: '222' }, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ partnerInstagramUserId: '@acme' }, ON)?.field).toBe('metaConfig.partnerInstagramUserId');
+      expect(metaConfigKeyVariant({ PartnerPageId: '111' })).toBe('metaConfig.partnerPageId');
+      expect(metaConfigKeyVariant({ partnerinstagramuserid: '222' })).toBe('metaConfig.partnerInstagramUserId');
+    });
+
+    it('goes from the draft to campaign-service only on its explicit yes', () => {
+      const held = draft({ partnerPageId: ' 111 ', partnerInstagramUserId: '222' });
+      expect(metaCreateControlsForCreate(held, ALL_YES)).toEqual({ partnerPageId: '111', partnerInstagramUserId: '222' });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, partnerPageId: null, partnerInstagramUserId: null })).toEqual({});
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED)).toMatchObject({ partnerPageId: true, partnerInstagramUserId: true });
+      expect(metaCreateControlsToSend(compactMetaCreateControls({ partnerPageId: ' 111 ', partnerInstagramUserId: ' ' }))).toEqual({ partnerPageId: '111' });
+      expect(metaCreateCapabilities({ metaPartnerAdsEnabled: true })).toMatchObject({ partnerPageId: true, partnerInstagramUserId: true });
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -530,6 +559,8 @@ describe('the Implement tab draft', () => {
         boostPost: null,
         messageApp: null,
         callPhoneNumber: null,
+        partnerPageId: null,
+        partnerInstagramUserId: null,
       },
       { spendCap: 500 },
     ],
@@ -606,6 +637,8 @@ describe('the Implement tab draft', () => {
         boostPost: false,
         messageApp: false,
         callPhoneNumber: false,
+        partnerPageId: false,
+        partnerInstagramUserId: false,
       },
     ],
     [
@@ -626,6 +659,8 @@ describe('the Implement tab draft', () => {
         boostPost: true,
         messageApp: true,
         callPhoneNumber: true,
+        partnerPageId: true,
+        partnerInstagramUserId: true,
       },
     ],
     [
@@ -646,6 +681,8 @@ describe('the Implement tab draft', () => {
         boostPost: false,
         messageApp: false,
         callPhoneNumber: false,
+        partnerPageId: false,
+        partnerInstagramUserId: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -668,6 +705,8 @@ describe('the Implement tab draft', () => {
       boostPost: null,
       messageApp: null,
       callPhoneNumber: null,
+      partnerPageId: null,
+      partnerInstagramUserId: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -684,6 +723,8 @@ describe('the Implement tab draft', () => {
       boostPost: null,
       messageApp: null,
       callPhoneNumber: null,
+      partnerPageId: null,
+      partnerInstagramUserId: null,
     });
   });
 });

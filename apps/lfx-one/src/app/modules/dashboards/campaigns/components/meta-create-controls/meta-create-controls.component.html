@@ -70,6 +70,26 @@
       data-testid="meta-create-controls-call-phone-number" />
   }
 
+  @if (shown().partnerPageId || shown().partnerInstagramUserId) {
+    <div class="flex flex-col gap-2 md:w-96" data-testid="meta-create-controls-partner">
+      <lfx-ui-input
+        label="Partner's Facebook Page ID (optional)"
+        size="small"
+        placeholder="e.g. 1234567890"
+        [value]="controls().partnerPageId"
+        (valueChange)="onPartnerPage($event)"
+        data-testid="meta-create-controls-partner-page" />
+      <lfx-ui-input
+        label="Partner's Instagram account ID (optional)"
+        size="small"
+        placeholder="e.g. 17841400000000000"
+        hint="Every ad names the partner beside our Page. Enter one or both, as numbers. Unless the partner has already given permission, Meta asks them for it and the ads wait until they agree."
+        [value]="controls().partnerInstagramUserId"
+        (valueChange)="onPartnerInstagram($event)"
+        data-testid="meta-create-controls-partner-instagram" />
+    </div>
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"

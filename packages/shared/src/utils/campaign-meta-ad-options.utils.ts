@@ -75,6 +75,8 @@ const META_CONFIG_EXACT_KEYS = [
   'boostPost',
   'messageApp',
   'callPhoneNumber',
+  'partnerPageId',
+  'partnerInstagramUserId',
   'geoTargets',
   'instagramUserId',
 ] as const;

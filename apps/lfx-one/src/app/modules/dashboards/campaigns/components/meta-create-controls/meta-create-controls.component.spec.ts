@@ -41,6 +41,8 @@ describe('MetaCreateControlsComponent', () => {
     boostPost: boolean;
     messageApp: boolean;
     callPhoneNumber: boolean;
+    partnerPageId: boolean;
+    partnerInstagramUserId: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -73,6 +75,8 @@ describe('MetaCreateControlsComponent', () => {
       boostPost: true,
       messageApp: true,
       callPhoneNumber: true,
+      partnerPageId: true,
+      partnerInstagramUserId: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -98,6 +102,8 @@ describe('MetaCreateControlsComponent', () => {
     fixture.detectChanges();
     expect(chatApps()).toBe(3);
     emit('meta-create-controls-call-phone-number', 'valueChange', '+14155550100');
+    emit('meta-create-controls-partner-page', 'valueChange', '111');
+    emit('meta-create-controls-partner-instagram', 'valueChange', '222');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -114,6 +120,8 @@ describe('MetaCreateControlsComponent', () => {
       boostPost: '11_22',
       messageApp: 'messenger',
       callPhoneNumber: '+14155550100',
+      partnerPageId: '111',
+      partnerInstagramUserId: '222',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -134,6 +142,8 @@ describe('MetaCreateControlsComponent', () => {
       boostPost: false,
       messageApp: false,
       callPhoneNumber: false,
+      partnerPageId: false,
+      partnerInstagramUserId: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -150,5 +160,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-boost-post')).toBeNull();
     expect(query('meta-create-controls-message-app')).toBeNull();
     expect(query('meta-create-controls-call-phone-number')).toBeNull();
+    expect(query('meta-create-controls-partner')).toBeNull();
   });
 });

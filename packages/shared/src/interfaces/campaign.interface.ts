@@ -4875,6 +4875,13 @@ export interface MetaCampaignCreateRequest {
    * lead form or a custom conversion. Same gate, on `metaCallAdsEnabled`.
    */
   callPhoneNumber?: string;
+  /**
+   * The Facebook Page of a partner every ad names beside the connection's own (#7985; campaign-service #1224). Without the partner's
+   * permission Meta holds the ads and asks for it. Needs `global_marketing_ops`; same gate, on `metaPartnerAdsEnabled`.
+   */
+  partnerPageId?: string;
+  /** The same partner's Instagram account, never `instagramUserId`. Either id may be sent alone. */
+  partnerInstagramUserId?: string;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6178,7 +6185,9 @@ export type MetaCreateControlKey =
   | 'dynamicCreative'
   | 'boostPost'
   | 'messageApp'
-  | 'callPhoneNumber';
+  | 'callPhoneNumber'
+  | 'partnerPageId'
+  | 'partnerInstagramUserId';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6208,7 +6217,7 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app or a phone number depends on. */
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number or a partner depends on. */
 export type MetaCreateControlsContext = Partial<
   Pick<
     MetaCampaignCreateRequest,
@@ -6259,6 +6268,9 @@ export interface MetaCreateControlsDraft {
   messageApp: MetaMessageApp | '';
   /** The number the ads call as typed (#7984); blank is none. */
   callPhoneNumber: string;
+  /** The partner's Facebook Page and Instagram account as typed (#7985); blank is none. */
+  partnerPageId: string;
+  partnerInstagramUserId: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12592,6 +12604,11 @@ export interface CampaignListResult {
   metaMessageAppEnabled?: boolean;
   /** The same for `metaConfig.callPhoneNumber` (#7984), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS`. */
   metaCallAdsEnabled?: boolean;
+  /**
+   * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.
+   */
+  metaPartnerAdsEnabled?: boolean | null;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

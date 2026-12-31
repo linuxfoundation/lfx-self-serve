@@ -55,6 +55,7 @@ import {
   META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   META_CALL_ADS_ACCESS_ERRORS,
+  META_PARTNER_ADS_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3223,6 +3224,19 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith(meta)).toBeNull();
       const error = vi.mocked(next).mock.calls[2]?.[0] as unknown as ServiceValidationError;
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
+    });
+
+    it('sends a partner only for a caller with global_marketing_ops (#7985)', async () => {
+      const meta = { partnerPageId: ' 111 ' };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.unavailable.code });
+
+      expect(await sendWith(meta)).toMatchObject({ partnerPageId: '111' });
     });
 
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
@@ -12979,6 +12993,8 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaCustomAudiencesEnabled: conversions,
         // Meta lead forms (#5940) on the same relation.
         metaLeadFormsEnabled: conversions,
+        // A partner on Meta ads (#7985) on the same relation.
+        metaPartnerAdsEnabled: conversions,
         // Reddit custom audiences (#6108 row 1) on the same relation.
         redditCustomAudiencesEnabled: conversions,
       })
@@ -13002,6 +13018,7 @@ describe('CampaignController.listBriefCampaigns', () => {
         googlePerformanceMaxAudienceSignalEnabled: null,
         metaCustomAudiencesEnabled: null,
         metaLeadFormsEnabled: null,
+        metaPartnerAdsEnabled: null,
         redditCustomAudiencesEnabled: null,
       })
     );
@@ -13020,6 +13037,7 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaCustomAudiencesEnabled: false,
         metaLeadFormsEnabled: false,
         redditCustomAudiencesEnabled: false,
+        metaPartnerAdsEnabled: false,
       })
     );
     expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();

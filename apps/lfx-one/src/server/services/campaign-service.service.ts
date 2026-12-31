@@ -1299,6 +1299,10 @@ export function canSetMetaMessageApp(): boolean {
 export function canSetMetaCallPhoneNumber(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCallAds);
 }
+/** The same for `metaConfig.partnerPageId` and `partnerInstagramUserId` (#7985), which also need `global_marketing_ops`. */
+export function canSetMetaPartner(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPartnerAds);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and

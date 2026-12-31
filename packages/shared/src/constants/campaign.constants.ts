@@ -1970,6 +1970,18 @@ export const META_MESSAGE_APPS = [
 /** A phone number a Meta ad's button can call (#7984), as campaign-service's `callPhoneNumberRE` has it: a plus sign, then the country code and the number, digits only. */
 export const META_CALL_PHONE_NUMBER_PATTERN = /^\+[1-9][0-9]{6,14}$/;
 
+/** The two ways a partner check on a Meta create fails (#7985): naming one needs `global_marketing_ops`. */
+export const META_PARTNER_ADS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_PARTNER_ADS_RESTRICTED',
+    message: 'Only the LF marketing team can name a partner on Meta ads, because Meta may ask the partner for permission.',
+  },
+  unavailable: {
+    code: 'META_PARTNER_ADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to name a partner on Meta ads could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -1995,6 +2007,8 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
   messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
   callPhoneNumber: 'Meta ads that call a phone number are not available to you on this deployment. Clear the number to create the campaign.',
+  partnerPageId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
+  partnerInstagramUserId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2011,6 +2025,8 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   boostPost: 'Checking whether an existing Facebook post can be promoted.',
   messageApp: 'Checking whether Meta ads can open a chat.',
   callPhoneNumber: 'Checking whether Meta ads can call a phone number.',
+  partnerPageId: 'Checking whether Meta ads can name a partner.',
+  partnerInstagramUserId: 'Checking whether Meta ads can name a partner.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2027,6 +2043,8 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
   messageApp: "Meta ads that open a chat can't be checked until this brief is saved. Save the brief, or choose no chat.",
   callPhoneNumber: "Meta ads that call a phone number can't be checked until this brief is saved. Save the brief, or clear the number.",
+  partnerPageId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
+  partnerInstagramUserId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2043,6 +2061,8 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
   messageApp: 'Could not confirm that Meta ads can open a chat. Retry the check, or choose no chat.',
   callPhoneNumber: 'Could not confirm that Meta ads can call a phone number. Retry the check, or clear the number.',
+  partnerPageId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
+  partnerInstagramUserId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
 };
 
 /**
