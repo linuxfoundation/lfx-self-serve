@@ -34,6 +34,7 @@ export function metaBoostPostRefusal(value: unknown, meta: Record<string, unknow
     [held(meta['leadFormId']), 'a lead form'],
     [held(meta['callToAction']), 'a call to action'],
     [held(meta['customConversionId']), 'a custom conversion'],
+    [held(meta['callPhoneNumber']), 'a phone number'],
     [held(meta['pixelId']), 'a pixel'],
     [meta['valueBidding'] !== undefined && meta['valueBidding'] !== null, 'the purchase value switch'],
     [meta['advantagePlus'] === true, 'the Advantage+ sales or leads switch'],

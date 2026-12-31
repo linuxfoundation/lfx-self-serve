@@ -52,6 +52,7 @@ const ON = {
   dynamicCreative: true,
   boostPost: true,
   messageApp: true,
+  callPhoneNumber: true,
 };
 const OFF = {
   spendCap: false,
@@ -66,6 +67,7 @@ const OFF = {
   dynamicCreative: false,
   boostPost: false,
   messageApp: false,
+  callPhoneNumber: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -80,6 +82,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   dynamicCreative: true,
   boostPost: true,
   messageApp: true,
+  callPhoneNumber: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -94,6 +97,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   dynamicCreative: null,
   boostPost: null,
   messageApp: null,
+  callPhoneNumber: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -428,6 +432,29 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('ads that call a phone number (#7984)', () => {
+    const meta = { objective: 'leads', callPhoneNumber: ' +14155550100 ' };
+
+    it('are refused while the flag is off and by their own rules, after a post or a chat that needs another objective', () => {
+      expect(metaCreateControlsRefusal(meta, { ...ON, callPhoneNumber: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.callPhoneNumber);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, customConversionId: '11' }, ON)?.field).toBe('metaConfig.callPhoneNumber');
+      expect(metaCreateControlsRefusal({ ...meta, boostPost: '11_22' }, ON)?.message).toContain("can't use a phone number");
+      expect(metaCreateControlsRefusal({ ...meta, messageApp: 'messenger' }, ON)?.message).toContain("can't use a phone number");
+      expect(metaConfigKeyVariant({ CallPhoneNumber: '+14155550100' })).toBe('metaConfig.callPhoneNumber');
+      expect(metaConfigKeyVariant({ GeoTargets: ['US'] })).toBe('metaConfig.geoTargets');
+    });
+
+    it('go from the draft to campaign-service only on their explicit yes', () => {
+      const held = draft({ callPhoneNumber: ' +14155550100 ' });
+      expect(metaCreateControlsForCreate(held, ALL_YES)).toEqual({ callPhoneNumber: '+14155550100' });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, callPhoneNumber: null })).toEqual({});
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED).callPhoneNumber).toBe(true);
+      expect(metaCreateControlsToSend(compactMetaCreateControls(meta))).toEqual({ callPhoneNumber: '+14155550100' });
+      expect(compactMetaCreateControls({ callPhoneNumber: ' ' })).toEqual({});
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -492,6 +519,7 @@ describe('the Implement tab draft', () => {
         dynamicCreative: null,
         boostPost: null,
         messageApp: null,
+        callPhoneNumber: null,
       },
       { spendCap: 500 },
     ],
@@ -567,6 +595,7 @@ describe('the Implement tab draft', () => {
         dynamicCreative: false,
         boostPost: false,
         messageApp: false,
+        callPhoneNumber: false,
       },
     ],
     [
@@ -586,6 +615,7 @@ describe('the Implement tab draft', () => {
         dynamicCreative: true,
         boostPost: true,
         messageApp: true,
+        callPhoneNumber: true,
       },
     ],
     [
@@ -605,6 +635,7 @@ describe('the Implement tab draft', () => {
         dynamicCreative: false,
         boostPost: false,
         messageApp: false,
+        callPhoneNumber: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -626,6 +657,7 @@ describe('the Implement tab draft', () => {
       dynamicCreative: null,
       boostPost: null,
       messageApp: null,
+      callPhoneNumber: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -641,6 +673,7 @@ describe('the Implement tab draft', () => {
       dynamicCreative: null,
       boostPost: null,
       messageApp: null,
+      callPhoneNumber: null,
     });
   });
 });

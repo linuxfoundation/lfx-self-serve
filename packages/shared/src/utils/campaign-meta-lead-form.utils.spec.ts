@@ -136,7 +136,7 @@ describe('metaLeadFormDraftRefusal', () => {
     ['another objective', { ...draft, objective: 'traffic' as const, leadFormId: '' }],
     ['a form on leads', draft],
     ['a form with a call to action it can carry', { ...draft, callToAction: 'SIGN_UP' }],
-    ['a custom conversion in place of the form (#7979)', { ...draft, leadFormId: '', customConversion: true }],
+    ['a custom conversion in place of the form (#7979)', { ...draft, leadFormId: '', formReplaced: true }],
   ])('accepts %s', (_label, value) => {
     expect(metaLeadFormDraftRefusal(value)).toBeNull();
   });

@@ -74,6 +74,8 @@ const META_CONFIG_EXACT_KEYS = [
   'dynamicCreative',
   'boostPost',
   'messageApp',
+  'callPhoneNumber',
+  'geoTargets',
   'instagramUserId',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */

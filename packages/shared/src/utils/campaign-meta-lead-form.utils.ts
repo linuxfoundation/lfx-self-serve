@@ -126,7 +126,7 @@ export function metaCallToActionAllowedWithLeadForm(callToAction: string, withLe
 export function metaLeadFormDraftRefusal(draft: MetaLeadFormDraft): MetaConfigRefusal | null {
   if (draft.objective !== 'leads') return null;
   if (!draft.leadFormsEnabled) return { field: 'metaConfig.leadFormId', message: META_LEAD_FORM_UNAVAILABLE_REFUSAL };
-  if (draft.customConversion) return null;
+  if (draft.formReplaced) return null;
   const leadFormId = draft.leadFormId.trim();
   if (leadFormId === '') return { field: 'metaConfig.leadFormId', message: 'Choose a lead form for the Leads objective.' };
   return metaLeadFormRefusal({ leadFormId, objective: draft.objective, callToAction: draft.callToAction }, draft.manualBidding);

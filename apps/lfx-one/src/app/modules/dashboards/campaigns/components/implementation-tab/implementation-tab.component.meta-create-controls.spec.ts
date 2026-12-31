@@ -40,6 +40,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     dynamicCreative: true,
     boostPost: true,
     messageApp: true,
+    callPhoneNumber: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -121,6 +122,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       dynamicCreative: null,
       boostPost: null,
       messageApp: null,
+      callPhoneNumber: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -332,6 +334,27 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ messageApp: 'instagram', instagramUserId: '17841400000000000' });
+  });
+
+  it('takes a phone number in place of the lead form, for one country, and clears it on a foundation switch (#7984)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaLeadFormsEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'leads' } });
+    c(f)['metaLeadFormId'].set('222');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), callPhoneNumber: '+14155550100' });
+    c(f)['metaGeoTargets'].set(['US', 'CA']);
+    expect(c(f)['createBlockedReason']()).toContain('exactly one target country');
+    c(f)['metaGeoTargets'].set(['US']);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    const sent = createCampaign.mock.calls.at(-1)?.[0]['metaConfig'];
+    expect(sent).toMatchObject({ callPhoneNumber: '+14155550100' });
+    expect(sent).not.toHaveProperty('leadFormId');
+
+    TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
+    TestBed.tick();
+    expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

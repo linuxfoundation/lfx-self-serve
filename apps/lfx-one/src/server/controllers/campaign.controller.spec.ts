@@ -3201,6 +3201,13 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ objective: 'engagement', messageApp: 'Messenger' })).toMatchObject({ messageApp: 'messenger' });
     });
 
+    it('sends the phone number trimmed, and refuses it for two countries, creating nothing (#7984)', async () => {
+      expect(await sendWith({ objective: 'leads', callPhoneNumber: '+14155550100', geoTargets: ['US', 'CA'] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
+      expect(await sendWith({ objective: 'leads', callPhoneNumber: ' +14155550100 ', geoTargets: ['US'] })).toMatchObject({ callPhoneNumber: '+14155550100' });
+    });
+
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
 

@@ -40,6 +40,7 @@ describe('MetaCreateControlsComponent', () => {
     dynamicCreative: boolean;
     boostPost: boolean;
     messageApp: boolean;
+    callPhoneNumber: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -71,6 +72,7 @@ describe('MetaCreateControlsComponent', () => {
       dynamicCreative: true,
       boostPost: true,
       messageApp: true,
+      callPhoneNumber: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -95,6 +97,7 @@ describe('MetaCreateControlsComponent', () => {
     fixture.componentRef.setInput('instagramAccountShown', true);
     fixture.detectChanges();
     expect(chatApps()).toBe(3);
+    emit('meta-create-controls-call-phone-number', 'valueChange', '+14155550100');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -110,6 +113,7 @@ describe('MetaCreateControlsComponent', () => {
       dynamicCreative: true,
       boostPost: '11_22',
       messageApp: 'messenger',
+      callPhoneNumber: '+14155550100',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -129,6 +133,7 @@ describe('MetaCreateControlsComponent', () => {
       dynamicCreative: false,
       boostPost: false,
       messageApp: false,
+      callPhoneNumber: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -144,5 +149,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-dynamic-creative')).toBeNull();
     expect(query('meta-create-controls-boost-post')).toBeNull();
     expect(query('meta-create-controls-message-app')).toBeNull();
+    expect(query('meta-create-controls-call-phone-number')).toBeNull();
   });
 });

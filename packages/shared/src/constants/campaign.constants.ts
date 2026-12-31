@@ -1590,7 +1590,7 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
  * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
- * conversion in its place (#7979).
+ * conversion (#7979) or a phone number (#7984) in its place.
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
  * persisted `leads` brief without either still dispatches — as traffic — and still renders a name.
@@ -1959,6 +1959,9 @@ export const META_MESSAGE_APPS = [
   { value: 'instagram', label: "Instagram, with the campaign's Instagram account" },
 ] as const;
 
+/** A phone number a Meta ad's button can call (#7984), as campaign-service's `callPhoneNumberRE` has it: a plus sign, then the country code and the number, digits only. */
+export const META_CALL_PHONE_NUMBER_PATTERN = /^\+[1-9][0-9]{6,14}$/;
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -1983,6 +1986,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
   boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
   messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
+  callPhoneNumber: 'Meta ads that call a phone number are not available on this deployment. Clear the number to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1998,6 +2002,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
   boostPost: 'Checking whether an existing Facebook post can be promoted.',
   messageApp: 'Checking whether Meta ads can open a chat.',
+  callPhoneNumber: 'Checking whether Meta ads can call a phone number.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2013,6 +2018,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
   boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
   messageApp: "Meta ads that open a chat can't be checked until this brief is saved. Save the brief, or choose no chat.",
+  callPhoneNumber: "Meta ads that call a phone number can't be checked until this brief is saved. Save the brief, or clear the number.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2028,6 +2034,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
   boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
   messageApp: 'Could not confirm that Meta ads can open a chat. Retry the check, or choose no chat.',
+  callPhoneNumber: 'Could not confirm that Meta ads can call a phone number. Retry the check, or clear the number.',
 };
 
 /**
