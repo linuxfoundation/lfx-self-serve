@@ -33,4 +33,4 @@ export const PUBLIC_EVENT_TEXT_FIELDS = [
 ] as const;
 
 /** The event service's URL fields, copied only when https. */
-export const PUBLIC_EVENT_URL_FIELDS = ['cover_url', 'website_url'] as const;
+export const PUBLIC_EVENT_URL_FIELDS = ['cover_url', 'website_url', 'registration_url'] as const;

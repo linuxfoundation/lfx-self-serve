@@ -58,7 +58,8 @@ export class PublicEventPageComponent {
     const event = this.event();
     return event ? formatPublicEventPrice(event) : '';
   });
-  protected readonly registerUrl = computed(() => `${this.pagePath()}/register${this.codeQuery()}`);
+  /** An event without LFX registration goes to its Cvent page, which takes no code, so the share link's is left off. */
+  protected readonly registerUrl = computed(() => this.event()?.registration_url ?? `${this.pagePath()}/register${this.codeQuery()}`);
   protected readonly signInUrl = computed(() => `/login?returnTo=${encodeURIComponent(`${this.pagePath()}${this.codeQuery()}`)}`);
 
   public constructor() {

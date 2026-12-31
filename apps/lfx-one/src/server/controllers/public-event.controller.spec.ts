@@ -62,6 +62,20 @@ describe('PublicEventController.getPublicEvent', () => {
     expect(isFlagEnabled).toHaveBeenCalledWith(req, EVENT_PUBLIC_PAGE_FLAG, false, undefined);
   });
 
+  it('passes on the Cvent registration page of an event without LFX registration, only when https', async () => {
+    const registrationUrl = 'https://register.linuxfoundation.org/d/abc123';
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', registration_url: registrationUrl });
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', registration_url: 'javascript:alert(1)' });
+
+    const first = buildReqRes();
+    await controller.getPublicEvent(first.req, first.res, first.next);
+    const second = buildReqRes();
+    await controller.getPublicEvent(second.req, second.res, second.next);
+
+    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', registration_url: registrationUrl });
+    expect(second.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
+  });
+
   it('passes on only the contract fields', async () => {
     proxyRequest.mockResolvedValue({
       name: 'Test Event',

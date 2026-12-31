@@ -1,6 +1,6 @@
 # Public Event Page
 
-`/events/:slug` shows one open event to any visitor, signed in or not (#7936), and links to the register page (#7938). It is server rendered, has no app shell and sits behind the `event-public-page` LaunchDarkly flag.
+`/events/:slug` shows one open event to any visitor, signed in or not (#7936), and links to the register page (#7938), or to Cvent for an event without LFX registration (#7994). It is server rendered, has no app shell and sits behind the `event-public-page` LaunchDarkly flag.
 
 ## Request path
 
@@ -18,6 +18,10 @@
 - **Caching.** The BFF response is `private, no-store` with `Vary: Cookie`, because the flag makes it depend on the caller.
 - **Fields.** The BFF copies only the fields of the `PublicEvent` interface and keeps only https URLs. An absent field renders nothing.
 - **Rate limit.** `publicApiRateLimiter` skips this read only over loopback, where the server render calls it. Callers from outside keep the limit.
+
+## Events without LFX registration
+
+The event service also answers for every other open, public Cvent event, under its LFX event ID or Cvent link code, and sends its `registration_url` ([its rules](https://github.com/linuxfoundation/lfx-v2-event-service#public-page-for-every-event)). Register on such a page goes to that Cvent page in the same tab. The BFF never builds the URL, and `?code=` is left off because Cvent's link takes none.
 
 ## Discount codes
 
