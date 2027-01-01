@@ -1678,6 +1678,7 @@ export class PlanningTabComponent implements OnInit {
       const platformsChosenByOperator = this.platformsChosenByOperator();
       this.reset();
       this.platformsChosenByOperator.set(platformsChosenByOperator);
+      this.cancelSavedBriefWork();
       this.savedBrief.set(null);
       this.savedBriefMatches.set([]);
       this.generatedSlugOffer.set(null);
@@ -1789,6 +1790,7 @@ export class PlanningTabComponent implements OnInit {
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
         // cleared here, after the reset that preserves it.
+        this.cancelSavedBriefWork();
         this.savedBrief.set(null);
         this.savedBriefMatches.set([]);
         this.generatedSlugOffer.set(null);
@@ -1816,7 +1818,9 @@ export class PlanningTabComponent implements OnInit {
     this.briefDiscarded.emit();
     this.briefSubscription?.unsubscribe();
     this.briefSubscription = null;
-    this.cancelSavedBriefWork();
+    // The check was about the draft being dropped. A listed brief still opening is a stored one, and is offered as below.
+    this.savedBriefCheckOwed = false;
+    this.savedBriefCheck?.unsubscribe();
     // Belt-and-suspenders alongside the unsubscribe() above -- see the generateGeneration field
     // comment for why this counter isn't the primary guard against a superseded stream here.
     this.generateGeneration++;
@@ -2520,6 +2524,8 @@ export class PlanningTabComponent implements OnInit {
         return;
       }
     }
+    // A corrected date just saved can start the saved-brief check again, under the new edition's key (#7859).
+    if (this.proceedHeld()) return;
     const url = this.briefForm.controls.url.value.trim();
     const fallbackName = this.extractEventName(url);
     const fallbackSlug = this.slugFromUrl(url);
@@ -3795,12 +3801,11 @@ export class PlanningTabComponent implements OnInit {
     }
     const edited = { ...edition.details, dates: current.dates, name: current.name };
     // A page slug that names the old year moves with the correction (see `campaignEditedEditionSlug`).
-    const details = {
-      ...edited,
-      slug: campaignEditedEditionSlug(edition.details.slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited)),
-    };
-    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null, edition.writtenSlug);
-    this.generatedEdition = { ...edition, details, slug };
+    const moved = (slug: string): string => campaignEditedEditionSlug(slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited));
+    const details = { ...edited, slug: moved(edition.details.slug) };
+    const writtenSlug = moved(edition.writtenSlug);
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null, writtenSlug);
+    this.generatedEdition = { ...edition, details, slug, writtenSlug };
     if (slug !== current.slug) {
       // The brief offered under the old key is another edition's now: a miss on the new key must
       // not leave it on screen for Restore to pin the save back onto.

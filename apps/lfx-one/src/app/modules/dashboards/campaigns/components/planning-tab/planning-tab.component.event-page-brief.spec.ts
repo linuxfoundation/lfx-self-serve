@@ -31,6 +31,8 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
 
   interface Internals {
     briefForm: FormGroup;
+    emailEditForm: FormGroup;
+    enterEmailEditMode(): void;
     step: { set(value: string): void };
     eventDetails(): { slug: string } | null;
     savedBrief(): CampaignBriefOutput | null;
@@ -162,6 +164,20 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     expect(internals().proceedHeld()).toBe(true);
     fixture.componentInstance.reset();
     expect(internals().proceedHeld()).toBe(false);
+
+    // A date corrected in an editor that Proceed closes starts the check again, for the generator's wording in that year too.
+    listEventBriefs.mockReturnValue(of({ briefs: [] }));
+    await enterPage(PAGE.replace('con-europe', 'con-asia'));
+    await generate('tofu-day-asia-2027');
+    const again = new Subject<{ briefs: CampaignEventBriefMatch[] }>();
+    listEventBriefs.mockReturnValue(again);
+    internals().enterEmailEditMode();
+    internals().emailEditForm.controls['dates'].setValue('March 20, 2028');
+    internals().onProceedToImplementation();
+    expect(proceeded).not.toHaveBeenCalled();
+    again.next({ briefs: [] });
+    again.complete();
+    expect(vi.mocked(TestBed.inject(CampaignService).loadBrief).mock.calls.map(([slug]) => slug)).toContain('tofu-day-asia-2028');
   });
 
   it('says when the page could not be asked, and drops a list for an edition that is not the one generated', async () => {
@@ -213,9 +229,19 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     internals().onProceedToImplementation();
     expect(proceeded).not.toHaveBeenCalled();
 
+    // A choice that does not open keeps the list, says so, and runs the check it stopped again.
+    const choose = (index: number): void => all('planning-saved-brief-choose')[index].querySelector('button')?.click();
+    const loadBrief = vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockReturnValue(throwError(() => new Error('502')));
+    const asked = listEventBriefs.mock.calls.length;
+    choose(0);
+    expect(internals().reviewSavedBriefAnnouncement()).toContain('could not be opened');
+    expect(listEventBriefs).toHaveBeenCalledTimes(asked + 1);
+    await render();
+    expect(all('planning-saved-brief-choice')).toHaveLength(2);
+
     const opened = new Subject<CampaignBriefLoadResult>();
-    vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockReturnValue(opened);
-    all('planning-saved-brief-choose')[0].querySelector('button')?.click();
+    loadBrief.mockReturnValue(opened);
+    choose(0);
     late.next({ briefs: [briefs[1]] });
     opened.next(stored(briefs[0].eventSlug));
     opened.complete();
