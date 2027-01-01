@@ -15,9 +15,3 @@ export const MARKETING_OS_FILE_MIMES: Readonly<Record<string, string>> = {
   jpeg: 'image/jpeg',
 };
 export const MARKETING_OS_FILE_LIMIT = 20_000_000;
-
-export const MARKETING_OS_BRAND_STARTERS = [
-  { title: 'Review wording', text: 'Check this draft against our approved Brand Book and explain any changes: ' },
-  { title: 'Adapt the tone', text: 'Rewrite this for our audience using the approved voice and writing guidelines: ' },
-  { title: 'Check a claim', text: 'Does our approved messaging support this claim? Cite the relevant section: ' },
-];

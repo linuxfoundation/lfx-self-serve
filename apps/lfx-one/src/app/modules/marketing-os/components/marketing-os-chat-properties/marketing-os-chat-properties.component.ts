@@ -3,8 +3,7 @@
 
 import { Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { MARKETING_OS_PROMPT_STARTERS, MARKETING_OS_WORDING_PROMPT } from '@lfx-one/shared/constants';
-import { MARKETING_OS_BRAND_STARTERS } from '@lfx-one/shared/constants/marketing-os-files.constants';
+import { MARKETING_OS_BRAND_STARTERS, MARKETING_OS_PROMPT_STARTERS, MARKETING_OS_WORDING_PROMPT } from '@lfx-one/shared/constants';
 
 /** Show resources and prompts relevant to the current task. Choosing a prompt leaves it in the message box for editing. */
 @Component({

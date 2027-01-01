@@ -811,6 +811,56 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-event-select')).toBeNull();
   });
 
+  it('replaces an in-flight check when a different event is returned and waits for explicit send', async () => {
+    const first = new Subject<unknown>();
+    const latest = new Subject<unknown>();
+    const get = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(latest);
+    Object.assign(TestBed.inject(MarketingOsService), { get, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    const id = '00e33680-64b5-4d00-9842-adec74197e92';
+    outside.set(false);
+    returnedText.set('How many?');
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    await fixture.whenStable();
+    expect(first.observed).toBe(true);
+    chat.returnedEventId.set(id);
+    await fixture.whenStable();
+    expect(first.observed).toBe(false);
+    expect(latest.observed).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    first.next({ events: [{ id, title: 'Stale event', date: '2027-03-01' }] });
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    latest.next({ events: [{ id, title: 'Current event', date: '2027-04-01' }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Current event');
+    expect(chat.send).not.toHaveBeenCalled();
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?', id);
+  });
+
+  it('stops a pending retry check when the picker closes and rechecks only once when it returns', async () => {
+    const response = new Subject<unknown>();
+    const get = vi.fn(() => response);
+    const session = signal({ role: 'admin', features: { journeys: true, askPane: true } });
+    Object.assign(TestBed.inject(MarketingOsService), { get, session });
+    outside.set(false);
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    expect(response.observed).toBe(true);
+    session.set({ role: 'admin', features: { journeys: true, askPane: false } });
+    await fixture.whenStable();
+    expect(response.observed).toBe(false);
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    await fixture.whenStable();
+    expect(response.observed).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    await click(find('marketing-os-event-remove'));
+    expect(response.observed).toBe(false);
+    expect(composer().value).toBe('How many?');
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
   it('lets the reader detach a returned event when access changes without sending or discarding their question', async () => {
     const id = '00e33680-64b5-4d00-9842-adec74197e91';
     const session = signal({ role: 'admin', features: { journeys: true, askPane: true } });
