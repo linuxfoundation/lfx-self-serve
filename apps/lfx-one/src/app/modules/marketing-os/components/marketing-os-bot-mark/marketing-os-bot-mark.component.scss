@@ -1,7 +1,7 @@
 /* Copyright The Linux Foundation and each contributor to LFX.
  * SPDX-License-Identifier: MIT */
 
-/* MOS-105. Animate only the full drawing in the active conversation. */
+/* MOS-105. The face conveys state. Hover animates the outer drawing independently. */
 svg [data-part='happy'] {
   opacity: 0;
 }
@@ -17,32 +17,101 @@ svg:is([data-expression='working'], [data-expression='waiting']) [data-part='smi
   opacity: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  svg[data-motion='welcome'] [data-part='eyes'] {
-    animation: lfx-bot-blink 1s ease-in-out;
+svg[data-motion='welcome'] [data-part='mark'] {
+  transform-origin: 60px 62px;
+  animation: lfx-bot-welcome 4.8s ease-in-out;
+}
+svg[data-motion='welcome'] [data-part='eyes'] {
+  animation: lfx-bot-look 4.8s ease-in-out;
+}
+svg[data-motion='welcome'] [data-part='antenna'] {
+  transform-origin: 60px 36px;
+  animation: lfx-bot-tip 0.9s ease-in-out;
+}
+svg[data-motion='working'] [data-part='mark'] {
+  transform-origin: 60px 62px;
+  animation: lfx-bot-breathe 5.5s ease-in-out infinite;
+}
+svg[data-motion='working'] [data-part='eyes'] {
+  animation: lfx-bot-glance 3s ease-in-out infinite;
+}
+svg[data-motion='waiting'] [data-part='eyes'] {
+  animation: lfx-bot-attention 0.45s ease-out;
+}
+svg[data-motion='done'] [data-part='eyes'] {
+  animation: lfx-bot-eyes 1.3s both;
+}
+svg[data-motion='done'] [data-part='happy'] {
+  animation: lfx-bot-happy 1.3s both;
+}
+svg[data-motion='done'] [data-part='smile'] {
+  animation: lfx-bot-smile 1.3s ease-in-out;
+}
+
+:host(:hover) > svg,
+:host(:hover) > span {
+  animation: lfx-bot-nod 0.65s ease-in-out;
+}
+:host(:hover) [data-part='eyes'] rect:first-child {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lfx-bot-blink 0.65s ease-in-out;
+}
+
+// Angular scopes keyframe names on top-level animation declarations in production.
+@media (any-hover: none), (prefers-reduced-motion: reduce) {
+  :host(:hover) > svg,
+  :host(:hover) > span,
+  :host(:hover) [data-part='eyes'] rect:first-child {
+    animation: none;
   }
-  svg[data-motion='welcome'] [data-part='antenna'] {
-    transform-origin: 60px 36px;
-    animation: lfx-bot-tip 0.9s ease-in-out;
-  }
-  svg[data-motion='working'] [data-part='mark'] {
-    transform-origin: 60px 62px;
-    animation: lfx-bot-breathe 5.5s ease-in-out infinite;
-  }
-  svg[data-motion='working'] [data-part='eyes'] {
-    animation: lfx-bot-glance 3s ease-in-out infinite;
-  }
-  svg[data-motion='done'] [data-part='eyes'] {
-    animation: lfx-bot-eyes 1.3s both;
-  }
-  svg[data-motion='done'] [data-part='happy'] {
-    animation: lfx-bot-happy 1.3s both;
-  }
-  svg[data-motion='done'] [data-part='smile'] {
-    animation: lfx-bot-smile 1.3s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  svg[data-motion] [data-part] {
+    animation: none;
   }
 }
 
+@keyframes lfx-bot-welcome {
+  12% {
+    transform: translateY(-6px) rotate(-4deg);
+  }
+  28%,
+  74% {
+    transform: none;
+  }
+  49% {
+    transform: translateY(-3px) rotate(3deg);
+  }
+}
+@keyframes lfx-bot-look {
+  5%,
+  9%,
+  34%,
+  64% {
+    transform: none;
+  }
+  7% {
+    transform: scaleY(0.09);
+  }
+  42%,
+  54% {
+    transform: translate(6px, 2px);
+  }
+}
+@keyframes lfx-bot-nod {
+  30% {
+    transform: rotate(-12deg) scale(1.1);
+  }
+  68% {
+    transform: rotate(5deg) scale(1.04);
+  }
+}
+@keyframes lfx-bot-attention {
+  from {
+    transform: scaleY(0.15);
+  }
+}
 @keyframes lfx-bot-breathe {
   50% {
     transform: scale(0.966);

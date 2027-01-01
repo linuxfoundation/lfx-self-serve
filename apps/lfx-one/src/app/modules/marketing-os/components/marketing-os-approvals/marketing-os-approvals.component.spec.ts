@@ -47,8 +47,14 @@ describe('MarketingOsApprovalsComponent', () => {
   const chat = { bots: signal<MarketingOsBot[] | null>(null), conversations: signal<MarketingOsConversation[]>([]), selectBot: vi.fn(), openThread: vi.fn() };
   let fixture: ComponentFixture<MarketingOsApprovalsComponent>;
 
-  /** The first one, which is on the first card. */
-  const find = (id: string) => fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+  // The drawer is attached to the CDK overlay, outside the fixture.
+  const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const open = async (id = 'a1') => {
+    const row = find(`marketing-os-approval-${id}`)!;
+    row.focus();
+    row.click();
+    await fixture.whenStable();
+  };
   const button = (id: string) => find(id)?.querySelector('button') as HTMLButtonElement;
   const press = async (id: string) => {
     button(id).click();
@@ -96,11 +102,13 @@ describe('MarketingOsApprovalsComponent', () => {
     await fixture.whenStable();
     expect(find('ui-tab-count-open')?.textContent?.trim()).toBe('1');
     expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
+    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS review Brand Book draft');
     brandWaiting.set([]);
     await fixture.whenStable();
     expect(find('marketing-os-inbox-brand')).toBeNull();
     await reviewed();
     expect(find('marketing-os-inbox-brand-reviewed')?.textContent).toContain('Approved');
+    expect(find('marketing-os-inbox-brand-reviewed')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS view Brand Book decision');
   });
 
   it('lists what waits for an answer with its count, and everything each request holds', async () => {
@@ -119,6 +127,12 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(heading.textContent).toBe('Inbox');
     expect(find('ui-tab-count-open')?.textContent?.trim()).toContain('2');
     expect(find('marketing-os-approvals-list')?.textContent).toContain('Another request');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-action-name')).toBe('Marketing OS open approval');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-approval-details')).toBeNull();
+    await open();
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-action-name')).toBe('Marketing OS approval details');
     expect(find('marketing-os-approval-status')?.textContent).toContain('Open');
     expect(find('marketing-os-approval-meta')?.textContent).toContain('Your agent');
     expect(find('marketing-os-approval-details')?.textContent).toContain('About us');
@@ -126,11 +140,12 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(find('marketing-os-approval-exact')?.textContent).toContain('view the exact request');
   });
 
-  it('names the Bot that asked when its conversation is known, and opens it', async () => {
+  it('names the agent that asked when its conversation is known, and opens it', async () => {
     chat.bots.set([{ id: 'general-assistant', name: 'Assistant', description: '' }]);
     chat.conversations.set([{ threadId: 't1', summary: 'Plan', lastMessageAt: null, botIds: ['general-assistant'] } as MarketingOsConversation]);
     approvals.set([item({ threadId: 't1' })]);
     await fixture.whenStable();
+    await open();
     expect(find('marketing-os-approval-meta')?.textContent).toContain('CMO');
     find('marketing-os-approval-conversation')?.click();
     expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('general-assistant');
@@ -142,6 +157,7 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(find('marketing-os-approval-hidden')).toBeNull();
     approvals.set([item({ details: [{ label: 'Key', value: 'token [private value]' }] })]);
     await fixture.whenStable();
+    await open();
     expect(find('marketing-os-approval-hidden')?.textContent).toContain('still be used as written');
   });
 
@@ -155,23 +171,30 @@ describe('MarketingOsApprovalsComponent', () => {
 
   it('says how an answered request ended, and keeps it under Reviewed', async () => {
     marketingOs.decide.mockImplementation(() => answered({ status: 'done', result: 'Published' }));
+    await open();
     await press('marketing-os-approve');
+    expect(find('marketing-os-approval-drawer')).toBeNull();
     expect(find('marketing-os-approval-a1')).toBeNull();
     expect(find('marketing-os-approval-outcome')?.textContent).toContain('Publish the page');
     expect(find('marketing-os-approval-outcome')?.textContent).toContain('Done');
 
     await reviewed();
-    const receipt = find('marketing-os-approvals-receipts');
-    expect(receipt?.querySelector('[data-testid="marketing-os-approval-result"]')?.textContent).toContain('Published');
-    expect(receipt?.querySelector('[data-testid="marketing-os-approval-answer"]')).toBeNull();
+    expect(find('marketing-os-approvals-receipts')?.textContent).toContain('Publish the page');
+    await open();
+    expect(find('marketing-os-approval-result')?.textContent).toContain('Published');
+    expect(find('marketing-os-approval-answer')).toBeNull();
   });
 
   it('takes one answer only, also when the person looks at Reviewed while it is on its way', async () => {
     marketingOs.decide.mockReturnValue(new Subject());
+    await open();
     await press('marketing-os-approve');
+    await press('ui-drawer-close');
+    await fixture.whenStable();
     await reviewed();
     find('ui-tab-open')?.click();
     await fixture.whenStable();
+    await open();
     expect(button('marketing-os-approve').disabled).toBe(true);
     button('marketing-os-approve').click();
     expect(marketingOs.decide).toHaveBeenCalledTimes(1);
@@ -179,7 +202,7 @@ describe('MarketingOsApprovalsComponent', () => {
 
   it('approves the exact content on screen by its digest', async () => {
     marketingOs.decide.mockReturnValue(of(item({ status: 'done' })));
-    await fixture.whenStable();
+    await open();
     expect(find('marketing-os-approval-details')?.textContent).toContain('About us');
     expect(find('marketing-os-approval-digest')?.textContent).toContain('digest-1');
     await press('marketing-os-approve');
@@ -190,6 +213,7 @@ describe('MarketingOsApprovalsComponent', () => {
     marketingOs.decide.mockReturnValue(of(item({ status: 'declined' })));
     approvals.set([item()]);
     await fixture.whenStable();
+    await open();
     const width = (id: string) => /w-\[\d+px\]/.exec(find(id)?.className ?? '')?.[0];
     const widths = [width('marketing-os-approve'), width('marketing-os-decline')];
     await press('marketing-os-decline');
@@ -214,6 +238,8 @@ describe('MarketingOsApprovalsComponent', () => {
     marketingOs.decide.mockReturnValue(of(item()));
     approvals.set([item({ live: true })]);
     await fixture.whenStable();
+    expect(marketingOs.getApprovalLive).not.toHaveBeenCalled();
+    await open();
     expect(button('marketing-os-approve').disabled).toBe(true);
 
     live.next({ label: 'Page', value: 'Current text' });
@@ -227,15 +253,27 @@ describe('MarketingOsApprovalsComponent', () => {
     marketingOs.getApprovalLive.mockReturnValue(of({ label: 'Page', value: 'Current text' }));
     approvals.set([item({ live: true })]);
     await fixture.whenStable();
+    await open();
     approvals.set([item({ live: true })]);
     await fixture.whenStable();
     expect(marketingOs.getApprovalLive).toHaveBeenCalledTimes(1);
+  });
+
+  it('withdraws both actions when the request changes during review', async () => {
+    await open();
+    await press('marketing-os-decline');
+    approvals.set([item({ digest: 'digest-2' })]);
+    await fixture.whenStable();
+    expect(find('marketing-os-approval-changed')).not.toBeNull();
+    expect(find('marketing-os-approval-answer')).toBeNull();
+    expect(marketingOs.decide).not.toHaveBeenCalled();
   });
 
   it('keeps Approve off when the live value cannot be read, but still allows Decline', async () => {
     marketingOs.getApprovalLive.mockReturnValue(throwError(() => new Error('down')));
     approvals.set([item({ live: true })]);
     await fixture.whenStable();
+    await open();
     expect(find('marketing-os-approval-live-error')).not.toBeNull();
     expect(button('marketing-os-approve').disabled).toBe(true);
     expect(button('marketing-os-decline').disabled).toBe(false);
@@ -244,6 +282,7 @@ describe('MarketingOsApprovalsComponent', () => {
   it('reads the request again after a lost answer instead of sending it twice', async () => {
     marketingOs.decide.mockReturnValue(throwError(() => new Error('lost')));
     marketingOs.getApproval.mockImplementation(() => answered({ status: 'done', result: 'Published' }));
+    await open();
     await press('marketing-os-approve');
     expect(marketingOs.decide).toHaveBeenCalledTimes(1);
     expect(marketingOs.getApproval).toHaveBeenCalledExactlyOnceWith('a1');
@@ -253,6 +292,7 @@ describe('MarketingOsApprovalsComponent', () => {
   it('says so when the answer was lost and the request still waits', async () => {
     marketingOs.decide.mockReturnValue(throwError(() => new Error('lost')));
     marketingOs.getApproval.mockReturnValue(of(item()));
+    await open();
     await press('marketing-os-approve');
     expect(find('marketing-os-approval-problem')?.textContent).toContain('latest status');
     expect(button('marketing-os-approve').disabled).toBe(false);
@@ -261,6 +301,7 @@ describe('MarketingOsApprovalsComponent', () => {
   it('hides the conversation action until the current bot owns the thread', async () => {
     approvals.set([item({ threadId: 't1' })]);
     await fixture.whenStable();
+    await open();
     expect(find('marketing-os-approval-conversation')).toBeNull();
     chat.bots.set([{ id: 'general-assistant', name: 'Assistant', description: '' }]);
     chat.conversations.set([{ threadId: 't2', botIds: ['general-assistant'] } as MarketingOsConversation]);

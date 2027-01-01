@@ -17,6 +17,7 @@
 @use 'app/modules/mktg-os-agents/mktg-framework-print/mktg-framework-print-pages';
 /* LFX UI Library tokens (generated); see shared/uikit/README.md */
 @use 'styles/ui-tokens.css';
+@use 'app/modules/marketing-os/motion';
 
 @layer tailwind-base, primeng, tailwind-utilities;
 
@@ -693,6 +694,19 @@ html {
   background-color: currentColor;
   -webkit-mask: url('/images/icons/akrites.svg') center / contain no-repeat;
   mask: url('/images/icons/akrites.svg') center / contain no-repeat;
+}
+
+// Compact MOS-105 mark. Keep the navigation link's foreground and selection treatment.
+.lfx-icon-cmo-agent {
+  display: inline-block;
+  width: 1.15em;
+  height: 1em;
+  background-color: currentColor;
+  mask: url('/images/icons/cmo-agent.svg') center / contain no-repeat;
+
+  @media (forced-colors: active) {
+    forced-color-adjust: preserve-parent-color;
+  }
 }
 
 // Pages that carry their own cookie notice, privacy/terms line and a "Cookie settings" link (the

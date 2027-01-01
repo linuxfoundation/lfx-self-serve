@@ -3,6 +3,7 @@
 
 import { afterRenderEffect, booleanAttribute, Component, computed, ElementRef, input, linkedSignal, model, output, Signal, viewChild } from '@angular/core';
 import { MARKETING_OS_MAX_MESSAGE_LENGTH } from '@lfx-one/shared/constants';
+import { MarketingOsBotCharacter } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiKeyboardInputComponent } from '../../../../shared/uikit/keyboard-input/keyboard-input.component';
@@ -19,8 +20,9 @@ import { UiKeyboardInputComponent } from '../../../../shared/uikit/keyboard-inpu
 })
 export class MarketingOsChatComposerComponent {
   public readonly draft = model.required<string>();
-  /** The name of the Bot the message goes to. */
+  /** Keep the recipient in the accessible label even when the prompt is conversational. */
   public readonly botName = input.required<string>();
+  public readonly character = input<MarketingOsBotCharacter>('other');
   /** The chat takes a message now. */
   public readonly ready = input.required<boolean>();
   /** A reply is being written, so Send becomes Stop. */
@@ -48,7 +50,7 @@ export class MarketingOsChatComposerComponent {
   /** Tab puts the suggestion in the box. Otherwise Tab moves on, as everywhere. */
   protected readonly offers: Signal<boolean> = computed(() => !!this.suggestion() && this.ready() && !this.dismissed() && !this.used() && !this.draft());
   protected readonly placeholder: Signal<string> = computed(() => {
-    if (this.starter()) return `Message ${this.botName()}`;
+    if (this.starter()) return this.character() === 'cmo' ? 'What would you like to work on?' : `Message ${this.botName()}`;
     return this.offers() ? this.suggestion() : `Ask ${this.botName()} anything`;
   });
 
@@ -65,6 +67,12 @@ export class MarketingOsChatComposerComponent {
 
   public focus(): void {
     this.box().nativeElement.focus();
+  }
+
+  public clearAfterSend(): void {
+    this.draft.set('');
+    // A paste and Enter can land before Angular renders the nonempty value.
+    this.box().nativeElement.value = '';
   }
 
   /** Puts a prompt in an empty box and moves there. With words already in it, only moves there. */

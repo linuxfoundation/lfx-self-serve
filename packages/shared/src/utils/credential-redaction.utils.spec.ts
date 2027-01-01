@@ -415,6 +415,15 @@ describe('redactWalletPassToken', () => {
 });
 
 describe('redactLoggedUrl', () => {
+  it('redacts each Marketing OS upload name in nested URLs and leaves other routes alone', () => {
+    const path = '/api/marketing-os/projects/project-a/files';
+    const url = nested(`${path}/?name=first.pdf&keep=1&na%6De=second.pdf`, 1);
+
+    expect(unwrap(redactLoggedUrl(url, 'http://localhost'), 1)).toBe(`${path}/?name=redacted&keep=1&name=redacted`);
+    const other = `${path}/file-id?name=keep`;
+    expect(redactLoggedUrl(other, 'http://localhost')).toBe(other);
+  });
+
   it('redacts both the invite token and a meeting passcode, keeping a relative URL relative', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');

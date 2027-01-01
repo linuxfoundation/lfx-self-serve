@@ -34,6 +34,7 @@ vi.mock('../utils/auth-helper', () => ({
 }));
 
 import type { BaseApiError } from '../errors';
+import { marketingOsReadRateLimiter, marketingOsWriteRateLimiter } from '../middleware/rate-limit.middleware';
 import router from '../routes/marketing-os.route';
 
 const uid = '11111111-2222-4333-8444-555555555555';
@@ -62,7 +63,10 @@ describe('/api/marketing-os', () => {
 
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Each test uses the same loopback client. Keep the real limits independent between tests.
+    await marketingOsWriteRateLimiter.resetKey('127.0.0.1');
+    await marketingOsReadRateLimiter.resetKey('127.0.0.1');
     isFlagEnabled.mockReset().mockResolvedValue(true);
     proxyRawRequest.mockReset().mockImplementation(async () => answer());
     impersonating.value = false;
@@ -92,6 +96,150 @@ describe('/api/marketing-os', () => {
       outgoing.end(method === 'GET' ? undefined : '{}');
     });
   const sentBody = () => JSON.parse(proxyRawRequest.mock.calls[0][3].body);
+
+  it('limits event selection to names, dates and valid identifiers in the current project', async () => {
+    const event = { id: approvalId, title: 'Annual summit', date: '2027-02-02' };
+    proxyRawRequest.mockResolvedValueOnce(
+      answer({
+        events: [
+          { ...event, budget: 1000 },
+          { ...event, id: 'invalid' },
+        ],
+        plans: ['private'],
+      })
+    );
+    expect(await (await get('/journeys')).json()).toEqual({ events: [event] });
+  });
+
+  it('relays an explicit CMO event briefing without inline event data', async () => {
+    const briefing = { kind: 'initiative-event', id: approvalId, section: 'briefing' };
+    const run = {
+      threadId: 't',
+      runId: 'r',
+      messages: [{ id: 'm', role: 'user', content: 'How are registrations?' }],
+      forwardedProps: { page: briefing, outsideShown: true },
+    };
+    for (const selection of [
+      { ...briefing, id: 'invalid' },
+      { ...briefing, section: 'overview' },
+      { ...briefing, body: 'unexpected' },
+    ]) {
+      expect((await post('/chat/agent/general-assistant/run', { ...run, forwardedProps: { page: selection } })).status).toBe(400);
+    }
+    expect((await post('/chat/agent/brand-manager/run', run)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    proxyRawRequest.mockResolvedValueOnce(new Response('data: {"type":"RUN_FINISHED"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }));
+    expect((await post('/chat/agent/general-assistant/run', run)).status).toBe(200);
+    expect(sentBody().forwardedProps.page).toEqual(briefing);
+  });
+
+  it.each(['/journeys', '/files', '/artifacts', '/creative-work', '/brand-decks/' + approvalId, '/conversations/thread/files'])(
+    'requires the current account for %s',
+    async (path) => {
+      const response = await raw('GET', path, { 'X-MOS-Request': '1', 'Sec-Fetch-Site': 'same-origin' });
+      expect(response.status).toBe(403);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['/files', '/files/' + approvalId + '/text', '/artifacts', '/creative-work', '/brand-decks/' + approvalId, '/conversations/thread/files'])(
+    'uses an account-bound read for %s',
+    async (path) => {
+      expect((await get(path)).status).toBe(200);
+      expect(proxyRawRequest.mock.calls[0][2]).toMatch(new RegExp('/api' + path + '$'));
+      expect(proxyRawRequest.mock.calls[0][3].headers['MOS-Account']).toBe('grant');
+    }
+  );
+
+  it('preserves file bytes and the original media type across the raw upload boundary', async () => {
+    const bytes = '{  "name": "summit" }\n';
+    const upload = (name: string) =>
+      fetch(`${base}/${uid}/files?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: {
+          ...page,
+          Origin: 'https://app.example',
+          'Idempotency-Key': approvalId,
+          'Content-Type': 'application/octet-stream',
+          'X-MOS-File-Type': 'application/json',
+        },
+        body: bytes,
+      });
+    expect((await upload('folder/data.json')).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    expect((await upload('summit data.json')).status).toBe(200);
+    const options = proxyRawRequest.mock.calls[0][3];
+    expect(options).toMatchObject({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': approvalId },
+      search: { name: 'summit data.json' },
+    });
+    expect(new TextDecoder().decode(options.body)).toBe(bytes);
+  });
+
+  it('downloads files only as private attachments', async () => {
+    proxyRawRequest.mockResolvedValueOnce(
+      new Response('report', { headers: { 'Content-Disposition': 'attachment; filename="report.txt"', 'Content-Type': 'text/plain' } })
+    );
+    const response = await get('/files/' + approvalId);
+    expect(response.headers.get('content-disposition')).toBe('attachment');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('content-type')).toBe('application/octet-stream');
+    expect(await response.text()).toBe('report');
+  });
+
+  it('preserves the document precondition and reports a stale revision without retrying it', async () => {
+    const save = (version: string) =>
+      fetch(`${base}/${uid}/artifacts/${'a'.repeat(22)}/content`, {
+        method: 'PUT',
+        headers: { ...page, Origin: 'https://app.example', 'If-Match': version, 'Idempotency-Key': approvalId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'New words' }),
+      });
+    expect((await save('*')).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+    proxyRawRequest.mockResolvedValueOnce(answer({ code: 'VERSION_CONFLICT' }, { status: 412 }));
+    expect((await save('"1"')).status).toBe(412);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRawRequest.mock.calls[0][3]).toMatchObject({ method: 'PUT', headers: { 'If-Match': '"1"', 'Idempotency-Key': approvalId } });
+  });
+
+  it('saves a deck revision with the caller’s current grant', async () => {
+    expect((await post('/brand-decks/' + approvalId + '/revisions', { expectedRevision: 1 })).status).toBe(200);
+    expect(sentBody()).toEqual({ expectedRevision: 1 });
+    expect(proxyRawRequest.mock.calls[0][3].headers['MOS-Account']).toBe('grant');
+  });
+
+  it.each(['/plans', `/plans/${uid}`, `/plans/${uid}/conversation`, `/plans/${uid}/materials/${approvalId}/slides`])(
+    'relays the current grant for %s without forwarding arbitrary query parameters',
+    async (path) => {
+      expect((await get(path + '?owner=other')).status).toBe(200);
+      expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api${path}`);
+      expect(proxyRawRequest.mock.calls[0][3]).toMatchObject({ method: 'GET', headers: { 'MOS-Account': 'grant' } });
+      expect(proxyRawRequest.mock.calls[0][3].search).toBeUndefined();
+    }
+  );
+
+  it.each(['/plans', `/plans/${uid}/save`, `/plans/${uid}/share`, `/plans/${uid}/conversation/${approvalId}/decline`])(
+    'does not retry a stale plan write to %s',
+    async (path) => {
+      proxyRawRequest.mockResolvedValueOnce(answer({ code: 'PLAN_CHANGED' }, { status: 409 }));
+      const body = path.endsWith('/decline') ? {} : { revision: 4 };
+      expect((await post(path, body)).status).toBe(409);
+      expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+      expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api${path}`);
+      expect(sentBody()).toEqual(body);
+    }
+  );
+
+  it('requires a current grant, valid plan IDs and bounded plan updates', async () => {
+    expect((await fetch(`${base}/${uid}/plans`, { headers: { 'X-MOS-Request': '1' } })).status).toBe(403);
+    expect((await get('/plans/not-an-id')).status).toBe(400);
+    expect((await post(`/plans/${uid}/conversation/invalid/decline`)).status).toBe(400);
+    expect((await post(`/plans/${uid}/save`, { body: 'x'.repeat(256 * 1024) })).status).toBe(413);
+    isFlagEnabled.mockResolvedValue(false);
+    expect((await get('/plans')).status).toBe(404);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
 
   it('answers 404 and calls nothing while the flag is off', async () => {
     isFlagEnabled.mockResolvedValue(false);
@@ -302,6 +450,66 @@ describe('/api/marketing-os', () => {
     expect(proxyRawRequest).not.toHaveBeenCalled();
   });
 
+  describe('campaign playbooks', () => {
+    it('scopes each call to the active account and accepts no project or owner from the form', async () => {
+      const input = { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'Summit' }, sourceExtract: null };
+      const url = 'https://example.org/forum';
+      proxyRawRequest.mockResolvedValueOnce(answer({ id: approvalId }, { status: 201 }));
+      const created = await post('/playbooks/runs', { ...input, owner: 'other', projectUid: 'other' });
+      expect(created.status).toBe(201);
+      expect(sentBody()).toEqual(input);
+      expect(created.headers.get('MOS-Account')).toBe('grant');
+      await get('/playbooks/runs/' + approvalId);
+      await get('/playbooks/overview');
+      await post('/playbooks/ingest-url', { url, owner: 'other' });
+      expect(proxyRawRequest.mock.calls.map(([, , path, options]) => [path, options.method, options.headers['MOS-Account']])).toEqual(
+        [
+          ['runs', 'POST'],
+          ['runs/' + approvalId, 'GET'],
+          ['overview', 'GET'],
+          ['ingest-url', 'POST'],
+        ].map(([suffix, method]) => [`/projects/${uid}/marketing-os/api/journeys/playbooks/${suffix}`, method, 'grant'])
+      );
+      expect(JSON.parse(proxyRawRequest.mock.calls[3][3].body)).toEqual({ url });
+    });
+
+    it('forwards only declared page details and rejects malformed extracts and answer names', async () => {
+      const url = 'https://example.org/forum';
+      const source = {
+        url,
+        finalUrl: url,
+        title: 'Forum',
+        description: '',
+        headings: ['Agenda'],
+        detectedDates: [],
+        registrationLinks: [url],
+        excerpt: '',
+        fetchedAt: '2026-12-30',
+      };
+      const input = { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'Forum' } };
+      for (const change of [
+        { headings: [false] },
+        { description: 'x'.repeat(601) },
+        { detectedDates: Array(13).fill('date') },
+        { registrationLinks: ['invalid'] },
+      ]) {
+        expect((await post('/playbooks/runs', { ...input, sourceExtract: { ...source, ...change } })).status).toBe(400);
+      }
+      expect((await post('/playbooks/runs', { ...input, inputs: { 'bad key': 'value' } })).status).toBe(400);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+      await post('/playbooks/runs', { ...input, sourceExtract: { ...source, owner: 'other', projectUid: 'other' } });
+      expect(sentBody()).toEqual({ ...input, sourceExtract: source });
+    });
+
+    it('rejects missing access, invalid addresses, oversized inputs and malformed run ids before proxying', async () => {
+      expect((await raw('GET', '/playbooks/overview', { 'X-MOS-Request': '1', 'Sec-Fetch-Site': 'same-origin' })).status).toBe(403);
+      expect((await get('/playbooks/runs/not-a-uuid')).status).toBe(400);
+      expect((await post('/playbooks/ingest-url', { url: 'bad' })).status).toBe(400);
+      expect((await post('/playbooks/runs', { templateIdOrSlug: 'event-launch-campaign', inputs: { event_name: 'x'.repeat(4001) } })).status).toBe(400);
+      expect(proxyRawRequest).not.toHaveBeenCalled();
+    });
+  });
+
   describe('administrator model settings', () => {
     const path = '/model-settings';
     const choice = { provider: 'openrouter', model: 'google/example', keyReference: 'OPENROUTER_API_KEY' };
@@ -418,6 +626,7 @@ describe('/api/marketing-os', () => {
       ],
       forwardedProps: { outsideShown: 'yes', filesOutside: { message: true } },
     });
+    expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(await response.text()).toBe('data: {"type":"RUN_FINISHED"}\n\n');
     expect(sentBody()).toEqual({

@@ -44,6 +44,13 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 // Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
+// The upload name is private on both sides of the Marketing OS relay.
+const MARKETING_OS_FILES_PATH = /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i;
+
+export function isUpstreamMarketingOsUpload(url) {
+  return /\/projects\/[^/]+\/marketing-os\/api\/files\/?$/i.test(url.pathname) && url.searchParams.has('name');
+}
+
 // Project Lens ICLA search: `searchTerm` is a name, email or username. Mirrors the incoming route in credential-redaction.utils.ts.
 const ICLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i;
 // The EasyCLA request ProjectClaService.listIclaSignatures makes carries the same term.
@@ -110,7 +117,7 @@ function routedPath(pathname) {
 }
 
 /**
- * Redacts invite credentials and people-search terms from inbound span URLs,
+ * Redacts credentials, upload filenames and search terms from inbound span URLs,
  * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
  */
 export function redactCredentialUrl(rawUrl) {
@@ -121,6 +128,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
+    const normalizedPath = routedPath(url.pathname);
     const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
@@ -128,11 +136,12 @@ function redactCredentialUrlAt(rawUrl, depth) {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
+        (MARKETING_OS_FILES_PATH.test(normalizedPath) && key === 'name') ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (ORG_AUDIT_LOG_SEARCH_PATH.test(path) && key === 'search') ||
-        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(normalizedPath) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;
@@ -374,6 +383,7 @@ if (!otlpEndpoint) {
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
               isUpstreamPeopleSearch(url) ||
+              isUpstreamMarketingOsUpload(url) ||
               isUpstreamIclaSignatureSearch(url) ||
               isUpstreamCclaSignatureSearch(url) ||
               isUpstreamClaEventsSearch(url)

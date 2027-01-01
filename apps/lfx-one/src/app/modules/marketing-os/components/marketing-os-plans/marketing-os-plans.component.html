@@ -1,0 +1,310 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section
+  data-dd-privacy="mask"
+  data-dd-action-name="Marketing OS plans"
+  aria-label="Marketing plans"
+  class="mx-auto flex w-full max-w-[920px] min-w-0 flex-col gap-[20px] [overflow-wrap:anywhere]"
+  data-testid="marketing-os-plans">
+  @if (book(); as doc) {
+    <div class="flex flex-col items-start gap-[8px]">
+      <lfx-ui-button variant="tertiary" size="small" icon="fa-light fa-arrow-left" [disabled]="!!busy()" (click)="list()" data-testid="plans-back"
+        >All plans</lfx-ui-button
+      >
+      <h1 class="font-display text-[clamp(24px,3cqw,32px)] font-medium leading-tight">{{ doc.plan.name }}</h1>
+      <p class="copy-14 text-ui-neutral-600">
+        {{ doc.plan.status }} · Revision {{ doc.plan.revision }} · {{ doc.plan.period.kind }}
+        @if (doc.plan.period.start) {
+          ({{ doc.plan.period.start }} – {{ doc.plan.period.end }})
+        }
+      </p>
+      @if (doc.owner) {
+        <p class="copy-14">
+          @if (doc.sharedRevision === doc.plan.revision) {
+            Shared with {{ foundation() }}
+          } @else if (doc.sharedRevision) {
+            Private changes · {{ foundation() }} can read revision {{ doc.sharedRevision }}
+          } @else {
+            Private to you
+          }
+        </p>
+      } @else {
+        <p class="copy-14">Shared with you · Read only</p>
+      }
+    </div>
+    @if (doc.owner && doc.canEdit && manager() && !section() && !suggestions() && !stale()) {
+      <div class="flex flex-wrap gap-[8px]">
+        @if (editable()) {
+          <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="review()" data-testid="plans-review">Review suggestions</lfx-ui-button>
+        }
+        @if (editable() && doc.plan.revision !== doc.sharedRevision) {
+          <lfx-ui-button [disabled]="!!busy()" (click)="share(false)" data-testid="plans-share">Share revision {{ doc.plan.revision }}</lfx-ui-button>
+        }
+        @if (doc.sharedRevision) {
+          <lfx-ui-button variant="tertiary" [disabled]="!!busy()" (click)="share(true)" data-testid="plans-withdraw">Stop sharing</lfx-ui-button>
+        }
+      </div>
+    }
+  } @else {
+    <div class="flex flex-wrap items-center justify-between gap-[12px]">
+      <h1 class="font-display text-[28px] font-medium">{{ creating() ? 'New plan' : 'Plans' }}</h1>
+      @if (manager() && catalog()?.canCreate && !creating()) {
+        <lfx-ui-button icon="fa-light fa-plus" [disabled]="!!busy()" (click)="creating.set(true)" data-testid="plans-new">New plan</lfx-ui-button>
+      }
+    </div>
+  }
+  @if (busy()) {
+    <p class="copy-14" role="status">{{ busy() }}</p>
+  }
+  @if (status()) {
+    <p class="copy-14" role="status" data-testid="plans-status">{{ status() }}</p>
+  }
+  @if (problem()) {
+    <lfx-ui-note #errorNote tabindex="-1" variant="error" announce data-testid="plans-error">
+      {{ problem() }}
+      @if (stale() && book(); as current) {
+        <lfx-ui-button note-action variant="secondary" (click)="open(current.plan.id)" data-testid="plans-latest">Open latest revision</lfx-ui-button>
+      } @else if (!book() && !catalog()) {
+        <lfx-ui-button note-action variant="secondary" (click)="list()" data-testid="plans-retry">Reload plans</lfx-ui-button>
+      }
+    </lfx-ui-note>
+  }
+  @if (catalog(); as list) {
+    @if (creating()) {
+      <div class="flex max-w-[620px] flex-col gap-[16px]">
+        <p class="copy-14 text-ui-neutral-600">Start a private, open-ended plan for {{ foundation() }}. You choose when to share it.</p>
+        <lfx-ui-input label="Plan name" required [maxlength]="110" [(value)]="name" [disabled]="!!busy()" data-testid="plans-name" />
+        <lfx-ui-textarea
+          label="Private brief (optional)"
+          [hint]="
+            list.outside
+              ? 'If you ask the CMO Agent for help later, your plan and brief may be sent to OpenRouter.'
+              : 'Your brief is excluded when you share a revision.'
+          "
+          [maxlength]="2400"
+          [(value)]="brief"
+          [disabled]="!!busy()"
+          data-testid="plans-brief" />
+        <div class="flex flex-wrap gap-[8px]">
+          <lfx-ui-button [disabled]="!!busy() || !name().trim()" (click)="create()" data-testid="plans-create">Create private draft</lfx-ui-button>
+          <lfx-ui-button [disabled]="!!busy()" variant="secondary" (click)="cancel()">Cancel</lfx-ui-button>
+        </div>
+      </div>
+    } @else {
+      <div class="flex flex-col divide-y divide-ui-neutral-200 border-y border-ui-neutral-200">
+        @for (row of list.plans; track row.id) {
+          <button
+            type="button"
+            class="flex flex-wrap items-center justify-between gap-[12px] px-[8px] py-[16px] text-left hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
+            [disabled]="!!busy()"
+            (click)="open(row.id)"
+            data-testid="plans-open">
+            <span class="flex min-w-0 flex-col gap-[4px]">
+              <span class="heading-16">{{ row.name }}</span>
+              <span class="copy-13 text-ui-neutral-600">{{ row.period.kind }} · Revision {{ row.revision }} · {{ row.status }}</span>
+            </span>
+            <span class="copy-13 text-ui-neutral-600"
+              >{{ row.reviewed }} of 8 reviewed ·
+              @if (!row.owner) {
+                Shared with you
+              } @else if (row.sharedRevision) {
+                Sharing revision {{ row.sharedRevision }}
+              } @else {
+                Private
+              }
+            </span>
+          </button>
+        } @empty {
+          <p class="copy-14 py-[24px]" data-testid="plans-empty">
+            @if (list.canCreate && manager()) {
+              No plans yet. Start a private draft to define your objective and audience.
+            } @else if (manager()) {
+              No plans yet.
+            } @else {
+              No plans have been shared with you yet.
+            }
+          </p>
+        }
+      </div>
+    }
+  }
+  @if (book(); as doc) {
+    @if (suggestions(); as turns) {
+      <div class="flex flex-col gap-[16px]" data-testid="plans-suggestions">
+        @if (turns[0]; as turn) {
+          <h2 class="heading-18">Review suggestions for revision {{ turn.revision }}</h2>
+          <p class="copy-14">Select the changes to save in a new private revision. The other suggestions in this group will be dismissed.</p>
+          @for (item of proposals(); track item.topic) {
+            <div class="flex min-w-0 flex-col gap-[10px] border-t border-ui-neutral-200 pt-[14px]">
+              <lfx-ui-checkbox
+                [label]="item.label"
+                [checked]="item.checked"
+                (checkedChange)="select(item.topic, $event)"
+                [disabled]="!!busy() || stale()"
+                data-testid="plans-include" />
+              <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-[16px]">
+                <div class="flex min-w-0 flex-col gap-[6px]">
+                  <h3 class="label-13 text-ui-neutral-600">Current</h3>
+                  <p class="copy-14 whitespace-pre-wrap">{{ item.current || 'No text yet' }}</p>
+                </div>
+                <div class="flex min-w-0 flex-col gap-[6px]">
+                  <h3 class="label-13 text-ui-neutral-600">Suggested</h3>
+                  <p class="copy-14 whitespace-pre-wrap">{{ item.text }}</p>
+                  @if (item.citation && doc.owner) {
+                    <p class="copy-13 text-ui-neutral-600">{{ item.citation }}</p>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+          <div class="flex flex-wrap gap-[8px]">
+            <lfx-ui-button [disabled]="!!busy() || !selected().length || stale()" (click)="apply(turn)" data-testid="plans-apply"
+              >Save selected changes ({{ selected().length }})</lfx-ui-button
+            >
+            <lfx-ui-button variant="secondary" [disabled]="!!busy() || stale() || selected().length > 0" (click)="decline(turn)" data-testid="plans-decline"
+              >Decline this group</lfx-ui-button
+            >
+          </div>
+        } @else {
+          <p role="status" class="copy-14">No suggestions to review.</p>
+        }
+        <div><lfx-ui-button variant="tertiary" [disabled]="!!busy()" (click)="cancel()">Return to plan</lfx-ui-button></div>
+      </div>
+    } @else {
+      <div class="flex min-w-0 flex-col divide-y divide-ui-neutral-200 border-t border-ui-neutral-200">
+        @for (part of sections(); track part.key) {
+          <section class="flex min-w-0 flex-col gap-[8px] py-[16px]" [attr.aria-label]="part.label">
+            <div class="flex items-center justify-between gap-[12px]">
+              <h2 class="heading-16">{{ part.label }}</h2>
+              @if (editable() && !section() && !stale()) {
+                <lfx-ui-button
+                  variant="tertiary"
+                  size="small"
+                  [disabled]="!!busy()"
+                  [ariaLabel]="'Edit ' + part.label"
+                  (click)="edit(part.key)"
+                  [attr.data-testid]="'plans-edit-' + part.key"
+                  >Edit</lfx-ui-button
+                >
+              }
+            </div>
+            @if (section() === part.key) {
+              <lfx-ui-textarea
+                [ariaLabel]="part.label"
+                [maxlength]="part.key === 'summary' ? 4000 : 6000"
+                [disabled]="!!busy()"
+                [(value)]="draft"
+                data-testid="plans-draft" />
+              @if (doc.plan.status === 'Active') {
+                <p class="copy-13">Saving returns this plan to Draft.</p>
+              }
+              <div class="flex flex-wrap gap-[8px]">
+                <lfx-ui-button [disabled]="!!busy() || stale() || trimmedDraft() === part.words" (click)="save()" data-testid="plans-save"
+                  >Save revision</lfx-ui-button
+                >
+                <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="cancel()">Cancel</lfx-ui-button>
+              </div>
+            } @else if (part.words; as words) {
+              <p class="copy-14 max-w-[74ch] whitespace-pre-wrap">{{ words }}</p>
+              @if (doc.owner && part.key !== 'summary' && doc.plan.answers[part.key].citation; as citation) {
+                <p class="copy-13 text-ui-neutral-600">Private source · {{ citation }}</p>
+              }
+            } @else {
+              <p class="copy-14 text-ui-neutral-600">
+                @if (part.key !== 'summary' && doc.plan.answers[part.key].state === 'blank') {
+                  Left blank
+                } @else if (part.key !== 'summary' && doc.plan.answers[part.key].state === 'later') {
+                  Ask later
+                } @else {
+                  Not answered yet
+                }
+              </p>
+            }
+            @if (part.key === 'budget') {
+              @for (cost of doc.plan.costs; track $index) {
+                <p class="copy-14">{{ cost.name }} · {{ cost.amount | currency: 'USD' }} · {{ cost.basis }}</p>
+              }
+            }
+            @if (part.key === 'calendar') {
+              @for (milestone of doc.plan.milestones; track $index) {
+                <p class="copy-14">{{ milestone.date }} · {{ milestone.action }} {{ milestone.owner }} {{ milestone.dependency }}</p>
+              }
+            }
+          </section>
+        }
+        @if (doc.plan.decisions.length) {
+          <section class="flex flex-col gap-[8px] py-[16px]">
+            <h2 class="heading-16">Decisions</h2>
+            @for (item of doc.plan.decisions; track $index) {
+              <p class="copy-14">{{ item.name }} · {{ item.question }} {{ item.owner }} {{ item.due }} {{ item.resolution }}</p>
+            }
+          </section>
+        }
+        @if (doc.owner && doc.sources; as sources) {
+          <details class="py-[16px]" data-testid="plans-sources">
+            <summary class="heading-16 cursor-pointer">Private sources</summary>
+            <div class="mt-[12px] flex flex-col items-start gap-[12px]">
+              @if (sources.brief) {
+                <p class="copy-14 whitespace-pre-wrap">{{ sources.brief }}</p>
+              }
+              @if (!sources.brief && !sources.references.length && !sources.materials.length) {
+                <p class="copy-14">No sources added.</p>
+              }
+              @for (reference of sources.references; track reference.id) {
+                <p class="copy-14">{{ reference.available ? reference.name : 'Unavailable reference' }} · Revision {{ reference.revision }}</p>
+              }
+              @for (material of sources.materials; track material.id) {
+                <p class="copy-14">{{ material.name }} · {{ material.characters }} characters</p>
+                @if (doc.canEdit && manager() && !stale() && !section()) {
+                  <lfx-ui-button
+                    variant="secondary"
+                    [disabled]="!!busy()"
+                    (click)="viewSource(material.id)"
+                    [ariaLabel]="'Read ' + material.name"
+                    data-testid="plans-source-read"
+                    >Read source</lfx-ui-button
+                  >
+                }
+              }
+              @if (source(); as material) {
+                <h3 class="heading-14">{{ material.name }}</h3>
+                @for (passage of material.passages; track passage.number) {
+                  <p class="copy-13 text-ui-neutral-600">{{ passage.label }}</p>
+                  <p class="copy-14 whitespace-pre-wrap">{{ passage.text }}</p>
+                }
+                <lfx-ui-button variant="secondary" (click)="source.set(null)">Close source</lfx-ui-button>
+              }
+            </div>
+          </details>
+        }
+      </div>
+    }
+  }
+</section>
+<ng-template #leaveDialog>
+  <lfx-ui-modal heading="Discard changes?" subtitle="Your unsaved changes will be lost.">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Keep editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="closeDialog(true)" data-testid="plans-discard">Discard changes</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+<ng-template #shareDialog>
+  @if (book(); as doc) {
+    <lfx-ui-modal
+      [heading]="withdrawing() ? 'Stop sharing this plan?' : 'Share revision ' + doc.plan.revision + ' with ' + foundation() + '?'"
+      [subtitle]="
+        withdrawing()
+          ? 'Readers will lose access to revision ' + doc.sharedRevision + '.'
+          : 'Readers can see all plan sections, costs, decisions and milestones. Private sources and future changes stay private.'
+      ">
+      <ng-container modalActions>
+        <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Cancel</lfx-ui-button>
+        <lfx-ui-button [variant]="withdrawing() ? 'danger' : 'primary'" (click)="closeDialog(true)" data-testid="plans-confirm">{{
+          withdrawing() ? 'Stop sharing' : 'Share revision'
+        }}</lfx-ui-button>
+      </ng-container>
+    </lfx-ui-modal>
+  }
+</ng-template>

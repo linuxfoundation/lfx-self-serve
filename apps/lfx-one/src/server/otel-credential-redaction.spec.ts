@@ -15,6 +15,7 @@ const {
   MENTOR_INVITE_UPSTREAM_PATH,
   redactCredentialUrl,
   isUpstreamPeopleSearch,
+  isUpstreamMarketingOsUpload,
   isUpstreamIclaSignatureSearch,
   isUpstreamCclaSignatureSearch,
   isUpstreamClaEventsSearch,
@@ -133,6 +134,23 @@ describe('otel.mjs invite-token redaction', () => {
     expect(redactCredentialUrl('/api/search/users?type=committee_member&tags=email%3Aada%40example.com&name=Ada')).toBe(
       '/api/search/users?type=committee_member&tags=redacted&name=redacted'
     );
+  });
+
+  it.each(['%66iles', 'files;source=chat/', '%66iles;source=chat'])('redacts filenames on normalized Marketing OS upload routes (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
+    expect(redactCredentialUrl(`${path}?name=brief.pdf&keep=1&na%6De=other.pdf`)).toBe(`${path}?name=redacted&keep=1&name=redacted`);
+    expect(redactCredentialUrl(`${path}/file-id?name=keep`)).toBe(`${path}/file-id?name=keep`);
+  });
+
+  it('redacts incoming Marketing OS filenames and skips only gateway spans carrying upload names', () => {
+    expect(redactCredentialUrl('/api/marketing-os/projects/project-a/files?name=brief.pdf&keep=1')).toBe(
+      '/api/marketing-os/projects/project-a/files?name=redacted&keep=1'
+    );
+    const files = 'https://gateway.example/projects/project-a/marketing-os/api/files';
+    expect(isUpstreamMarketingOsUpload(new URL(files + '?name=brief.pdf'))).toBe(true);
+    expect(isUpstreamMarketingOsUpload(new URL(files))).toBe(false);
+    expect(isUpstreamMarketingOsUpload(new URL(files + '/file-id?name=keep'))).toBe(false);
+    expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamMarketingOsUpload\(url\)/);
   });
 
   it('suppresses only query-service people searches carrying a name or a personal tag', () => {

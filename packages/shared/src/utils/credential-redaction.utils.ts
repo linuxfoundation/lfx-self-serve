@@ -235,12 +235,13 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
 }
 
 /**
- * Search routes whose query carries text the user typed, and the params that hold it. People
+ * Routes whose query carries a private upload filename or text the user typed. People
  * search takes a name or email. The campaign targeting and list searches take a place, interest,
  * job title, audience, email or list name (GH-7500). The Project Lens ICLA search takes a name, email or username.
  * Their other params (project, facet, type, country, nextKey) stay.
  */
 const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
+  { path: /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i, params: ['name'] },
   { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
@@ -255,7 +256,7 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/company\/(?:[^/]+\/)?audit-log\/?$/i, params: ['search'] },
 ];
 
-/** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
+/** Strip filenames and typed search text from telemetry without changing the actual request. */
 function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
@@ -349,7 +350,7 @@ function redactDiscountCodeAt(url: string, base: string | undefined, depth: numb
   }
 }
 
-/** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
+/** Returns a URL for request logs or browser telemetry with credentials, upload filenames and search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
   const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
   return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);

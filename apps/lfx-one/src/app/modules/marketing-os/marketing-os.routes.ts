@@ -4,7 +4,11 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@shared/guards/auth.guard';
 
+import type { MarketingOsArtifactsComponent } from './components/marketing-os-artifacts/marketing-os-artifacts.component';
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
+
+import type { MarketingOsCampaignSetupComponent } from './components/marketing-os-campaign-setup/marketing-os-campaign-setup.component';
+import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
 export const MARKETING_OS_ROUTES: Routes = [
@@ -22,6 +26,12 @@ export const MARKETING_OS_ROUTES: Routes = [
         path: 'approvals',
         loadComponent: () => import('./components/marketing-os-approvals/marketing-os-approvals.component').then((m) => m.MarketingOsApprovalsComponent),
       },
+      {
+        path: 'plans',
+        data: { deferProjectSwitch: true },
+        loadComponent: () => import('./components/marketing-os-plans/marketing-os-plans.component').then((m) => m.MarketingOsPlansComponent),
+        canDeactivate: [(component: MarketingOsPlansComponent | null) => component?.canLeave() ?? true],
+      },
       // The sidebar calls this page Inbox, so its name works as an address too.
       { path: 'inbox', pathMatch: 'full', redirectTo: 'approvals' },
       {
@@ -32,12 +42,30 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       // The Brand Book's address before it moved under Spaces. Saved links keep working.
       { path: 'brand-book', pathMatch: 'full', redirectTo: 'spaces/brand-manager' },
+      // The shell resolves this saved link after the project's capabilities arrive.
+      { path: 'spaces/agntcon-event', pathMatch: 'full', children: [] },
       {
-        path: 'spaces/agntcon-event',
+        path: 'spaces/playbooks/start/:slug',
+        data: { deferProjectSwitch: true },
+        canDeactivate: [(component: MarketingOsCampaignSetupComponent | null) => component?.canLeave() ?? true],
         loadComponent: () =>
-          import('./components/marketing-os-space-preview/marketing-os-space-preview.component').then((m) => m.MarketingOsSpacePreviewComponent),
+          import('./components/marketing-os-campaign-setup/marketing-os-campaign-setup.component').then((m) => m.MarketingOsCampaignSetupComponent),
       },
-      { path: 'spaces', pathMatch: 'full', redirectTo: 'spaces/brand-manager' },
+      {
+        path: 'spaces/campaigns/:runId',
+        loadComponent: () =>
+          import('./components/marketing-os-campaign-workspace/marketing-os-campaign-workspace.component').then((m) => m.MarketingOsCampaignWorkspaceComponent),
+      },
+      {
+        path: 'spaces/playbooks',
+        data: { playbooks: true },
+        loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
+      },
+      {
+        path: 'spaces',
+        pathMatch: 'full',
+        loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
+      },
       {
         path: 'connections',
         loadComponent: () => import('./components/marketing-os-admin/marketing-os-connections.component').then((m) => m.MarketingOsConnectionsComponent),
@@ -124,9 +152,15 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       {
         path: 'files',
-        loadComponent: () =>
-          import('./components/marketing-os-files-preview/marketing-os-files-preview.component').then((m) => m.MarketingOsFilesPreviewComponent),
+        loadComponent: () => import('./components/marketing-os-files/marketing-os-files.component').then((m) => m.MarketingOsFilesComponent),
       },
+      ...['artifacts', 'artifacts/:artifactId', 'presentations/:deckId'].map((path) => ({
+        path,
+        data: { deferProjectSwitch: true },
+        runGuardsAndResolvers: 'paramsChange' as const,
+        loadComponent: () => import('./components/marketing-os-artifacts/marketing-os-artifacts.component').then((m) => m.MarketingOsArtifactsComponent),
+        canDeactivate: [(component: MarketingOsArtifactsComponent | null) => component?.canLeave() ?? true],
+      })),
     ],
   },
 ];

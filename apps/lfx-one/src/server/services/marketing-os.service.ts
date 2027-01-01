@@ -8,6 +8,7 @@ import {
   MARKETING_OS_BRAND_SCHEMA_HEADER,
   MARKETING_OS_BRAND_SCHEMA_VERSION,
   MARKETING_OS_ERROR_MESSAGES,
+  MARKETING_OS_FILE_LIMIT,
   MARKETING_OS_GATEWAY_PREFIX,
   MARKETING_OS_LOGO_TYPES,
   MARKETING_OS_MAX_AUDIT_EXPORT_BYTES,
@@ -19,6 +20,9 @@ import {
 import type {
   MarketingOsAdminPeopleQuery,
   MarketingOsAdminPeopleResponse,
+  MarketingOsCampaignRun,
+  MarketingOsPlaybookOverview,
+  MarketingOsPlaybookSource,
   MarketingOsApproval,
   MarketingOsApprovalDecisionRequest,
   MarketingOsApprovalDecisionResponse,
@@ -70,6 +74,111 @@ export class MarketingOsService {
 
   public getSession(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsSession>> {
     return this.json(req, { projectUid, path: '/session', method: 'GET' });
+  }
+
+  public getJourneys(req: Request, projectUid: string): Promise<MarketingOsJsonResult<{ events: { id: string; title: string; date: string }[] }>> {
+    return this.json(req, { projectUid, path: '/api/journeys', method: 'GET' });
+  }
+
+  public getFiles(req: Request, projectUid: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/files', method: 'GET' });
+  }
+
+  public getFileText(req: Request, projectUid: string, fileId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/files/${fileId}/text`, method: 'GET' });
+  }
+
+  public uploadFile(req: Request, projectUid: string, name: string, type: string, key: string, bytes: Uint8Array<ArrayBuffer>): Promise<MarketingOsJsonResult> {
+    return this.json(req, {
+      projectUid,
+      path: '/api/files',
+      method: 'POST',
+      search: { name },
+      rawBody: bytes,
+      headers: { 'Content-Type': type, 'Idempotency-Key': key },
+      timeoutMs: 120_000,
+    });
+  }
+
+  public downloadFile(req: Request, projectUid: string, fileId: string): Promise<Uint8Array> {
+    const request: MarketingOsUpstreamRequest = { projectUid, path: `/api/files/${fileId}`, method: 'GET', headers: { Accept: '*/*' }, timeoutMs: 120_000 };
+    return this.withTimeout(request, async (signal) => {
+      const response = await this.send(req, { ...request, signal });
+      if (!/^attachment(?:;|$)/i.test(response.headers.get('content-disposition') ?? '')) throw await this.unexpected(response, request);
+      const bytes = await readBytes(response, MARKETING_OS_FILE_LIMIT);
+      if (!bytes) throw await this.unexpected(response, request);
+      return bytes;
+    });
+  }
+
+  public getConversationFiles(req: Request, projectUid: string, conversationId: string, cursor?: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/conversations/${conversationId}/files`, method: 'GET', search: { cursor } });
+  }
+
+  public getCreativeWork(req: Request, projectUid: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/creative-work', method: 'GET' });
+  }
+
+  public getArtifacts(req: Request, projectUid: string, cursor?: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/artifacts', method: 'GET', search: { cursor } });
+  }
+
+  public getArtifact(req: Request, projectUid: string, artifactId: string, content: boolean): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/artifacts/${artifactId}${content ? '/content' : ''}`, method: 'GET' });
+  }
+
+  public saveArtifact(
+    req: Request,
+    projectUid: string,
+    artifactId: string,
+    version: string,
+    key: string,
+    body: Record<string, unknown>
+  ): Promise<MarketingOsJsonResult> {
+    return this.json(req, {
+      projectUid,
+      path: `/api/artifacts/${artifactId}/content`,
+      method: 'PUT',
+      headers: { 'If-Match': version, 'Idempotency-Key': key },
+      body,
+    });
+  }
+
+  public getDeck(req: Request, projectUid: string, deckId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/brand-decks/${deckId}`, method: 'GET' });
+  }
+
+  public saveDeck(req: Request, projectUid: string, deckId: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/brand-decks/${deckId}/revisions`, method: 'POST', body });
+  }
+
+  // The gateway checks the current project, ownership, visibility and revision on each operation.
+  public listPlans(req: Request, projectUid: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'GET' });
+  }
+
+  public getPlan(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}`, method: 'GET' });
+  }
+
+  public createPlan(req: Request, projectUid: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'POST', body });
+  }
+
+  public updatePlan(req: Request, projectUid: string, planId: string, action: 'save' | 'share', body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/${action}`, method: 'POST', body });
+  }
+
+  public getPlanConversation(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation`, method: 'GET' });
+  }
+
+  public getPlanSlides(req: Request, projectUid: string, planId: string, materialId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/materials/${materialId}/slides`, method: 'GET' });
+  }
+
+  public declinePlanTurn(req: Request, projectUid: string, planId: string, turnId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation/${turnId}/decline`, method: 'POST', body: {} });
   }
 
   // The gateway checks the caller's current admin grant on every request. Only public fields may return to the browser.
@@ -229,6 +338,22 @@ export class MarketingOsService {
   }
 
   // ── Chat ────────────────────────────────────────────────────────────────────
+
+  public getPlaybookOverview(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsPlaybookOverview>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/overview', method: 'GET' });
+  }
+
+  public getPlaybookRun(req: Request, projectUid: string, runId: string): Promise<MarketingOsJsonResult<MarketingOsCampaignRun>> {
+    return this.json(req, { projectUid, path: `/api/journeys/playbooks/runs/${runId}`, method: 'GET' });
+  }
+
+  public ingestPlaybookUrl(req: Request, projectUid: string, url: string): Promise<MarketingOsJsonResult<MarketingOsPlaybookSource>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/ingest-url', method: 'POST', body: { url } });
+  }
+
+  public createPlaybookRun(req: Request, projectUid: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult<{ id: string }>> {
+    return this.json(req, { projectUid, path: '/api/journeys/playbooks/runs', method: 'POST', body });
+  }
 
   public getChatInfo(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsChatInfo>> {
     return this.json(req, { projectUid, path: '/api/chat/info', method: 'GET' });
@@ -391,6 +516,11 @@ export class MarketingOsService {
   private async send(req: Request, request: MarketingOsUpstreamRequest): Promise<Response> {
     const account = req.get(MARKETING_OS_ACCOUNT_HEADER);
     const requiresGrant =
+      request.path === '/api/journeys' ||
+      request.path.startsWith('/api/journeys/playbooks/') ||
+      (request.path.endsWith('/run') && !!(request.body as MarketingOsChatRunRequest | undefined)?.forwardedProps?.page) ||
+      /^\/api\/(?:files|creative-work|artifacts|brand-decks|conversations\/[^/]+\/files)(?:\/|$)/.test(request.path) ||
+      request.path.startsWith('/api/plans') ||
       request.path.startsWith('/api/model-settings') ||
       request.path.startsWith('/api/admin/') ||
       request.path.startsWith('/api/platform-usage') ||
@@ -412,6 +542,7 @@ export class MarketingOsService {
         ...request.headers,
       },
       ...(request.body !== undefined && { body: JSON.stringify(request.body) }),
+      ...(request.rawBody !== undefined && { body: request.rawBody }),
       signal: request.signal,
     });
     if (!response.ok) throw await this.refusal(response, request);

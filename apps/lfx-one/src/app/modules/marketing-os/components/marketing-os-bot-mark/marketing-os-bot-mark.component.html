@@ -12,8 +12,8 @@
 } @else {
   <!-- The face is cut out in the page's own background. -->
   <svg
-    [attr.data-expression]="compact() ? 'idle' : expression()"
-    [attr.data-motion]="compact() || expression() === 'idle' ? null : expression()"
+    [attr.data-expression]="expression()"
+    [attr.data-motion]="expression() === 'idle' ? null : expression()"
     viewBox="0 0 120 120"
     [attr.width]="size()"
     [attr.height]="size()"

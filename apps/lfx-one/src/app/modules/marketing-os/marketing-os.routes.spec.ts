@@ -44,6 +44,18 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
+  it.each(['plans', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
+    'defers project switches on %s until the page allows leaving',
+    (path) => {
+      const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
+      expect(route?.data?.['deferProjectSwitch']).toBe(true);
+      const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
+      expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
+      expect(leave({ canLeave: () => true }, null!, null!, null!)).toBe(true);
+      expect(leave(null, null!, null!, null!)).toBe(true);
+    }
+  );
+
   it('has a page for each address in the sidebar', async () => {
     const paths = (MARKETING_OS_ROUTES[0].children ?? []).flatMap((route) => {
       if (!route.loadComponent) return [];
@@ -51,17 +63,24 @@ describe('MARKETING_OS_ROUTES', () => {
       const nested = (route.children ?? []).filter((child) => child.loadComponent && child.path).map((child) => `${route.path}/${child.path}`);
       return [...own, ...nested];
     });
-    expect(paths.sort()).toEqual(MARKETING_OS_PAGES.map(({ page }) => page).sort());
+    // The document index opens from Files, without adding another primary destination.
+    expect(paths?.filter((path) => !path?.includes(':')).sort()).toEqual([...MARKETING_OS_PAGES.map(({ page }) => page), 'artifacts'].sort());
     const load = async (path: string) => {
       const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
       return ((await route?.loadComponent?.()) as { name: string } | undefined)?.name;
     };
     expect(await load('spaces/brand-manager')).toContain('MarketingOsBrandBookComponent');
-    expect(await load('spaces/agntcon-event')).toContain('MarketingOsSpacePreviewComponent');
-    expect(await load('files')).toContain('MarketingOsFilesPreviewComponent');
+    expect(await load('spaces')).toContain('MarketingOsSpacesComponent');
+    expect(await load('spaces/playbooks')).toContain('MarketingOsSpacesComponent');
+    expect(await load('spaces/playbooks/start/:slug')).toContain('MarketingOsCampaignSetupComponent');
+    expect(await load('spaces/campaigns/:runId')).toContain('MarketingOsCampaignWorkspaceComponent');
+    expect(await load('files')).toContain('MarketingOsFilesComponent');
+    for (const path of ['artifacts', 'artifacts/:artifactId', 'presentations/:deckId']) {
+      expect(await load(path)).toContain('MarketingOsArtifactsComponent');
+    }
   });
 
-  it.each(['brand-book', 'spaces'])('sends /%s to Brand Manager with its query', async (path) => {
+  it.each(['brand-book'])('sends /%s to Brand Manager with its query', async (path) => {
     await RouterTestingHarness.create(`/marketing-os/${path}?project=example`);
     expect(TestBed.inject(Router).url).toBe('/marketing-os/spaces/brand-manager?project=example');
   });

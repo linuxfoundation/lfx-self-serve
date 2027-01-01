@@ -269,6 +269,40 @@ describe('MarketingOsBrandStudioComponent', () => {
     expect(document.querySelector('[aria-label="Magazine Preview"]')).toBeNull();
   });
 
+  it('turns from the page or keyboard, respects the bounds and keeps controls independent', async () => {
+    fixture.componentRef.setInput('approved', true);
+    await fixture.whenStable();
+    fixture.componentInstance.showMagazine();
+    await fixture.whenStable();
+    const magazine = document.querySelector<HTMLElement>('.magazine')!;
+    const page = (side: string) => magazine.querySelector<HTMLElement>(`.arriving .page:${side}-child footer`)!;
+    const status = () => magazine.querySelector('[role="status"]')?.textContent;
+    expect(button('← Prev', magazine)?.disabled).toBe(true);
+    page('first').click();
+    await fixture.whenStable();
+    expect(status()).toContain('Spread 1 / 5');
+    page('last').click();
+    await fixture.whenStable();
+    expect(status()).toContain('Spread 2 / 5');
+    magazine.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await fixture.whenStable();
+    expect(status()).toContain('Spread 3 / 5');
+    page('first').click();
+    await fixture.whenStable();
+    expect(status()).toContain('Spread 2 / 5');
+    await click('← Prev', magazine);
+    button('07 · Audiences & Links', magazine)?.focus();
+    await click('07 · Audiences & Links', magazine);
+    expect(status()).toContain('Spread 5 / 5');
+    expect(button('Next →', magazine)?.disabled).toBe(true);
+    expect(document.activeElement).toBe(magazine.querySelector('[role="status"]'));
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await fixture.whenStable();
+    expect(status()).toContain('Spread 4 / 5');
+    expect(magazine.querySelectorAll('.spread')).toHaveLength(1);
+    await click('Close (Esc)', magazine);
+  });
+
   it('keeps retired assets, expired proof and forbidden wording out of reused material', () => {
     const asset = full.kit!.assets![0];
     const book = {

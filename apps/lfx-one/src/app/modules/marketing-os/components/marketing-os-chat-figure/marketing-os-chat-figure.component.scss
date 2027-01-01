@@ -1,0 +1,74 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+.period[aria-pressed='true'] .marker {
+  scale: 1.25;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .period {
+    transition: background-color var(--ui-duration-slow) var(--ui-ease-standard);
+  }
+
+  .marker {
+    transition: scale var(--ui-duration-slow) var(--ui-ease-standard);
+  }
+}
+
+// Reveal only the newest plot. Keep scales, zero marks and hit targets fixed.
+:host-context([data-latest-reply]) {
+  --plot-duration: calc(2 * var(--ui-duration-slow) + var(--ui-duration-fast));
+
+  svg,
+  progress,
+  .channel-fill {
+    animation: sweep var(--plot-duration) var(--ui-ease-standard);
+  }
+
+  .bar:not([data-zero]) {
+    animation: rise var(--plot-duration) var(--ui-ease-standard);
+  }
+
+  .marker,
+  table {
+    animation: appear calc(2 * var(--ui-duration-base)) var(--ui-ease-standard);
+  }
+
+  @media print, (prefers-reduced-motion: reduce) {
+    svg,
+    progress,
+    .channel-fill,
+    .bar:not([data-zero]),
+    .marker,
+    table {
+      animation: none;
+    }
+  }
+}
+
+@keyframes sweep {
+  from {
+    clip-path: inset(-2px 100% -2px 0);
+  }
+  to {
+    clip-path: inset(-2px 0);
+  }
+}
+
+@keyframes rise {
+  from {
+    clip-path: inset(calc(100% - 2px) 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -29,15 +29,42 @@
 }
 
 .pages {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
   flex: 1;
   padding: 16px;
-  overflow: auto;
+  overflow: hidden;
+  isolation: isolate;
+}
+.spread {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+  min-width: 0;
+}
+.leaving .page {
+  z-index: 1;
+}
+.forward .arriving .page:first-child,
+.backward .arriving .page:last-child {
+  z-index: 2;
+}
+
+@media (width > 720px) {
+  .forward .arriving .page:first-child {
+    transform-origin: right center;
+  }
+  .backward .arriving .page:last-child {
+    transform-origin: left center;
+  }
 }
 
 .page {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -76,26 +103,67 @@
   }
 }
 
+/* A moving highlight and two soft shadows give the lifted edge its rounded profile. */
+.forward {
+  --fold-origin: right;
+  --fold-direction: to left;
+}
+.backward {
+  --fold-origin: left;
+  --fold-direction: to right;
+}
+.stacked-fold {
+  display: none;
+}
+.fold-light {
+  position: absolute;
+  pointer-events: none;
+  display: block;
+  width: 26%;
+  top: -50%;
+  height: 200%;
+  transform-origin: var(--fold-origin) center;
+  background: linear-gradient(
+    var(--fold-direction),
+    var(--ui-neutral-alpha-400),
+    var(--ui-neutral-alpha-100) 9%,
+    transparent 18%,
+    color-mix(in srgb, var(--ui-white) 70%, transparent) 30%,
+    var(--ui-neutral-alpha-100) 58%,
+    transparent
+  );
+  opacity: 0;
+}
+.forward .fold-light {
+  right: 0;
+}
+.backward .fold-light {
+  left: 0;
+}
+
 @media (max-width: 720px) {
   .pages {
+    padding: 10px;
+  }
+  .spread {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
-    padding: 10px;
+    overflow: auto;
+    background-color: var(--ui-slate-900);
+  }
+  .leaving {
+    z-index: 3;
+  }
+  .stacked-fold {
+    display: block;
+    position: absolute;
+    inset: 10px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 4;
   }
   .page {
     padding: 16px;
     min-height: 65dvh;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .page-content {
-    animation: brand-open 150ms ease-out;
-  }
-  @keyframes brand-open {
-    from {
-      opacity: 0;
-      transform: translateX(3px);
-    }
   }
 }

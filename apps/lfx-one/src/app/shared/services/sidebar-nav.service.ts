@@ -39,8 +39,9 @@ import {
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsCanAccessAdmin } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -73,6 +74,7 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly playbooks = inject(MarketingOsPlaybooksService);
   private readonly marketingOs = inject(MarketingOsService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
@@ -131,36 +133,40 @@ export class SidebarNavService {
   private readonly menuLens = this.lensService.menuLens;
 
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly marketingAdminScope = computed(() => {
+  private readonly marketingScope = computed(() => {
     const lens = this.menuLens();
     if (!this.browser || !this.isMarketingOsNativeEnabled() || !this.userService.authenticated() || this.userService.impersonating()) return '';
     if (lens !== 'project' && lens !== 'foundation') return '';
     return this.projectContextService.menuContext()?.uid ?? '';
   });
-  private readonly pendingAdminScope = computed(() => {
-    const uid = this.marketingAdminScope();
+  private readonly pendingMenuScope = computed(() => {
+    const uid = this.marketingScope();
     return uid && this.marketingOs.status() === 'idle' ? uid : '';
   });
   /** Outside the workspace, ask for a menu hint. Never let a previous project's answer stand in for an open session. */
-  private readonly adminMenuUid = toSignal(
-    toObservable(this.pendingAdminScope).pipe(
+  private readonly menuHint = toSignal(
+    toObservable(this.pendingMenuScope).pipe(
       switchMap((uid) =>
         uid
-          ? this.marketingOs.canAccessAdmin(uid).pipe(
-              map((allowed) => (allowed ? uid : '')),
-              startWith('')
+          ? this.marketingOs.menuAccess(uid).pipe(
+              map((access) => ({ ...access, uid })),
+              startWith(null)
             )
-          : of('')
+          : of(null)
       )
     ),
-    { initialValue: '' }
+    { initialValue: null }
   );
-  private readonly showAdminGroup = computed(() => {
-    const uid = this.marketingAdminScope();
-    if (!uid) return false;
-    if (this.marketingOs.status() === 'idle') return this.adminMenuUid() === uid;
+  private readonly menuAccess = computed(() => {
+    const uid = this.marketingScope();
+    if (!uid) return null;
+    if (this.marketingOs.status() === 'idle') {
+      const hint = this.menuHint();
+      return hint?.uid === uid ? hint : null;
+    }
     const session = this.marketingOs.session();
-    return this.marketingOs.status() === 'ready' && session?.project.uid === uid && marketingOsCanAccessAdmin(session);
+    if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
+    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1398,7 +1404,8 @@ export class SidebarNavService {
       label,
       icon,
       routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/${page}`,
-      testId: `${testId}-${page.replace('/', '-')}`,
+      testId: `${testId}-${page === 'spaces' ? 'spaces-day' : page.replace('/', '-')}`,
+      ...(page === 'spaces/playbooks' && { activeOnSubpaths: true }),
       ...(page === 'approvals' && pending > 0 && { badge: String(pending), badgeLabel: `${pending} waiting for your review` }),
     });
     return [
@@ -1407,10 +1414,29 @@ export class SidebarNavService {
         isSection: true,
         expanded: true,
         testId,
-        items: MARKETING_OS_NAV.filter((entry) => !('page' in entry) || entry.page !== 'admin' || this.showAdminGroup()).map((entry) => {
+        items: MARKETING_OS_NAV.filter((entry) => {
+          if (!('page' in entry)) return true;
+          if (entry.page === 'plans') return this.menuAccess()?.plans;
+          return entry.page !== 'admin' || this.menuAccess()?.admin;
+        }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
-          return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items: pages.map(pageItem) };
+          const items = pages.filter(({ page }) => (page !== 'spaces' && page !== 'spaces/playbooks') || this.menuAccess()?.playbooks).map(pageItem);
+          if (group === 'spaces' && this.menuAccess()?.playbooks && this.marketingOs.status() === 'ready') {
+            const rows = this.playbooks.sidebar();
+            for (const run of rows.visible) {
+              items.push({
+                label: run.title,
+                maskedActionName: 'Marketing OS open campaign',
+                icon: 'fa-light fa-hashtag',
+                routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
+                testId: `${testId}-run-${run.id}`,
+              });
+            }
+            if (rows.toggle)
+              items.push({ label: rows.toggle, icon: 'fa-light fa-ellipsis', command: () => this.playbooks.toggle(), testId: `${testId}-toggle-runs` });
+          }
+          return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items };
         }),
       },
     ];

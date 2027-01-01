@@ -147,6 +147,19 @@ describe('gateReplayRecording', () => {
  * telemetry. The redactors themselves are covered in `credential-redaction.utils.spec.ts`.
  */
 describe('redactRumEvent', () => {
+  it.each(['files', '%66iles'])('removes private Marketing OS filenames from upload resource and error URLs (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
+    const event = {
+      resource: { url: `${ORIGIN}${path}?name=private%20brief.pdf` },
+      error: { resource: { url: `${path}?name=private%20brief.pdf` } },
+    };
+
+    redactRumEvent(event, ORIGIN);
+
+    expect(event.resource.url).toBe(`${ORIGIN}${path}?name=redacted`);
+    expect(event.error.resource.url).toBe(`${path}?name=redacted`);
+  });
+
   it('scrubs people-search addresses and names from resource and error resource URLs', () => {
     const event = {
       resource: { url: `${ORIGIN}/api/search/users?type=committee_member&tags=email%3Aada%2Btest%40example.com` },

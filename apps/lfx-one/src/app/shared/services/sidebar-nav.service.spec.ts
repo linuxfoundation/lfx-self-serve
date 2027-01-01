@@ -23,6 +23,7 @@ import { CdpCompanyContextService } from '@services/cdp-company-context.service'
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
@@ -45,8 +46,10 @@ describe('SidebarNavService', () => {
   const mktgOsEnabled = signal(false);
   const marketingOsNativeEnabled = signal(false);
   const marketingOsPending = signal(0);
-  const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean } } | null>(null);
-  const canConfigureModels = vi.fn<() => Observable<boolean>>(() => of(false));
+  const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean; playbooks?: boolean } } | null>(null);
+  const menuAccess = vi.fn<() => Observable<{ admin: boolean; plans: boolean; playbooks: boolean }>>(() =>
+    of({ admin: false, plans: false, playbooks: false })
+  );
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
@@ -114,7 +117,7 @@ describe('SidebarNavService', () => {
     marketingOsNativeEnabled.set(false);
     marketingOsPending.set(0);
     workspace.set(null);
-    canConfigureModels.mockReset().mockReturnValue(of(false));
+    menuAccess.mockReset().mockReturnValue(of({ admin: false, plans: false, playbooks: false }));
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
     lfStaff.set(false);
@@ -203,14 +206,12 @@ describe('SidebarNavService', () => {
           },
         },
         {
+          provide: MarketingOsPlaybooksService,
+          useValue: { sidebar: () => ({ visible: [{ id: 'a', title: 'Forum' }], toggle: 'More (1)' }) },
+        },
+        {
           provide: MarketingOsService,
-          useValue: {
-            pendingCount: marketingOsPending,
-            session: workspace,
-            status: computed(() => (workspace() ? 'ready' : 'idle')),
-            canConfigureModels,
-            canAccessAdmin: canConfigureModels,
-          },
+          useValue: { pendingCount: marketingOsPending, session: workspace, status: computed(() => (workspace() ? 'ready' : 'idle')), menuAccess },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
         {
@@ -362,7 +363,7 @@ describe('SidebarNavService', () => {
           isSection: true,
           expanded: true,
           items: [
-            expect.objectContaining({ label: 'CMO Agent', icon: 'fa-light fa-bullhorn', routerLink: `/${lens}/marketing-os/chat` }),
+            expect.objectContaining({ label: 'CMO Agent', icon: 'lfx-icon-cmo-agent', routerLink: `/${lens}/marketing-os/chat` }),
             expect.objectContaining({ label: 'Inbox', icon: 'fa-light fa-inbox', routerLink: `/${lens}/marketing-os/approvals` }),
             {
               label: 'Spaces',
@@ -376,12 +377,6 @@ describe('SidebarNavService', () => {
                   icon: 'fa-light fa-file',
                   routerLink: `/${lens}/marketing-os/spaces/brand-manager`,
                   testId: `sidebar-${lens}-marketing-os-spaces-brand-manager`,
-                },
-                {
-                  label: 'Agntcon Event',
-                  icon: 'fa-light fa-calendar-days',
-                  routerLink: `/${lens}/marketing-os/spaces/agntcon-event`,
-                  testId: `sidebar-${lens}-marketing-os-spaces-agntcon-event`,
                 },
               ],
             },
@@ -402,21 +397,35 @@ describe('SidebarNavService', () => {
       authenticated.set(true);
       marketingOsNativeEnabled.set(true);
       grantParticipatingOrgs();
-      const answer = new Subject<boolean>();
-      canConfigureModels.mockReturnValueOnce(answer);
+      const answer = new Subject<{ admin: boolean; plans: boolean; playbooks: boolean }>();
+      menuAccess.mockReturnValueOnce(answer);
       const service = TestBed.inject(SidebarNavService);
       const adminItem = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
+      const spaces = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Spaces')?.items ?? [];
       TestBed.tick();
       expect(adminItem()).toBeUndefined();
-      answer.next(true);
+      const plans = () => findByLink(sections(service, 'project')[0].items ?? [], '/project/marketing-os/plans');
+      expect(plans()).toBeUndefined();
+      answer.next({ admin: true, plans: true, playbooks: true });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeDefined();
+      expect(plans()?.label).toBe('Plans');
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true, usage: true } };
       workspace.set({ ...session, role: 'viewer' });
       expect(adminItem()).toBeUndefined();
+      expect(plans()).toBeUndefined();
       workspace.set({ ...session, role: 'marketing_admin' });
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       workspace.set(session);
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeUndefined();
+      workspace.set({ ...session, features: { modelSettings: true, playbooks: true } });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')).toMatchObject({
+        label: 'Forum',
+        maskedActionName: 'Marketing OS open campaign',
+      });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')?.maskedActionName).toBeUndefined();
+      expect(adminItem()).toBeDefined();
       impersonating.set(true);
       expect(adminItem()).toBeUndefined();
       impersonating.set(false);
