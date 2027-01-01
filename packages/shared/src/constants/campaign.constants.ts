@@ -1928,6 +1928,17 @@ export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
   restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
   unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
 } as const;
+/** The coded 403 and 503 of the Meta custom conversion read (#7978). */
+export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_CUSTOM_CONVERSIONS_RESTRICTED',
+    message: 'Only the LF marketing team can choose a custom conversion, because every foundation shares one Meta ad account.',
+  },
+  unavailable: {
+    code: 'META_CUSTOM_CONVERSIONS_ACCESS_UNAVAILABLE',
+    message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
 
 /**
  * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
