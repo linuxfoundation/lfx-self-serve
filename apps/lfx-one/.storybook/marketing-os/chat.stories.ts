@@ -95,6 +95,10 @@ function chatFixture(scene: Scene) {
     status,
     failure,
     pendingApprovals,
+    historyCursor: signal<string | null>(null),
+    historyLoading: signal(false),
+    historyFailed: signal(false),
+    loadMoreConversations: () => Promise.resolve(),
     bots: signal([
       { id: MARKETING_OS_CMO_BOT_ID, name: 'CMO Agent', description: '' },
       { id: 'brand-manager', name: 'Brand Manager', description: 'Check wording against the Brand Book.' },
@@ -165,6 +169,17 @@ export const WaitingForApproval: Story = chat('waiting');
 export const ConnectionLost: Story = chat('interrupted');
 export const Completed: Story = chat('answer');
 export const CardWithoutTools: Story = chat('card');
+
+/** The standalone canvas has one local conversation and no further pages. */
+export const ChatHistory: Story = {
+  ...chat('answer'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'History' }));
+    const history = within(await within(canvasElement.ownerDocument.body).findByTestId('marketing-os-history'));
+    await expect(await history.findByTestId('marketing-os-history-item')).toHaveTextContent('Community forum invitation');
+    await expect(history.queryByTestId('marketing-os-history-more')).toBeNull();
+  },
+};
 
 /** Preserve a draft when opening the agent's Properties. */
 export const PropertiesWithDraft: Story = {
