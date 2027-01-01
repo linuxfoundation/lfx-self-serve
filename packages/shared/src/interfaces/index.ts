@@ -44,6 +44,19 @@ export * from './auth-state.interface';
 // API interfaces
 export * from './api.interface';
 
+// Marketing OS interfaces
+export * from './marketing-os.interface';
+export * from './marketing-os-artifacts.interface';
+export * from './marketing-os-files.interface';
+export * from './marketing-os-spaces.interface';
+export * from './marketing-os-plans.interface';
+export type {
+  ReadSnapshot as MarketingOsFigure,
+  ChatDataPayload as MarketingOsFigureData,
+  Sort as MarketingOsFigureSort,
+  SortBy as MarketingOsFigureColumn,
+} from './marketing-os-figure.interface';
+
 // Campaign interfaces
 export * from './campaign.interface';
 export * from './campaign-email-hero-image.interface';
@@ -520,15 +533,4 @@ export * from './formation-status-brief.interface';
 export * from './confirm-company.interface';
 export * from './campaign-meta-spending-limit.interface';
 export * from './campaign-meta-ad-add.interface';
-export * from './marketing-os.interface';
-export * from './marketing-os-artifacts.interface';
-export * from './marketing-os-files.interface';
-export * from './marketing-os-spaces.interface';
-export type {
-  ReadSnapshot as MarketingOsFigure,
-  ChatDataPayload as MarketingOsFigureData,
-  Sort as MarketingOsFigureSort,
-  SortBy as MarketingOsFigureColumn,
-} from './marketing-os-figure.interface';
-
-export * from './marketing-os-plans.interface';
+export * from './campaign-meta-ad-add-form.interface';

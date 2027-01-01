@@ -182,6 +182,7 @@ import type {
   CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAdPreview,
+  CampaignServiceMetaAdAdd,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -193,6 +194,7 @@ import type {
   CampaignServiceGoogleBidStrategy,
   GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddRequest,
+  MetaAdAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
   MetaAdStatusParams,
@@ -1943,6 +1945,16 @@ export class CampaignService {
       body,
       { params: new HttpParams().set('project', projectSlug) }
     );
+  }
+
+  /**
+   * Add one ad to a live Meta campaign (#7959). `request.etag` is the campaign row's and goes upstream as `If-Match`; the
+   * answer's etag must be adopted, as replacing an ad changes the row. Never retried: a repeat adds another ad.
+   */
+  public addMetaAd(projectSlug: string, campaignId: string, request: MetaAdAddRequest): Observable<CampaignServiceMetaAdAdd> {
+    return this.http.post<CampaignServiceMetaAdAdd>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ads`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
   }
 
   /**

@@ -37,8 +37,24 @@ import {
   metaPublisherBlockListsFromPayload,
 } from './campaign-meta-create-controls.utils';
 
-const ON = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true, advantagePlus: true };
-const OFF = { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false, advantagePlus: false };
+const ON = {
+  spendCap: true,
+  brandSafety: true,
+  advantageCreative: true,
+  advantagePlacements: true,
+  campaignBudget: true,
+  advantagePlus: true,
+  specialAdCategories: true,
+};
+const OFF = {
+  spendCap: false,
+  brandSafety: false,
+  advantageCreative: false,
+  advantagePlacements: false,
+  campaignBudget: false,
+  advantagePlus: false,
+  specialAdCategories: false,
+};
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
   brandSafety: true,
@@ -46,6 +62,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   advantagePlacements: true,
   campaignBudget: true,
   advantagePlus: true,
+  specialAdCategories: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -54,6 +71,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   advantagePlacements: null,
   campaignBudget: null,
   advantagePlus: null,
+  specialAdCategories: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -186,6 +204,7 @@ describe('metaCreateControlsRefusal', () => {
       ['off, whatever the rest', { advantagePlus: false, objective: 'traffic' }, null],
       ['another objective', { objective: 'traffic' }, 'the Conversions or Leads objective'],
       ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form for Leads'],
+      ['a special ad category', { specialAdCategories: ['HOUSING'], targeting: undefined }, 'no special ad category'],
       ['the budget on the ad set', { campaignBudget: false }, 'the budget on the campaign'],
       ['chosen placements', { advantagePlacements: undefined }, 'Advantage+ placements'],
       ['a device', { targeting: { advantageAudience: true, devicePlatforms: ['mobile'] } }, 'every device and operating system, so none can be chosen'],
@@ -200,6 +219,48 @@ describe('metaCreateControlsRefusal', () => {
     it('is refused as text and while its flag is off', () => {
       expect(metaCreateControlsRefusal({ ...counts, advantagePlus: 'yes' }, ON)?.field).toBe('metaConfig.advantagePlus');
       expect(metaCreateControlsRefusal({ ...counts }, { ...ON, advantagePlus: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.advantagePlus);
+    });
+  });
+
+  describe('special ad categories (#7975)', () => {
+    const message = (targeting: unknown, categories: unknown = ['HOUSING']): string | null =>
+      metaCreateControlsRefusal({ specialAdCategories: categories, targeting }, ON)?.message ?? null;
+
+    it.each<[string, Record<string, unknown>, string]>([
+      ['a higher minimum age', { ageMin: 25 }, 'leave the minimum age at 18'],
+      ['a lower maximum age', { ageMax: 54 }, 'leave the maximum age at 65'],
+      ['one gender', { genders: ['women'] }, 'reach every gender'],
+      ['interests', { interests: ['6003'] }, 'leave out interests'],
+      ['behaviors', { behaviors: ['6002'] }, 'leave out behaviors'],
+      ['job titles', { workPositions: ['10'] }, 'leave out job titles'],
+      ['cities', { cities: ['777'] }, 'leave out cities'],
+      ['Advantage+ audience', { advantageAudience: true }, 'turn off Advantage+ audience'],
+    ])('refuses %s', (_name, targeting, fix) => {
+      expect(message(targeting)).toBe(`Meta limits who a special ad category campaign can target: ${fix}.`);
+      expect(message(targeting, [])).toBeNull();
+    });
+
+    it('takes the targeting Meta allows, and sends each known category once', () => {
+      const allowed = { ageMin: 18, ageMax: 65, genders: ['men', 'women'], interests: [], regions: ['3847'], locales: [6], advantageAudience: false };
+      expect(message(allowed, [' housing ', 'EMPLOYMENT'])).toBeNull();
+      expect(message(undefined)).toBeNull();
+      expect(compactMetaCreateControls({ specialAdCategories: [' housing ', 'HOUSING'] })).toEqual({ specialAdCategories: ['HOUSING'] });
+      expect(compactMetaCreateControls({ specialAdCategories: [] })).toEqual({});
+    });
+
+    it('refuses an unknown category, a value that is not a list, and any while its flag is off', () => {
+      expect(message(undefined, ['CREDIT'])).toBe('Special ad categories must be HOUSING, EMPLOYMENT, FINANCIAL_PRODUCTS_SERVICES.');
+      expect(message(undefined, 'HOUSING')).toBe('Special ad categories must be a list.');
+      expect(metaCreateControlsRefusal({ specialAdCategories: ['HOUSING'] }, { ...ON, specialAdCategories: false })?.message).toBe(
+        META_CREATE_CONTROL_OFF_MESSAGES.specialAdCategories
+      );
+    });
+
+    it("sends the draft's categories only on an explicit yes", () => {
+      const draft = { ...emptyMetaCreateControlsDraft(), specialAdCategories: ['EMPLOYMENT'] };
+      expect(metaCreateControlsForCreate(draft, ALL_YES)).toEqual({ specialAdCategories: ['EMPLOYMENT'] });
+      expect(metaCreateControlsForCreate(draft, { ...ALL_YES, specialAdCategories: null })).toEqual({});
+      expect(metaCreateControlsShown(draft, { ...ALL_YES, specialAdCategories: false }).specialAdCategories).toBe(true);
     });
   });
 
@@ -254,7 +315,15 @@ describe('the Implement tab draft', () => {
     [
       'only the control answered yes',
       full,
-      { spendCap: true, brandSafety: false, advantageCreative: null, advantagePlacements: null, campaignBudget: null, advantagePlus: null },
+      {
+        spendCap: true,
+        brandSafety: false,
+        advantageCreative: null,
+        advantagePlacements: null,
+        campaignBudget: null,
+        advantagePlus: null,
+        specialAdCategories: null,
+      },
       { spendCap: 500 },
     ],
   ])('%s', (_name, d, enabled, expected) => {
@@ -316,19 +385,43 @@ describe('the Implement tab draft', () => {
       'nothing answered, nothing held',
       emptyMetaCreateControlsDraft(),
       ALL_UNANSWERED,
-      { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false, advantagePlus: false },
+      {
+        spendCap: false,
+        brandSafety: false,
+        advantageCreative: false,
+        advantagePlacements: false,
+        campaignBudget: false,
+        advantagePlus: false,
+        specialAdCategories: false,
+      },
     ],
     [
       'each on its yes',
       emptyMetaCreateControlsDraft(),
       ALL_YES,
-      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true, advantagePlus: true },
+      {
+        spendCap: true,
+        brandSafety: true,
+        advantageCreative: true,
+        advantagePlacements: true,
+        campaignBudget: true,
+        advantagePlus: true,
+        specialAdCategories: true,
+      },
     ],
     [
       'a held value stays shown so it can be cleared',
       full,
       ALL_UNANSWERED,
-      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: false, campaignBudget: false, advantagePlus: false },
+      {
+        spendCap: true,
+        brandSafety: true,
+        advantageCreative: true,
+        advantagePlacements: false,
+        campaignBudget: false,
+        advantagePlus: false,
+        specialAdCategories: false,
+      },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
     expect(metaCreateControlsShown(d, enabled)).toEqual(expected);
@@ -343,6 +436,7 @@ describe('the Implement tab draft', () => {
       advantagePlacements: null,
       campaignBudget: null,
       advantagePlus: null,
+      specialAdCategories: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -352,6 +446,7 @@ describe('the Implement tab draft', () => {
       advantagePlacements: null,
       campaignBudget: null,
       advantagePlus: null,
+      specialAdCategories: null,
     });
   });
 });

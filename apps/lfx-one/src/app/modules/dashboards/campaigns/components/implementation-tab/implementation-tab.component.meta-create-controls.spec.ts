@@ -34,6 +34,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     advantagePlacements: true,
     campaignBudget: true,
     advantagePlus: true,
+    specialAdCategories: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -108,6 +109,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       advantagePlacements: null,
       campaignBudget: null,
       advantagePlus: null,
+      specialAdCategories: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -162,6 +164,21 @@ describe('ImplementationTabComponent meta create controls', () => {
 
     c(f)['metaAudienceTargeting'].update((targeting: object) => ({ ...targeting, advantageAudience: true }));
     expect(c(f)['metaCreateControlsError']()).toBeNull();
+  });
+
+  it('holds Create for a special ad category beside a chosen age, and sends it once the age is cleared (#7975)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAudienceTargetingEnabled', true);
+    c(f)['onMetaPixelIdChange']('111');
+    const targeting = c(f)['metaAudienceTargeting']();
+    c(f)['metaAudienceTargeting'].set({ ...targeting, ageMin: 30 });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), specialAdCategories: ['EMPLOYMENT'] });
+    expect(c(f)['metaCreateControlsError']()).toContain('leave the minimum age at 18');
+
+    c(f)['metaAudienceTargeting'].set(targeting);
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ specialAdCategories: ['EMPLOYMENT'] });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

@@ -4831,6 +4831,11 @@ export interface MetaCampaignCreateRequest {
    * Same gate, on `metaAdvantagePlusEnabled`.
    */
   advantagePlus?: boolean;
+  /**
+   * The special ad categories the campaign declares (#7975; campaign-service #1029). Each limits the targeting. The countries are
+   * left out, so campaign-service declares the targeted ones. Same gate, on `metaSpecialAdCategoriesEnabled`.
+   */
+  specialAdCategories?: string[];
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6108,7 +6113,14 @@ export interface MetaLeadFormDraft {
 /** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
 export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
 
-export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative' | 'advantagePlacements' | 'campaignBudget' | 'advantagePlus';
+export type MetaCreateControlKey =
+  | 'spendCap'
+  | 'brandSafety'
+  | 'advantageCreative'
+  | 'advantagePlacements'
+  | 'campaignBudget'
+  | 'advantagePlus'
+  | 'specialAdCategories';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6119,6 +6131,8 @@ export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
 export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
 /** A Meta content filter level: Expanded, Moderate or Limited inventory. */
 export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
+/** A Meta special ad category campaign-service takes. */
+export type MetaSpecialAdCategory = 'HOUSING' | 'EMPLOYMENT' | 'FINANCIAL_PRODUCTS_SERVICES';
 /** One brand-safety tier as the Implement tab shows it. */
 export interface MetaBrandSafetyTierView {
   tier: MetaBrandSafetyTier;
@@ -6150,6 +6164,8 @@ export interface MetaCreateControlsDraft {
   campaignBudget: boolean;
   /** Advantage+ sales or leads (#7974): off, so the settings are not held to Meta's list, unless turned on. */
   advantagePlus: boolean;
+  /** Special ad categories (#7975): none. */
+  specialAdCategories: string[];
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12429,6 +12445,8 @@ export interface CampaignListResult {
   metaCampaignBudgetEnabled?: boolean;
   /** The same for `metaConfig.advantagePlus` (#7974), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS`. */
   metaAdvantagePlusEnabled?: boolean;
+  /** The same for `metaConfig.specialAdCategories` (#7975), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES`. */
+  metaSpecialAdCategoriesEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

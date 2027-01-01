@@ -3,6 +3,11 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  META_AD_ADD_CONFLICT_MESSAGE,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_INCOMPLETE_MESSAGE,
+  META_AD_ADD_UNCONFIRMED_CODE,
+  META_AD_ADD_UNCONFIRMED_OUTCOME,
   META_AD_CONFLICT_MESSAGE,
   META_AD_FAILURE_FALLBACK,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -20,9 +25,41 @@ import {
 } from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
-import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from './campaign-ad-set-error.utils';
+import { metaAdAddFailure, metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from './campaign-ad-set-error.utils';
 
 const httpError = (status: number, error: unknown): HttpErrorResponse => new HttpErrorResponse({ status, statusText: 'x', error });
+
+describe('metaAdAddFailure (#7960)', () => {
+  const unconfirmed = META_AD_ADD_UNCONFIRMED_OUTCOME.message;
+
+  it.each([
+    ['an ad that exists, on a 409', 409, { error: 'x', code: META_AD_ADD_INCOMPLETE_CODE }, 'incomplete', META_AD_ADD_INCOMPLETE_MESSAGE],
+    ['an ad that exists, on a 503', 503, { error: 'x', code: META_AD_ADD_INCOMPLETE_CODE }, 'incomplete', META_AD_ADD_INCOMPLETE_MESSAGE],
+    ['an ad nobody could confirm', 503, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 409', 409, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 412', 412, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 428', 428, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['no answer', 0, null, 'unconfirmed', unconfirmed],
+    [
+      'an unsure creative with no ad',
+      503,
+      { error: "whether the new ad's creative was created is UNCONFIRMED: no ad was created", code: 'UPSTREAM' },
+      'failed',
+      "whether the new ad's creative was created is UNCONFIRMED: no ad was created",
+    ],
+    [
+      'an unsure upload with no ad',
+      503,
+      { error: 'so no creative or ad was created; whether its upload arrived is UNCONFIRMED', code: 'UPSTREAM' },
+      'failed',
+      'so no creative or ad was created; whether its upload arrived is UNCONFIRMED',
+    ],
+    ['a changed campaign', 412, { error: 'x', code: 'PRECONDITION_FAILED' }, 'conflict', META_AD_ADD_CONFLICT_MESSAGE],
+    ['a refusal', 409, { error: 'the ad set is deleted — nothing was added', code: 'CONFLICT' }, 'failed', 'the ad set is deleted — nothing was added'],
+  ])('reports %s', (_label, status, body, state, message) => {
+    expect(metaAdAddFailure(httpError(status, body))).toEqual({ state, message });
+  });
+});
 
 describe('metaAdSetFailureOutcome', () => {
   it('reports a BFF envelope 412 as a conflict', () => {
