@@ -56,6 +56,7 @@ import {
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   META_CALL_ADS_ACCESS_ERRORS,
   META_PARTNER_ADS_ACCESS_ERRORS,
+  META_BOOST_INSTAGRAM_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3194,6 +3195,27 @@ describe('CampaignController.createCampaign cutover', () => {
       const sent = await sendWith({ ...meta, variants: [] });
       expect(sent).toMatchObject({ format: 'boost', boostPost: '11_22' });
       expect(sent).not.toHaveProperty('variants');
+    });
+
+    it('promotes an Instagram post only on its own flag and for a caller with global_marketing_ops (#7988)', async () => {
+      const meta = { objective: 'traffic', boostInstagramMedia: ' 33 ', instagramUserId: '444', variants: [] };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_BOOST_INSTAGRAM_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_BOOST_INSTAGRAM_ACCESS_ERRORS.unavailable.code });
+
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ format: 'boost', boostInstagramMedia: '33', instagramUserId: '444' });
+      expect(sent).not.toHaveProperty('variants');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaBoostInstagram);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[2]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.boostInstagramMedia');
     });
 
     it('sends the chat app lower-cased, and refuses it on another objective, creating nothing (#7982)', async () => {
@@ -13005,6 +13027,8 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaLeadFormsEnabled: conversions,
         // A partner on Meta ads (#7985) on the same relation.
         metaPartnerAdsEnabled: conversions,
+        // So is an existing Instagram post (#7988).
+        metaBoostInstagramEnabled: conversions,
         // Reddit custom audiences (#6108 row 1) on the same relation.
         redditCustomAudiencesEnabled: conversions,
       })
@@ -13029,6 +13053,7 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaCustomAudiencesEnabled: null,
         metaLeadFormsEnabled: null,
         metaPartnerAdsEnabled: null,
+        metaBoostInstagramEnabled: null,
         redditCustomAudiencesEnabled: null,
       })
     );
@@ -13048,6 +13073,7 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaLeadFormsEnabled: false,
         redditCustomAudiencesEnabled: false,
         metaPartnerAdsEnabled: false,
+        metaBoostInstagramEnabled: false,
       })
     );
     expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();

@@ -270,7 +270,7 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     // A carousel's cards take the variants' place: already a whole message.
     if (input.carousel.refusal !== null) return input.carousel.refusal;
   } else if (input.boostPost) {
-    // A promoted post (#7981) needs neither copy nor a video.
+    // A promoted post (#7981, #7988) needs neither copy nor a video.
   } else if (!input.dynamicCreative && !input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
     return 'Meta Ads: give at least one ad both primary text and a headline.';
   } else if (input.video) {

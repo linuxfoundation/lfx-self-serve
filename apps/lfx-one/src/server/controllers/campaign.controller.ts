@@ -538,6 +538,7 @@ import {
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   META_CALL_ADS_ACCESS_ERRORS,
   META_PARTNER_ADS_ACCESS_ERRORS,
+  META_BOOST_INSTAGRAM_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -649,6 +650,7 @@ import {
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaBoostPost,
+  canSetMetaBoostInstagram,
   canSetMetaCallPhoneNumber,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
@@ -5088,6 +5090,7 @@ export class CampaignController {
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
       const metaPartnerDeployed = canSetMetaPartner();
+      const metaBoostInstagramDeployed = canSetMetaBoostInstagram();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
       const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
@@ -5096,6 +5099,7 @@ export class CampaignController {
         metaTargetingDeployed ||
         metaLeadFormsDeployed ||
         metaPartnerDeployed ||
+        metaBoostInstagramDeployed ||
         redditCustomAudiencesDeployed ||
         twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
@@ -5138,6 +5142,12 @@ export class CampaignController {
       if (metaPartnerDeployed) {
         metaPartnerAdsEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // An existing Instagram post to promote (#7988) on the deployment test and the same relation, which campaign-service checks
+      // before it creates with one (#1202).
+      let metaBoostInstagramEnabled: boolean | null = false;
+      if (metaBoostInstagramDeployed) {
+        metaBoostInstagramEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
+      }
       // The Reddit custom audiences (#6108 row 1) on the deployment test and the same relation, which campaign-service
       // checks before it lists them and before it creates with one (#549).
       let redditCustomAudiencesEnabled: boolean | null = false;
@@ -5153,6 +5163,7 @@ export class CampaignController {
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
         metaPartnerAdsEnabled,
+        metaBoostInstagramEnabled,
         redditCustomAudiencesEnabled,
         googleAudienceSegmentsEnabled,
         googleConversionActionsEnabled,
@@ -12624,7 +12635,8 @@ export class CampaignController {
    * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
    * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
-   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post with the `boost` format and no variants (#7981).
+   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post (#7981) or Instagram post (#7988) with the
+   * `boost` format and no variants.
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -12654,12 +12666,14 @@ export class CampaignController {
     delete rest.customConversionId;
     delete rest.dynamicCreative;
     delete rest.boostPost;
+    delete rest.boostInstagramMedia;
     delete rest.messageApp;
     delete rest.callPhoneNumber;
     delete rest.partnerPageId;
     delete rest.partnerInstagramUserId;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
+    const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
     return {
       ...rest,
       budget: budgetUsd,
@@ -12669,7 +12683,7 @@ export class CampaignController {
       ...delivery,
       ...(format !== null ? { format } : {}),
       ...metaCreateControlsToSend(createControls),
-      ...(variants !== undefined && !createControls.dynamicCreative && createControls.boostPost === undefined ? { variants } : {}),
+      ...(variants !== undefined && !createControls.dynamicCreative && !promotesPost ? { variants } : {}),
       ...(createControls.dynamicCreative ? { dynamicCreative: metaDynamicCreativeFromVariants(variants) } : {}),
     };
   }
@@ -12755,18 +12769,18 @@ export class CampaignController {
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
-   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981),
+   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981), `boostInstagramMedia` (#7988),
    * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
-   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`,
+   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
    *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists, a custom conversion or a partner from a caller without `global_marketing_ops` on the project: 403; a
-   *   check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the partner for
-   *   permission, and campaign-service checks the same relation (lfx-v2-campaign-service#848, #1139, #1224);
+   * - excluded block lists, a custom conversion, an Instagram post or a partner from a caller without `global_marketing_ops` on the
+   *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
+   *   partner for permission, and campaign-service checks the same relation (lfx-v2-campaign-service#848, #1139, #1202, #1224);
    * - a phone number from such a caller, with the same answers, and 400 while lead forms are off (`canSetMetaLeadForm`): its Leads
    *   objective is offered only to those callers. campaign-service does not check this;
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
@@ -12788,6 +12802,7 @@ export class CampaignController {
       customConversionId: canSetMetaCustomConversion(),
       dynamicCreative: canSetMetaDynamicCreative(),
       boostPost: canSetMetaBoostPost(),
+      boostInstagramMedia: canSetMetaBoostInstagram(),
       messageApp: canSetMetaMessageApp(),
       // The Leads objective it needs is offered only where lead forms are, as the tab has it (`metaCreateCapabilities`).
       callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
@@ -12806,6 +12821,9 @@ export class CampaignController {
     }
     if (controls.callPhoneNumber !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta phone number', META_CALL_ADS_ACCESS_ERRORS);
+    }
+    if (controls.boostInstagramMedia !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Instagram post', META_BOOST_INSTAGRAM_ACCESS_ERRORS);
     }
     if (controls.partnerPageId !== undefined || controls.partnerInstagramUserId !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta partner', META_PARTNER_ADS_ACCESS_ERRORS);

@@ -1291,6 +1291,10 @@ export function canSetMetaDynamicCreative(): boolean {
 export function canSetMetaBoostPost(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBoostPost);
 }
+/** The same for `metaConfig.boostInstagramMedia` (#7988), which also needs `global_marketing_ops`. */
+export function canSetMetaBoostInstagram(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBoostInstagram);
+}
 /** The same for `metaConfig.messageApp` (#7982). */
 export function canSetMetaMessageApp(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMessageAds);

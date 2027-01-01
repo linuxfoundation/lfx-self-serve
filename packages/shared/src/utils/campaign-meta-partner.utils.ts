@@ -32,6 +32,8 @@ export function metaPartnerRefusal(meta: Record<string, unknown>): MetaConfigRef
       return refuse("The partner's Instagram account can't be the campaign's own. Enter the partner's, or clear it.");
     }
     if (text(meta['boostPost']) !== '') return refuse("A campaign that promotes an existing Facebook post can't name a partner. Remove one of the two.");
+    if (text(meta['boostInstagramMedia']) !== '')
+      return refuse("A campaign that promotes an existing Instagram post can't name a partner. Remove one of the two.");
   }
   return null;
 }

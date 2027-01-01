@@ -1961,6 +1961,18 @@ export const META_BOOST_POST_PATTERN = /^[1-9][0-9]{0,19}_[1-9][0-9]{0,19}$/;
 /** The objectives a promoted post may have: it can be given neither a form nor a registration link. */
 export const META_BOOST_OBJECTIVES = ['awareness', 'engagement', 'traffic'] as const;
 
+/** The two ways the check for an Instagram post on a Meta create fails (#7988): promoting one needs `global_marketing_ops`. */
+export const META_BOOST_INSTAGRAM_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_BOOST_INSTAGRAM_RESTRICTED',
+    message: 'Only the LF marketing team can promote an existing Instagram post.',
+  },
+  unavailable: {
+    code: 'META_BOOST_INSTAGRAM_ACCESS_UNAVAILABLE',
+    message: 'Your access to promote an existing Instagram post could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
 /** The apps a Meta ad's button can open a chat in (#7982), as campaign-service's `messageApps` has them. */
 export const META_MESSAGE_APPS = [
   { value: 'messenger', label: 'Messenger, with the connected Facebook Page' },
@@ -2005,6 +2017,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
   dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
   boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
+  boostInstagramMedia: 'Promoting an existing Instagram post is not available to you on this deployment. Clear it to create the campaign.',
   messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
   callPhoneNumber: 'Meta ads that call a phone number are not available to you on this deployment. Clear the number to create the campaign.',
   partnerPageId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
@@ -2023,6 +2036,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   customConversionId: 'Checking whether a Meta custom conversion can be sent.',
   dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
   boostPost: 'Checking whether an existing Facebook post can be promoted.',
+  boostInstagramMedia: 'Checking whether an existing Instagram post can be promoted.',
   messageApp: 'Checking whether Meta ads can open a chat.',
   callPhoneNumber: 'Checking whether Meta ads can call a phone number.',
   partnerPageId: 'Checking whether Meta ads can name a partner.',
@@ -2041,6 +2055,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
   dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
   boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
+  boostInstagramMedia: "Promoting an existing Instagram post can't be checked until this brief is saved. Save the brief, or clear the post.",
   messageApp: "Meta ads that open a chat can't be checked until this brief is saved. Save the brief, or choose no chat.",
   callPhoneNumber: "Meta ads that call a phone number can't be checked until this brief is saved. Save the brief, or clear the number.",
   partnerPageId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
@@ -2059,6 +2074,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
   dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
   boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
+  boostInstagramMedia: 'Could not confirm that an existing Instagram post can be promoted. Retry the check, or clear the post.',
   messageApp: 'Could not confirm that Meta ads can open a chat. Retry the check, or choose no chat.',
   callPhoneNumber: 'Could not confirm that Meta ads can call a phone number. Retry the check, or clear the number.',
   partnerPageId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',

@@ -4516,7 +4516,7 @@ export interface RedditCampaignCreateResult {
 // Meta Ads — Campaign Creation
 // ---------------------------------------------------------------------------
 
-/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. A `boostPost` create sends campaign-service `boost` instead. */
+/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. A `boostPost` or `boostInstagramMedia` create sends campaign-service `boost` instead. */
 export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
@@ -4684,7 +4684,7 @@ export interface MetaCreateRefusalInput {
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
   video?: string | null;
-  /** Whether the campaign promotes an existing post (#7981), which takes the place of the variants and their videos. */
+  /** Whether the campaign promotes an existing post (#7981, #7988), which takes the place of the variants and their videos. */
   boostPost?: boolean;
   /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */
   carousel?: { refusal: string | null };
@@ -4865,6 +4865,11 @@ export interface MetaCampaignCreateRequest {
    * of `variants`, which must then be empty. The create route adds `format: "boost"`. Same gate, on `metaBoostPostEnabled`.
    */
   boostPost?: string;
+  /**
+   * An existing Instagram post of `instagramUserId` to promote (#7988; campaign-service #1202), as its numeric id, instead of a
+   * `boostPost`. Needs a placement on Instagram and `global_marketing_ops`; same gate, on `metaBoostInstagramEnabled`.
+   */
+  boostInstagramMedia?: string;
   /**
    * The app the ads' button opens a chat in (#7982; campaign-service #1228), on the Engagement objective: Messenger with the
    * connection's Page, or Instagram with `instagramUserId`. Same gate, on `metaMessageAppEnabled`.
@@ -6184,6 +6189,7 @@ export type MetaCreateControlKey =
   | 'customConversionId'
   | 'dynamicCreative'
   | 'boostPost'
+  | 'boostInstagramMedia'
   | 'messageApp'
   | 'callPhoneNumber'
   | 'partnerPageId'
@@ -6264,6 +6270,8 @@ export interface MetaCreateControlsDraft {
   dynamicCreative: boolean;
   /** The Page post to promote as typed (#7981); blank is none. */
   boostPost: string;
+  /** The Instagram post to promote as typed (#7988); blank is none. */
+  boostInstagramMedia: string;
   /** The app the ads open a chat in (#7982); blank is none, so they lead to the registration page. */
   messageApp: MetaMessageApp | '';
   /** The number the ads call as typed (#7984); blank is none. */
@@ -12600,6 +12608,11 @@ export interface CampaignListResult {
   metaDynamicCreativeEnabled?: boolean;
   /** The same for `metaConfig.boostPost` (#7981), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST`. */
   metaBoostPostEnabled?: boolean;
+  /**
+   * Whether THIS caller may promote an existing Instagram post on a Meta create (#7988), `metaConfig.boostInstagramMedia`: on
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_INSTAGRAM` and `global_marketing_ops`. `null` when that check cannot be made.
+   */
+  metaBoostInstagramEnabled?: boolean | null;
   /** The same for `metaConfig.messageApp` (#7982), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MESSAGE_ADS`. */
   metaMessageAppEnabled?: boolean;
   /** The same for `metaConfig.callPhoneNumber` (#7984), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS`. */

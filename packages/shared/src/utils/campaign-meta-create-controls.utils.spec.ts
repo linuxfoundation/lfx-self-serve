@@ -51,6 +51,7 @@ const ON = {
   customConversionId: true,
   dynamicCreative: true,
   boostPost: true,
+  boostInstagramMedia: true,
   messageApp: true,
   callPhoneNumber: true,
   partnerPageId: true,
@@ -68,6 +69,7 @@ const OFF = {
   customConversionId: false,
   dynamicCreative: false,
   boostPost: false,
+  boostInstagramMedia: false,
   messageApp: false,
   callPhoneNumber: false,
   partnerPageId: false,
@@ -85,6 +87,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   customConversionId: true,
   dynamicCreative: true,
   boostPost: true,
+  boostInstagramMedia: true,
   messageApp: true,
   callPhoneNumber: true,
   partnerPageId: true,
@@ -102,6 +105,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   customConversionId: null,
   dynamicCreative: null,
   boostPost: null,
+  boostInstagramMedia: null,
   messageApp: null,
   callPhoneNumber: null,
   partnerPageId: null,
@@ -418,6 +422,31 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('a promoted Instagram post (#7988)', () => {
+    const meta = { objective: 'traffic', boostInstagramMedia: ' 33 ', instagramUserId: '444' };
+
+    it('is refused while its flag is off and by its own rules', () => {
+      expect(metaCreateControlsRefusal(meta, { ...ON, boostInstagramMedia: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.boostInstagramMedia);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, instagramUserId: '' }, ON)?.field).toBe('metaConfig.boostInstagramMedia');
+      expect(metaConfigKeyVariant({ BoostInstagramMedia: '33' })).toBe('metaConfig.boostInstagramMedia');
+    });
+
+    it('goes from the draft to campaign-service trimmed with the boost format, only on its explicit yes', () => {
+      const held = draft({ boostInstagramMedia: ' 33 ' });
+      expect(metaCreateControlsToSend(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES)))).toEqual({
+        boostInstagramMedia: '33',
+        format: 'boost',
+      });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, boostInstagramMedia: null })).toEqual({});
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED).boostInstagramMedia).toBe(true);
+      // A held post stays, so it can be cleared; otherwise the field waits for the Instagram account ID's.
+      expect([held, draft({})].map((d) => metaCreateControlsShown(d, ALL_YES, false).boostInstagramMedia)).toEqual([true, false]);
+      expect(compactMetaCreateControls({ boostInstagramMedia: ' ' })).toEqual({});
+      expect(metaCreateCapabilities({ metaBoostInstagramEnabled: true }).boostInstagramMedia).toBe(true);
+    });
+  });
+
   describe('ads that open a chat (#7982)', () => {
     const meta = { objective: 'engagement', messageApp: 'Messenger' };
 
@@ -557,6 +586,7 @@ describe('the Implement tab draft', () => {
         customConversionId: null,
         dynamicCreative: null,
         boostPost: null,
+        boostInstagramMedia: null,
         messageApp: null,
         callPhoneNumber: null,
         partnerPageId: null,
@@ -635,6 +665,7 @@ describe('the Implement tab draft', () => {
         customConversionId: false,
         dynamicCreative: false,
         boostPost: false,
+        boostInstagramMedia: false,
         messageApp: false,
         callPhoneNumber: false,
         partnerPageId: false,
@@ -657,6 +688,7 @@ describe('the Implement tab draft', () => {
         customConversionId: true,
         dynamicCreative: true,
         boostPost: true,
+        boostInstagramMedia: true,
         messageApp: true,
         callPhoneNumber: true,
         partnerPageId: true,
@@ -679,6 +711,7 @@ describe('the Implement tab draft', () => {
         customConversionId: false,
         dynamicCreative: false,
         boostPost: false,
+        boostInstagramMedia: false,
         messageApp: false,
         callPhoneNumber: false,
         partnerPageId: false,
@@ -703,6 +736,7 @@ describe('the Implement tab draft', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      boostInstagramMedia: null,
       messageApp: null,
       callPhoneNumber: null,
       partnerPageId: null,
@@ -721,6 +755,7 @@ describe('the Implement tab draft', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      boostInstagramMedia: null,
       messageApp: null,
       callPhoneNumber: null,
       partnerPageId: null,
