@@ -51,9 +51,10 @@ export function metaSpendingLimitView(result: MetaSpendingLimitResult): MetaSpen
 /**
  * The line for a read that failed with this HTTP status (0 when there was none) and response code. `null`, so nothing
  * shows, for a refusal the viewer can do nothing about: no `global_marketing_ops` (403), no usable Meta connection (400),
- * or not served (404). Also when that access could not be checked: the viewer may be one the line is not for.
+ * or not served (404). Also when that access could not be checked: the viewer may be one the line is not for. Any other
+ * failure, a timeout (408) or rate limit (429) included, says the limit could not be read.
  */
 export function metaSpendingLimitFailureView(status: number, code: unknown): MetaSpendingLimitView | null {
-  const refused = status >= 400 && status < 500;
+  const refused = status === 400 || status === 403 || status === 404;
   return refused || code === META_SPENDING_LIMIT_ACCESS_ERRORS.unavailable.code ? null : { tone: 'info', text: META_SPENDING_LIMIT_READ_FAILED_MESSAGE };
 }

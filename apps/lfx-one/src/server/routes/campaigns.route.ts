@@ -36,6 +36,7 @@ import {
   requireMetaLeadFormsAccess,
   requireMetaPixelsAccess,
   requireMetaPublisherBlockListsAccess,
+  requireMetaSpendingLimitAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -178,6 +179,9 @@ router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaign
 router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
   campaignController.getMetaPublisherBlockLists(req, res, next)
 );
+// That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
+// on `global_marketing_ops` like the two above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on
@@ -292,9 +296,6 @@ router.get('/reddit/accounts', (req, res) => campaignController.getRedditAccount
 router.get('/reddit/monitor', (req, res, next) => campaignController.getRedditMonitor(req, res, next));
 router.get('/meta/accounts', (req, res) => campaignController.getMetaAccounts(req, res));
 router.get('/meta/monitor', (req, res, next) => campaignController.getMetaMonitor(req, res, next));
-// The Meta ad account's spending limit (#7967). Its figures cover every foundation on the shared account, so the controller
-// also requires `global_marketing_ops` on the project. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
-router.get('/meta/spending-limit', (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 // campaign-service account discovery for the project's Google Ads connection, behind
 // LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off. Root-only: a project with no connection
 // of its own is answered from the LF system credential, so the list can name every account the LF reaches.
