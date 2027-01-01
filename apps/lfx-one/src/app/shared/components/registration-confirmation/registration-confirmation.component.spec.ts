@@ -37,6 +37,11 @@ describe('RegistrationConfirmationComponent', () => {
     expect(host.getAttribute('data-dd-action-name')).toBe('Registration confirmation');
   });
 
+  it('shows one time, not a range, for an event whose end is only its start repeated', () => {
+    const host = render({ start: '2027-03-01T09:00:00.000Z', end: '2027-03-01T09:00:00.000Z' });
+    expect(text(host, 'dates')).toBe('Monday, March 1, 2027 · 9:00 AM UTC');
+  });
+
   it('is only the heading when nothing else is known', () => {
     const host = render({ headingLevel: 1 });
     expect(host.querySelector('h1')?.textContent?.trim()).toBe("You're registered");

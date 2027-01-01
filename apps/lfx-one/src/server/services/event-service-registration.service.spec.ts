@@ -61,7 +61,7 @@ describe('EventServiceRegistrationService', () => {
         ticket_name: 'Attendee',
         start_date: '2027-02-02T23:00:00.000Z',
         end_date: '2027-02-03T03:00:00.000Z',
-        timezone: 'America/New_York',
+        timezone: 'Eastern Standard Time',
       },
     });
     expect(await service.getPageState(req, 'summit')).toEqual({

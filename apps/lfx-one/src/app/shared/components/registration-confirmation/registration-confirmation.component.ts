@@ -30,7 +30,9 @@ export class RegistrationConfirmationComponent {
   public readonly headingTestId = input<string>();
 
   protected readonly dates = computed(() => {
-    const date = formatPublicEventDate({ start: this.start(), end: this.end(), timezone: this.timezone() });
+    // The pass read fills a missing end with the start, which is no range.
+    const end = this.end() === this.start() ? undefined : this.end();
+    const date = formatPublicEventDate({ start: this.start(), end, timezone: this.timezone() });
     return date ? `${date.day} · ${date.time}` : '';
   });
 }
