@@ -145,7 +145,9 @@ export class MarketingOsApprovalCardComponent {
 
   protected openConversation(): void {
     const threadId = this.item().threadId;
-    if (!threadId) return;
+    const bot = this.bot();
+    if (!threadId || !bot) return;
+    this.chat.selectBot(bot.id);
     void this.chat.openThread(threadId);
     void this.router.navigate(['../chat'], { relativeTo: this.route, queryParamsHandling: 'preserve' });
   }
@@ -208,7 +210,8 @@ export class MarketingOsApprovalCardComponent {
     return computed(() => {
       const threadId = this.item().threadId;
       const conversation = threadId ? this.chat.conversations().find((item) => item.threadId === threadId) : undefined;
-      const bot = conversation && this.chat.bots()?.find(({ id }) => id === conversation.botIds[0]);
+      if (!conversation || conversation.group || conversation.botIds.length !== 1) return null;
+      const bot = this.chat.bots()?.find(({ id }) => id === conversation.botIds[0]);
       return bot ? marketingOsBotIdentity(bot) : null;
     });
   }

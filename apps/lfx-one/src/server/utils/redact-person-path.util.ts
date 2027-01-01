@@ -12,6 +12,8 @@ const PERSON_PATH_PATTERNS = [
   /(\/api\/+profile\/+emails\/+)[^/?#]+(?=\/+primary(?:[/?#]|$))/gi,
   // Marketing OS admin people path segments & free-text search query values.
   /(\/api\/+marketing-os\/+projects\/+[^/?#]+\/+admin\/+org\/+people\/+)[^/?#]+/gi,
+  // The gateway path uses /api/admin directly, including in service errors and debug metadata.
+  /(\/api\/+admin\/+org\/+people\/+)[^/?#]+/gi,
   /(\/api\/+marketing-os\/+projects\/+[^/?#]+\/+admin\/+[^#]*?[?&]search=)[^&#]*/gi,
 ];
 

@@ -95,6 +95,7 @@ describe('reduceMarketingOsEvent', () => {
       { type: 'RUN_ERROR', code: 'ACCESS_ENDED', message: 'Your access ended.' },
     ]);
     expect(state.entries[0]).toMatchObject({ text: 'Partial', streaming: false });
+    expect(state.incompleteTurnIds).toEqual(['a']);
     expect(state.error).toEqual({ code: 'ACCESS_ENDED', message: 'Your access ended.' });
   });
 

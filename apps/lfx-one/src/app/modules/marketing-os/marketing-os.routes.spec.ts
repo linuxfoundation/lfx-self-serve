@@ -46,6 +46,7 @@ describe('MARKETING_OS_ROUTES', () => {
 
   it('protects unsaved plan edits without trapping a closed page', () => {
     const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === 'plans');
+    expect(route?.data?.['deferProjectSwitch']).toBe(true);
     const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
     expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
     expect(leave(null, null!, null!, null!)).toBe(true);

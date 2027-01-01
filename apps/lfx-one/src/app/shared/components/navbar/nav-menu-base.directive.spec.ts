@@ -190,6 +190,8 @@ describe('NavMenuBase — context picks from a previewed lens (#4208)', () => {
   const selectedProject = signal<ProjectContext | null>({ uid: 'uid-alpha', slug: 'alpha', name: 'Alpha' });
 
   const createNavMenu = async (url: string, pageLens: Lens, preview: Lens | null, routeKind: 'foundation' | 'project' | null = null, pickPending = false) => {
+    const page = { data: { deferProjectSwitch: false } };
+    const routerState = { snapshot: { root: { firstChild: { firstChild: page } } } };
     const activeLens = signal<Lens>(pageLens);
     const menuLensPreview = signal<Lens | null>(preview);
     const menuLens = computed(() => menuLensPreview() ?? activeLens());
@@ -215,7 +217,7 @@ describe('NavMenuBase — context picks from a previewed lens (#4208)', () => {
     TestBed.configureTestingModule({
       imports: [NavMenuTestHostComponent],
       providers: [
-        { provide: Router, useValue: { url, events: EMPTY, navigate, parseUrl: (value: string) => new DefaultUrlSerializer().parse(value) } },
+        { provide: Router, useValue: { url, routerState, events: EMPTY, navigate, parseUrl: (value: string) => new DefaultUrlSerializer().parse(value) } },
         ...navMenuServiceStubs(setProject),
         { provide: LensService, useValue: lensService },
         {
@@ -240,7 +242,7 @@ describe('NavMenuBase — context picks from a previewed lens (#4208)', () => {
     const fixture = TestBed.createComponent(NavMenuTestHostComponent);
     fixture.componentRef.setInput('items', []);
     await fixture.whenStable();
-    return { navMenu: fixture.componentInstance, lensService };
+    return { navMenu: fixture.componentInstance, lensService, page };
   };
 
   beforeEach(() => {
@@ -249,6 +251,24 @@ describe('NavMenuBase — context picks from a previewed lens (#4208)', () => {
     setFoundation.mockClear();
     restorePick = null;
     selectedProject.set({ uid: 'uid-alpha', slug: 'alpha', name: 'Alpha' });
+  });
+
+  it.each([
+    { preview: null, item: betaItem, target: '/project' },
+    { preview: 'foundation' as const, item: cncfItem, target: '/foundation' },
+  ])('leaves the lens and context intact if a guarded switch to $target is cancelled', async ({ preview, item, target }) => {
+    const { navMenu, lensService, page } = await createNavMenu('/project/marketing-os/plans?project=alpha', 'project', preview);
+    page.data.deferProjectSwitch = true;
+    navigate.mockResolvedValueOnce(false);
+
+    selectItem(navMenu, item);
+
+    expect(navigate).toHaveBeenCalledWith([target, 'overview'], { queryParams: { project: item.slug } });
+    expect(setProject).not.toHaveBeenCalled();
+    expect(setFoundation).not.toHaveBeenCalled();
+    expect(lensService.setLens).not.toHaveBeenCalled();
+    expect(lensService.commitMenuLens).not.toHaveBeenCalled();
+    expect(selectedProject()?.slug).toBe('alpha');
   });
 
   it("clears a slot that was empty before the pick without touching the page's address", async () => {

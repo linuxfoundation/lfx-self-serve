@@ -214,15 +214,15 @@ export class MarketingOsController {
     })
   );
   public readonly saveOrgAssignments = this.jsonHandler('save_marketing_os_org_assignments', (req, projectUid) =>
-    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/assignments`, 'PUT', {
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${personId(req.params['personId'])}/assignments`, 'PUT', {
       body: jsonObject(req.body, 8_192),
     })
   );
   public readonly removeOrgPerson = this.jsonHandler('remove_marketing_os_org_person', (req, projectUid) =>
-    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/remove`, 'POST', { body: {} })
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${personId(req.params['personId'])}/remove`, 'POST', { body: {} })
   );
   public readonly reactivateOrgPerson = this.jsonHandler('reactivate_marketing_os_org_person', (req, projectUid) =>
-    this.service.adminJson(req, projectUid, `/api/admin/org/people/${encodeURIComponent(id(req.params['personId'], 'personId'))}/reactivate`, 'POST', {
+    this.service.adminJson(req, projectUid, `/api/admin/org/people/${personId(req.params['personId'])}/reactivate`, 'POST', {
       body: jsonObject(req.body, 8_192),
     })
   );
@@ -653,7 +653,7 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const AUDIT_CURSOR_PATTERN = /^[A-Za-z0-9_-]{86}$/;
 const LFID_SEARCH_PATTERN = /^[a-zA-Z0-9_.-]{0,255}$/;
-const LFID_CURSOR_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/;
+const LFID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/;
 
 function optionalQueryString(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined;
@@ -724,13 +724,19 @@ function auditExportQuery(query: Request['query']): Omit<MarketingOsAuditQuery, 
   return auditBaseQuery(query);
 }
 
+/** People are addressed by LFID, which can contain dots unlike a chat ID. */
+function personId(value: unknown): string {
+  if (typeof value !== 'string' || !LFID_PATTERN.test(value)) throw invalid('personId', 'personId is not valid');
+  return encodeURIComponent(value);
+}
+
 function adminPeopleQuery(query: Request['query']): MarketingOsAdminPeopleQuery {
   const search = optionalQueryString(query['search'], 'search');
   const cursor = optionalQueryString(query['cursor'], 'cursor');
   if (search !== undefined && !LFID_SEARCH_PATTERN.test(search)) {
     throw invalid('search', 'Use letters, numbers, dots, underscores, or hyphens to search LFIDs');
   }
-  if (cursor !== undefined && cursor !== '' && !LFID_CURSOR_PATTERN.test(cursor)) {
+  if (cursor !== undefined && cursor !== '' && !LFID_PATTERN.test(cursor)) {
     throw invalid('cursor', 'cursor is not valid');
   }
   return { ...(search && { search }), ...(cursor && { cursor }) };

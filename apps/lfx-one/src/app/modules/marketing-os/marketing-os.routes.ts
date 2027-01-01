@@ -27,6 +27,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       {
         path: 'plans',
+        data: { deferProjectSwitch: true },
         loadComponent: () => import('./components/marketing-os-plans/marketing-os-plans.component').then((m) => m.MarketingOsPlansComponent),
         canDeactivate: [(component: MarketingOsPlansComponent | null) => component?.canLeave() ?? true],
       },

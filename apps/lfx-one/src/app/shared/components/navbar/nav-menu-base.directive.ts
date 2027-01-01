@@ -176,6 +176,15 @@ export abstract class NavMenuBase {
     // for those users — setLens('foundation') would be a no-op and the selection would silently fail.
     const foundationAllowed = this.lensService.availableLenses().some((option) => option.id === 'foundation');
     const asFoundation = item.isFoundation && foundationAllowed;
+    // Changing context can tear down an editor before its canDeactivate guard runs. On guarded
+    // pages, let the destination's projectQueryParamGuard and the layout commit the selection.
+    let page = this.router.routerState?.snapshot.root;
+    while (page?.firstChild) page = page.firstChild;
+    if (page?.data['deferProjectSwitch'] === true) {
+      const lens = asFoundation ? 'foundation' : 'project';
+      void this.router.navigate([`/${lens}`, 'overview'], { queryParams: { project: context.slug } });
+      return;
+    }
     // A pick from a lens the mobile drawer previews has no page of that lens under it to re-target (#4208). It commits
     // like any pick from that menu, so a navigation that never leaves the page puts the page's lens back.
     const fromPreview = this.lensService.previewingMenuLens();

@@ -19,7 +19,7 @@ import { UiButtonComponent } from '../../../../shared/uikit/button/button.compon
   selector: 'lfx-marketing-os-chat-library',
   imports: [MarkdownRendererComponent, UiButtonComponent],
   templateUrl: './marketing-os-chat-library.component.html',
-  host: { class: 'flex min-w-0 flex-col gap-[20px]' },
+  host: { class: 'flex min-w-0 flex-col gap-[20px]', 'data-dd-privacy': 'mask', 'data-dd-action-name': 'Marketing OS Library' },
 })
 export class MarketingOsChatLibraryComponent {
   private readonly destroyRef = inject(DestroyRef);
@@ -29,7 +29,7 @@ export class MarketingOsChatLibraryComponent {
 
   public readonly turns = input.required<readonly MarketingOsTurn[]>();
   public readonly busy = input.required<boolean>();
-  public readonly cancelledTurnIds = input<readonly string[] | undefined>();
+  public readonly incompleteTurnIds = input<readonly string[] | undefined>();
   public readonly canReuse = input.required<boolean>();
   public readonly reuse = output<string>();
 
@@ -38,8 +38,8 @@ export class MarketingOsChatLibraryComponent {
   protected readonly feedback = signal('');
   private readonly finished = computed(() => {
     const turns = this.busy() ? this.turns().slice(0, -1) : this.turns();
-    const cancelled = new Set(this.cancelledTurnIds());
-    return turns.filter((turn) => !cancelled.has(turn.id));
+    const incomplete = new Set(this.incompleteTurnIds());
+    return turns.filter((turn) => !incomplete.has(turn.id));
   });
   protected readonly replies = this.initReplies();
   protected readonly documents = computed(

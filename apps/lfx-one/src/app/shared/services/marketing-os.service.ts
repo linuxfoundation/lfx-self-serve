@@ -47,7 +47,15 @@ import {
   MarketingOsSession,
   MarketingOsSessionStatus,
 } from '@lfx-one/shared/interfaces';
-import { marketingOsCanAccessAdmin, marketingOsHasModelSettings, marketingOsHasModelUsage, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import {
+  isMarketingOsRevisionReviewable,
+  marketingOsCanAccessAdmin,
+  marketingOsHasApprovals,
+  marketingOsHasBrandBook,
+  marketingOsHasModelSettings,
+  marketingOsHasModelUsage,
+  marketingOsHasPlaybooks,
+} from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, from, map, Observable, of, Subject, Subscription, switchMap, takeUntil, tap, throwError } from 'rxjs';
 
 /**
@@ -68,6 +76,9 @@ export class MarketingOsService {
   private readonly approvalsState = signal<MarketingOsApproval[] | null>(null);
   private readonly receiptsState = signal<MarketingOsApproval[]>([]);
   private readonly approvalsFailureState = signal<MarketingOsFailure | null>(null);
+  // The Inbox needs labels and decisions only. Never retain the book, draft or source text for a badge.
+  private readonly brandReviews = signal<{ id: string; source: { title: string }; approvedAt: string | null; declinedAt: string | null }[]>([]);
+  private readonly brandReviewsFailedState = signal(false);
 
   public readonly session = this.sessionState.asReadonly();
   public readonly status = this.statusState.asReadonly();
@@ -78,7 +89,12 @@ export class MarketingOsService {
   /** Requests this person answered since the session opened, newest first, so the outcome can be read. */
   public readonly receipts = this.receiptsState.asReadonly();
   public readonly approvalsFailure = this.approvalsFailureState.asReadonly();
-  public readonly pendingCount: Signal<number> = computed(() => (this.approvalsState() ?? []).filter((item) => item.status === 'pending').length);
+  public readonly brandReviewsFailed = this.brandReviewsFailedState.asReadonly();
+  public readonly brandWaiting = computed(() => this.brandReviews().filter((row) => !row.approvedAt && !row.declinedAt));
+  public readonly brandReviewed = computed(() => this.brandReviews().filter((row) => row.approvedAt || row.declinedAt));
+  public readonly pendingCount: Signal<number> = computed(
+    () => (this.approvalsState() ?? []).filter((item) => item.status === 'pending').length + this.brandWaiting().length
+  );
 
   private readonly endedSubject = new Subject<void>();
   /** Emits the moment a session ends, for state that is kept elsewhere. */
@@ -88,6 +104,7 @@ export class MarketingOsService {
   private account = '';
   private sessionRequest?: Subscription;
   private approvalsRequest?: Subscription;
+  private brandReviewsRequest?: Subscription;
   private accessCheck?: Subscription;
   /** The open session replaced one whose access changed, and none of its calls has succeeded yet. Stops a loop of reloads. */
   private reopened = false;
@@ -174,6 +191,7 @@ export class MarketingOsService {
   /** Reads what waits for an answer. A failed refresh keeps the list on screen. */
   public loadApprovals(): void {
     if (this.statusState() !== 'ready') return;
+    this.loadBrandReviews();
     this.approvalsRequest?.unsubscribe();
     this.approvalsRequest = this.get<{ approvals: MarketingOsApproval[] }>('/approvals').subscribe({
       next: ({ approvals }) => {
@@ -349,6 +367,8 @@ export class MarketingOsService {
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
           marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(current) ||
           (response.body?.features?.plans === true) !== (current?.features?.plans === true) ||
+          marketingOsHasApprovals(response.body) !== marketingOsHasApprovals(current) ||
+          marketingOsHasBrandBook(response.body) !== marketingOsHasBrandBook(current) ||
           response.body?.role !== current?.role ||
           marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(current) ||
           marketingOsHasModelUsage(response.body) !== marketingOsHasModelUsage(current) ||
@@ -415,6 +435,9 @@ export class MarketingOsService {
     this.generationState.update((generation) => generation + 1);
     this.sessionRequest?.unsubscribe();
     this.approvalsRequest?.unsubscribe();
+    this.brandReviewsRequest?.unsubscribe();
+    this.brandReviews.set([]);
+    this.brandReviewsFailedState.set(false);
     this.accessCheck?.unsubscribe();
     this.account = '';
     this.sessionState.set(null);
@@ -422,6 +445,28 @@ export class MarketingOsService {
     this.receiptsState.set([]);
     this.approvalsFailureState.set(null);
     this.endedSubject.next();
+  }
+
+  /** The shell refreshes both sources even when the Inbox is closed. The gateway decides who can review revisions. */
+  private loadBrandReviews(): void {
+    this.brandReviewsRequest?.unsubscribe();
+    const session = this.session();
+    if (!marketingOsHasApprovals(session) || !marketingOsHasBrandBook(session)) return;
+    this.brandReviewsRequest = this.getBrandBook().subscribe({
+      next: (book) => {
+        const revisions = book.canManage ? book.revisions : [];
+        this.brandReviews.set(
+          revisions
+            .filter((row) => row.approvedAt || row.declinedAt || isMarketingOsRevisionReviewable(row, book.current))
+            .map(({ id, source, approvedAt, declinedAt }) => ({ id, source: { title: source.title }, approvedAt, declinedAt }))
+        );
+        this.brandReviewsFailedState.set(false);
+      },
+      error: () => {
+        this.brandReviews.set([]);
+        this.brandReviewsFailedState.set(true);
+      },
+    });
   }
 
   /** A request that was answered moves from the list to the receipts, because the service stops listing it. */

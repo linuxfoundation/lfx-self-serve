@@ -4,7 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MarketingOsBrandBookDraft } from '@lfx-one/shared/interfaces';
 import { marketingOsBookSections } from '@lfx-one/shared/utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { approvedMaterials, mediaKit } from './materials';
 import { MarketingOsBrandStudioComponent } from './marketing-os-brand-studio.component';
@@ -74,7 +74,10 @@ describe('MarketingOsBrandStudioComponent', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => fixture.destroy());
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+  });
 
   it('counts only prompt and on-demand rules across the six tabs', () => {
     expect(tabs.every((tab) => find(`ui-tab-${tab}`))).toBe(true);
@@ -89,6 +92,41 @@ describe('MarketingOsBrandStudioComponent', () => {
     found!.click();
     await fixture.whenStable();
   };
+
+  it.each(['midnight', 'return'])('refreshes proof and assets in an open Use tab at UTC day change (%s)', (trigger) => {
+    fixture.destroy();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-31T23:59:59Z'));
+    fixture = TestBed.createComponent(MarketingOsBrandStudioComponent);
+    const claim = full.kit!.claims![0];
+    const asset = full.kit!.assets![0];
+    fixture.componentRef.setInput('draft', {
+      ...full,
+      kit: {
+        ...full.kit,
+        assets: [{ ...asset, expiresOn: '2026-12-31' }],
+        claims: [claim, { ...claim, id: 'next', text: 'New proof', verifiedOn: '2027-01-01', expiresOn: '2027-01-31' }],
+      },
+    });
+    fixture.componentRef.setInput('approved', true);
+    fixture.detectChanges();
+    button('Use')!.click();
+    fixture.detectChanges();
+    const materials = fixture.nativeElement.querySelector('lfx-marketing-os-brand-materials') as HTMLElement;
+    expect(materials.textContent).toContain('Claim words');
+    expect(materials.querySelector('a[href="https://brand.example/a.svg"]')).not.toBeNull();
+    expect(materials.textContent).not.toContain('New proof');
+    if (trigger === 'midnight') {
+      vi.advanceTimersByTime(1000);
+    } else {
+      vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    fixture.detectChanges();
+    expect(materials.textContent).not.toContain('Claim words');
+    expect(materials.querySelector('a[href="https://brand.example/a.svg"]')).toBeNull();
+    expect(materials.textContent).toContain('New proof');
+  });
 
   it('limits reuse to the approved book and offers edit access to a reader', async () => {
     expect(button('Manage')).toBeUndefined();

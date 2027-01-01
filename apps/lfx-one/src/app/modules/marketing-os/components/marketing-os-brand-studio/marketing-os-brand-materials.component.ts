@@ -20,6 +20,7 @@ import { approvedMaterials, mediaKit } from './materials';
 })
 export class MarketingOsBrandMaterialsComponent {
   public readonly approved = input.required<MarketingOsBrandBookDraft>();
+  public readonly today = input.required<string>();
   public readonly logos = input<Record<string, string>>({});
   public readonly version = input<number | undefined>();
   private readonly document = inject(DOCUMENT);
@@ -32,7 +33,7 @@ export class MarketingOsBrandMaterialsComponent {
   protected readonly matches = computed(() => {
     const terms = this.search().trim().toLowerCase().split(/\s+/);
     const matches = (...parts: (string | undefined)[]) => terms.every((term) => parts.join(' ').toLowerCase().includes(term));
-    const approved = approvedMaterials(this.approved(), new Date().toISOString().slice(0, 10));
+    const approved = approvedMaterials(this.approved(), this.today());
     const logos = approved.logos.filter((l) => matches('logo', l.label, l.url.split(/[?#]/)[0]));
     const copy = approved.copy.filter((l) => matches(l.label, l.text));
     const assets = approved.assets.filter((a) => matches(a.kind, a.label, a.purpose, a.audience, a.usage, a.attribution, a.partner, a.text));

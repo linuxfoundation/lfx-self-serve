@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 import { MicroserviceError } from '../errors';
+import { logger } from './logger.service';
 import { MarketingOsService } from './marketing-os.service';
 import type { MicroserviceProxyService } from './microservice-proxy.service';
 
@@ -184,6 +185,22 @@ describe('MarketingOsService', () => {
   ])('passes on no logo that is %s', async (_name, response) => {
     proxyRawRequest.mockResolvedValue(response);
     await expect(service.getLogo(request('g'), uid, { approvedId: 'b', url: 'https://brand.example/a' })).rejects.toMatchObject({ statusCode: 502 });
+  });
+
+  it.each(['refusal', 'unexpected', 'transport'])('keeps the person identifier out of debug metadata and %s errors', async (failure) => {
+    const path = '/api/admin/org/people/test%40example.test/assignments';
+    // The base branch uses [person] and earlier logger versions use [redacted].
+    const safePath = expect.stringMatching(/^\/api\/admin\/org\/people\/\[(?:person|redacted)\]\/assignments$/);
+    if (failure === 'refusal') proxyRawRequest.mockResolvedValue(json({}, { status: 403 }));
+    if (failure === 'unexpected') proxyRawRequest.mockResolvedValue(new Response('unexpected'));
+    if (failure === 'transport') proxyRawRequest.mockRejectedValue(new Error(path));
+    await expect(service.adminJson(request('grant'), uid, path, 'PUT')).rejects.toMatchObject({ path: safePath, originalError: undefined });
+    expect(sent().path).toBe(base + path);
+    expect(logger.debug).toHaveBeenLastCalledWith(expect.anything(), 'marketing_os_request', expect.any(String), {
+      method: 'PUT',
+      path: safePath,
+      has_account: true,
+    });
   });
 
   it('refuses admin control calls without a MOS-Account header with 403 ACCOUNT_CHANGED', async () => {

@@ -534,6 +534,8 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(find('marketing-os-brand-status')?.textContent).toContain('Approved');
     expect(studio()?.textContent).not.toContain('Newer words');
     await vi.waitFor(() => expect(find('marketing-os-compare-version')?.textContent).toContain('Newer'));
+    expect(find('marketing-os-compare-version')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-compare-version')?.getAttribute('data-dd-action-name')).toBe('Marketing OS version comparison');
   });
 
   describe('the private draft', () => {
@@ -592,6 +594,8 @@ describe('MarketingOsBrandBookComponent', () => {
       await review();
       const fields = [...document.querySelectorAll('[data-testid="marketing-os-field-change"]')];
       expect(fields).toHaveLength(2);
+      expect(fields[0].closest('[data-dd-privacy="mask"]')).toBe(find('marketing-os-compare-draft'));
+      expect(fields[0].closest('[data-dd-action-name]')?.getAttribute('data-dd-action-name')).toBe('Marketing OS draft comparison');
       expect(fields[0].querySelector('ins,del')).toBeNull();
       expect(fields[0].querySelector('[data-testid="marketing-os-wording-before"] p')?.textContent).toBe('A summary');
       expect(fields[0].querySelector('[data-testid="marketing-os-wording-after"] p')?.textContent).toBe('A better summary');

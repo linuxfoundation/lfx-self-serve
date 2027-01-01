@@ -241,6 +241,35 @@ describe('MarketingOsPlansComponent', () => {
     expect(find('sources')?.querySelector('a')).toBeNull();
   });
 
+  it('keeps a draft on a cancelled switch and allows an explicit discard', async () => {
+    await press('new');
+    await type('name', 'Private launch');
+    modal.open.mockReturnValueOnce({ closed: of(false) }).mockReturnValueOnce({ closed: of(true) });
+
+    expect(await fixture.componentInstance.canLeave()).toBe(false);
+    expect(find('name')?.querySelector('input')?.value).toBe('Private launch');
+    expect(await fixture.componentInstance.canLeave()).toBe(true);
+  });
+
+  it('blocks a switch while writing but clears immediately if access ends', async () => {
+    const write = new Subject<MarketingOsPlanDocument>();
+    host.post.mockReturnValueOnce(write);
+    await press('new');
+    await type('name', 'Private launch');
+    await press('create');
+    expect(fixture.componentInstance.canLeave()).toBe(false);
+    expect(modal.open).not.toHaveBeenCalled();
+
+    host.generation.set(2);
+    host.ended$.next();
+    expect(fixture.componentInstance.canLeave()).toBe(true);
+    await fixture.whenStable();
+    expect(find('name')).toBeNull();
+    write.next(doc);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).not.toContain('Reach contributors');
+  });
+
   it('ignores an old response after switching projects', async () => {
     const read = new Subject<MarketingOsPlanDocument>();
     host.get.mockReturnValueOnce(read);
