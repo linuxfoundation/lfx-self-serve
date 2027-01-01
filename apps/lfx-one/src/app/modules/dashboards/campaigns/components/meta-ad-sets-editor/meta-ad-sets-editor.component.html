@@ -1,0 +1,78 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" data-testid="meta-ad-sets-editor">
+  <div class="flex flex-col gap-1">
+    <lfx-ui-toggle
+      label="Split into several ad sets"
+      [checked]="adSets().length > 0"
+      (checkedChange)="onSplit($event)"
+      data-testid="meta-ad-sets-editor-toggle" />
+    <p class="text-xs text-gray-500">
+      Off by default, so the campaign has one ad set. On makes 2 to 5, each with its own countries and budget. They all run the same ads, and the audience
+      chosen below applies to each.
+    </p>
+  </div>
+
+  @for (adSet of adSets(); track $index) {
+    <fieldset class="flex flex-col gap-3 rounded-md border border-gray-200 p-3" [attr.data-testid]="'meta-ad-sets-editor-' + $index">
+      <legend class="px-1 text-xs font-medium text-gray-700">Ad set {{ $index + 1 }}</legend>
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <lfx-ui-input
+          label="Name"
+          size="small"
+          [maxlength]="nameMaxLength"
+          [value]="adSet.name"
+          (valueChange)="onField($index, 'name', $event)"
+          [attr.data-testid]="'meta-ad-sets-editor-name-' + $index" />
+        @if (!campaignBudget()) {
+          <lfx-ui-input
+            label="Budget (USD)"
+            size="small"
+            inputmode="decimal"
+            placeholder="e.g. 50"
+            [value]="adSet.budget"
+            (valueChange)="onField($index, 'budget', $event)"
+            [attr.data-testid]="'meta-ad-sets-editor-budget-' + $index" />
+        }
+        <lfx-ui-input
+          label="Countries"
+          size="small"
+          placeholder="e.g. DE, FR"
+          hint="Two-letter codes, with commas between them."
+          [value]="adSet.countries"
+          (valueChange)="onField($index, 'countries', $event)"
+          [attr.data-testid]="'meta-ad-sets-editor-countries-' + $index" />
+      </div>
+      @if (canRemove()) {
+        <div>
+          <lfx-button
+            label="Remove"
+            size="small"
+            severity="secondary"
+            [text]="true"
+            [ariaLabel]="'Remove ad set ' + ($index + 1)"
+            (onClick)="remove($index)"
+            [attr.data-testid]="'meta-ad-sets-editor-remove-' + $index" />
+        </div>
+      }
+    </fieldset>
+  }
+
+  @if (adSets().length > 0 && canAdd()) {
+    <div>
+      <lfx-button
+        label="Add an ad set"
+        icon="fa-light fa-plus"
+        size="small"
+        severity="secondary"
+        [outlined]="true"
+        (onClick)="add()"
+        data-testid="meta-ad-sets-editor-add" />
+    </div>
+  }
+
+  @if (error(); as message) {
+    <p role="alert" class="text-xs text-red-600" data-testid="meta-ad-sets-editor-error">{{ message }}</p>
+  }
+</div>

@@ -43,6 +43,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { metaConfigText } from './campaign-meta-ad-options.utils';
 import { compactMetaAdSets, metaAdSetsRefusal, metaAdSetsRuleRefusal, metaAdSetsToSend, metaAdSetViews } from './campaign-meta-ad-sets.utils';
+import { metaAdSetsRequested, metaWithAdSets } from './campaign-meta-ad-sets-form.utils';
 import { metaBoostInstagramRefusal, metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
 import { metaCostCapFromText, metaCostCapRefusal } from './campaign-meta-cost-cap.utils';
@@ -171,7 +172,7 @@ export function metaCreateCapabilities(
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, no cost per result goal, no more placements, no Stories image, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, no cost per result goal, no more placements, no Stories image, one ad set, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -196,6 +197,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     morePlacements: [],
     storyImageUrl: '',
     storyImageAssetId: '',
+    adSets: [],
   };
 }
 
@@ -557,6 +559,8 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.morePlacements.length > 0) out.morePlacements = [...draft.morePlacements] as MetaMorePlacement[];
   if (draft.storyImageUrl.trim() !== '') out.storyImageUrl = draft.storyImageUrl.trim();
   if (draft.storyImageAssetId !== '') out.storyImageAssetId = draft.storyImageAssetId;
+  const adSets = metaAdSetsRequested(draft.adSets, draft.campaignBudget);
+  if (adSets !== undefined) out.adSets = adSets;
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -582,6 +586,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.morePlacements !== undefined && enabled.morePlacements === true) out.morePlacements = requested.morePlacements;
   if (requested.storyImageUrl !== undefined && enabled.storyImageUrl === true) out.storyImageUrl = requested.storyImageUrl;
   if (requested.storyImageAssetId !== undefined && enabled.storyImageAssetId === true) out.storyImageAssetId = requested.storyImageAssetId;
+  if (requested.adSets !== undefined && enabled.adSets === true) out.adSets = requested.adSets;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -633,7 +638,7 @@ export function metaCreateControlsDraftRefusal(
     storyImageAssetId: enabled.storyImageAssetId === true,
     adSets: enabled.adSets === true,
   };
-  return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
+  return metaCreateControlsRefusal(metaWithAdSets({ ...rest, ...requested }), flags)?.message ?? null;
 }
 
 /**

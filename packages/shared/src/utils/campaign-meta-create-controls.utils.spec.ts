@@ -623,6 +623,23 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateCapabilities({ metaAdSetsEnabled: true }).adSets).toBe(true);
   });
 
+  it("holds and sends the form's ad sets, each with the form's audience (#7998)", () => {
+    const held = draft({
+      adSets: [
+        { name: 'US', budget: '20', countries: 'US' },
+        { name: 'DE', budget: '10', countries: 'DE' },
+      ],
+    });
+    const rest: MetaCreateControlsContext = { objective: 'traffic', budgetUsd: 50, geoTargets: ['US', 'DE'] };
+    expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', rest)).toBeNull();
+    expect(metaCreateControlsDraftRefusal({ ...held, costCap: '10' }, ALL_YES, 'pending', rest)).toContain('Ad set 2: The cost per result goal');
+    const narrow = { ...rest, targeting: { interests: ['6003'] } };
+    expect(metaCreateControlsDraftRefusal({ ...held, specialAdCategories: ['HOUSING'] }, ALL_YES, 'pending', narrow)).toContain('Ad set 1: Meta limits who');
+    expect(metaCreateControlsForCreate(held, ALL_YES).adSets).toHaveLength(2);
+    expect(metaCreateControlsForCreate(held, { ...ALL_YES, adSets: null })).toEqual({});
+    expect(metaCreateControlsShown(held, ALL_UNANSWERED).adSets).toBe(true);
+  });
+
   it('asks one of several ad sets for Advantage+ audience, and none for a device (#7996)', () => {
     const place = (name: string, targeting: Record<string, unknown>) => ({ name, geoTargets: ['US'], targeting });
     const refusal = (...adSets: unknown[]) =>
