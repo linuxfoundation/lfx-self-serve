@@ -98,15 +98,15 @@ export function metaAdAddConfirmation(ad: MetaAdAddContent, adSetName: string, a
 }
 
 /**
- * What a 2xx answer to an add proves (#7961). It counts as added only when it names an ad in the ad set asked for, on when
- * that was asked, with the replaced ad named. An answer that names the ad but not the rest is `incomplete`; any other is
+ * What a 2xx answer to an add proves (#7961). It counts as added only when it names an ad in the ad set asked for, in the
+ * status asked for (on, or paused), with the replaced ad named. An answer that names the ad but not the rest is `incomplete`; any other is
  * `unconfirmed`. Neither may be repeated.
  */
 export function metaAdAddAnswer(ad: MetaAdAddContent, adSetName: string, result: Partial<CampaignServiceMetaAdAdd> | null | undefined): MetaAdAddAnswer {
   if (!result?.ad_id || result.ad_set_id !== ad.adSetId) return { state: 'unconfirmed', message: META_AD_ADD_UNCONFIRMED_OUTCOME.message };
-  const turnedOn = !ad.activate || result.status === 'ACTIVE';
+  const asAsked = result.status === (ad.activate ? 'ACTIVE' : 'PAUSED');
   const replaced = ad.replacesAdId === undefined || result.replaced_ad_id === ad.replacesAdId;
-  if (!turnedOn || !replaced) return { state: 'incomplete', message: META_AD_ADD_INCOMPLETE_MESSAGE };
-  const added = result.status === 'ACTIVE' ? `Added an ad to ${adSetName} and turned it on.` : `Added a paused ad to ${adSetName}.`;
+  if (!asAsked || !replaced) return { state: 'incomplete', message: META_AD_ADD_INCOMPLETE_MESSAGE };
+  const added = ad.activate ? `Added an ad to ${adSetName} and turned it on.` : `Added a paused ad to ${adSetName}.`;
   return { state: 'added', message: ad.replacesAdId === undefined ? added : `${added} The ad it replaces is paused.` };
 }

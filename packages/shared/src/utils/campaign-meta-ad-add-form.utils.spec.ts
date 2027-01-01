@@ -111,6 +111,8 @@ describe('metaAdAddAnswer (#7961)', () => {
     ['an ad turned on', on, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE' }, 'added', 'turned it on'],
     ['a replaced ad', swap, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE', replaced_ad_id: '1' }, 'added', 'The ad it replaces is paused.'],
     ['an ad left off', on, { ad_id: '9', ad_set_id: '12', status: 'PAUSED' }, 'incomplete', 'Do not add it again'],
+    ['a paused ad that is on', paused, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE' }, 'incomplete', 'Do not add it again'],
+    ['a paused ad with no status', paused, { ad_id: '9', ad_set_id: '12' }, 'incomplete', 'Do not add it again'],
     ['no word on the replaced ad', swap, { ad_id: '9', ad_set_id: '12', status: 'ACTIVE' }, 'incomplete', 'Do not add it again'],
     ['another ad set', on, { ad_id: '9', ad_set_id: '13', status: 'ACTIVE' }, 'unconfirmed', 'could not be confirmed'],
     ['no ad', on, { ad_set_id: '12', status: 'ACTIVE' }, 'unconfirmed', 'could not be confirmed'],
