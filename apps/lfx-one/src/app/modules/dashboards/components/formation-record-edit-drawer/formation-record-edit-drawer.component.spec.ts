@@ -5,7 +5,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { FORMATION_TEAM_REQUIRED_CODE, IMPERSONATION_READ_ONLY_ERROR_CODE, INVALID_FORMATION_SOURCE_CODE } from '@lfx-one/shared/constants';
+import { FORMATION_TEAM_REQUIRED_CODE, INVALID_FORMATION_SOURCE_CODE } from '@lfx-one/shared/constants';
 import type { FormationSourcesResponse, Project, UpdateFormationRecordRequest, UpdateFormationSourcesRequest } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
@@ -130,24 +130,10 @@ describe('FormationRecordEditDrawerComponent', () => {
     fixture.detectChanges();
   }
 
-  it('says editing is unavailable, disables Save and writes nothing while impersonating', async () => {
-    const { updateFormationRecord, updateFormationSources, add } = await render({ impersonating: true, sources: SOURCES });
-    state().stage.set('Formation - Exploratory');
-    state().formationCommitteeUid.set('committee-2');
+  it('keeps Save enabled while impersonating', async () => {
+    await render({ impersonating: true });
 
-    await save();
-
-    expect(query('[data-testid="formation-record-edit-impersonating"]')?.textContent).toContain('Editing is not available while viewing as someone else');
-    expect(query('[data-testid="formation-record-save"] button')?.hasAttribute('disabled')).toBe(true);
-    expect(updateFormationRecord).not.toHaveBeenCalled();
-    expect(updateFormationSources).not.toHaveBeenCalled();
-    expect(add).not.toHaveBeenCalled();
-  });
-
-  it('shows no impersonation note and keeps Save enabled otherwise', async () => {
-    await render();
-
-    expect(query('[data-testid="formation-record-edit-impersonating"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
     expect(query('[data-testid="formation-record-save"] button')?.hasAttribute('disabled')).toBe(false);
   });
 
@@ -724,22 +710,6 @@ describe('FormationRecordEditDrawerComponent', () => {
       await save();
 
       expect(query('[data-testid="formation-record-edit-error"]')?.textContent).toContain('The Formation Lead was saved');
-    });
-
-    it('says the record saved and the lead did not, and why, when the lead is refused while impersonating', async () => {
-      const { close } = await render({
-        sources: SOURCES,
-        updateSources: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 403, error: { code: IMPERSONATION_READ_ONLY_ERROR_CODE } }))),
-      });
-      field().onPicked({ first_name: 'Pat', last_name: 'Lead', email: 'pat.lead@example.test' });
-      state().legalEntityName.set('Cascade Data Inc.');
-
-      await save();
-
-      const text = query('[data-testid="formation-record-edit-error"]')?.textContent ?? '';
-      expect(text).toContain("the Formation Lead wasn't");
-      expect(text).toContain('while impersonating');
-      expect(close).not.toHaveBeenCalled();
     });
 
     it('hides the lead field when the stored settings could not be read', async () => {

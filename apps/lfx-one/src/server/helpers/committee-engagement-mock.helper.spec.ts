@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mirrors committee-engagement.service.spec.ts: the
 // `@lfx-one/shared/utils` barrel transitively pulls in Angular (form.utils.ts, meeting.utils.ts,
@@ -48,6 +48,16 @@ function member(uid: string, overrides: Partial<import('@lfx-one/shared/interfac
 const ROSTER = Array.from({ length: 8 }, (_, i) => member(`m${i}`));
 
 describe('generateMockEngagementRows', () => {
+  // The helper sizes its `ytd` window from today's date, so on the real clock the year-to-date
+  // expectations below fail early in every year. Mid-year keeps `ytd` longer than 90 days.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-01T12:00:00Z') });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('is deterministic: the same committee + roster produces identical rows on repeated calls', () => {
     const first = generateMockEngagementRows('committee-1', ROSTER);
     const second = generateMockEngagementRows('committee-1', ROSTER);
@@ -122,6 +132,15 @@ describe('generateMockEngagementRows', () => {
     const row = rows[4]; // reserved Medium slot — long-tenured, so counts scale with window length
     expect(row?.INVITED_COUNT_30D).toBeLessThan(row?.INVITED_COUNT_90D as number);
     expect(row?.INVITED_COUNT_90D).toBeLessThanOrEqual(row?.INVITED_COUNT_YTD as number);
+  });
+
+  it('caps year-to-date counts at the meetings held so far when the year has just begun', () => {
+    vi.setSystemTime(new Date('2027-01-01T12:00:00Z'));
+    const row = generateMockEngagementRows('committee-1', ROSTER)[1]; // the Orlin case, forced to 5 elsewhere
+    expect(row?.INVITED_COUNT_30D).toBe(5);
+    expect(row?.INVITED_COUNT_YTD).toBe(row?.COMMITTEE_MEETINGS_YTD);
+    expect(row?.INVITED_COUNT_YTD as number).toBeLessThan(5);
+    expect(row?.ATTENDED_COUNT_YTD).toBe(row?.INVITED_COUNT_YTD);
   });
 
   it('committee_meetings is shared across every member for the same window, not per-member', () => {

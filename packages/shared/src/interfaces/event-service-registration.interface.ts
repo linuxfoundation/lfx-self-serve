@@ -131,6 +131,10 @@ export type EventRegisterPageState =
       kind: 'registered';
       ticketName?: string;
       eventName: string;
+      /** ISO 8601, with the event's IANA time zone: the confirmation header's dates (#8035). */
+      startDate?: string;
+      endDate?: string;
+      timezone?: string;
       confirmationNumber: string;
       registrationUid?: string;
       canCancel?: boolean;
@@ -192,3 +196,6 @@ export interface EventRegisterOnBehalfRequest extends EventRegisterSubmitRequest
   attendeeEmail: string;
   contact: EventServiceContactDetails;
 }
+
+/** What the register page's confirmation header takes from the "registered" answer. */
+export type RegisteredDetails = Pick<Extract<EventRegisterPageState, { kind: 'registered' }>, 'eventName' | 'startDate' | 'endDate' | 'timezone'>;

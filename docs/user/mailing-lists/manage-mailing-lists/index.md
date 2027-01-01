@@ -4,7 +4,7 @@ description: How to find mailing lists, join or leave one, open a list's page, a
 audience: [all]
 product_area: Mailing Lists
 tags: [mailing-lists, join, leave, subscribe, filters, edit, linked groups]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Mailing Lists
 ---
 
@@ -96,8 +96,6 @@ Select a list's name to open its page. The top shows:
 - **View on Groups.io**, which opens the list on Groups.io
 
 If you came from your own view, a note says "You're viewing this mailing list in its" followed by "project" or "foundation" and "context", and explains that some options may differ from your personal view. Use **Back to Mailing Lists** to return.
-
-While you are viewing as someone else (impersonating), the page says "Editing is not available while viewing as someone else". Subscriber controls and document **Rename** and **Delete** are disabled. **Edit Mailing List**, **Manage Groups**, and the sync settings still work and still save changes.
 
 Below that are:
 

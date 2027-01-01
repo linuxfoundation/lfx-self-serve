@@ -428,14 +428,13 @@ describe('FormationBriefCardComponent (#7896, #7927)', () => {
     }
   });
 
-  it('disables Generate and Email while impersonating, with the note', async () => {
+  it('keeps Generate and Email enabled while impersonating', async () => {
     impersonating.set(true);
     read.mockReturnValue(of(writer()));
     await render();
 
-    expect(button('formation-brief-generate').disabled).toBe(true);
-    expect(button('formation-brief-email').disabled).toBe(true);
-    expect(text('formation-brief-impersonating')).toContain('viewing as someone else');
+    expect(button('formation-brief-generate').disabled).toBe(false);
+    expect(button('formation-brief-email').disabled).toBe(false);
   });
 
   it('shows the status line when there is one', async () => {

@@ -341,6 +341,14 @@ export async function requireMetaPublisherBlockListsAccess(req: Request, res: Re
 }
 
 /**
+ * Meta ad account spending limit read only (#7967; lfx-v2-campaign-service#1036): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaSpendingLimitAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * LinkedIn audience segment read only (#5764 rows 8–11; lfx-v2-campaign-service#585): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */

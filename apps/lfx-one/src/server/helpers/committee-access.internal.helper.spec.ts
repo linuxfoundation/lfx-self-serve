@@ -59,6 +59,6 @@ describe('assertCommitteeAccess', () => {
 
     await assertCommitteeAccess(req, 'committee-1', 'get_committee_engagement', 'auditor', 'read');
 
-    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'committee', id: 'committee-1', access: 'auditor' });
+    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'committee', id: 'committee-1', access: 'auditor' }, undefined);
   });
 });

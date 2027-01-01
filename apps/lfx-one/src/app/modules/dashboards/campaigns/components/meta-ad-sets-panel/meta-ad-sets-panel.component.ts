@@ -25,6 +25,7 @@ import type {
   MetaAdToggleChange,
 } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility, toMetaAdSetDisplayRow } from '@lfx-one/shared/utils';
+import { metaAdSetHealth } from '@lfx-one/shared/utils/campaign-meta-ad-review.utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { CampaignService } from '@services/campaign.service';
@@ -229,6 +230,7 @@ export class MetaAdSetsPanelComponent {
         // The campaign-state reason first: it is why THIS action is refused; else the row-wide block.
         return {
           ...row,
+          health: metaAdSetHealth(adSet),
           actionDescribedBy: row.actionBlockedReason !== '' ? stateNoteId : blockedNoteId,
           recordActionDescribedBy: row.recordActionBlockedReason !== '' ? stateNoteId : blockedNoteId,
           adsExpanded: expanded.has(adSet.id),

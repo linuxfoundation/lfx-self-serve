@@ -68,7 +68,7 @@ export const REDDIT_AUDIENCE_DIMENSIONS: readonly RedditAudienceDimension[] = [
  */
 export const REDDIT_AUDIENCE_AD_DIMENSIONS: ReadonlySet<RedditAudienceDimension> = new Set<RedditAudienceDimension>(['ad_group', 'ad']);
 
-/** How many breakdowns one Reddit audience read may name (campaign-service's `MaxLength(3)`). */
+/** How many breakdowns one Reddit or Meta (#7962) audience read may name (campaign-service's `MaxLength(3)` on both). */
 export const REDDIT_AUDIENCE_MAX_DIMENSIONS = 3;
 
 /**
@@ -856,7 +856,14 @@ export const PLATFORM_AUDIENCE_WINDOW_OPTIONS: Readonly<Record<PlatformAudienceP
 
 /** The breakdown titles of each platform's audience read, keyed by its wire `dimension`, in display order. */
 export const PLATFORM_AUDIENCE_SECTION_TITLES: Readonly<Record<PlatformAudiencePanelPlatform, Readonly<Record<string, string>>>> = {
-  'meta-ads': { age_gender: 'Age and gender', placement: 'Placement' },
+  'meta-ads': {
+    age_gender: 'Age and gender',
+    placement: 'Placement',
+    country: 'Country',
+    region: 'Region',
+    device: 'Device',
+    hour: "Hour of day (ad account's time zone)",
+  },
   'linkedin-ads': { job_function: 'Job function', seniority: 'Seniority', industry: 'Industry', company_size: 'Company size', country: 'Country' },
   'microsoft-ads': { age_gender: 'Age and gender' },
   'reddit-ads': {

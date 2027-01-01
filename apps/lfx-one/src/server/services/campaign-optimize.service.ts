@@ -59,6 +59,8 @@ import type {
   RedditEntityKind,
   RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
+  CampaignDeliveryType,
+  CampaignEventBriefMatch,
   CampaignAudiencePlatform,
   CampaignLeverUnconfirmedOutcome,
   CampaignMetricsWindow,
@@ -74,6 +76,7 @@ import type {
   GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
+  CampaignServiceMetaAdPreview,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -82,9 +85,9 @@ import type {
   CampaignServiceRedditKeywords,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalItem,
+  MetaAdPreviewFormat,
   MetaAdSetStatus,
   QueryServiceResponse,
-  RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -95,6 +98,7 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import { campaignEventBriefMatches } from '@lfx-one/shared/utils/campaign-event-brief.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { toCampaignServiceRedditAdCreativeBody } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
@@ -149,7 +153,7 @@ export class CampaignOptimizeService {
     projectSlug: string,
     platform: P,
     window?: string,
-    dimensions?: readonly RedditAudienceDimension[]
+    dimensions?: readonly string[]
   ): Promise<CampaignServicePlatformAudienceMap[P]> {
     if (projectSlug === '') {
       throw ServiceValidationError.forField('project', 'An audience read requires the project it is scoped to.', {
@@ -164,7 +168,7 @@ export class CampaignOptimizeService {
       });
     }
     logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window, dimensions });
-    // `dimensions` (Reddit only, #866/#879) goes out as a repeated query parameter, as campaign-service's design reads it.
+    // `dimensions` (Reddit #866/#879, Meta #7962) goes out as a repeated query parameter, as campaign-service's design reads it.
     const query: Record<string, string | string[]> = {};
     if (window) query['window'] = window;
     if (dimensions && dimensions.length > 0) query['dimensions'] = [...dimensions];
@@ -310,6 +314,22 @@ export class CampaignOptimizeService {
     );
   }
 
+  /** Meta's preview of one existing ad in one placement (lfx-v2-campaign-service#1132), read live. Its address may grant access: never log it. */
+  public async getMetaAdPreview(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adSetId: string; adId: string },
+    format: MetaAdPreviewFormat
+  ): Promise<CampaignServiceMetaAdPreview> {
+    logger.debug(req, 'get_meta_ad_preview', 'Reading a Meta ad preview from campaign-service', { campaign_id: params.campaignId, ad_id: params.adId, format });
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaAdPreview>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads/${encodePathSegment(params.adId)}/preview`,
+      'GET',
+      { format }
+    );
+  }
+
   /**
    * Pause or resume ONE ad set of a Meta campaign.
    *
@@ -409,16 +429,7 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
-    const docs = await fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'campaign_brief',
-          parent: `project:${projectSlug}`,
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: true }
-    );
+    const docs = await this.readIndexedBriefs(req, projectSlug);
     const briefs = docs
       .filter(
         (d) => typeof d?.id === 'string' && d.id !== '' && d.status === 'approved' && (d.delivery_type === undefined || d.delivery_type === 'paid-marketing')
@@ -430,6 +441,24 @@ export class CampaignOptimizeService {
         platforms: Array.isArray(d.platforms) ? d.platforms.filter((p): p is string => typeof p === 'string') : [],
       }));
     logger.debug(req, 'list_adoptable_briefs', 'Filtered indexed briefs to approved paid briefs', { indexed: docs.length, adoptable: briefs.length });
+    return briefs;
+  }
+
+  /**
+   * The project's saved briefs planned from one event page, whatever slug each was filed under (#7859), from the Query
+   * Service: campaign-service finds a brief only by its exact slug. The rule is `campaignEventBriefMatches`. The index
+   * trails a write by a moment, so the caller still opens a match through campaign-service.
+   */
+  public async listEventBriefs(
+    req: Request,
+    projectSlug: string,
+    eventUrl: string,
+    deliveryType: CampaignDeliveryType,
+    stage: string
+  ): Promise<CampaignEventBriefMatch[]> {
+    const docs = await this.readIndexedBriefs(req, projectSlug);
+    const briefs = campaignEventBriefMatches(docs, eventUrl, deliveryType, stage);
+    logger.debug(req, 'list_event_briefs', 'Matched indexed briefs on the event page address', { indexed: docs.length, matched: briefs.length });
     return briefs;
   }
 
@@ -877,6 +906,20 @@ export class CampaignOptimizeService {
     } catch (error) {
       throw asLeverFailure(error, operation, REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME);
     }
+  }
+
+  /** Every indexed brief of the project. A listing cut short is an error, never a shorter list. */
+  private readIndexedBriefs(req: Request, projectSlug: string): Promise<CampaignServiceBriefIndexDoc[]> {
+    return fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'campaign_brief',
+          parent: `project:${projectSlug}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
+    );
   }
 
   /**

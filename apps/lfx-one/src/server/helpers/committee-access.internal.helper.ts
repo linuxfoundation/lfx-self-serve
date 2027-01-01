@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { AccessCheckAccessType } from '@lfx-one/shared/interfaces';
+import type { AccessCheckAccessType, ApiRequestOptions } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -40,7 +40,8 @@ export async function assertCommitteeAccess(
   committeeUid: string,
   operation: string,
   access: AccessCheckAccessType,
-  verb: 'read' | 'write'
+  verb: 'read' | 'write',
+  options?: ApiRequestOptions
 ): Promise<void> {
   const forbidden = (): MicroserviceError =>
     new MicroserviceError('You do not have access to this committee.', 403, 'FORBIDDEN', {
@@ -59,7 +60,7 @@ export async function assertCommitteeAccess(
 
   let hasAccess: boolean;
   try {
-    hasAccess = await accessCheckService.checkSingleAccessStrict(req, { resource: 'committee', id: committeeUid, access });
+    hasAccess = await accessCheckService.checkSingleAccessStrict(req, { resource: 'committee', id: committeeUid, access }, options);
   } catch (error) {
     logger.warning(req, operation, `Access-check lookup failed; cannot verify committee ${verb} access`, {
       committee_uid: committeeUid,

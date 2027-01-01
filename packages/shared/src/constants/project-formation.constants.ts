@@ -136,7 +136,6 @@ export const FORMATION_SOURCES_ERROR_MESSAGES = {
   invalidLead: 'Enter both a name and a valid email address for the Formation Lead.',
   unselectedLead: 'Pick someone from the list, or choose "Enter details manually".',
   loadFailed: "Couldn't load the Formation Lead, committees and mailing lists. The fields above can still be saved.",
-  impersonating: "These can't be changed while impersonating a user.",
   notFormationTeam: {
     lead: 'Only the formation team can change the Formation Lead.',
     markers: 'Only the formation team can change the formation committee and mailing list.',

@@ -5,6 +5,8 @@ import {
   EVENT_SERVICE_LINK_CODE_PATTERN,
   EVENT_SERVICE_REGISTRATION_SERVICE,
   EVENT_SERVICE_RESOLVE_PATH,
+  PUBLIC_EVENT_SLUG_MAX_LENGTH,
+  PUBLIC_EVENT_SLUG_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
   WALLET_PASS_EVENT_UID_CACHE_MAX_ENTRIES,
   WALLET_PASS_EVENT_UID_CACHE_TTL_MS,
@@ -76,7 +78,9 @@ export class EventUidResolver {
       return this.resolveUnchecked(req, slug);
     }
     if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
-      return { kind: 'none' };
+      // The warehouse knows page slugs only, so any other key is the event service's to answer.
+      const byKey = req ? await this.fromServedKey(req, slug) : null;
+      return byKey ? { kind: 'found', value: { eventUid: byKey } } : { kind: 'none' };
     }
     const bySlug = req ? await this.fromService(req, 'slug', slug) : null;
     if (bySlug?.kind === 'found') {
@@ -140,6 +144,23 @@ export class EventUidResolver {
       return 'unknown';
     }
     return answer.kind === 'found' && answer.eventUid === value ? 'served' : 'not_id';
+  }
+
+  /**
+   * Whether the event service serves `value` as written although it is not a page slug: a configured key with capitals or
+   * `_`, which the public event page accepts (#8001). Its case is part of it. An outage reads as false.
+   */
+  public async isServedKey(req: Request, value: string): Promise<boolean> {
+    return !SHARE_KIT_SLUG_PATTERN.test(value) && (await this.fromServedKey(req, value)) !== null;
+  }
+
+  /** The event a key in the public page's alphabet is served as, or null. */
+  private async fromServedKey(req: Request, key: string): Promise<string | null> {
+    if (key.length > PUBLIC_EVENT_SLUG_MAX_LENGTH || !PUBLIC_EVENT_SLUG_PATTERN.test(key)) {
+      return null;
+    }
+    const answer = await this.fromService(req, 'slug', key);
+    return answer?.kind === 'found' ? answer.eventUid : null;
   }
 
   /**

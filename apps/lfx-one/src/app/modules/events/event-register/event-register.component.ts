@@ -11,6 +11,7 @@ import { AccountCardComponent } from '@app/shared/components/account-card/accoun
 import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.component';
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
+import { RegistrationConfirmationComponent } from '@app/shared/components/registration-confirmation/registration-confirmation.component';
 import { UiButtonComponent } from '@app/shared/uikit/button/button.component';
 import { UiChoiceboxGroupComponent } from '@app/shared/uikit/choicebox/choicebox-group.component';
 import { UiChoiceboxComponent } from '@app/shared/uikit/choicebox/choicebox.component';
@@ -18,6 +19,7 @@ import { UiComboboxComponent } from '@app/shared/uikit/combobox/combobox.compone
 import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
 import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.component';
+import { UserService } from '@app/shared/services/user.service';
 import { takeRegisterLinkCode } from '@app/shared/utils/register-link-code.util';
 import {
   COUNTRIES,
@@ -60,6 +62,7 @@ import {
   EventRegisterMode,
   EventRegisterPageState,
   EventRegisterPageView,
+  RegisteredDetails,
   EventServiceAnswer,
   EventServiceFormQuestion,
   EventServiceFormTicket,
@@ -93,6 +96,7 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
     RadioButtonComponent,
     ReactiveFormsModule,
     RegisterFrameComponent,
+    RegistrationConfirmationComponent,
     RouterLink,
     UiButtonComponent,
     UiChoiceboxComponent,
@@ -136,6 +140,9 @@ export class EventRegisterComponent {
   protected readonly fallbackUrl = signal<string | null>(null);
   protected readonly confirmationNumber = signal<string | null>(null);
   protected readonly registeredTicketName = signal<string | null>(null);
+  /** The event's name and dates, from the setup's "registered" answer. */
+  protected readonly details = signal<RegisteredDetails | null>(null);
+  protected readonly user = inject(UserService).user;
   /** The uid of the registration shown as "You're registered" when it was made in LFX; whether cancelling it is offered is `canCancel`. */
   protected readonly registrationUid = signal<string | null>(null);
   protected readonly canCancel = signal(false);
@@ -416,6 +423,7 @@ export class EventRegisterComponent {
       if (result.status === 'cancelled') {
         this.confirmationNumber.set(null);
         this.registeredTicketName.set(null);
+        this.details.set(null);
         this.registrationUid.set(null);
         this.canCancel.set(false);
         this.setView('cancelled');
@@ -741,7 +749,18 @@ export class EventRegisterComponent {
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
   private setView(view: EventRegisterPageView): void {
+    const previous = this.view();
     this.view.set(view);
+    // Back on the form after a failed confirmation: its message is beside the submit button, below the scroll reset above.
+    if (this.isBrowser && view === 'form' && previous === 'confirming') {
+      afterNextRender(() => this.host.querySelector('[data-testid="event-register-error"]')?.scrollIntoView?.({ block: 'center' }), {
+        injector: this.injector,
+      });
+    }
+    // The submit button is at the bottom of the form: the outcome must not open scrolled past its own heading.
+    if (this.isBrowser && (view === 'confirming' || view === 'confirmed')) {
+      document.documentElement.scrollTop = 0;
+    }
     if (view === 'submitting') {
       this.registration.disable({ emitEvent: false });
     } else if (this.locked()) {
@@ -770,6 +789,7 @@ export class EventRegisterComponent {
     this.fallbackUrl.set(null);
     this.confirmationNumber.set(null);
     this.registeredTicketName.set(null);
+    this.details.set(null);
     this.registrationUid.set(null);
     this.canCancel.set(false);
     this.confirmingCancel.set(false);
@@ -819,6 +839,7 @@ export class EventRegisterComponent {
       case 'registered':
         this.confirmationNumber.set(state.confirmationNumber);
         this.registeredTicketName.set(state.ticketName ?? null);
+        this.details.set(state);
         this.registrationUid.set(state.registrationUid ?? null);
         this.canCancel.set(state.canCancel === true && !!state.registrationUid);
         this.registerOthers.set(state.registerOthers === true);
@@ -935,6 +956,7 @@ export class EventRegisterComponent {
       if (this.isFinal(status)) {
         // Never kept for someone else: it is their check-in credential.
         this.confirmationNumber.set(this.mode() === 'other' ? null : (status.confirmation_number ?? null));
+        this.registeredTicketName.set(this.selectedTicket()?.name ?? null);
         this.setView('confirmed');
         if (this.mode() === 'self') {
           void this.offerCancel(generation);
@@ -993,8 +1015,13 @@ export class EventRegisterComponent {
   private async offerCancel(generation: number): Promise<void> {
     try {
       const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug())}/register/setup`));
-      if (generation === this.generation && this.view() === 'confirmed' && state.kind === 'registered' && state.canCancel === true && state.registrationUid) {
+      if (generation !== this.generation || this.view() !== 'confirmed' || state.kind !== 'registered') return;
+      if (state.canCancel === true && state.registrationUid) {
         this.applyState(state);
+      } else {
+        this.details.set(state);
+        // A poll that ran out saw no number: this read has it, and the check-in QR needs it.
+        this.confirmationNumber.update((number) => number ?? state.confirmationNumber);
       }
     } catch {
       // The registration is confirmed either way; cancelling is offered on the next visit.
@@ -1011,6 +1038,7 @@ export class EventRegisterComponent {
     if (status.status === 'confirmed' && status.next_action !== 'check_status') {
       // The service says confirmed but never sent the number: show the confirmation without it rather than leaving the page on "Confirming".
       this.confirmationNumber.set(null);
+      this.registeredTicketName.set(this.selectedTicket()?.name ?? null);
       this.setView('confirmed');
       void this.offerCancel(this.generation);
       return;

@@ -3,10 +3,12 @@
 
 import { _IdGenerator } from '@angular/cdk/a11y';
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { UiOption, UiOptionLabelParts } from '@lfx-one/shared/interfaces';
 
 import { UiButtonComponent } from '../button/button.component';
 import { UiCheckboxComponent } from '../checkbox/checkbox.component';
+import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiOptionHost } from './option-host';
 
 /**
@@ -14,10 +16,15 @@ import { UiOptionHost } from './option-host';
  * hold an avatar, a badge or a second line of description. Without content the row shows `label`. `label` stays required: it is the text the
  * trigger shows once the option is picked, and what type-ahead matches. Give the content its own text for screen readers; the row's accessible
  * name comes from it.
+ *
+ * A `disabled` option cannot be picked. In an `lfx-ui-multi-select`, `disabledReason` keeps the disabled row's checkbox in the arrow-key order,
+ * announced as unavailable, and shows the reason in a tooltip on the row on hover and keyboard focus, read as the checkbox's description, such as "Coming soon". The single-value lists move a
+ * highlight past disabled rows rather than focus, so they do not show it.
  */
 @Component({
   selector: 'lfx-ui-option',
   imports: [UiButtonComponent, UiCheckboxComponent],
+  hostDirectives: [{ directive: UiTooltipDirective, inputs: ['lfxUiTooltip: disabledReason'] }],
   templateUrl: './option.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -52,9 +59,20 @@ export class UiOptionComponent {
   protected readonly isActive: Signal<boolean> = computed(() => this.host.isActive(this.item));
   protected readonly isVisible: Signal<boolean> = computed(() => this.host.isVisible?.(this.item) ?? true);
   protected readonly isLocked: Signal<boolean> = computed(() => this.host.isLocked?.(this.item) ?? false);
+  private readonly tooltip = inject(UiTooltipDirective, { self: true });
+  /** Why a disabled option cannot be picked, for a multi-value list (the `disabledReason` input). Applies only while `disabled` is set. */
+  protected readonly disabledReason: Signal<string> = this.tooltip.text;
+  protected readonly isExplained: Signal<boolean> = computed(() => !!this.host.multiple && this.disabled() && this.disabledReason().trim() !== '');
   /** The plain label split around the part the list emphasises (the typed text of a combobox). */
   protected readonly labelParts: Signal<UiOptionLabelParts> = this.initLabelParts();
   protected readonly hostClasses: Signal<string> = this.initHostClasses();
+
+  public constructor() {
+    this.tooltip.hostDisabled.set(true);
+    toObservable(this.isExplained)
+      .pipe(takeUntilDestroyed())
+      .subscribe((explained) => this.tooltip.hostDisabled.set(!explained));
+  }
 
   protected pick(): void {
     this.host.pick(this.item);

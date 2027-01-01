@@ -262,29 +262,6 @@ describe('DocumentsTableComponent row actions menu', () => {
     expect(deleted).toEqual([]);
   });
 
-  it.each(['project', 'mailing_list'] as const)('does not delete a %s row while delete is blocked (#7869)', async (source) => {
-    fixture.componentRef.setInput('blockDelete', true);
-    await render(doc({ source, manageableType: 'link', url: 'https://example.com' }));
-
-    await clickDelete();
-
-    // Rendered and disabled: a menu with no Delete at all would pass the two checks below.
-    const deleteItem = Array.from(body().querySelectorAll('li[role="menuitem"]')).find((el) => el.textContent?.trim() === 'Delete');
-    expect(deleteItem).toBeTruthy();
-    expect(deleteItem?.getAttribute('aria-disabled')).toBe('true');
-    expect(confirmButton('accept')).toBeNull();
-    expect(deleted).toEqual([]);
-  });
-
-  it.each([true, false])('disables the Rename menu item only when rename is blocked (%s) (#7900)', async (blocked) => {
-    fixture.componentRef.setInput('blockRename', blocked);
-    await render(doc({ source: 'mailing_list', manageableType: 'link', url: 'https://example.com' }));
-
-    const items = fixture.componentInstance['manageMenus']().get('doc-1') ?? [];
-
-    expect(items.find((item) => item.label === 'Rename')?.disabled).toBe(blocked);
-  });
-
   it('refuses to delete a folder that still has documents and says what to do instead', async () => {
     await render(doc({ manageableType: 'folder', isFolder: true, childCount: 2, name: 'Archive' }));
 

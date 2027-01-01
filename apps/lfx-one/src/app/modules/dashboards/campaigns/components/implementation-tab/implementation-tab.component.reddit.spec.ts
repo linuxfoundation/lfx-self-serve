@@ -309,6 +309,30 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(false);
   });
 
+  // #7861: the rules are table rows in the bid strategy and spend cap util specs; these check the objective and budget reach them.
+  it('offers the strategies the objective takes, and clears one that no longer fits when it changes', STATE_ONLY, () => {
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditBidStrategy'].set({ strategy: 'targetCost', amount: 2.5 });
+    c['onRedditObjectiveChange']({ target: { value: 'traffic' } });
+    expect(c['redditBidStrategy']()).toEqual({ strategy: null, amount: null });
+    expect(c['redditBidStrategyOptions']().map((option: { value: string }) => option.value)).toEqual(['costCap']);
+  });
+
+  it('holds Create for a spend cap until the budget is daily or per ad group', STATE_ONLY, () => {
+    for (const flag of ['redditSpendCapEnabled', 'redditBudgetTypeEnabled', 'redditAdGroupBudgetsEnabled']) fixture.componentRef.setInput(flag, true);
+    setup(500);
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    c['redditSpendCapUsd'].set(800);
+    expect(canSubmit()).toBe(false);
+    c['redditDelivery'].update((delivery: object) => ({ ...delivery, budgetType: 'daily' }));
+    expect(c['redditSpendCapRefusal']()).toBeNull();
+    c['redditDelivery'].update((delivery: object) => ({ ...delivery, budgetType: 'lifetime' }));
+    c['redditAdGroupBudgets'].set({ enabled: true, communitiesUsd: null });
+    expect(c['redditSpendCapRefusal']()).toBeNull();
+    expect(canSubmit()).toBe(true);
+  });
+
   // D11: the rules are table rows in `campaign-reddit-bid-strategy.utils.spec.ts`; this checks the strategy reaches the request and Create.
   it('sends a held target cost as the Reddit bidding, and holds Create while it is refused', STATE_ONLY, () => {
     fixture.componentRef.setInput('biddingEnabled', true);

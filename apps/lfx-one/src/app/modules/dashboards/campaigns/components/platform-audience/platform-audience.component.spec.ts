@@ -156,6 +156,17 @@ describe('PlatformAudienceComponent', () => {
     expect(q('platform-audience-breakdown-ads')).toBeNull();
   });
 
+  it("offers Meta's breakdown sets and reads the picked one's dimensions (#7962)", () => {
+    getPlatformAudience.mockReturnValue(of({ window: 'last_30_days', bucket_count: 0, buckets: [] }));
+    render('meta-ads', 'Meta');
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'meta-ads', 'last_30_days', []);
+
+    q('platform-audience-breakdown-location')!.click();
+    fixture.detectChanges();
+
+    expect(getPlatformAudience).toHaveBeenLastCalledWith('tlf', 'meta-ads', 'last_30_days', ['country', 'region']);
+  });
+
   it('offers Reddit results by ad group and by ad only when the read says this deployment has them (#7494)', () => {
     getPlatformAudience.mockReturnValue(
       of({

@@ -3,9 +3,11 @@
 
 import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import type { MyPassResponse } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
+import { UserService } from '@services/user.service';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +32,7 @@ async function open(
     imports: [WalletPassDrawerComponent],
     providers: [
       provideNoopAnimations(),
+      { provide: UserService, useValue: { user: signal({ email: 'ada@example.com' }) } },
       { provide: EventsService, useValue: { getMyPass, getGoogleSaveUrl } },
       { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventId: 'lfpl7ZCH2OcerPMbRR', eventName: 'Test Summit 2027' } },
     ],
@@ -57,6 +60,7 @@ describe('WalletPassDrawerComponent', () => {
       imports: [WalletPassDrawerComponent],
       providers: [
         provideNoopAnimations(),
+        { provide: UserService, useValue: { user: signal({ email: 'ada@example.com' }) } },
         { provide: EventsService, useValue: { getMyPass: () => new Subject<MyPassResponse>() } },
         { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventId: 'lfpl7ZCH2OcerPMbRR', eventName: 'Test Summit 2027' } },
       ],
@@ -74,6 +78,18 @@ describe('WalletPassDrawerComponent', () => {
     expect(getMyPass).toHaveBeenCalledWith('test-summit', 'lfpl7ZCH2OcerPMbRR');
     expect(q('wallet-pass-confirmation')?.textContent?.trim()).toBe('CONF-12345');
     expect(document.body.querySelector('lfx-qr-code')).not.toBeNull();
+  });
+
+  it('leads with the confirmation header, above the QR', async () => {
+    await open(vi.fn(() => of({ ...PASS, timezone: 'Europe/Paris' })));
+
+    const header = q('registration-confirmation') as HTMLElement;
+    expect(header.textContent).toContain("You're registered");
+    expect(header.textContent).toContain('Monday, March 1, 2027 - Wednesday, March 3, 2027');
+    expect(header.textContent).toContain('10:00 AM GMT+1');
+    expect(header.textContent).toContain('General Admission');
+    expect(header.textContent).toContain('Confirmation sent to ada@example.com');
+    expect(header.compareDocumentPosition(document.body.querySelector('lfx-qr-code')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('offers Add to Apple Wallet and Add to Google Wallet when both URLs exist', async () => {

@@ -5179,7 +5179,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
-      redditTrafficGoalEnabled: false,
       redditEventTrackersEnabled: false,
       redditExcludedSubCountryGeoEnabled: false,
       redditNegativeKeywordsAtCreateEnabled: false,
@@ -6003,7 +6002,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
     ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
     ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
-    ['redditTrafficGoalEnabled', ServerFeatureFlag.CampaignServiceRedditTrafficGoal],
     ['redditEventTrackersEnabled', ServerFeatureFlag.CampaignServiceRedditEventTrackers],
     ['redditExcludedSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions],
     ['redditNegativeKeywordsAtCreateEnabled', ServerFeatureFlag.CampaignServiceRedditNegativeKeywordsAtCreate],
@@ -6365,7 +6363,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
-      redditTrafficGoalEnabled: false,
       redditEventTrackersEnabled: false,
       redditExcludedSubCountryGeoEnabled: false,
       redditNegativeKeywordsAtCreateEnabled: false,
@@ -7599,6 +7596,22 @@ describe('CampaignServiceClient.listMetaPixels', () => {
     expect(caught).toBeInstanceOf(ServiceValidationError);
     expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.getMetaSpendingLimit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's spending limit read, the project encoded, and refuses an empty project", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().getMetaSpendingLimit(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/spending-limit', 'GET');
+    await expect(new CampaignServiceClient().getMetaSpendingLimit(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
   });
 });
 

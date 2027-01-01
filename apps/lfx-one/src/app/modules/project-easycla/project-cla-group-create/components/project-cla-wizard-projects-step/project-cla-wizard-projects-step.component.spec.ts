@@ -99,6 +99,13 @@ describe('ProjectClaWizardProjectsStepComponent', () => {
     expect(text(`project-cla-wizard-row-lock-${CHILD_B}`)).toBe(COPY.rowLocks.unavailable);
   });
 
+  it('locks a project in a CLA Group whose name is not known, without a dangling "Already in"', async () => {
+    await setUp(wizardContext([row(OWN, 0), row(CHILD_A, 1, 'taken')]));
+
+    expect(box(CHILD_A).disabled).toBe(true);
+    expect(text(`project-cla-wizard-row-lock-${CHILD_A}`)).toBe(COPY.rowTakenNoName);
+  });
+
   it('locks the sibling of a ticked project with the reason, and frees it when the tick is removed', async () => {
     await setUp(wizardContext([row(OWN, 0), row(CHILD_A, 1), row(CHILD_B, 1)]));
 

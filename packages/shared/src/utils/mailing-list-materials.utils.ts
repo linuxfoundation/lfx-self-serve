@@ -22,6 +22,11 @@ const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[0
 const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
 const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
 const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
+// A range of days joined by a dash ("2026 October 1-2") names no single date, so it is left unread.
+const YEAR_MONTH_DAY_PATTERN = new RegExp(
+  `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–—]\\s*\\d{1,2}(?!\\d))`,
+  'gi'
+);
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -91,23 +96,18 @@ export function latestMailingListSend(artifact: Pick<GroupsIOArtifactQueryResult
 /**
  * The meeting date (`YYYY-MM-DD`) a minutes file or link says it records, or null when the name is not of minutes, holds
  * no full date, or holds different ones, as a revision stamp beside the meeting date gives no way to tell which is which.
- * A numeric date with the year last is read month first unless only day first makes sense.
+ * A link is read by its file name when that names minutes and holds a date, and otherwise by its whole address. A numeric
+ * date with the year last is read month first unless only day first makes sense.
  */
 export function parseMinutesDate(name: string): string | null {
-  const text = name.replace(/_/g, ' ');
+  const text = toReadableName(name);
   if (!MINUTES_PATTERN.test(text)) {
     return null;
   }
-  const found = [
-    ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
-    ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),
-    ...[...text.matchAll(DAY_MONTH_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[2]), Number(m[1]))),
-    ...[...text.matchAll(YEAR_LAST_PATTERN)].map((m) => {
-      const [first, second, year] = [Number(m[1]), Number(m[3]), Number(m[4])];
-      return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
-    }),
-  ];
-  const dates = new Set(found.filter((date): date is string => !!date));
+  // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
+  const fileName = /^https?:/i.test(name) ? toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, '')) : '';
+  const fileDates = MINUTES_PATTERN.test(fileName) ? findDates(fileName) : [];
+  const dates = new Set(fileDates.length ? fileDates : findDates(text));
   return dates.size === 1 ? [...dates][0] : null;
 }
 
@@ -134,6 +134,36 @@ function isImported({ created_at: createdAt, last_posted_at: lastPosted }: Pick<
     (created >= Date.parse(MAILING_LIST_ARTIFACT_IMPORT_START) && created < Date.parse(MAILING_LIST_ARTIFACT_IMPORT_END)) ||
     (!!lastPosted && created > Date.parse(lastPosted))
   );
+}
+
+/**
+ * The name with URL escapes decoded, and underscores and every kind of space as plain spaces, so none runs into the digits
+ * of a date. Each run of escapes is decoded on its own, so a malformed one becomes a space without affecting the rest.
+ */
+function toReadableName(name: string): string {
+  const decoded = name.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return ' ';
+    }
+  });
+  return decoded.replace(/[_\s]/g, ' ');
+}
+
+/** Every full date (`YYYY-MM-DD`) written in the text. */
+function findDates(text: string): string[] {
+  const found = [
+    ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
+    ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),
+    ...[...text.matchAll(DAY_MONTH_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[2]), Number(m[1]))),
+    ...[...text.matchAll(YEAR_MONTH_DAY_PATTERN)].map((m) => toDateString(Number(m[1]), toMonth(m[2]), Number(m[3]))),
+    ...[...text.matchAll(YEAR_LAST_PATTERN)].map((m) => {
+      const [first, second, year] = [Number(m[1]), Number(m[3]), Number(m[4])];
+      return first > 12 ? toDateString(year, second, first) : toDateString(year, first, second);
+    }),
+  ];
+  return found.filter((date): date is string => !!date);
 }
 
 function toMonth(name: string): number {

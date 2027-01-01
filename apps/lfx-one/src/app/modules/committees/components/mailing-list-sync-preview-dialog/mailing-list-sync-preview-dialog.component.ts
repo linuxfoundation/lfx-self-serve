@@ -20,7 +20,6 @@ import {
   SyncJobResultEntry,
 } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
-import { UserService } from '@services/user.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, EMPTY, exhaustMap, finalize, interval, of, Subscription, takeUntil, takeWhile, tap, throwError, timer } from 'rxjs';
 import { SelectButtonComponent } from '@components/select-button/select-button.component';
@@ -40,14 +39,6 @@ export class MailingListSyncPreviewDialogComponent {
   private readonly dialogRef = inject(DynamicDialogRef);
   private readonly destroyRef = inject(DestroyRef);
   private readonly mailingListService = inject(MailingListService);
-  private readonly userService = inject(UserService);
-
-  // The backend's POST sync-apply route unconditionally rejects impersonated applies via
-  // blockDuringImpersonation, so an impersonator could only ever see a 403 here. Gate Apply on the
-  // same established impersonating() pattern (weekly-brief-card, profile-panel,
-  // committee-settings-tab.component.ts) rather than letting them hit that 403 (copilot, #4911 review).
-  public readonly impersonating = this.userService.impersonating;
-
   public readonly mailingListUid: string = (this.config.data as MailingListSyncPreviewDialogData).mailingListUid;
   public readonly mailingListName: string = (this.config.data as MailingListSyncPreviewDialogData).mailingListName;
   // The committee the admin was viewing when they opened this dialog — captured here rather than
@@ -172,7 +163,7 @@ export class MailingListSyncPreviewDialogComponent {
 
   public apply(): void {
     const diff = this.diff();
-    if (!diff || this.applying() || this.impersonating()) return;
+    if (!diff || this.applying()) return;
 
     this.applying.set(true);
     this.applyAttempted.set(true);

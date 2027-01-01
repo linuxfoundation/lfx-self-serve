@@ -84,8 +84,8 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     'Campaign',
     'Campaign ID',
     'Status',
-    // Google reports no flight dates or lifetime budget: these are the READ WINDOW and the daily budget over
-    // it, named so a file that leaves the app cannot pass them off as the campaign's own.
+    // Google reports no flight dates: these are the READ WINDOW and the daily budget over it, named so a file
+    // that leaves the app cannot pass them off as the campaign's own. A campaign total has its own column below.
     'Window start',
     'Window end',
     `Daily budget (${unit})`,
@@ -104,11 +104,15 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
     'Search impression share (%)',
     'Search IS lost to budget (%)',
     'Search IS lost to rank (%)',
+    // #7951: a campaign with a total budget has no daily one, so its amount never sits under a daily heading.
+    `Campaign total budget (${unit})`,
     'Created by',
   ];
   const rows = campaigns.map((c) => {
     const unread = c.fetchFailed === true;
     const figure = (value: number): number | string => (unread ? '' : value);
+    // The mapper puts a whole-campaign total in `totalBudget` when Google reports no daily budget (#7951).
+    const hasCampaignTotal = c.budgetDay === 0 && c.totalBudget > 0;
     // Conversions are written unrounded: Google credits fractions below 0.01, and rounding them
     // away would undercount any total summed from the file.
     let conversions: number | string = c.conversions;
@@ -130,8 +134,8 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
       c.status,
       c.startDate,
       c.endDate,
-      figure(twoDecimals(c.budgetDay)),
-      figure(twoDecimals(c.totalBudget)),
+      hasCampaignTotal ? '' : figure(twoDecimals(c.budgetDay)),
+      hasCampaignTotal ? '' : figure(twoDecimals(c.totalBudget)),
       figure(twoDecimals(c.spend)),
       figure(c.impressions),
       figure(c.clicks),
@@ -146,6 +150,7 @@ export function buildGoogleMonitorCampaignCsvRows(campaigns: readonly CampaignMe
       share(c.searchImpressionShare, 'won'),
       share(c.searchBudgetLostImpressionShare, 'lost'),
       share(c.searchRankLostImpressionShare, 'lost'),
+      hasCampaignTotal ? figure(twoDecimals(c.totalBudget)) : '',
       campaignMonitorProvenance(c.recordedProjectId) ?? '',
     ];
   });

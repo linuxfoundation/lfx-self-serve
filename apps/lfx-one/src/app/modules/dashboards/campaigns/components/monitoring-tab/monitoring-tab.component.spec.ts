@@ -1038,6 +1038,7 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
+      getMetaSpendingLimit: vi.fn().mockReturnValue(of({ accountId: 'act_1', currency: 'USD', amountSpent: 12, limit: null })),
       getMicrosoftMonitorData: vi.fn().mockReturnValue(of(reportBacked())),
       getTwitterMonitorData: vi.fn().mockReturnValue(of(reportBacked())),
       getHubSpotMonitorData: vi.fn().mockReturnValue(of(hubspot())),
@@ -1678,6 +1679,19 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('meta-currency-note')).toBe("Spend and budgets are in the ad account's own currency.");
     });
 
+    it("reads the project's Meta spending limit when the panel opens, and again on Refresh (#7967)", async () => {
+      await setup(allConnected);
+      expect(service['getMetaSpendingLimit']).not.toHaveBeenCalled();
+      select('meta');
+
+      expect(service['getMetaSpendingLimit']).toHaveBeenCalledExactlyOnceWith('cncf');
+      expect(text('meta-spending-limit')).toContain('has no spending limit');
+
+      el('meta-refresh')!.click();
+      fixture.detectChanges();
+      expect(service['getMetaSpendingLimit']).toHaveBeenCalledTimes(2);
+    });
+
     it("prints a connection's amounts in the currency campaign-service names, and drops the note", async () => {
       await setup(allConnected);
       service['getMetaMonitorData'].mockReturnValue(of({ ...euroAccount, currency: 'EUR' }));
@@ -1706,6 +1720,14 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect(text('meta-kpi-spend')).toBe('$100.00');
       expect(el('meta-currency-note')).toBeNull();
+    });
+
+    it('shows a dash, not $0.00, for a campaign whose budget is not known (#7921)', async () => {
+      await setup(allConnected);
+      service['getMetaMonitorData'].mockReturnValue(of({ ...euroAccount, currency: 'USD', campaigns: [{ ...euroAccount.campaigns[0], totalBudget: 0 }] }));
+      select('meta');
+
+      expect(text('meta-campaign-budget')).toBe('—');
     });
 
     it.each([
@@ -1755,6 +1777,14 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-campaign-fetch-failed')).toBe("Couldn't read");
       expect(text('microsoft-campaign-pacing')).toBe('—');
       expect(text('microsoft-totals-note')).toBe('Totals may understate: 1 of 1 campaigns could not be fully read.');
+    });
+
+    it('shows a zero budget that was read as 0.00, not a dash (#7921)', async () => {
+      await setup(allConnected);
+      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [{ ...reportBacked().campaigns[0], totalBudget: 0, dailyBudget: 0 }] })));
+      select('microsoft');
+
+      expect(text('microsoft-campaign-budget')).toBe('0.00');
     });
 
     it("shows a dash, not 0.00, for a failed row's unreadable budget", async () => {
@@ -3084,6 +3114,7 @@ describe('MonitoringTabComponent — shared-account restriction', () => {
       getLinkedInMonitorData: vi.fn().mockReturnValue(of(null)),
       getRedditMonitorData: vi.fn().mockReturnValue(of(null)),
       getMetaMonitorData: vi.fn().mockReturnValue(of(null)),
+      getMetaSpendingLimit: vi.fn().mockReturnValue(of({ accountId: 'act_1', currency: 'USD', amountSpent: 12, limit: null })),
       getMicrosoftMonitorData: vi.fn().mockReturnValue(of(null)),
       getTwitterMonitorData: vi.fn().mockReturnValue(of(null)),
       getHubSpotMonitorData: vi.fn().mockReturnValue(of(null)),

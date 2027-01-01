@@ -5,12 +5,13 @@ import { WEEKLY_BRIEF_TEXT_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { GenerateWeeklyBriefRequest, RateWeeklyBriefRequest, SaveWeeklyBriefRequest } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
-import { ServiceValidationError } from '../errors';
+import { AuthenticationError, ServiceValidationError } from '../errors';
 import { assertCommitteeRead } from '../helpers/committee-read-access.helper';
 import { assertCommitteeWrite } from '../helpers/committee-write-access.helper';
 import { getStringQueryParam, validateUidParameter } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { WeeklyBriefService } from '../services/weekly-brief.service';
+import { isImpersonating, resolveRealAccessToken } from '../utils/auth-helper';
 
 /**
  * Narrow `req.body` to a SaveWeeklyBriefRequest, returning a ServiceValidationError
@@ -348,9 +349,23 @@ export class WeeklyBriefController {
       }
       const body = validation.value;
 
-      await assertCommitteeWrite(req, committeeId, 'generate_weekly_brief');
-
-      const { status, data } = await this.weeklyBriefService.generateBrief(req, committeeId, body);
+      // Generate runs as the real staff member while impersonating, like email share (LFXV2-3093): the writer check and
+      // the upstream write both use their own token, so neither is authorized or recorded as the impersonated user.
+      const realToken = await resolveRealAccessToken(req);
+      if (!realToken) {
+        throw new AuthenticationError('Unable to resolve your account for this action', {
+          operation: 'generate_weekly_brief',
+          service: 'weekly_brief_controller',
+        });
+      }
+      // Scoped to these two calls; `req.bearerToken` stays the session's.
+      const asRealUser = { bearerToken: realToken };
+      await assertCommitteeWrite(req, committeeId, 'generate_weekly_brief', asRealUser);
+      const { status, data } = await this.weeklyBriefService.generateBrief(req, committeeId, body, asRealUser);
+      if (isImpersonating(req)) {
+        // Per-request impersonation logs are DEBUG; keep an INFO trail. No identities: `impersonation_granted` records them.
+        logger.info(req, 'generate_weekly_brief', 'Weekly brief generation requested during impersonation', { committee_id: committeeId });
+      }
 
       // Upstream marks no attribute of the generate result Required — guard every
       // read the same way getCurrentBrief already guards `result.brief?.state`,
@@ -466,6 +481,9 @@ export class WeeklyBriefController {
       }
 
       const result = await this.weeklyBriefService.shareBrief(req, committeeId, validation.value.revision);
+      if (isImpersonating(req)) {
+        logger.info(req, 'share_weekly_brief', 'Weekly brief email accepted during impersonation', { committee_id: committeeId });
+      }
 
       logger.success(req, 'share_weekly_brief', startTime, {
         committee_id: committeeId,

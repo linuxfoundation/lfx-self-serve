@@ -33,4 +33,25 @@ export const PUBLIC_EVENT_TEXT_FIELDS = [
 ] as const;
 
 /** The event service's URL fields, copied only when https. */
-export const PUBLIC_EVENT_URL_FIELDS = ['cover_url', 'website_url'] as const;
+export const PUBLIC_EVENT_URL_FIELDS = ['website_url', 'registration_url'] as const;
+
+/** The event service's image fields, copied only when https on the events website (#8006). */
+export const PUBLIC_EVENT_IMAGE_FIELDS = ['cover_url', 'share_image_url'] as const;
+
+/** The one host an event's images are shown from. */
+export const PUBLIC_EVENT_IMAGE_HOST = 'events.linuxfoundation.org';
+
+/** Link preview image for an event with neither a share image nor a cover (#8006): 1200x630, served from the app's public assets. */
+export const PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH = '/images/event-card-default.png';
+
+/** Everything the public event page writes to the head for a link preview (#7940). */
+export const PUBLIC_EVENT_PREVIEW_TAG_SELECTORS = [
+  'meta[name="description"]',
+  'meta[property^="og:"]',
+  'meta[name^="twitter:"]',
+  'link[rel="canonical"]',
+  'script[type="application/ld+json"]',
+];
+
+/** How long Register waits for the signed-in reads before going ahead without them. */
+export const PUBLIC_EVENT_VIEWER_READ_TIMEOUT_MS = 10_000;

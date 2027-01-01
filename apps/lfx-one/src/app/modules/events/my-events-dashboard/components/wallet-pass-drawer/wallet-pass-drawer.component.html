@@ -15,6 +15,14 @@
           <!-- data-dd-privacy="hidden": the QR, confirmation number and wallet links are the check-in credential; keep the whole subtree out of RUM
                Session Replay (a masked QR would still be a decodable SVG). data-dd-action-name: click actions are named from element text otherwise. -->
           <div class="flex flex-col gap-4" data-dd-privacy="hidden" data-testid="wallet-pass-credential">
+            <lfx-registration-confirmation
+              [eventName]="current.eventName"
+              [start]="current.startDate"
+              [end]="current.endDate"
+              [timezone]="current.timezone"
+              [ticketName]="current.ticketName"
+              [email]="user()?.email ?? ''" />
+
             <div class="flex flex-col items-center gap-3 rounded-lg border border-gray-200 bg-white p-4">
               <div class="w-full max-w-[260px]">
                 <lfx-qr-code [value]="current.confirmationNumber" label="Check-in QR code" />
@@ -22,18 +30,12 @@
               <p class="text-sm text-gray-500" data-testid="wallet-pass-confirmation">{{ current.confirmationNumber }}</p>
             </div>
 
-            <dl class="flex flex-col gap-2 text-sm">
-              <div class="flex flex-col">
-                <dt class="text-gray-500">Ticket</dt>
-                <dd class="text-gray-900" data-testid="wallet-pass-ticket">{{ current.ticketName }}</dd>
-              </div>
-              @if (current.venue) {
-                <div class="flex flex-col">
-                  <dt class="text-gray-500">Venue</dt>
-                  <dd class="text-gray-900" data-testid="wallet-pass-venue">{{ current.venue }}</dd>
-                </div>
-              }
-            </dl>
+            @if (current.venue) {
+              <dl class="flex flex-col text-sm">
+                <dt class="text-gray-500">Venue</dt>
+                <dd class="text-gray-900" data-testid="wallet-pass-venue">{{ current.venue }}</dd>
+              </dl>
+            }
 
             <div class="flex flex-col gap-2">
               @if (current.passUrls.apple) {
