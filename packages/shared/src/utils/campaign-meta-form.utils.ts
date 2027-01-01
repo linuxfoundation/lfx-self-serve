@@ -269,12 +269,14 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
   if (input.carousel) {
     // A carousel's cards take the variants' place: already a whole message.
     if (input.carousel.refusal !== null) return input.carousel.refusal;
-  } else if (!input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
+  } else if (!input.dynamicCreative && !input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
     return 'Meta Ads: give at least one ad both primary text and a headline.';
   } else if (input.video) {
     // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
     return input.video;
   }
+  // Dynamic creative (#7980) asks for an image below, which would hide the notice saying why the chosen one is not sent.
+  if (input.dynamicCreative && input.imageHeld) return 'Meta Ads: resolve the image notice.';
   if (!input.hasPlacement) return 'Meta Ads: choose at least one placement.';
   if (!input.pixelValid) return 'Meta Ads: fix the pixel.';
   if (input.instagramDsaInvalid) return 'Meta Ads: fix the Instagram account or the EU disclosure fields.';

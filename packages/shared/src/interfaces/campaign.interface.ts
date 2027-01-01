@@ -4673,6 +4673,10 @@ export interface MetaCreateRefusalInput {
   leadFormError: string | null;
   /** Why a Meta create control (`MetaCreateControlKey`) cannot be sent, or `null`/absent when clear. */
   createControlsError?: string | null;
+  /** Dynamic creative is on (#7980): its one ad pools the variants' texts, so no single variant has to be complete. */
+  dynamicCreative?: boolean;
+  /** The Meta image notice holds Create (`metaImageAssetBlock`): with dynamic creative it is named before "needs an image", which it explains. */
+  imageHeld?: boolean;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */

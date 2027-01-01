@@ -266,7 +266,16 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(c(f)['createBlockedReason']()).toContain('Dynamic creative needs an image');
 
     c(f)['metaImageUrl'].set('https://cdn.example/x.png');
+    f.componentRef.setInput('metaCreativeEnabled', false);
+    expect(c(f)['createBlockedReason']()).toBe('Meta Ads: resolve the image notice.');
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    const whole = c(f)['metaVariants']();
+    c(f)['metaVariants'].set([
+      { ...whole[0], headline: '' },
+      { ...whole[0], primaryText: '' },
+    ]);
     expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['metaVariants'].set(whole);
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({

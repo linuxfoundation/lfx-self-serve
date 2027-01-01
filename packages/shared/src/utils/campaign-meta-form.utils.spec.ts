@@ -492,6 +492,15 @@ describe('metaCreateRefusal', () => {
     expect(metaCreateRefusal(clear)).toBeNull();
   });
 
+  it('lets dynamic creative pool its texts from ads that are each half filled in, and leaves the image notice of other ads to its own check (#7980)', () => {
+    const variants = [
+      { primaryText: 'Join us', headline: '' },
+      { primaryText: '', headline: 'KubeCon' },
+    ];
+    expect(metaCreateRefusal({ ...clear, variants, dynamicCreative: true })).toBeNull();
+    expect(metaCreateRefusal({ ...clear, imageHeld: true })).toBeNull();
+  });
+
   it.each([
     [{ variants: [] }, 'Meta Ads: give at least one ad both primary text and a headline.'],
     [
@@ -527,6 +536,9 @@ describe('metaCreateRefusal', () => {
     // The variants' videos (#6332): after the copy check, before the placements; a carousel's cards replace them.
     [{ video: 'Meta Ads: a video ad cannot use a lead form.', hasPlacement: false }, 'Meta Ads: a video ad cannot use a lead form.'],
     [{ video: 'Meta Ads: x', carousel: { refusal: null }, pixelValid: false }, 'Meta Ads: fix the pixel.'],
+    // Dynamic creative (#7980): the image notice before its own "needs an image".
+    [{ dynamicCreative: true, imageHeld: true, createControlsError: 'Dynamic creative needs an image.' }, 'Meta Ads: resolve the image notice.'],
+    [{ dynamicCreative: true, variants: [], createControlsError: 'Dynamic creative needs a headline.' }, 'Meta Ads: Dynamic creative needs a headline.'],
   ] as [Partial<MetaCreateRefusalInput>, string][])('refuses %j with %j', (overrides, expected) => {
     expect(metaCreateRefusal({ ...clear, ...overrides })).toBe(expected);
   });

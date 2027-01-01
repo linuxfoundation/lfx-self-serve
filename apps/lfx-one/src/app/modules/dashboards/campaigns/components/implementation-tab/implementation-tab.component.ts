@@ -6483,6 +6483,8 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
           createControlsError: this.metaCreateControlsError(),
+          dynamicCreative: this.metaCreateControls().dynamicCreative,
+          imageHeld: this.metaImageAssetBlock() !== null,
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
