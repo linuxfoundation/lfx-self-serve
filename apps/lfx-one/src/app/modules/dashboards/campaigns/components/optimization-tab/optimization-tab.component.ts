@@ -53,6 +53,8 @@ import type {
   LinkedInMonitorResponse,
   MetaAccountOption,
   MetaActionItem,
+  MetaAdAddAccess,
+  MetaAdAddPanelRequest,
   MetaAdSetToggleOutcome,
   MetaAdSetToggleRequest,
   KeywordActionOutcome,
@@ -113,6 +115,7 @@ import {
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_UNCONFIRMED_MESSAGE,
   META_AD_UNCONFIRMED_MESSAGE,
+  NO_META_AD_ADD_ACCESS,
   META_AD_SETS_CAMPAIGN_PLATFORM,
   META_AD_SETS_UNAVAILABLE_UNPROVISIONED_REASON,
   MONITOR_CUTOVER_MISMATCH_CODE,
@@ -151,6 +154,7 @@ import {
   linkedInTargetingUpdatePayload,
   linkedInTargetingUpdateUnavailableReason,
   metaAdSetCampaignEligibility,
+  metaAdAddAnswer,
   metaAdSetDirectionAllowed,
   monitorAccountPickerOptions,
   monitorAccountPickerSelection,
@@ -174,7 +178,7 @@ import {
   redditEntityValidatorAfter,
 } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
-import { metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
+import { metaAdAddFailure, metaAdFailureOutcome, metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
 import { campaignBidFailureOutcome } from '@shared/utils/campaign-bid-error.utils';
 import { linkedInScheduleUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-schedule-update-error.utils';
 import { linkedInTargetingUpdateFailureOutcome } from '@shared/utils/campaign-linkedin-targeting-update-error.utils';
@@ -367,10 +371,17 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 for a Google Ads date change while its flag is off.
    */
   public readonly googleScheduleUpdateEnabled = input(false);
+  /**
+   * Whether Meta rows offer **Change end date** (`CampaignListResult.metaScheduleUpdateEnabled`, #7952): the BFF answers
+   * 404 for a Meta end-date change while its flag is off.
+   */
+  public readonly metaScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
   /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
   public readonly googleKeywordAddEnabled = input(false);
+  /** Whether the ad set a Meta row was created with offers **Add ad** (`CampaignListResult.metaAdAddEnabled`, #7961), and with a video. */
+  public readonly metaAdAdd = input<MetaAdAddAccess>(NO_META_AD_ADD_ACCESS);
   /** Whether Google Ads rows offer the **Bid strategy** card (`CampaignListResult.googleBidStrategyUpdateEnabled`, G27, #7572). */
   public readonly googleBidStrategyUpdateEnabled = input(false);
   /** Whether Google Search rows offer **Negatives** (`CampaignListResult.googleNegativeKeywordRemoveEnabled`, G29, #7573). */
@@ -597,6 +608,7 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly adSetPending = this.writeState.adSetPending;
   /** How the campaign's last ad-set change ended; replaced when a new one is dispatched. */
   protected readonly adSetOutcome = this.writeState.adSetOutcome;
+  protected readonly refusedMetaAd = this.writeState.refusedMetaAd;
   /** Bumped per campaign after every ad-set change, confirmed or not, so its panel re-reads the ad sets. */
   protected readonly adSetsReload = this.writeState.adSetsReload;
 
@@ -951,6 +963,7 @@ export class OptimizationTabComponent implements OnInit {
       linkedIn: this.linkedInScheduleUpdateEnabled(),
       reddit: this.redditScheduleUpdateEnabled(),
       google: this.googleScheduleUpdateEnabled(),
+      meta: this.metaScheduleUpdateEnabled(),
     };
     const redditEntityStatusEnabled = this.redditEntityStatusEnabled();
     const redditEntityPending = this.redditEntityPending();
@@ -1009,7 +1022,7 @@ export class OptimizationTabComponent implements OnInit {
       const adSetBusy = adSetPending[campaign.id] !== undefined;
       const redditEntitiesOffered = redditEntitiesOfferedFor(redditEntityStatusEnabled, campaign.platform);
       const redditEntityBusy = redditEntityPending[campaign.id] !== undefined;
-      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
+      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or any platform's
       // end date), each blocking the other writes.
       // A Reddit targeting change (#7525) holds the same writes a LinkedIn one does.
       const scheduleBusy = !!schedulePending[campaign.id] || !!redditTargetingPending[campaign.id];
@@ -2087,6 +2100,104 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
+   * Add one ad to an ad set of a Meta campaign (#7961), on the same row state, lock, validator and re-read as
+   * `changeMetaAdSetStatus`. NEVER retried: a repeat adds another ad. A confirmed add adopts the answer's etag.
+   * An add that did not finish, may have happened or answered without an etag holds the row until its validator is read
+   * again. A refused ad is kept, so the form can start from it after a refresh.
+   */
+  protected addMetaAd(row: CampaignRow, { adSetId, adSetName, ad }: MetaAdAddPanelRequest): void {
+    const { id, campaign_name: campaignName, etag: indexedEtag } = row.campaign;
+    if (this.rowWriteInFlight(id)) {
+      return;
+    }
+    const setOutcome = (state: MetaAdSetToggleOutcome['state'], message: string): void =>
+      this.adSetOutcome.update((o) => ({
+        ...o,
+        [id]: { state, message, adSetId, adSetName, requestedStatus: ad.activate ? 'ACTIVE' : 'PAUSED', added: true },
+      }));
+    // The panel disables Add ad for these rows; refuse here too rather than send what upstream would refuse.
+    if (!row.adSetsAvailable || !metaAdSetDirectionAllowed(row.adSetEligibility, 'ACTIVE')) {
+      setOutcome('failed', row.adSetsUnavailableReason || row.adSetEligibility.reason);
+      return;
+    }
+    if (row.conflicted) {
+      setOutcome('conflict', META_AD_SET_BLOCKED_STALE_REASON);
+      return;
+    }
+    const etag = this.toggledEtag()[id] ?? indexedEtag ?? '';
+    if (etag === '') {
+      setOutcome('failed', 'This campaign cannot be changed until it is re-indexed.');
+      return;
+    }
+
+    this.adSetPending.update((p) => ({ ...p, [id]: { adSetId, kind: 'add' } }));
+    this.adSetOutcome.update((o) => this.omitKeys(o, [id]));
+    const dispatchedIn = this.writeState.contextGeneration;
+    /** Ends the add in the panel and re-reads the ads. False when the view has moved to another brief, where only the toast is due. */
+    const settle = (state: MetaAdSetToggleOutcome['state'], message: string): boolean => {
+      if (dispatchedIn !== this.writeState.contextGeneration) {
+        return false;
+      }
+      this.adSetPending.update((p) => this.omitKeys(p, [id]));
+      this.afterRowWriteSettled(id);
+      setOutcome(state, message);
+      this.refusedMetaAd.update((r) => (state === 'failed' || state === 'conflict' ? { ...r, [id]: { ...ad, adSetId } } : this.omitKeys(r, [id])));
+      this.bumpAdSetsReload(id);
+      return true;
+    };
+    const mayExist = (state: 'incomplete' | 'unconfirmed', message: string): void => {
+      const summary = state === 'incomplete' ? `Ad added, but not finished, in ${campaignName}` : `New ad not confirmed in ${campaignName}`;
+      this.messageService.add({ severity: 'warn', summary, detail: message, sticky: true });
+      if (settle('unconfirmed', message)) {
+        this.holdUnknownValidator(id, etag);
+      }
+    };
+
+    // `take(1)`, not `takeUntilDestroyed`, as for a status change: a tab switch must not abort a live write.
+    this.campaignService
+      .addMetaAd(this.projectSlug(), id, { ...ad, briefId: this.briefId(), etag })
+      .pipe(take(1))
+      .subscribe({
+        next: (result) => {
+          const answer = metaAdAddAnswer(ad, adSetName, result);
+          if (answer.state !== 'added') {
+            mayExist(answer.state, answer.message);
+            return;
+          }
+          this.messageService.add({ severity: 'success', summary: `Ad added in ${campaignName}`, detail: answer.message, life: 5000 });
+          if (!settle('applied', answer.message)) {
+            return;
+          }
+          const fresh = result.etag;
+          if (!fresh) {
+            this.holdUnknownValidator(id, etag);
+            return;
+          }
+          this.toggledEtag.update((e) => ({ ...e, [id]: fresh }));
+          if (this.writeState.listReadInFlight) {
+            this.writeState.etagsWrittenDuringRead.add(id);
+          }
+        },
+        error: (err: unknown) => {
+          const failure = metaAdAddFailure(err);
+          if (failure.state === 'incomplete' || failure.state === 'unconfirmed') {
+            mayExist(failure.state, failure.message);
+            return;
+          }
+          this.messageService.add({ severity: 'error', summary: `Ad not added in ${campaignName}`, detail: failure.message, sticky: true });
+          if (!settle(failure.state, failure.message)) {
+            return;
+          }
+          if (failure.state === 'conflict') {
+            this.conflictedCampaignIds.update((ids) => new Set(ids).add(id));
+          } else if (!metaAdSetWriteLeftValidatorKnown(err)) {
+            this.holdUnknownValidator(id, etag);
+          }
+        },
+      });
+  }
+
+  /**
    * Change one campaign's manual max CPC bid on its ad platform.
    *
    * The budget change's sibling, built the same way and on the same row state: the freshest
@@ -2435,7 +2546,7 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  /** Opens or closes one LinkedIn or Reddit row's end-date panel (#7462, #7515). A change in flight keeps it open. */
+  /** Opens or closes one row's end-date panel (#7462). A change in flight keeps it open. */
   protected toggleScheduleEditor(row: CampaignRow): void {
     const id = row.campaign.id;
     if (this.schedulePending()[id]) {
@@ -2463,7 +2574,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
-   * Changes a LinkedIn (#7462) or Reddit (#7515) campaign's end date, built like the targeting change on the same row
+   * Changes a campaign's end date (#7462) on any platform that offers it, built like the targeting change on the same row
    * state: the row's freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the
    * row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
    */
@@ -3664,6 +3775,7 @@ export class OptimizationTabComponent implements OnInit {
         this.redditEntityOutcome.set({});
         this.redditEntitiesReload.set({});
         this.adSetOutcome.set({});
+        this.refusedMetaAd.set({});
         this.adSetsReload.set({});
         this.validatorHolds.clear();
         this.targetingPanelOpen.set({});

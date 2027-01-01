@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, input, model } from '@angular/core';
-import { REDDIT_BID_STRATEGY_OPTIONS } from '@lfx-one/shared/constants';
-import type { RedditBidStrategyDraft } from '@lfx-one/shared/interfaces';
+import type { RedditBidStrategyDraft, RedditBidStrategyOption } from '@lfx-one/shared/interfaces';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 
@@ -21,18 +20,19 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 export class RedditBidStrategyComponent {
   /** Why the held strategy cannot be sent (`redditBidStrategyRefusal`), or `null`. */
   public readonly refusal = input<string | null>(null);
+  /** The strategies to offer on the chosen objective, plus a held one (`redditBidStrategyOptions`). */
+  public readonly options = input.required<readonly RedditBidStrategyOption[]>();
   public readonly draft = model.required<RedditBidStrategyDraft>();
 
-  protected readonly options = REDDIT_BID_STRATEGY_OPTIONS;
   protected readonly description = computed<string>(
     () =>
-      this.options.find((option) => option.value === this.draft().strategy)?.description ??
+      this.options().find((option) => option.value === this.draft().strategy)?.description ??
       'Reddit bids automatically with no target, as the Bidding choice above says.'
   );
   protected readonly amountLabel = computed<string>(() => (this.draft().strategy === 'costCap' ? 'Cost cap per result' : 'Target cost per result'));
 
   protected onStrategyChange(value: string | null): void {
-    const strategy = this.options.find((option) => option.value === value)?.value ?? null;
+    const strategy = this.options().find((option) => option.value === value)?.value ?? null;
     this.draft.set({ strategy, amount: strategy === null ? null : this.draft().amount });
   }
 

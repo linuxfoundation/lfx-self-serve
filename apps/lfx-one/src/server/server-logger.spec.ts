@@ -51,6 +51,18 @@ describe('serverLogger credential scrubbing', () => {
     vi.unstubAllEnvs();
   });
 
+  it('names no person on a line written through a req binding, as req.log writes it', () => {
+    for (const person of ['person%40example.com', 'synthetic-user']) {
+      const req = { method: 'PUT', originalUrl: `/api/projects/p-1/permissions/${person}`, headers: {}, socket: {} };
+      serverLogger.child({ req }, { serializers: { req: reqSerializer } }).info('bound');
+    }
+
+    const output = lines.join('');
+    expect(output).toContain('/api/projects/p-1/permissions/[person]');
+    expect(output).not.toContain('example.com');
+    expect(output).not.toContain('synthetic-user');
+  });
+
   it('serializes a browser asset miss through the infrastructure logger with explicit version data and no request context', async () => {
     vi.stubEnv('APP_VERSION', 'synthetic-release-1169');
     const folder = await mkdtemp(join(tmpdir(), 'lfx-asset-telemetry-'));
@@ -184,6 +196,33 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/public/api/meetings/m-1?passcode=SUPER_SECRET')).url).toBe('/public/api/meetings/m-1?passcode=redacted');
     expect(reqSerializer(req('/invite?token=SUPER_SECRET')).url).toBe('/invite?token=redacted');
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
+  });
+
+  it('redacts the username or email in a permission, CLA manager or primary-email path', () => {
+    const url = (originalUrl: string) =>
+      reqSerializer({ method: 'DELETE', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0]).url;
+
+    expect(url('/api/projects/p-1/permissions/synthetic-user')).toBe('/api/projects/p-1/permissions/[person]');
+    expect(url('/api/Projects/p-1/Permissions/person%40example.com/?x=1')).toBe('/api/Projects/p-1/Permissions/[person]/?x=1');
+    expect(url('/api/orgs/o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs/o-1/lens/cla-groups/s-1/managers/[person]');
+    expect(url('/api/profile/emails/person%40example.com/primary')).toBe('/api/profile/emails/[person]/primary');
+    expect(url('/api/profile/emails/meeting-invite')).toBe('/api/profile/emails/meeting-invite');
+    expect(url('/api/projects//p-1/permissions//synthetic-user')).toBe('/api/projects//p-1/permissions//[person]');
+    expect(url('/api/orgs//o-1/lens/cla-groups/s-1/managers/synthetic-user')).toBe('/api/orgs//o-1/lens/cla-groups/s-1/managers/[person]');
+    expect(url('/api/profile//emails/person%40example.com/primary')).toBe('/api/profile//emails/[person]/primary');
+    expect(url('/api/projects/p-1/permissions')).toBe('/api/projects/p-1/permissions');
+  });
+
+  it('scans a long run of slashes in linear time (#7869)', () => {
+    const run = '/'.repeat(100_000);
+    const started = performance.now();
+
+    for (const originalUrl of [run, `/api${run}`, `/api/projects${run}`, `/api/profile/emails/x${run}`]) {
+      reqSerializer({ method: 'GET', originalUrl, headers: {}, socket: {} } as unknown as Parameters<typeof reqSerializer>[0]);
+    }
+
+    // Quadratic scanning takes many seconds at this length.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('redacts every people-search name or email term before logging the request URL', () => {

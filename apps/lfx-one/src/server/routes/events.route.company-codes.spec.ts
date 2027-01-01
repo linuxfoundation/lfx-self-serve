@@ -24,7 +24,7 @@ vi.mock('../services/launchdarkly-server.service', () => ({
   LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: mocks.isFlagEnabled }) },
 }));
 vi.mock('../services/logger.service', () => ({
-  logger: { warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn(), getLastOperation: vi.fn() },
+  logger: { warning: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn(), getLastOperation: vi.fn() },
 }));
 
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');

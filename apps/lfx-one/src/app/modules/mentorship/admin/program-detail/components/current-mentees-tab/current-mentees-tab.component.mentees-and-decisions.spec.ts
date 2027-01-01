@@ -21,7 +21,7 @@ import {
   MentorshipTaskDialogAssignee,
   MentorshipTaskFormValue,
 } from '@lfx-one/shared/interfaces';
-import { buildMentorshipProgramsUrl, buildMentorshipPublicUrl } from '@lfx-one/shared/utils';
+import { buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MentorshipService } from '@services/mentorship.service';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
@@ -155,7 +155,7 @@ describe('CurrentMenteesTabComponent', () => {
 
     fixture = TestBed.createComponent(CurrentMenteesTabComponent);
     fixture.componentRef.setInput('programId', 'prog_1');
-    fixture.componentRef.setInput('programPublished', true);
+    fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
     fixture.componentRef.setInput('terms', [term('Fall 2026', 'open'), term('Winter 2027', 'open'), term('Spring 2026', 'closed')]);
     settle();
   });
@@ -206,18 +206,13 @@ describe('CurrentMenteesTabComponent', () => {
     expect(rowText('app_3')).toContain('Declined');
   });
 
-  it("links the mentee's name to the public mentee page in a new tab", () => {
-    const link = element().querySelector('[data-testid="mentorship-current-mentee-link-app_1"]');
-    expect(link?.getAttribute('href')).toBe(buildMentorshipPublicUrl(environment.urls.mentorship, 'mentees', '6f1c2d3e-4a5b-4c6d-8e7f-901234567890'));
-    expect(link?.getAttribute('target')).toBe('_blank');
-  });
-
-  it('shows the mentee name as plain text when the program is not published', () => {
-    fixture.componentRef.setInput('programPublished', false);
+  it("opens Mentee details from the mentee's name in the same tab, carrying the tab and the lens's project", () => {
+    fixture.componentRef.setInput('detailsQueryParams', { project: 'gridflow', tab: 'current-mentees' });
     fixture.detectChanges();
 
-    expect(element().querySelector('[data-testid="mentorship-current-mentee-link-app_1"]')).toBeNull();
-    expect(rowText('app_1')).toContain('Ifeoma Adeyemi');
+    const link = element().querySelector('[data-testid="mentorship-current-mentee-link-app_1"]');
+    expect(link?.getAttribute('href')).toBe('/mentorship/admin/prog_1/applications/app_1?project=gridflow&tab=current-mentees');
+    expect(link?.getAttribute('target')).toBeNull();
   });
 
   it('shows the created and updated dates, and links other active applications to their public program pages in a new tab', () => {
@@ -699,6 +694,7 @@ describe('CurrentMenteesTabComponent', () => {
         fixture.destroy();
         fixture = TestBed.createComponent(CurrentMenteesTabComponent);
         fixture.componentRef.setInput('programId', 'prog_1');
+        fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
         settle();
         openNote();
 
@@ -716,6 +712,7 @@ describe('CurrentMenteesTabComponent', () => {
         fixture.destroy();
         fixture = TestBed.createComponent(CurrentMenteesTabComponent);
         fixture.componentRef.setInput('programId', 'prog_1');
+        fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
         settle();
         openNote();
         expect(dialogOpen).toHaveBeenCalledTimes(1);

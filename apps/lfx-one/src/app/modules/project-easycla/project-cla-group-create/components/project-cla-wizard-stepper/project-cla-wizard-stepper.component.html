@@ -1,0 +1,46 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<nav class="rounded-2xl border border-gray-200 bg-white px-4 py-5 md:px-6" [attr.aria-label]="copy.stepsLabel" data-testid="project-cla-wizard-stepper">
+  <ol class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    @for (step of steps; track step.id; let index = $index) {
+      <li
+        class="flex min-w-0 flex-1 items-center gap-3"
+        [attr.aria-current]="index === currentIndex() ? 'step' : null"
+        [attr.data-testid]="'project-cla-wizard-step-' + step.id">
+        <span
+          class="flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+          [class.bg-emerald-700]="index < currentIndex()"
+          [class.text-white]="index <= currentIndex()"
+          [class.bg-blue-700]="index === currentIndex()"
+          [class.bg-gray-100]="index > currentIndex()"
+          [class.text-gray-500]="index > currentIndex()">
+          @if (index < currentIndex()) {
+            <i class="fa-solid fa-check text-xs" aria-hidden="true"></i>
+          } @else {
+            {{ index + 1 }}
+          }
+        </span>
+        <span class="flex min-w-0 flex-col">
+          <span
+            class="truncate text-sm"
+            [class.font-semibold]="index === currentIndex()"
+            [class.text-blue-700]="index === currentIndex()"
+            [class.font-medium]="index < currentIndex()"
+            [class.text-emerald-700]="index < currentIndex()"
+            [class.text-gray-500]="index > currentIndex()">
+            {{ step.title }}
+          </span>
+          <span class="truncate text-xs text-gray-500">{{ step.subtitle }}</span>
+        </span>
+        @if (index < steps.length - 1) {
+          <span
+            class="mx-2 hidden h-px flex-1 sm:block"
+            [class.bg-emerald-500]="index < currentIndex()"
+            [class.bg-gray-200]="index >= currentIndex()"
+            aria-hidden="true"></span>
+        }
+      </li>
+    }
+  </ol>
+</nav>

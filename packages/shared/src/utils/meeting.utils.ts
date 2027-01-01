@@ -23,7 +23,7 @@ import {
 import { lfxColors } from '../constants/colors.constants';
 import { CommitteeMemberVotingStatus, MeetingType, RecurrenceType } from '../enums';
 import { PollStatus } from '../enums/poll.enum';
-import { filterStaleRsvps, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
+import { filterStaleRsvps, getPreviousRsvpHint, isSameOccurrenceId, selectApplicableRsvp, selectPreviousRsvp } from './rsvp-calculator.util';
 import type {
   BatchRegistrantOperationResponse,
   GuestWithoutGroup,
@@ -625,6 +625,18 @@ export function resolveShownOccurrenceId(meeting: Meeting, occurrence?: MeetingO
 
   const matched = meeting.occurrences?.find((item) => Date.parse(item.start_time) === startMs);
   return matched?.occurrence_id || String(Math.floor(startMs / 1000));
+}
+
+/**
+ * Occurrence id whose guests an upcoming card lists and counts.
+ * @description The one {@link resolveRsvpOccurrenceId} picks. When the list payload's `occurrences` are not usable
+ * (LFXV2-2054) the card still shows `next_occurrence_start_time`, so that date's id is used instead of none, which would
+ * list the whole series (#7903). Undefined for a one-time meeting, and for a recurring one with neither.
+ */
+export function resolveGuestListOccurrenceId(meeting: Meeting, occurrence?: MeetingOccurrence | null): string | undefined {
+  const resolved = resolveRsvpOccurrenceId(meeting, { occurrence });
+  if (resolved || !meeting.recurrence || !meeting.next_occurrence_start_time) return resolved;
+  return resolveShownOccurrenceId(meeting) ?? undefined;
 }
 
 /**
@@ -1322,6 +1334,16 @@ export function selectMeetingRsvp(meeting: Meeting, occurrenceId: string | null 
 /** {@link selectPreviousRsvp} for a meeting: the answer a schedule change made stale for the occurrence, if any. */
 export function selectMeetingPreviousRsvp(meeting: Meeting, occurrenceId: string | null | undefined, rsvps: MeetingRsvp[]): MeetingRsvp | null {
   return selectPreviousRsvp(occurrenceId || resolveRsvpFreshnessOccurrenceId(meeting), rsvps, meeting.response_resets);
+}
+
+/**
+ * "previously Accepted" style hint for the viewer's date, or '' when no schedule change made an answer stale for it.
+ * @description Uses the answer history when it is loaded, otherwise the single previous answer of the next date. Either way
+ * the answer is judged against the requested date, so dates a reset does not cover get no hint.
+ */
+export function getMeetingPreviousRsvpHint(meeting: Meeting, occurrenceId: string | null | undefined): string {
+  const history = meeting.my_rsvps ?? (meeting.my_previous_rsvp ? [meeting.my_previous_rsvp] : []);
+  return getPreviousRsvpHint(selectMeetingPreviousRsvp(meeting, occurrenceId, history));
 }
 
 /**

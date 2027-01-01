@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-28
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -181,7 +181,7 @@ A message tells you how many guests it reached. If some emails couldn't be sent,
 
 For a recurring meeting, guests are invited to **All occurrences** by default.
 
-The guest list for a date shows the guests invited to all occurrences, plus anyone invited to that date only. Someone invited to a single date doesn't appear on the other dates. On the join page and in the meeting's details, the invited total counts the same guests, so it can change from one date to the next.
+The guest list for a date shows the guests invited to all occurrences, plus anyone invited to that date only. Someone invited to a single date doesn't appear on the other dates. On the join page and in the meeting's details, the invited total counts the same guests, so it can change from one date to the next. On a meeting card, the **People Invited** summary and the number at the top of the guest list count the same guests. If that date's guest list can't be loaded, the summary says **Guest count unavailable**.
 
 - **From a meeting card or the join page**, the **Add guest** form asks whether to invite the guest to **All occurrences** (the default) or only the date shown.
 - **When you edit a single occurrence**, the editor shows **Add guests to this occurrence**. Each guest is labelled **All occurrences** or **This occurrence**. You can remove only the guests labelled **This occurrence**. Guests invited to the whole series are read-only there, and the group settings and **Show attendees to guests** are not shown. To change them, edit the entire series.

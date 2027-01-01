@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
+import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountCheckRequest,
   EventRegisterOnBehalfRequest,
@@ -25,6 +25,7 @@ import type { EventsService } from './events.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { forgetRegistrationLookups } from './registration-lookup.service';
+import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 
 /**
  * Native registration through lfx-v2-event-service (epic #6524, D3). Every call carries the signed-in person's token through the shared
@@ -66,10 +67,15 @@ export class EventServiceRegistrationService {
     if (settings.registration_lookup === true && !forOther) {
       const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
+        // Cvent may name the zone in words; the pass read resolves it the same way.
+        const timezone = resolveEventTimeZone(existing.timezone);
         return {
           kind: 'registered',
           ticketName: existing.ticket_name,
           eventName: existing.event_name ?? '',
+          ...(existing.start_date ? { startDate: existing.start_date } : {}),
+          ...(existing.end_date ? { endDate: existing.end_date } : {}),
+          ...(timezone ? { timezone } : {}),
           confirmationNumber: existing.confirmation_number,
           // Only a registration made in LFX has a uid; the service says whether cancelling it here is on.
           ...(existing.registration_uid ? { registrationUid: existing.registration_uid, canCancel: existing.can_cancel === true } : {}),
@@ -178,6 +184,8 @@ export class EventServiceRegistrationService {
 
   /** The event's own registration (Cvent) page from the warehouse, else its event page: the first that is a usable https link. Best effort: undefined when there is none or the read fails. */
   public async eventSiteUrl(req: Request, slug: string): Promise<string | undefined> {
+    // The warehouse is searched by page slug only; `_` in any other key would match as a wildcard.
+    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) return undefined;
     try {
       // Loaded on first use: only the "not open" and refused-cancel paths need the warehouse-backed events service.
       const events = this.events ?? new (await import('./events.service')).EventsService();

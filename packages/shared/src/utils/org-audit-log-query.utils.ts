@@ -4,13 +4,16 @@
 import { MS_PER_DAY } from '../constants/event-payments.constants';
 import {
   ORG_AUDIT_LOG_ACTOR_TYPES,
+  ORG_AUDIT_LOG_DATE_RANGE_DAYS,
   ORG_AUDIT_LOG_DEFAULT_PAGE_SIZE,
   ORG_AUDIT_LOG_DEFAULT_RANGE_DAYS,
   ORG_AUDIT_LOG_DEFAULT_SORT,
   ORG_AUDIT_LOG_DEFAULT_SORT_DIRECTION,
   ORG_AUDIT_LOG_GROUP_TYPES,
   ORG_AUDIT_LOG_MAX_PAGE,
+  ORG_AUDIT_LOG_FILTER_PARAMS,
   ORG_AUDIT_LOG_PAGE_SIZES,
+  ORG_AUDIT_LOG_PRESET_DATE_RANGES,
   ORG_AUDIT_LOG_QUERY_PARAMS,
   ORG_AUDIT_LOG_SEARCH_MAX_LENGTH,
   ORG_AUDIT_LOG_SORT_DIRECTIONS,
@@ -19,8 +22,13 @@ import {
 import { ISO_DATE_REGEX } from '../constants/regex.constants';
 import type {
   OrgAuditLogActorType,
+  OrgAuditLogDateRange,
+  OrgAuditLogDateWindow,
+  OrgAuditLogFilterPatch,
   OrgAuditLogGroupType,
+  OrgAuditLogPageRange,
   OrgAuditLogPageSize,
+  OrgAuditLogPresetDateRange,
   OrgAuditLogQuery,
   OrgAuditLogQueryParseResult,
   OrgAuditLogSortDirection,
@@ -78,6 +86,58 @@ export function orgAuditLogQueryParams(query: OrgAuditLogQuery): Record<string, 
   const search = query.search.trim();
   if (search) params[ORG_AUDIT_LOG_QUERY_PARAMS.search] = search;
   return params;
+}
+
+export function orgAuditLogPageRange(page: number, pageSize: number, total: number): OrgAuditLogPageRange {
+  const safeTotal = Math.max(0, total);
+  const first = Math.min(safeTotal, (page - 1) * pageSize + 1);
+  const last = Math.min(safeTotal, page * pageSize);
+  return { first, last, total: safeTotal, hasPrevious: page > 1, hasNext: page * pageSize < safeTotal };
+}
+
+export function orgAuditLogLastPage(pageSize: number, total: number): number {
+  return Math.max(1, Math.ceil(Math.max(0, total) / pageSize));
+}
+
+export function orgAuditLogDateRange(dateWindow: OrgAuditLogDateWindow, today: Date): OrgAuditLogDateRange {
+  const to = isoDay(today);
+  if (dateWindow.to !== to) return 'custom';
+  return ORG_AUDIT_LOG_PRESET_DATE_RANGES.find((range) => dateWindow.from === shiftDay(to, -ORG_AUDIT_LOG_DATE_RANGE_DAYS[range])) ?? 'custom';
+}
+
+export function orgAuditLogDateRangeParams(range: OrgAuditLogPresetDateRange, today: Date): OrgAuditLogFilterPatch {
+  const to = isoDay(today);
+  return orgAuditLogDateWindowParams({ from: shiftDay(to, -ORG_AUDIT_LOG_DATE_RANGE_DAYS[range]), to }, today);
+}
+
+export function orgAuditLogDateWindowParams(dateWindow: OrgAuditLogDateWindow, today: Date): OrgAuditLogFilterPatch {
+  const defaults = orgAuditLogDefaultQuery(today);
+  if (dateWindow.from === defaults.from && dateWindow.to === defaults.to) {
+    return { [ORG_AUDIT_LOG_QUERY_PARAMS.from]: null, [ORG_AUDIT_LOG_QUERY_PARAMS.to]: null };
+  }
+  return { [ORG_AUDIT_LOG_QUERY_PARAMS.from]: dateWindow.from, [ORG_AUDIT_LOG_QUERY_PARAMS.to]: dateWindow.to };
+}
+
+export function orgAuditLogClearedFilterParams(): OrgAuditLogFilterPatch {
+  const cleared: OrgAuditLogFilterPatch = {};
+  for (const name of ORG_AUDIT_LOG_FILTER_PARAMS) cleared[name] = null;
+  return cleared;
+}
+
+export function formatOrgAuditLogDay(day: string): string {
+  if (!isCalendarDay(day)) return '';
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+}
+
+export function orgAuditLogDayToDate(day: string): Date | null {
+  if (!isCalendarDay(day)) return null;
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
+}
+
+export function orgAuditLogDateToDay(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function readQuery(raw: Readonly<Record<string, unknown>>, today: Date): OrgAuditLogQuery {

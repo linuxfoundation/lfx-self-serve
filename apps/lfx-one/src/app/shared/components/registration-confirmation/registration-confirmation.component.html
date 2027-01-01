@@ -1,0 +1,38 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Carries the viewer's email: masked from session replay. -->
+<div class="flex flex-col gap-1" data-dd-privacy="mask" data-dd-action-name="Registration confirmation" data-testid="registration-confirmation">
+  <div class="flex items-center gap-2">
+    <i class="fa-solid fa-circle-check text-2xl text-emerald-600" aria-hidden="true"></i>
+    @if (headingLevel() === 1) {
+      <h1
+        class="m-0 break-words text-xl font-semibold text-gray-900"
+        [attr.id]="headingId() ?? null"
+        [attr.tabindex]="headingId() ? -1 : null"
+        [attr.data-testid]="headingTestId() ?? null">
+        You're registered
+      </h1>
+    } @else {
+      <h2
+        class="m-0 break-words text-xl font-semibold text-gray-900"
+        [attr.id]="headingId() ?? null"
+        [attr.tabindex]="headingId() ? -1 : null"
+        [attr.data-testid]="headingTestId() ?? null">
+        You're registered
+      </h2>
+    }
+  </div>
+  @if (eventName()) {
+    <p class="break-words text-sm font-semibold text-gray-900" data-testid="registration-confirmation-event">{{ eventName() }}</p>
+  }
+  @if (dates()) {
+    <p class="text-sm text-gray-700" data-testid="registration-confirmation-dates">{{ dates() }}</p>
+  }
+  @if (ticketName()) {
+    <p class="break-words text-sm text-gray-700" data-testid="registration-confirmation-ticket">{{ ticketName() }}</p>
+  }
+  @if (email()) {
+    <p class="break-words text-sm text-gray-600" data-testid="registration-confirmation-email">Confirmation sent to {{ email() }}</p>
+  }
+</div>

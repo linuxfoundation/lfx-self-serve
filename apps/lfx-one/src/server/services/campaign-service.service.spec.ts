@@ -5179,7 +5179,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
-      redditTrafficGoalEnabled: false,
       redditEventTrackersEnabled: false,
       redditExcludedSubCountryGeoEnabled: false,
       redditNegativeKeywordsAtCreateEnabled: false,
@@ -5214,11 +5213,13 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
+      metaScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      metaAdAddEnabled: false,
       googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -5249,6 +5250,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
+      metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
+      metaSpecialAdCategoriesEnabled: false,
+      metaValueBiddingEnabled: false,
+      metaCustomConversionEnabled: false,
+      metaDynamicCreativeEnabled: false,
+      metaBoostPostEnabled: false,
+      metaMessageAppEnabled: false,
+      metaCallAdsEnabled: false,
+      metaCostCapEnabled: false,
+      metaMorePlacementsEnabled: false,
+      metaStoryImageEnabled: false,
+      metaAdSetsEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5541,6 +5556,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaSpendCap,
       ServerFeatureFlag.CampaignServiceMetaBrandSafety,
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements,
+      ServerFeatureFlag.CampaignServiceMetaCampaignBudget,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlus,
+      ServerFeatureFlag.CampaignServiceMetaSpecialAdCategories,
+      ServerFeatureFlag.CampaignServiceMetaValueBidding,
+      ServerFeatureFlag.CampaignServiceMetaCustomConversion,
+      ServerFeatureFlag.CampaignServiceMetaDynamicCreative,
+      ServerFeatureFlag.CampaignServiceMetaBoostPost,
+      ServerFeatureFlag.CampaignServiceMetaMessageAds,
+      ServerFeatureFlag.CampaignServiceMetaCallAds,
+      ServerFeatureFlag.CampaignServiceMetaCostCap,
+      ServerFeatureFlag.CampaignServiceMetaMorePlacements,
+      ServerFeatureFlag.CampaignServiceMetaStoryImage,
+      ServerFeatureFlag.CampaignServiceMetaAdSets,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5548,7 +5577,40 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     try {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
-      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
+      expect([
+        result.metaPixelListEnabled,
+        result.metaSpendCapEnabled,
+        result.metaBrandSafetyEnabled,
+        result.metaAdvantageCreativeEnabled,
+        result.metaAdvantagePlacementsEnabled,
+        result.metaCampaignBudgetEnabled,
+        result.metaAdvantagePlusEnabled,
+        result.metaSpecialAdCategoriesEnabled,
+        result.metaValueBiddingEnabled,
+        result.metaCustomConversionEnabled,
+        result.metaDynamicCreativeEnabled,
+        result.metaBoostPostEnabled,
+        result.metaMessageAppEnabled,
+        result.metaCallAdsEnabled,
+        result.metaCostCapEnabled,
+        result.metaMorePlacementsEnabled,
+        result.metaStoryImageEnabled,
+        result.metaAdSetsEnabled,
+      ]).toEqual([
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
+        expected,
         expected,
         expected,
         expected,
@@ -6003,7 +6065,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     ['redditAllowCommentsEnabled', ServerFeatureFlag.CampaignServiceRedditAllowComments],
     ['redditDisplayUrlEnabled', ServerFeatureFlag.CampaignServiceRedditDisplayUrl],
     ['redditAttributionWindowEnabled', ServerFeatureFlag.CampaignServiceRedditAttributionWindow],
-    ['redditTrafficGoalEnabled', ServerFeatureFlag.CampaignServiceRedditTrafficGoal],
     ['redditEventTrackersEnabled', ServerFeatureFlag.CampaignServiceRedditEventTrackers],
     ['redditExcludedSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryExclusions],
     ['redditNegativeKeywordsAtCreateEnabled', ServerFeatureFlag.CampaignServiceRedditNegativeKeywordsAtCreate],
@@ -6365,7 +6426,6 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAllowCommentsEnabled: false,
       redditDisplayUrlEnabled: false,
       redditAttributionWindowEnabled: false,
-      redditTrafficGoalEnabled: false,
       redditEventTrackersEnabled: false,
       redditExcludedSubCountryGeoEnabled: false,
       redditNegativeKeywordsAtCreateEnabled: false,
@@ -6400,11 +6460,13 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
+      metaScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      metaAdAddEnabled: false,
       googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -6435,6 +6497,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
+      metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
+      metaSpecialAdCategoriesEnabled: false,
+      metaValueBiddingEnabled: false,
+      metaCustomConversionEnabled: false,
+      metaDynamicCreativeEnabled: false,
+      metaBoostPostEnabled: false,
+      metaMessageAppEnabled: false,
+      metaCallAdsEnabled: false,
+      metaCostCapEnabled: false,
+      metaMorePlacementsEnabled: false,
+      metaStoryImageEnabled: false,
+      metaAdSetsEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -7602,6 +7678,22 @@ describe('CampaignServiceClient.listMetaPixels', () => {
   });
 });
 
+describe('CampaignServiceClient.getMetaSpendingLimit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's spending limit read, the project encoded, and refuses an empty project", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().getMetaSpendingLimit(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/spending-limit', 'GET');
+    await expect(new CampaignServiceClient().getMetaSpendingLimit(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CampaignServiceClient.listMetaPublisherBlockLists', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -7617,6 +7709,28 @@ describe('CampaignServiceClient.listMetaPublisherBlockLists', () => {
 
   it('refuses an empty project without calling the proxy', async () => {
     const caught = await new CampaignServiceClient().listMetaPublisherBlockLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaCustomConversions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's custom-conversions read, the project encoded", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().listMetaCustomConversions(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/custom-conversions', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaCustomConversions(req, '').catch((e: unknown) => e);
 
     expect(caught).toBeInstanceOf(ServiceValidationError);
     expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');

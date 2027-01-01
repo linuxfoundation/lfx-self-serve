@@ -495,6 +495,8 @@ export interface HealthMetricsOverviewEventRowView {
   meta: string;
   /** Past events read their history, upcoming ones their forecast. */
   isPast: boolean;
+  /** The tab the row itself opens the dialog on: Snapshot for a held event with no registration data, else the trend. */
+  openTab: HealthMetricsOverviewEventDialogTab;
   /** The badge after the name: "Next year" for an event that starts next calendar year, the year itself for a later one, else `null`. */
   yearBadge: string | null;
   registrations: HealthMetricsOverviewEventRegistrationsView;

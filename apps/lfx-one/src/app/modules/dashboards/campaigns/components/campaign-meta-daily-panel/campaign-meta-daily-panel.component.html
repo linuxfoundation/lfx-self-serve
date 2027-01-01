@@ -1,0 +1,105 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" [attr.data-testid]="'optimization-meta-daily-' + campaignId()">
+  <div class="flex flex-wrap items-center gap-2">
+    @if (canRead()) {
+      <button
+        type="button"
+        (click)="load()"
+        [disabled]="state().status === 'loading'"
+        [attr.aria-busy]="state().status === 'loading' ? 'true' : null"
+        [attr.aria-label]="buttonLabel() + ' for ' + campaignName()"
+        class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        [attr.data-testid]="'optimization-meta-daily-load-' + campaignId()">
+        @if (state().status === 'loading') {
+          <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+        }
+        {{ buttonLabel() }}
+      </button>
+      <!-- A date input yields the plain YYYY-MM-DD day the read takes. -->
+      <label class="flex items-center gap-1 text-xs text-gray-600">
+        From
+        <lfx-input-text
+          [form]="days()"
+          control="startDate"
+          type="date"
+          size="small"
+          [ariaLabel]="'From, the first day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
+          [attr.data-testid]="'optimization-meta-daily-start-' + campaignId()" />
+      </label>
+      <label class="flex items-center gap-1 text-xs text-gray-600">
+        to
+        <lfx-input-text
+          [form]="days()"
+          control="endDate"
+          type="date"
+          size="small"
+          [ariaLabel]="'To, the last day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
+          [attr.data-testid]="'optimization-meta-daily-end-' + campaignId()" />
+      </label>
+      <span class="text-xs text-gray-500">Blank reads the last 30 days.</span>
+    }
+    <!-- Always rendered so the polite region exists before the text it announces. -->
+    <span class="text-xs" role="status" aria-live="polite">
+      @if (refusal(); as refusal) {
+        <span class="text-red-600" [id]="refusalId()" [attr.data-testid]="'optimization-meta-daily-refusal-' + campaignId()">{{ refusal }}</span>
+      }
+      @switch (state().status) {
+        @case ('loading') {
+          <span class="text-gray-500" [attr.data-testid]="'optimization-meta-daily-loading-' + campaignId()">Reading results by day from Meta…</span>
+        }
+        @case ('error') {
+          <span class="text-red-600" [attr.data-testid]="'optimization-meta-daily-error-' + campaignId()">{{ state().message }}</span>
+        }
+        @case ('ready') {
+          <!-- The result itself shows below, outside this region, so say here that it arrived. -->
+          <span class="sr-only">{{ state().table?.rows?.length ? 'Results by day loaded.' : 'No delivery in ' + state().table?.windowLabel + '.' }}</span>
+        }
+      }
+    </span>
+  </div>
+
+  @if (state().status === 'ready' && state().table; as table) {
+    @if (table.rows.length === 0) {
+      <p class="text-xs text-gray-600" [attr.data-testid]="'optimization-meta-daily-empty-' + campaignId()">No delivery in {{ table.windowLabel }}.</p>
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-xs" [attr.data-testid]="'optimization-meta-daily-table-' + campaignId()">
+          <caption class="pb-1 text-left text-xs text-gray-500">
+            Results by day,
+            {{
+              table.windowLabel
+            }}, in the ad account's time zone. Days with no delivery are not listed.
+          </caption>
+          <thead>
+            <tr class="text-gray-500">
+              <th scope="col" class="px-2 py-1 text-left font-medium">Day</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Impressions</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Clicks</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">CTR</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">{{ table.spendLabel }}</th>
+              <th scope="col" class="px-2 py-1 text-right font-medium">Conv.</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 text-gray-700">
+            @for (row of table.rows; track row.date) {
+              <tr [attr.data-testid]="'optimization-meta-daily-row-' + row.date">
+                <th scope="row" class="whitespace-nowrap px-2 py-1 text-left font-normal">{{ row.day }}</th>
+                <td class="px-2 py-1 text-right">{{ row.impressions }}</td>
+                <td class="px-2 py-1 text-right">{{ row.clicks }}</td>
+                <td class="px-2 py-1 text-right">{{ row.ctr }}</td>
+                <td class="px-2 py-1 text-right">{{ row.spend }}</td>
+                <td class="px-2 py-1 text-right">{{ row.conversions }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</div>

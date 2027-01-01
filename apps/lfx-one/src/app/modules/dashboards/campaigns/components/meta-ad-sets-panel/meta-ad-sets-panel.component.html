@@ -129,6 +129,23 @@
                   @if (row.effectiveStatus) {
                     <span class="block text-gray-500">Effective: {{ row.effectiveStatus }}</span>
                   }
+                  <!-- #7964: what Meta reports about delivery; nothing when it reports nothing. -->
+                  @if (row.health.learning; as learning) {
+                    <div class="mt-1 flex max-w-xs flex-col gap-0.5" [attr.data-testid]="'meta-ad-set-learning-' + row.adSet.id">
+                      <lfx-tag [value]="learning.label" [severity]="learning.severity" />
+                      @if (learning.detail) {
+                        <span class="block text-gray-500">{{ learning.detail }}</span>
+                      }
+                    </div>
+                  }
+                  @if (row.health.issues.length > 0) {
+                    <div class="mt-1 flex max-w-xs flex-col gap-0.5" [attr.data-testid]="'meta-ad-set-issues-' + row.adSet.id">
+                      <lfx-tag value="Delivery issues" severity="warn" />
+                      @for (issue of row.health.issues; track $index) {
+                        <span class="block break-words text-gray-600">{{ issue }}</span>
+                      }
+                    </div>
+                  }
                 </td>
                 <td class="px-3 py-2 text-xs text-gray-700" [attr.data-testid]="'meta-ad-set-budget-' + row.adSet.id">
                   @if (row.budget) {
@@ -195,7 +212,11 @@
                       [eligibility]="eligibility()"
                       [pending]="pending()"
                       [locked]="locked()"
-                      (toggleAd)="toggleAd(row, $event)" />
+                      [adAdd]="adAdd()"
+                      [refusedAd]="refusedAd()"
+                      [outcome]="outcome()"
+                      (toggleAd)="toggleAd(row, $event)"
+                      (addAd)="requestAdd(row, $event)" />
                   </td>
                 </tr>
               }

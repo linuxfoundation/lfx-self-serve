@@ -74,6 +74,7 @@ import {
   CampaignCreateRequest,
   CampaignCreateResponse,
   CampaignDeliveryType,
+  CampaignEventBriefsResponse,
   CampaignEmailHeroImage,
   CampaignEmailSegment,
   CampaignSendWorkflowRequest,
@@ -137,6 +138,8 @@ import {
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaPixelsResult,
+  MetaSpendingLimitResult,
+  MetaCustomConversionsResult,
   MetaPublisherBlockListsResult,
   MetaTargetingSearchResult,
   MetaTargetingSearchType,
@@ -147,6 +150,7 @@ import {
   LinkedInMonitorResponse,
   LinkedInTargetingProfileConfig,
   ListAudiencesResult,
+  MetaAdPreviewFormat,
   MetaAccountOption,
   MetaMonitorResponse,
   MicrosoftKeywordMetricsResponse,
@@ -167,6 +171,8 @@ import type {
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
+  CampaignServiceDailyPerformance,
+  DailyPerformanceRange,
   CampaignServiceConversionPerformance,
   CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
@@ -176,6 +182,8 @@ import type {
   CampaignServiceLinkedInTargetingRead,
   CampaignServiceKeywordTargetingAdditions,
   CampaignServiceKeywordTargetingRemovals,
+  CampaignServiceMetaAdPreview,
+  CampaignServiceMetaAdAdd,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -187,6 +195,7 @@ import type {
   CampaignServiceGoogleBidStrategy,
   GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddRequest,
+  MetaAdAddRequest,
   MetaAdSetStatusParams,
   MetaAdSetStatusRequest,
   MetaAdStatusParams,
@@ -992,11 +1001,28 @@ export class CampaignService {
   }
 
   /**
+   * The spending limit of the Meta ad account a create for this project uses, for Monitor's Meta panel (#7967). A coded
+   * 403 without `global_marketing_ops` on the project, a coded 503 when that cannot be checked, a 404 while the
+   * campaign-service monitor is off, and a 502 or 503 when the limit cannot be read.
+   */
+  public getMetaSpendingLimit(projectSlug: string): Observable<MetaSpendingLimitResult> {
+    return this.http.get<MetaSpendingLimitResult>('/api/campaigns/meta/spending-limit', { params: { project: projectSlug } });
+  }
+
+  /**
    * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker (#7418).
    * A coded 403 without `global_marketing_ops`, a 404 while Meta brand safety is off, and a 503 when Meta refuses the read.
    */
   public getMetaPublisherBlockLists(projectSlug: string): Observable<MetaPublisherBlockListsResult> {
     return this.http.get<MetaPublisherBlockListsResult>('/api/campaigns/meta/publisher-block-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The custom conversions a Meta create for this project may optimize for (#7978). A coded 403 without `global_marketing_ops`,
+   * a 404 while they are off on this deployment, and a 503 when Meta refuses the read.
+   */
+  public getMetaCustomConversions(projectSlug: string): Observable<MetaCustomConversionsResult> {
+    return this.http.get<MetaCustomConversionsResult>('/api/campaigns/meta/custom-conversions', { params: { project: projectSlug } });
   }
 
   /**
@@ -1244,7 +1270,7 @@ export class CampaignService {
   }
 
   /**
-   * Change a live LinkedIn (#7462) or Reddit (#7515) campaign's end date. The bid change's sibling on the same row and validator: the
+   * Change a live campaign's end date (#7462), on the platform `platform` names. The bid change's sibling on the same row and validator: the
    * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
    * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
    */
@@ -1790,7 +1816,7 @@ export class CampaignService {
   /**
    * One platform's audience demographics for the project's own campaigns. A failure carries a fixed
    * message and a `CAMPAIGN_AUDIENCE_*` code per cause; campaign-service's own text never arrives.
-   * `dimensions` (Reddit only, #866/#879) names the breakdowns to read; none reads the platform's default.
+   * `dimensions` (Reddit #866/#879, Meta #7962) names the breakdowns to read; none reads the platform's default.
    */
   public getPlatformAudience<P extends CampaignAudiencePlatform>(
     projectSlug: string,
@@ -1836,6 +1862,23 @@ export class CampaignService {
     return this.http.get<CampaignServiceSettingsReadback>(`/api/campaigns/${encodeURIComponent(campaignId)}/settings`, { params });
   }
 
+  /**
+   * One Meta campaign's results per day (#7965), over `range` (#7969) or campaign-service's default 30 days. Every read
+   * reaches Meta, so the Optimize tab asks per row, only when the operator does.
+   */
+  public getCampaignDailyPerformance(
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    range: DailyPerformanceRange | null
+  ): Observable<CampaignServiceDailyPerformance> {
+    let params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    if (range) {
+      params = params.set('startDate', range.startDate).set('endDate', range.endDate);
+    }
+    return this.http.get<CampaignServiceDailyPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/daily-performance`, { params });
+  }
+
   /** A Meta campaign's ad sets and their delivery over `window`. */
   public listMetaAdSets(projectSlug: string, briefId: string, campaignId: string, window?: CampaignMetricsWindow): Observable<CampaignServiceMetaAdSets> {
     let params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
@@ -1843,6 +1886,20 @@ export class CampaignService {
       params = params.set('window', window);
     }
     return this.http.get<CampaignServiceMetaAdSets>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ad-sets`, { params });
+  }
+
+  /** Meta's preview of one existing ad in one placement (#7966). Its address may grant access: use it, never keep it. */
+  public getMetaAdPreview(
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    adSetId: string,
+    adId: string,
+    format: MetaAdPreviewFormat
+  ): Observable<CampaignServiceMetaAdPreview> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId).set('format', format);
+    const path = [campaignId, 'meta-ad-sets', adSetId, 'ads', adId, 'preview'].map(encodeURIComponent).join('/');
+    return this.http.get<CampaignServiceMetaAdPreview>(`/api/campaigns/${path}`, { params });
   }
 
   /** The ads under one Meta ad set and their delivery over `window`. A read; one ad is paused or resumed by `updateMetaAdStatus`. */
@@ -1900,6 +1957,16 @@ export class CampaignService {
   }
 
   /**
+   * Add one ad to a live Meta campaign (#7959). `request.etag` is the campaign row's and goes upstream as `If-Match`; the
+   * answer's etag must be adopted, as replacing an ad changes the row. Never retried: a repeat adds another ad.
+   */
+  public addMetaAd(projectSlug: string, campaignId: string, request: MetaAdAddRequest): Observable<CampaignServiceMetaAdAdd> {
+    return this.http.post<CampaignServiceMetaAdAdd>(`/api/campaigns/${encodeURIComponent(campaignId)}/meta-ads`, request, {
+      params: new HttpParams().set('project', projectSlug),
+    });
+  }
+
+  /**
    * A Reddit campaign's recorded ad groups and ads with their status (#7524). `etag` is the campaign row's version when it
    * was read, for reference only: `updateRedditEntityStatus` is sent the row's own validator.
    */
@@ -1944,6 +2011,18 @@ export class CampaignService {
   /** Bind a campaign that already exists on its ad platform to a brief. Creates nothing upstream. */
   public adoptCampaign(projectSlug: string, request: CampaignAdoptRequest): Observable<CampaignServiceCampaign> {
     return this.http.post<CampaignServiceCampaign>('/api/campaigns/adopt', request, { params: new HttpParams().set('project', projectSlug) });
+  }
+
+  /** The saved briefs planned from this event page, whatever slug each was filed under (#7859). */
+  public listEventBriefs(
+    projectSlug: string,
+    eventUrl: string,
+    deliveryType: CampaignDeliveryType,
+    stage: CampaignSendStage | ''
+  ): Observable<CampaignEventBriefsResponse> {
+    return this.http.get<CampaignEventBriefsResponse>('/api/campaigns/briefs/by-event', {
+      params: new HttpParams().set('project', projectSlug).set('event_url', eventUrl).set('delivery_type', deliveryType).set('stage', stage),
+    });
   }
 
   /** The approved paid-marketing briefs a campaign can be adopted into. Answers 404 while campaign-service briefs are off. */

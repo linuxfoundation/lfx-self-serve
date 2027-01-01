@@ -30,10 +30,15 @@ export const FORMATION_COMPANIES_FILTER_ALL = 'all';
 export const FORMATION_V1_PLACEHOLDER_ACCOUNT_ID = '0014100001NrJWnAAN';
 
 /** Accounts that stand for a person with no company: the v1 placeholder and the other "no account" records. None is a company (#7810). */
-export const FORMATION_NO_COMPANY_ACCOUNT_IDS: readonly string[] = [FORMATION_V1_PLACEHOLDER_ACCOUNT_ID, '001Kc000002Scc2IAC', '001Kc000002THcsIAG'];
+export const FORMATION_NO_COMPANY_ACCOUNT_IDS: readonly string[] = [
+  FORMATION_V1_PLACEHOLDER_ACCOUNT_ID,
+  '001Kc000002Scc2IAC',
+  '001Kc000002THcsIAG',
+  '001QP00000d1O8QYAU',
+];
 
 /** The same placeholders by name, as `normalizeCompanyName` folds them, for records that carry a name and no account id (#7810). */
-export const FORMATION_NO_COMPANY_NAMES: ReadonlySet<string> = new Set(['individual no account', 'individual with no account']);
+export const FORMATION_NO_COMPANY_NAMES: ReadonlySet<string> = new Set(['individual no account', 'individual no account 20', 'individual with no account']);
 
 /** The Linux Foundation's own account. LF staff are on formation groups, so LF is left off the companies list and its counts (#7810). */
 export const FORMATION_LF_ACCOUNT_ID = '0014100000Te2ovAAB';

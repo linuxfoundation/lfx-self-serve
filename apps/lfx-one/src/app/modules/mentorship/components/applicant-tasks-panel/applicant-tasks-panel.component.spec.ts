@@ -257,6 +257,15 @@ describe('ApplicantTasksPanelComponent', () => {
       expect(statusForm().disabled).toBe(false);
     });
 
+    it("moves the select to a task's new status when the list is patched, as after an edit in the dialog", () => {
+      const patched = tasks.map((row) => (row.id === 'tsk_editable' ? { ...row, status: 'completed' as const } : row));
+      fixture.componentRef.setInput('tasks', patched);
+      fixture.detectChanges();
+
+      expect(statusForm().controls['status'].value).toBe('completed');
+      expect(element().querySelector('[data-testid="mentorship-applicant-task-status-tsk_editable"]')?.textContent).toContain('Completed');
+    });
+
     it('sends no second change for a task that is still saving', () => {
       const response = new Subject<MentorshipApplicantTask | null>();
       update.mockReturnValue(response);

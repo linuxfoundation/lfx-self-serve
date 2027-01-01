@@ -83,7 +83,7 @@ const HELD: [string, Record<string, unknown>, string][] = [
   ['comments on the post (#7477)', { allowComments: true }, 'redditConfig.allowComments'],
   ['a display URL', { displayUrl: 'https://events.example.org' }, 'redditConfig.displayUrl'],
   ['an attribution window', { attributionWindow: 'SEVEN_DAY_CLICKS' }, 'redditConfig.attributionWindow'],
-  ['a traffic goal (#7560)', { objective: 'traffic', trafficGoal: 'LANDING_PAGE_VISIT' }, 'redditConfig.trafficGoal'],
+  ['a traffic goal (#7560)', { objective: 'traffic', trafficGoal: 'CLICKS' }, 'redditConfig.trafficGoal'],
   ['the lead generation objective (#7563)', { objective: 'lead_generation' }, 'redditConfig.objective'],
   ['a third-party tracker (D14)', { eventTrackers: [{ type: 'CLICK', url: 'https://t.example.org' }] }, 'redditConfig.eventTrackers'],
   ['a negative keyword (cs#901)', { keywords: ['kubernetes'], negativeKeywords: [{ text: 'jobs', matchType: 'Broad' }] }, 'redditConfig.negativeKeywords'],

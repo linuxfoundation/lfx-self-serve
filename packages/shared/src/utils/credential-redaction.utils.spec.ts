@@ -328,6 +328,11 @@ describe('campaign search URL redaction', () => {
     ['/api/campaigns/meta/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/meta/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/reddit/custom-audiences?project=tlf&q=KubeCon', '/api/campaigns/reddit/custom-audiences?project=tlf&q=redacted'],
     ['/api/campaigns/hubspot/emails?project=tlf&match=name&q=KubeCon', '/api/campaigns/hubspot/emails?project=tlf&match=name&q=redacted'],
+    ['/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=Ada%20Lovelace&page=1', '/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=redacted&page=1'],
+    ['/company/audit-log?search=Ada%20Lovelace&page=2', '/company/audit-log?search=redacted&page=2'],
+    ['/company/acme-cloud/audit-log?sort=type&search=Ada%20Lovelace', '/company/acme-cloud/audit-log?sort=type&search=redacted'],
+    ['/company/acme-cloud/audit-log;tab=all?search=Ada%20Lovelace', '/company/acme-cloud/audit-log;tab=all?search=redacted'],
+    ['/company/acme-cloud/%61udit-log?search=Ada%20Lovelace', '/company/acme-cloud/%61udit-log?search=redacted'],
   ])('redacts the search text of %s, keeping other params', (url, expected) => {
     expect(redactLoggedUrl(url, 'http://localhost')).toBe(expected);
   });
@@ -423,7 +428,13 @@ describe('redactDiscountCode', () => {
     expect(redactDiscountCode('/social/callback?state=keep', 'http://localhost')).toBe('/social/callback?state=keep');
   });
 
-  it('redacts the code on the register page only, returnTo included', () => {
+  it('redacts the code on the public event page, returnTo included (#7936)', () => {
+    expect(redactDiscountCode('/events/test-summit?code=SECRET&utm_source=x', 'http://localhost')).toBe('/events/test-summit?code=redacted&utm_source=x');
+    expect(redactLoggedUrl(nested('/events/test-summit?code=SECRET', 2), 'http://localhost')).not.toContain('SECRET');
+    expect(redactDiscountCode('/events/test-summit/share-kit?code=keep', 'http://localhost')).toBe('/events/test-summit/share-kit?code=keep');
+  });
+
+  it('redacts the code on the register page, returnTo included', () => {
     expect(redactDiscountCode('/events/test-summit/register?code=SECRET&utm_source=x', 'http://localhost')).toBe(
       '/events/test-summit/register?code=redacted&utm_source=x'
     );

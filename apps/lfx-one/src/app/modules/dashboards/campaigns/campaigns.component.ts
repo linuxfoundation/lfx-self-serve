@@ -1265,6 +1265,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditScheduleUpdateEnabled = signal<boolean | null>(null);
   /** Whether Google Ads rows on Optimize offer **Change end date** with a start date (`CampaignListResult.googleScheduleUpdateEnabled`, #7548). */
   protected readonly briefCampaignsGoogleScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Meta rows on Optimize offer **Change end date** (`CampaignListResult.metaScheduleUpdateEnabled`, #7952). */
+  protected readonly briefCampaignsMetaScheduleUpdateEnabled = signal<boolean | null>(null);
   /** Whether Reddit rows on Optimize offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525). */
   protected readonly briefCampaignsRedditTargetingUpdateEnabled = signal<boolean | null>(null);
   /** Whether Reddit rows on Optimize offer **Ad groups** (`CampaignListResult.redditEntityStatusEnabled`, #7524). */
@@ -1275,6 +1277,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditKeywordAddEnabled = signal<boolean | null>(null);
   /** Whether Google Search rows on Optimize offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
   protected readonly briefCampaignsGoogleKeywordAddEnabled = signal<boolean | null>(null);
+  /** Whether Meta rows' ad sets on Optimize offer **Add ad** (`CampaignListResult.metaAdAddEnabled`, #7961). */
+  protected readonly briefCampaignsMetaAdAddEnabled = signal<boolean | null>(null);
   /** Whether Google Ads rows on Optimize offer **Bid strategy** (`CampaignListResult.googleBidStrategyUpdateEnabled`, G27, #7572). */
   protected readonly briefCampaignsGoogleBidStrategyUpdateEnabled = signal<boolean | null>(null);
   /** Whether Google Search rows on Optimize offer **Negatives** (`CampaignListResult.googleNegativeKeywordRemoveEnabled`, G29, #7573). */
@@ -1360,8 +1364,6 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditAllowCommentsEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditDisplayUrlEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditAttributionWindowEnabled = signal<boolean | null>(null);
-  /** `CampaignListResult.redditTrafficGoalEnabled` (#7560): the Reddit traffic goal. */
-  protected readonly briefCampaignsRedditTrafficGoalEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditEventTrackersEnabled` (D14) and `redditExcludedSubCountryGeoEnabled` (D12). */
   protected readonly briefCampaignsRedditEventTrackersEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsRedditExcludedSubCountryGeoEnabled = signal<boolean | null>(null);
@@ -1387,7 +1389,7 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaLeadFormsEnabled = signal<boolean | null>(null);
   /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
   protected readonly briefCampaignsMetaCarouselEnabled = signal<boolean | null>(null);
-  /** The Meta pixel list, spend cap, brand safety and Advantage+ creative (#7418), read and cleared together (`metaCreateCapabilities`). */
+  /** The Meta pixel list and each Meta create control (`MetaCreateControlKey`), read and cleared together (`metaCreateCapabilities`). */
   protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
   protected readonly briefCampaignsMetaVideoEnabled = signal<boolean | null>(null);
@@ -4071,11 +4073,13 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
         this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
         this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+        this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
         this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
         this.briefCampaignsRedditEntityStatusEnabled.set(null);
         this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
         this.briefCampaignsRedditKeywordAddEnabled.set(null);
         this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+        this.briefCampaignsMetaAdAddEnabled.set(null);
         this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
         this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
         this.briefCampaignsLinkedInConversionsEnabled.set(null);
@@ -4137,7 +4141,6 @@ export class CampaignsComponent {
         this.briefCampaignsRedditAllowCommentsEnabled.set(null);
         this.briefCampaignsRedditDisplayUrlEnabled.set(null);
         this.briefCampaignsRedditAttributionWindowEnabled.set(null);
-        this.briefCampaignsRedditTrafficGoalEnabled.set(null);
         this.briefCampaignsRedditEventTrackersEnabled.set(null);
         this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
         this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7475,11 +7478,13 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
           this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
           this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+          this.briefCampaignsMetaScheduleUpdateEnabled.set(result.metaScheduleUpdateEnabled ?? null);
           this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
           this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
           this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
           this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
           this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
+          this.briefCampaignsMetaAdAddEnabled.set(result.metaAdAddEnabled ?? null);
           this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(result.googleBidStrategyUpdateEnabled ?? null);
           this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(result.googleNegativeKeywordRemoveEnabled ?? null);
           this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
@@ -7541,7 +7546,6 @@ export class CampaignsComponent {
           this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
           this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
           this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
-          this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
           this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
           this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
@@ -7595,11 +7599,13 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
           this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
           this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+          this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
           this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
           this.briefCampaignsRedditEntityStatusEnabled.set(null);
           this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
           this.briefCampaignsRedditKeywordAddEnabled.set(null);
           this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+          this.briefCampaignsMetaAdAddEnabled.set(null);
           this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
           this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
           this.briefCampaignsLinkedInConversionsEnabled.set(null);
@@ -7661,7 +7667,6 @@ export class CampaignsComponent {
           this.briefCampaignsRedditAllowCommentsEnabled.set(null);
           this.briefCampaignsRedditDisplayUrlEnabled.set(null);
           this.briefCampaignsRedditAttributionWindowEnabled.set(null);
-          this.briefCampaignsRedditTrafficGoalEnabled.set(null);
           this.briefCampaignsRedditEventTrackersEnabled.set(null);
           this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
           this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7760,11 +7765,13 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
       this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
       this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+      this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
       this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
       this.briefCampaignsRedditEntityStatusEnabled.set(null);
       this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
       this.briefCampaignsRedditKeywordAddEnabled.set(null);
       this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+      this.briefCampaignsMetaAdAddEnabled.set(null);
       this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
       this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
       this.briefCampaignsLinkedInConversionsEnabled.set(null);
@@ -7826,7 +7833,6 @@ export class CampaignsComponent {
       this.briefCampaignsRedditAllowCommentsEnabled.set(null);
       this.briefCampaignsRedditDisplayUrlEnabled.set(null);
       this.briefCampaignsRedditAttributionWindowEnabled.set(null);
-      this.briefCampaignsRedditTrafficGoalEnabled.set(null);
       this.briefCampaignsRedditEventTrackersEnabled.set(null);
       this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
       this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);
@@ -7895,11 +7901,13 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
             this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
             this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+            this.briefCampaignsMetaScheduleUpdateEnabled.set(result.metaScheduleUpdateEnabled ?? null);
             this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
             this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
             this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
             this.briefCampaignsRedditKeywordAddEnabled.set(result.redditKeywordAddEnabled ?? null);
             this.briefCampaignsGoogleKeywordAddEnabled.set(result.googleKeywordAddEnabled ?? null);
+            this.briefCampaignsMetaAdAddEnabled.set(result.metaAdAddEnabled ?? null);
             this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(result.googleBidStrategyUpdateEnabled ?? null);
             this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(result.googleNegativeKeywordRemoveEnabled ?? null);
             this.briefCampaignsLinkedInConversionsEnabled.set(result.linkedInConversionsEnabled);
@@ -7961,7 +7969,6 @@ export class CampaignsComponent {
             this.briefCampaignsRedditAllowCommentsEnabled.set(result.redditAllowCommentsEnabled ?? null);
             this.briefCampaignsRedditDisplayUrlEnabled.set(result.redditDisplayUrlEnabled ?? null);
             this.briefCampaignsRedditAttributionWindowEnabled.set(result.redditAttributionWindowEnabled ?? null);
-            this.briefCampaignsRedditTrafficGoalEnabled.set(result.redditTrafficGoalEnabled ?? null);
             this.briefCampaignsRedditEventTrackersEnabled.set(result.redditEventTrackersEnabled ?? null);
             this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(result.redditExcludedSubCountryGeoEnabled ?? null);
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(result.redditNegativeKeywordsAtCreateEnabled ?? null);
@@ -8013,11 +8020,13 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
             this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
             this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+            this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
             this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
             this.briefCampaignsRedditEntityStatusEnabled.set(null);
             this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
             this.briefCampaignsRedditKeywordAddEnabled.set(null);
             this.briefCampaignsGoogleKeywordAddEnabled.set(null);
+            this.briefCampaignsMetaAdAddEnabled.set(null);
             this.briefCampaignsGoogleBidStrategyUpdateEnabled.set(null);
             this.briefCampaignsGoogleNegativeKeywordRemoveEnabled.set(null);
             this.briefCampaignsLinkedInConversionsEnabled.set(null);
@@ -8079,7 +8088,6 @@ export class CampaignsComponent {
             this.briefCampaignsRedditAllowCommentsEnabled.set(null);
             this.briefCampaignsRedditDisplayUrlEnabled.set(null);
             this.briefCampaignsRedditAttributionWindowEnabled.set(null);
-            this.briefCampaignsRedditTrafficGoalEnabled.set(null);
             this.briefCampaignsRedditEventTrackersEnabled.set(null);
             this.briefCampaignsRedditExcludedSubCountryGeoEnabled.set(null);
             this.briefCampaignsRedditNegativeKeywordsEnabled.set(null);

@@ -835,6 +835,24 @@ describe('buildHealthMetricsOverviewEventsView', () => {
 
       expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, past, 'COMPLETED_YEAR', '2026-12-28').rows[0].yearBadge).toBeNull();
     });
+
+    it('opens a held event with no registration data on Snapshot, and every other row on its trend', () => {
+      const held = (eventId: string, registrations: number | null) => ({ ...later(eventId, '2025-03-10'), registrations, ranges: ['COMPLETED_YEAR' as const] });
+      const listed = { upcoming: [], past: [held('none', 0), held('unmeasured', null), held('counted', 12)], truncated: false };
+      const tabs = buildHealthMetricsOverviewEventsView(glance, sponsorship, listed, 'COMPLETED_YEAR', '2026-12-28').rows.map((row) => [
+        row.eventId,
+        row.openTab,
+      ]);
+
+      expect(tabs).toEqual([
+        ['none', 'snapshot'],
+        ['unmeasured', 'snapshot'],
+        ['counted', 'trend'],
+      ]);
+      // An upcoming event with no registrations yet still has its forecast to show.
+      const upcoming = { upcoming: [{ ...later('new', '2027-03-10'), registrations: 0 }], past: [], truncated: false };
+      expect(buildHealthMetricsOverviewEventsView(glance, sponsorship, upcoming, 'YTD', '2026-12-28').rows[0].openTab).toBe('trend');
+    });
   });
 
   describe('with a started event', () => {
@@ -1610,6 +1628,21 @@ describe('buildHealthMetricsOverviewPastTrendView', () => {
     ]);
     expect(view.legend).toEqual({ thisYear: '2026', lastYear: '2025', predicted: false, predictedRange: false });
     expect(view.todayPct).toBeNull();
+    // The same compact format as the Past events table and Snapshot: millions keep two decimals.
+    expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrationRevenueUsd: 1074000 }, curve, inPerson).kpis[2].value).toBe('$1.07M');
+  });
+
+  it('reads "—" for the registrations and change of an event with no registration data, never 0 or a fall', () => {
+    const figures = (registrations: number | null) =>
+      buildHealthMetricsOverviewPastTrendView({ ...row, registrations }, curve, inPerson).kpis.map((kpi) => [kpi.label, kpi.value, kpi.aside, kpi.tone]);
+
+    expect(figures(0).slice(0, 2)).toEqual([
+      ['Registrations', '—', null, null],
+      ['vs 2025', '—', null, null],
+    ]);
+    expect(figures(null).slice(0, 2)).toEqual(figures(0).slice(0, 2));
+    // The edition before's count is still a fact, so a phone keeps it under Registrations.
+    expect(buildHealthMetricsOverviewPastTrendView({ ...row, registrations: 0 }, curve, inPerson).kpis[0].phoneSub).toBe('2025: 430');
   });
 
   it('carries the edition before under Registrations on a phone, where the change is hidden', () => {
@@ -1830,7 +1863,7 @@ describe('buildHealthMetricsOverviewSnapshotView', () => {
     expect([registration.startHeaderShort, registration.endHeaderShort]).toEqual(['Oct 25, 26', 'Nov 4, 26 (today)']);
     expect(rowsOf(registration)).toEqual([
       ['Registrations', '5,759', '6,969', '+1,210 (21%)'],
-      ['Registration revenue', '$575,900', '$696,900', '+$121,000 (21%)'],
+      ['Registration revenue', '$575.9K', '$696.9K', '+$121K (21%)'],
     ]);
     expect(registration.rows[1].tip).toContain('Ticket revenue');
   });
@@ -1851,7 +1884,7 @@ describe('buildHealthMetricsOverviewSnapshotView', () => {
       ['Diamond', '10', '10', 'No change'],
       ['Gold', '35', '37', '+2 (6%)'],
       ['Totals', '45', '47', '+2 (4%)'],
-      ['Sponsorship revenue', '$4,920,534', '$5,080,534', '+$160,000 (3%)'],
+      ['Sponsorship revenue', '$4.92M', '$5.08M', '+$160K (3%)'],
     ]);
     expect(sponsorship.rows.map((row) => row.totals)).toEqual([false, false, true, false]);
     expect(sponsorship.rows[0].change).toEqual({ label: 'No change', tone: 'neutral', icon: null, inkClass: 'text-gray-500' });
@@ -1865,7 +1898,14 @@ describe('buildHealthMetricsOverviewSnapshotView', () => {
     );
 
     expect(sponsorship.emptyCopy).toBe('No sponsorship packages sold yet.');
-    expect(rowsOf(sponsorship)).toEqual([['Sponsorship revenue', '$0', '$5,000', '+$5,000']]);
+    expect(rowsOf(sponsorship)).toEqual([['Sponsorship revenue', '$0', '$5K', '+$5K']]);
+
+    // A change in cents rounds once, as its levels do: never "+$1.3K" beside an end of "$1.2K".
+    const [, cents] = buildHealthMetricsOverviewSnapshotView(
+      { ...snapshot, packages: [], sponsorshipRevenueUsd: 1249.6, sponsorshipRevenueInPeriodUsd: { '7d': 1249.6, '30d': 1249.6, '90d': 1249.6 } },
+      '7d'
+    );
+    expect(rowsOf(cents)).toEqual([['Sponsorship revenue', '$0', '$1.2K', '+$1.2K']]);
   });
 
   it('starts from zero when the only week read is the newest, which runs past its own change', () => {

@@ -103,6 +103,22 @@ describe('MailingListMembersComponent load recovery', () => {
 
     expect(fixture.componentInstance.filteredMembers().map((m) => m.uid)).toEqual(['member-1']);
   });
+
+  it('shows no company for a subscriber stored with the no-company marker', async () => {
+    const member = { uid: 'member-1', email: 'jane@example.com', first_name: 'Jane', last_name: 'Doe' } as MailingListMember;
+    getMembers.mockReturnValue(
+      of([
+        { ...member, organization: 'Individual - No Account' },
+        { ...member, uid: 'member-2', organization: 'Example Company' },
+      ])
+    );
+    const fixture = await mount();
+    const company = (uid: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="member-row-${uid}"] td:nth-child(3)`)?.textContent?.trim();
+
+    expect(company('member-1')).toBe('-');
+    expect(company('member-2')).toBe('Example Company');
+  });
 });
 
 describe('MailingListMembersComponent deleteMember (#5644)', () => {
@@ -358,5 +374,65 @@ describe('MailingListMembersComponent member edits (If-Match)', () => {
 
     expect(messageAdd).toHaveBeenNthCalledWith(1, expect.objectContaining({ severity: 'warn', detail: MAILING_LIST_STALE_WRITE_MESSAGE }));
     expect(messageAdd).toHaveBeenNthCalledWith(2, expect.objectContaining({ severity: 'error', detail: 'Failed to update delivery mode' }));
+  });
+});
+
+describe('MailingListMembersComponent write controls', () => {
+  const MEMBER = {
+    uid: 'member-1',
+    first_name: 'Ada',
+    last_name: 'Lovelace',
+    email: 'ada@example.com',
+    delivery_mode: MailingListMemberDeliveryMode.NORMAL,
+    mod_status: MailingListMemberModStatus.NONE,
+    member_type: MailingListMemberType.DIRECT,
+  } as MailingListMember;
+
+  const getMemberForEdit = vi.fn();
+  const deleteMember = vi.fn();
+  const open = vi.fn();
+
+  const mount = async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MailingListService, useValue: { getMembers: vi.fn(() => of([MEMBER])), getMemberForEdit, deleteMember } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: DialogService, useValue: { open } },
+        ConfirmationService,
+        provideNoopAnimations(),
+      ],
+    });
+    const fixture = TestBed.createComponent(MailingListMembersComponent);
+    fixture.componentRef.setInput('mailingList', { uid: 'list-1' } as GroupsIOMailingList);
+    await fixture.whenStable();
+    return fixture;
+  };
+
+  const BUTTONS = ['mailing-list-add-member-button', 'member-edit-member-1', 'member-delete-member-1'];
+  const CHIPS = ['member-delivery-mode-member-1-trigger', 'member-role-member-1-trigger'];
+
+  const disabledStates = (element: HTMLElement): boolean[] => [
+    ...BUTTONS.map((id) => element.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.disabled),
+    ...CHIPS.map((id) => element.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.disabled),
+  ];
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    vi.clearAllMocks();
+  });
+
+  it('keeps every write control enabled', async () => {
+    const fixture = await mount();
+
+    expect(disabledStates(fixture.nativeElement)).toEqual([false, false, false, false, false]);
+  });
+
+  it('opens the delete confirmation', async () => {
+    const fixture = await mount();
+    const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+
+    fixture.componentInstance.deleteMember(MEMBER);
+
+    expect(confirm).toHaveBeenCalledOnce();
   });
 });

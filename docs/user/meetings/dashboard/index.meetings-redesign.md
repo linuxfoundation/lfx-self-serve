@@ -4,7 +4,7 @@ description: How to find meetings, filter the list, answer pending RSVPs, and su
 audience: [all]
 product_area: Meetings
 tags: [meetings, dashboard, filters, rsvp, calendar, subscribe, upcoming, past]
-last_updated: 2026-12-21
+last_updated: 2026-12-30
 intercom_collection: Meetings
 ---
 
@@ -35,7 +35,7 @@ On a wide screen, a column on the right shows highlights next to the list.
 ### Me lens: Next meeting and Last meeting
 
 - **Next meeting** shows your next upcoming meeting, with **Join Meeting**. Before the join window opens, it says "You may only join the meeting up to N minutes before the start time." Once the meeting starts, it says "The meeting is in progress." When several meetings start at the same time, use the arrows next to the heading, such as **1 of 3**, to step between them. If you have nothing scheduled, the card says "Your calendar is clear."
-- **Last meeting** shows your most recent past meeting, with its attendance and, when they exist, **Recording** and **AI Summary** buttons. See [Past Meetings](../past-meetings/).
+- **Last meeting** shows your most recent past meeting, with its attendance and, when they exist, **Recording**, **AI Summary**, and **Transcript** buttons. See [Past Meetings](../past-meetings/).
 
 Each card has a **⋯** menu with the same actions as the meeting's row. On a medium-width screen, the two cards sit above the list instead. They aren't shown on a phone.
 
@@ -86,7 +86,7 @@ Declining doesn't remove a meeting from the list. To hide series you declined, t
 
 ## Pending RSVPs
 
-When meetings are waiting for your answer, a **Pending RSVPs** button appears at the top of the page, with a count. Select it to open a panel that lists them, with **Yes**, **Maybe**, and **No** on each. For a recurring meeting, the panel lists only its next unanswered date. Answered meetings leave the panel. See [Respond to an invitation](../join-meeting/#respond-to-an-invitation-rsvp).
+When meetings are waiting for your answer, a **Pending RSVPs** button appears at the top of the page, with a count. Select it to open a panel that lists them, with **Yes**, **Maybe**, and **No** on each. For a recurring meeting, the panel lists only its next unanswered date. Answered meetings leave the panel. A meeting whose time changed after you answered returns to the panel with **Needs reconfirmation · previously …** under its buttons. See [Respond to an invitation](../join-meeting/#respond-to-an-invitation-rsvp).
 
 ## Meeting rows
 
@@ -96,7 +96,7 @@ Each meeting appears as a row with a date tile and its details:
 - **Project.** In the Me lens, and in a foundation or project with sub-projects, the row names the meeting's project above the title. Select it to open the project.
 - **Title and time.** The date, time, and, for a recurring meeting, how often it repeats.
 - **Type, groups, and organizers.** Tags for the meeting type and its groups, and **Organized by:** with the organizers' pictures.
-- **Your RSVP.** When a meeting collects RSVPs, the row shows **Yes**, **Maybe**, and **No**. After you answer, it shows **Going**, **Maybe**, or **Not going**; select it to change your answer. See [Join a Meeting](../join-meeting/#respond-to-an-invitation-rsvp).
+- **Your RSVP.** When a meeting collects RSVPs, the row shows **Yes**, **Maybe**, and **No**. After you answer, it shows **Going**, **Maybe**, or **Not going**; select it to change your answer. If the host changed the time, length, or repeat pattern, the buttons return with **Needs reconfirmation · previously …** under them. See [Join a Meeting](../join-meeting/#respond-to-an-invitation-rsvp).
 - **Join.** Inside the join window, the row shows **Join**, and **Host key** for organizers and Meeting Hosts. See [Host Controls and the Host Key](../host-controls/).
 - **Register.** In a project's list, a public meeting you aren't invited to shows **Register** instead of the RSVP buttons.
 - **Attendance.** When you can see the guest list, the row shows how many people are attending, such as "6 of 10 attending · 60%". On a past meeting it shows how many attended, and an **Attended** tag when you were there.

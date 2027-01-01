@@ -262,16 +262,6 @@ describe('DocumentsTableComponent row actions menu', () => {
     expect(deleted).toEqual([]);
   });
 
-  it.each(['project', 'mailing_list'] as const)('does not delete a %s row while delete is blocked (#7869)', async (source) => {
-    fixture.componentRef.setInput('blockDelete', true);
-    await render(doc({ source, manageableType: 'link', url: 'https://example.com' }));
-
-    await clickDelete();
-
-    expect(confirmButton('accept')).toBeNull();
-    expect(deleted).toEqual([]);
-  });
-
   it('refuses to delete a folder that still has documents and says what to do instead', async () => {
     await render(doc({ manageableType: 'folder', isFolder: true, childCount: 2, name: 'Archive' }));
 

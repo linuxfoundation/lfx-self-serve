@@ -144,7 +144,10 @@ test.describe('Mentor program detail — Edit task and set status', () => {
   });
 
   test('sends only what the edit changed, confirms, and shows the new name', async ({ page }) => {
-    await stubDetail(page, detailWith());
+    // The page reads the detail again after a save, so the later reads carry the saved name, as upstream's would.
+    const saved = detailWith();
+    saved.mentees = saved.mentees.map((mentee) => ({ ...mentee, tasks: [{ ...task(MENTEE_TASK_ID, 'pending'), name: NEW_NAME }] }));
+    await stubDetail(page, detailWith(), saved);
     const sent = await stubTaskUpdate(page, MENTEE_TASK_ID);
     await openMenteeTasks(page);
 
@@ -172,7 +175,7 @@ test.describe('Mentor program detail — Edit task and set status', () => {
   });
 
   test("sets an applicant's task status from the Applicants tab", async ({ page }) => {
-    await stubDetail(page, detailWith());
+    await stubDetail(page, detailWith(), detailWith('submitted'));
     const sent = await stubTaskUpdate(page, APPLICANT_TASK_ID);
     await openMentorPage(page, DETAIL_URL);
     await page.getByTestId('mentorship-mentor-program-detail-tab-applicants').click({ timeout: MENTOR_PAGE_LOAD_TIMEOUT });

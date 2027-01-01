@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./logger.service', () => ({
@@ -23,6 +25,9 @@ vi.mock('@lfx-one/shared/constants', async () => {
   return {
     AI_AGENDA_SYSTEM_PROMPT: 'agenda prompt',
     AI_BRIEF_ACTION_ITEMS_SYSTEM_PROMPT: 'brief action items prompt',
+    AI_BRIEF_STATUS_SYSTEM_PROMPT: 'brief status prompt',
+    WEEKLY_BRIEF_HEADLINE_MAX_LENGTH: 160,
+    WEEKLY_BRIEF_STATUS_DISPLAY: { on_track: {}, at_risk: {}, off_track: {} },
     AI_MODEL: 'mock-model',
     AI_NEWSLETTER_SYSTEM_PROMPT: 'newsletter prompt',
     AI_RECONCILIATION_SYSTEM_PROMPT: 'reconciliation prompt',
@@ -32,6 +37,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     // directly below, so a hand-copied literal could drift from the value AiService actually clamps to.
     MEETING_AGENDA_MAX_LENGTH: meeting.MEETING_AGENDA_MAX_LENGTH,
     NEWSLETTER_AI_MAX_TOKENS: 12_000,
+    NEWSLETTER_SUBJECT_MAX_LENGTH: 200,
     WEEKLY_BRIEF_ACTION_ITEM_OWNER_ROLE_MAX_LENGTH: 100,
     WEEKLY_BRIEF_ACTION_ITEM_TEXT_MAX_LENGTH: 300,
     WEEKLY_BRIEF_ACTION_ITEMS_MAX: 5,
@@ -96,7 +102,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'The committee discussed onboarding.' });
 
-    expect(result.items).toEqual([{ text: 'Onboard the new member', suggested_owner_role: 'chair' }]);
+    expect(result.items).toEqual([{ text: 'Onboard the new member', suggested_owner_role: 'chair', owner_group: 'community' }]);
   });
 
   it('returns an empty items array for a genuinely quiet week', async () => {
@@ -116,7 +122,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
     expect(result.items).toHaveLength(5);
   });
 
-  it('clamps an over-length text/suggested_owner_role instead of trusting the schema maxLength hint', async () => {
+  it('clamps an over-length text/suggested_owner_role instead of trusting the length asked for in the schema', async () => {
     const longText = 'x'.repeat(400);
     const longRole = 'y'.repeat(150);
     fetchMock.mockResolvedValue(mockChatResponse(JSON.stringify({ items: [{ text: longText, suggested_owner_role: longRole }] })));
@@ -132,7 +138,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Valid item', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Valid item', suggested_owner_role: undefined, owner_group: 'community' }]);
   });
 
   it('drops whitespace-only text instead of caching a blank row (PR #1362 review)', async () => {
@@ -140,7 +146,7 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Real item', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Real item', suggested_owner_role: undefined, owner_group: 'community' }]);
   });
 
   it('normalizes a null suggested_owner_role (the strict-schema-required shape) to undefined', async () => {
@@ -148,7 +154,19 @@ describe('AiService.extractBriefActionItems (LFXV2-3043)', () => {
 
     const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
 
-    expect(result.items).toEqual([{ text: 'Item with no inferable owner', suggested_owner_role: undefined }]);
+    expect(result.items).toEqual([{ text: 'Item with no inferable owner', suggested_owner_role: undefined, owner_group: 'community' }]);
+  });
+
+  it('keeps a Linux Foundation owner group and defaults anything else to community', async () => {
+    const items = [
+      { text: 'Staff task', owner_group: 'linux_foundation' },
+      { text: 'Other task', owner_group: 'unknown' },
+    ];
+    fetchMock.mockResolvedValue(mockChatResponse(JSON.stringify({ items })));
+
+    const result = await service.extractBriefActionItems(req, { brief_text: 'brief' });
+
+    expect(result.items.map((item) => item.owner_group)).toEqual(['linux_foundation', 'community']);
   });
 
   it('sends a schema where every property in the items schema is also in required (strict-mode requirement, PR #1362 review)', async () => {
@@ -334,7 +352,7 @@ describe('AiService.generateMeetingAgenda', () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
 
       expect(prompt).toContain('must not exceed 1200 characters');
-      expect(body.response_format.json_schema.schema.properties.agenda.maxLength).toBe(1200);
+      expect(body.response_format.json_schema.schema.properties.agenda.description).toContain('1200 characters');
     });
 
     // The prompt used to read the raw request while the schema and the outbound clamp read the resolved
@@ -351,11 +369,11 @@ describe('AiService.generateMeetingAgenda', () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
 
       expect(prompt).toContain(`must not exceed ${MEETING_AGENDA_MAX_LENGTH} characters`);
-      expect(body.response_format.json_schema.schema.properties.agenda.maxLength).toBe(MEETING_AGENDA_MAX_LENGTH);
+      expect(body.response_format.json_schema.schema.properties.agenda.description).toContain(`${MEETING_AGENDA_MAX_LENGTH} characters`);
     });
   });
 
-  // The schema's `maxLength` and the prompt's cap are both hints the model can ignore. The composer
+  // The schema description's cap and the prompt's cap are both hints the model can ignore. The composer
   // writes the returned agenda into a control carrying `Validators.maxLength(MEETING_AGENDA_MAX_LENGTH)`
   // programmatically — past the textarea's native cap — so an over-cap agenda would leave the whole
   // form invalid and Save silently inert. Hence the clamp on the way out.
@@ -450,6 +468,16 @@ describe('AiService.generateNewsletter', () => {
 
     expect(failure?.message).toBe('Failed to generate newsletter');
     expect((failure?.cause as Error | undefined)?.message).toMatch(/401 Unauthorized.*Invalid API key/);
+  });
+
+  it('clamps an over-length subject, since the schema cannot carry the limit', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockChatResponse(JSON.stringify({ subject: 'x'.repeat(250), bodyHtml: '<p>Hi</p>' }))));
+    process.env['AI_PROXY_URL'] = 'https://ai-proxy.example.com';
+    process.env['AI_API_KEY'] = 'test-key';
+
+    const result = await new AiService().generateNewsletter(req, { rawContent: 'News', contextName: 'Example', contextType: 'project' } as never);
+
+    expect(result.subject).toHaveLength(200);
   });
 });
 
@@ -674,5 +702,112 @@ describe('AiService request body per model family (#4460)', () => {
     const body = await sentBody(undefined);
     expect(body['model']).toBe('mock-model');
     expect(body).not.toHaveProperty('temperature');
+  });
+});
+
+describe('AiService.extractBriefStatus (#7927)', () => {
+  const originalEnv = { ...process.env };
+  const req = {} as Parameters<AiService['extractBriefStatus']>[0];
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let service: AiService;
+  const respond = (content: unknown): void => {
+    fetchMock.mockResolvedValue(mockChatResponse(JSON.stringify(content)));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env = { ...originalEnv, AI_PROXY_URL: 'https://ai-proxy.example.com', AI_API_KEY: 'test-key' };
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    service = new AiService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...originalEnv };
+  });
+
+  it('returns the status, risk count and a clamped headline', async () => {
+    respond({ status: 'at_risk', risk_count: 2, decision_count: -1, headline: 'x'.repeat(400) });
+
+    const line = await service.extractBriefStatus(req, { brief_text: 'brief' });
+
+    expect(line).toMatchObject({ status: 'at_risk', risk_count: 2, decision_count: 0 });
+    expect(line.headline).toHaveLength(160);
+  });
+
+  it('throws on an unknown status or an empty headline, so no line is shown', async () => {
+    for (const content of [
+      { status: 'fine', risk_count: 0, headline: 'ok' },
+      { status: 'on_track', risk_count: 0, headline: '  ' },
+    ]) {
+      respond(content);
+      await expect(service.extractBriefStatus(req, { brief_text: 'brief' })).rejects.toThrow();
+    }
+  });
+});
+
+// The AI proxy serves these schemas through Bedrock, which answers 400 to the whole request over one
+// unsupported keyword. Limits belong in `description` and in the parsing code instead.
+describe('AiService structured-output schemas', () => {
+  const UNSUPPORTED = [
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'minItems',
+    'maxItems',
+    'uniqueItems',
+    'minProperties',
+    'maxProperties',
+    'oneOf',
+    'not',
+  ];
+  const calls: [string, (service: AiService) => Promise<unknown>][] = [
+    ['generateMeetingAgenda', (service) => service.generateMeetingAgenda(req, { title: 'Sync' } as never)],
+    ['generateNewsletter', (service) => service.generateNewsletter(req, { rawContent: 'News', contextName: 'Example', contextType: 'project' } as never)],
+    ['extractBriefActionItems', (service) => service.extractBriefActionItems(req, { brief_text: 'A brief.' })],
+    ['reconcileAttendees', (service) => service.reconcileAttendees(req, { attendees: [], candidates: [] } as never)],
+    ['extractBriefStatus', (service) => service.extractBriefStatus(req, { brief_text: 'A brief.' })],
+  ];
+  const originalEnv = { ...process.env };
+
+  function unsupported(node: unknown, path: string): string[] {
+    if (!node || typeof node !== 'object') return [];
+    const schema = node as Record<string, unknown>;
+    const found = UNSUPPORTED.filter((keyword) => keyword in schema).map((keyword) => `${path}.${keyword}`);
+    if (schema['type'] === 'object' && schema['additionalProperties'] !== false) found.push(`${path}.additionalProperties`);
+    // The keys of `properties` are field names, not keywords.
+    const properties = Object.entries((schema['properties'] ?? {}) as Record<string, unknown>).flatMap(([name, child]) =>
+      unsupported(child, `${path}.${name}`)
+    );
+    const branches = ['anyOf', 'allOf'].flatMap((key) => ((schema[key] ?? []) as unknown[]).flatMap((child) => unsupported(child, `${path}.${key}`)));
+    return [...found, ...properties, ...branches, ...unsupported(schema['items'], `${path}[]`)];
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...originalEnv };
+  });
+
+  it('covers every json_schema request in the service', () => {
+    const source = readFileSync(new URL('./ai.service.ts', import.meta.url), 'utf8');
+    expect(source.match(/type: 'json_schema'/g)).toHaveLength(calls.length);
+  });
+
+  it.each(calls)('%s sends no unsupported keyword', async (_name, call) => {
+    process.env = { ...originalEnv, AI_PROXY_URL: 'https://ai-proxy.example.com', AI_API_KEY: 'test-key' };
+    const fetchMock = vi.fn().mockResolvedValue(mockChatResponse('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Only the request matters here: the empty answer makes most methods throw.
+    await call(new AiService()).catch(() => undefined);
+
+    const { schema } = JSON.parse(fetchMock.mock.calls[0][1].body).response_format.json_schema;
+    expect(unsupported(schema, '$')).toEqual([]);
   });
 });

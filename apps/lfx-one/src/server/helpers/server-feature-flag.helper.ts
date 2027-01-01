@@ -688,7 +688,8 @@ export enum ServerFeatureFlag {
 
   /**
    * Reddit traffic goal (#7560, linuxfoundation/lfx-v2-campaign-service#942): accept `redditConfig.trafficGoal` (`CLICKS`
-   * or `LANDING_PAGE_VISIT`, a traffic campaign's optimization goal) on a traffic create.
+   * only, a traffic campaign's optimization goal) on a traffic create. The Implement tab does not send it (#7861): Reddit
+   * refuses `LANDING_PAGE_VISIT`, the only other goal, so the create route refuses that one whatever this flag says.
    *
    * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_TRAFFIC_GOAL_ENABLED` on, since
    * campaign-service refuses the field with a 400 otherwise, and is only meaningful on the campaign-service create path
@@ -801,8 +802,8 @@ export enum ServerFeatureFlag {
    * Only meaningful while the create cutover is on (`cutoverOwnsCreate`): the legacy creator reads
    * no Meta image at all, so the capability the client sees
    * (`CampaignListResult.metaAssetUploadEnabled`) needs both. With it off the Meta upload control is
-   * hidden and the create route refuses a request carrying a Meta `imageAssetId` rather than
-   * dropping it; the upload route still admits an upload on either sibling flag's authority. The
+   * hidden and the create route refuses a request carrying a Meta `imageAssetId` or
+   * `storyImageAssetId` (#7992) rather than dropping it; the upload route still admits an upload on either sibling flag's authority. The
    * pasted image URL is unaffected either way. ON in the chart; same accepted values as the flags
    * above.
    */
@@ -1069,6 +1070,18 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE',
 
   /**
+   * Meta end-date change on Optimize (#7952): the same `PATCH /api/campaigns/:campaignId/schedule` for a request whose
+   * `platform` is `meta-ads`, proxied to the Meta arm of campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#979), and the **Change end date** control on Meta rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #979 DEPLOYED with `META_SCHEDULE_UPDATE_ENABLED` on, since campaign-service answers
+   * every Meta change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a Meta change
+   * and the control is hidden on Meta rows. A write lever, not a create field, so flipping it back strands nothing. Same
+   * accepted values as the flags above.
+   */
+  CampaignServiceMetaScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE',
+
+  /**
    * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
    * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
    * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
@@ -1103,6 +1116,17 @@ export enum ServerFeatureFlag {
    * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
+
+  /**
+   * Adding one ad to a live Meta campaign (#7959): `POST /api/campaigns/:campaignId/meta-ads`, proxied to campaign-service's
+   * `add-meta-ad` (linuxfoundation/lfx-v2-campaign-service#1105, #1125).
+   *
+   * REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on, since campaign-service
+   * answers every add with a 400 otherwise; replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off (the default), the
+   * route answers 404 and the Optimize tab hides **Add ad**. A write lever only, so turning it off strands nothing. Same
+   * accepted values as the flags above.
+   */
+  CampaignServiceMetaAdAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD',
 
   /**
    * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
@@ -1219,6 +1243,130 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP',
   CampaignServiceMetaBrandSafety = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BRAND_SAFETY',
   CampaignServiceMetaAdvantageCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_CREATIVE',
+
+  /**
+   * Meta Advantage+ placements on the Implement tab (#7972), sent as `metaConfig.advantagePlacements`. A capability flag
+   * like the three above: REQUIRES campaign-service v1.0.80 DEPLOYED (lfx-v2-campaign-service#1037) with its
+   * `META_ADVANTAGE_PLACEMENTS_ENABLED` on. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdvantagePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS',
+
+  /**
+   * Meta's Advantage campaign budget on the Implement tab (#7973), sent as `metaConfig.campaignBudget`. A capability flag
+   * like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1205) with its
+   * `META_CAMPAIGN_BUDGET_ENABLED` on. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaCampaignBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET',
+
+  /**
+   * Meta Advantage+ sales and leads campaigns on the Implement tab (#7974), sent as `metaConfig.advantagePlus`. A capability
+   * flag like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1233) with its
+   * `META_ADVANTAGE_PLUS_ENABLED` on. A create also needs the campaign budget, Advantage+ placements and audience targeting
+   * flags, here and there. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdvantagePlus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS',
+
+  /**
+   * Meta special ad categories on the Implement tab (#7975), sent as `metaConfig.specialAdCategories`. A capability flag like the
+   * ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1029) with its
+   * `META_SPECIAL_AD_CATEGORIES_ENABLED` on. Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaSpecialAdCategories = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES',
+
+  /**
+   * Meta purchase value bidding on the Implement tab (#7976), `metaConfig.valueBidding`, sent as `optimizationGoal` `VALUE` and
+   * `minRoas`. A capability flag like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED
+   * (lfx-v2-campaign-service#1187) with its `META_VALUE_BIDDING_ENABLED` on, and a Meta ad account with access to value
+   * optimization, which nothing here checks. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaValueBidding = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING',
+
+  /**
+   * Offer a Meta custom conversion on the Implement tab (#7979), `metaConfig.customConversionId`, and open the read its picker
+   * lists (`GET /api/campaigns/meta/custom-conversions`, #7978). A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1138, #1139) with its `META_CUSTOM_CONVERSION_ENABLED` on. Off (the default), the picker
+   * is hidden, the read answers 404 and the create route refuses the field.
+   */
+  CampaignServiceMetaCustomConversion = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION',
+
+  /**
+   * Offer Meta dynamic creative on the Implement tab (#7980): one ad that Meta mixes from the variants, sent as
+   * `metaConfig.dynamicCreative`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1154) with its `META_DYNAMIC_CREATIVE_ENABLED` on. Off (the default), the switch is hidden and the
+   * create route refuses the field.
+   */
+  CampaignServiceMetaDynamicCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_DYNAMIC_CREATIVE',
+
+  /**
+   * Offer promoting an existing Facebook Page post on the Implement tab (#7981), sent as `metaConfig.format: "boost"` with
+   * `boostPost`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1136) with its `META_BOOST_POST_ENABLED` on. Off (the default), the field is hidden and the create
+   * route refuses it.
+   */
+  CampaignServiceMetaBoostPost = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST',
+
+  /**
+   * Offer promoting an existing Instagram post on the Implement tab (#7988), sent as `metaConfig.format: "boost"` with
+   * `boostInstagramMedia`, to a caller with `global_marketing_ops`. A capability flag like the ones above: REQUIRES a
+   * campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1202) with its `META_BOOST_INSTAGRAM_ENABLED` on, and
+   * `CampaignServiceMetaInstagramDsa` on here, which shows the account ID it needs. It does not need `CampaignServiceMetaBoostPost`.
+   * Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaBoostInstagram = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_INSTAGRAM',
+
+  /**
+   * Offer Meta ads whose button opens a Messenger or Instagram chat on the Implement tab (#7982), `metaConfig.messageApp`. A
+   * capability flag like the ones above: REQUIRES a campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1228)
+   * with its `META_MESSAGE_ADS_ENABLED` on. The Instagram choice also needs `CampaignServiceMetaInstagramDsa` on, which shows the
+   * account ID it requires; without it only Messenger can be created. Off (the default), the list is hidden and the create route
+   * refuses the field.
+   */
+  CampaignServiceMetaMessageAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MESSAGE_ADS',
+
+  /**
+   * Offer Meta ads whose button calls a phone number on the Implement tab (#7984), `metaConfig.callPhoneNumber`. A capability
+   * flag like the ones above: REQUIRES a campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1226) with its
+   * `META_CALL_ADS_ENABLED` on, and `CampaignServiceMetaLeadForms` on here, since the Leads objective it needs is offered only
+   * to a caller who may send a lead form; anyone else is not offered the field. Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaCallAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS',
+
+  /**
+   * Offer a partner named on Meta ads on the Implement tab (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`, to a
+   * caller with `global_marketing_ops`. A capability flag like the ones above: REQUIRES a campaign-service release after v1.0.80
+   * DEPLOYED (lfx-v2-campaign-service#1224) with its `META_PARTNERSHIP_ADS_ENABLED` on. Off (the default), the fields are hidden
+   * and the create route refuses them.
+   */
+  CampaignServiceMetaPartnerAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS',
+
+  /**
+   * Offer a cost per result goal on the Implement tab (#7989), `metaConfig.costCap`. A capability flag like the ones above: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1038) with its `META_COST_CAP_ENABLED` on. Off (the
+   * default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaCostCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP',
+
+  /**
+   * Offer more placements on the Implement tab (#7990), `metaConfig.morePlacements`, sent inside `placements`. A capability flag like
+   * the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1145) with its
+   * `META_MORE_PLACEMENTS_ENABLED` on. Off (the default), the list is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaMorePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS',
+
+  /**
+   * Offer a separate Stories image on the Implement tab (#7991), `metaConfig.storyImageUrl` or
+   * `storyImageAssetId` (#7992, with `CampaignServiceMetaAssets` on too), sent on the variants. A capability flag like
+   * the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1167) with its
+   * `META_STORY_IMAGE_ENABLED` on. Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaStoryImage = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE',
+
+  /**
+   * Offer several ad sets in one Meta campaign on the Implement tab (#7998), `metaConfig.adSets` (#7996). A capability flag like the ones above: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1161) with its `META_AD_SETS_ENABLED` on. Off (the
+   * default), the split is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdSets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SETS',
 
   /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with

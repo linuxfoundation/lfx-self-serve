@@ -768,9 +768,46 @@ export interface EasyClaGroupSummaryList {
   list?: EasyClaGroupSummary[];
 }
 
+/** One CLA Group in `GET /v4/foundation-mapping`: its id and the projects enrolled in it. It carries no name. */
+export interface EasyClaGroupProjects {
+  cla_group_id?: string;
+  project_sfid_list?: string[];
+}
+
+/** `GET /v4/foundation-mapping?foundationSFID=`: the CLA Groups filed under one project, from the table EasyCLA's own enrollment check reads. */
+export interface EasyClaFoundationMappingList {
+  list?: { foundation_sfid?: string; cla_groups?: EasyClaGroupProjects[] }[];
+}
+
+export interface EasyClaTemplateMetaField {
+  name?: string;
+  description?: string;
+  templateVariable?: string;
+  value?: string;
+}
+
 export interface EasyClaTemplate {
   ID?: string;
   Name?: string;
+  description?: string;
+  metaFields?: EasyClaTemplateMetaField[];
+}
+
+/** Body of `POST /v4/cla-group`. PCC sends the same shape. */
+export interface EasyClaGroupCreateInput {
+  cla_group_name: string;
+  cla_group_description?: string;
+  icla_enabled: boolean;
+  ccla_enabled: boolean;
+  ccla_requires_icla: boolean;
+  foundation_sfid: string;
+  project_sfid_list: string[];
+  template_fields: { TemplateID: string; MetaFields: EasyClaTemplateMetaField[] };
+}
+
+export interface EasyClaGroupValidation {
+  valid?: boolean;
+  validation_errors?: string[];
 }
 
 export interface EasyClaProjectGithubRepository {

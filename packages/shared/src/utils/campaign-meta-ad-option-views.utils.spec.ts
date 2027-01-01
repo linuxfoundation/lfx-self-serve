@@ -46,6 +46,11 @@ describe('metaAdOptionViews', () => {
     expect(metaAdOptionViews({ attributionSetting: true }, 'traffic', false, false)).toEqual([]);
   });
 
+  it('hides the conversion event a custom conversion replaces, and nothing else (#7979)', () => {
+    const views = metaAdOptionViews({ ...all, attributionSetting: true }, 'conversions', false, false, true);
+    expect(views.map((view) => view.key)).toEqual(['callToAction', 'attributionSetting']);
+  });
+
   it('disables landing page views only under manual bidding', () => {
     expect(disabled('traffic', true, false, 'optimizationGoal')).toEqual(['LANDING_PAGE_VIEWS']);
     expect(disabled('traffic', false, false, 'optimizationGoal')).toEqual([]);

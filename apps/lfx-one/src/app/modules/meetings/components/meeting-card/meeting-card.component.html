@@ -399,6 +399,16 @@
         }
         @if (pastMeeting() && meeting().organizer) {
           <div class="flex flex-col md:flex-row gap-2 mt-3.5" data-testid="meeting-card-organizer-artifacts">
+            @if (hasTranscript()) {
+              <lfx-meeting-artifact-actions
+                kind="transcript"
+                icon="fa-light fa-file-lines"
+                label="See Transcript"
+                [fluid]="true"
+                testId="see-transcript-button"
+                (primaryClick)="openTranscriptModal()">
+              </lfx-meeting-artifact-actions>
+            }
             @if (hasRecording() || recordingDeleted() || recordingLinkPending()) {
               <lfx-meeting-artifact-actions
                 kind="recording"
@@ -451,8 +461,9 @@
               [showAddButton]="!pastMeeting()"
               [showAttendeePreview]="true"
               [initialRegistrants]="drawerRegistrants()"
-              [confirmedRegistrants]="confirmedSelfRegistrants()"
-              [confirmedRemovedRegistrantIds]="confirmedRemovedRegistrantIds()"
+              [confirmedRegistrants]="overviewConfirmedRegistrants()"
+              [confirmedRemovedRegistrantIds]="overviewRemovedRegistrantIds()"
+              [reloadRequest]="summaryReloadRequest()"
               [confirmedCountAdjustment]="confirmedSelfCountDelta()"
               [additionalRegistrantsCount]="drawerRegistrants() ? 0 : additionalRegistrantsCount()"
               (addClicked)="onInvitePeople()"
@@ -512,8 +523,18 @@
             <div class="h-full flex items-center justify-center"></div>
           }
         } @else if (pastMeeting() && !meeting().organizer) {
-          <!-- Show Recording and AI Summary buttons for past meetings (non-organizers) -->
+          <!-- Show Recording, AI Summary and Transcript buttons for past meetings (non-organizers) -->
           <div class="flex flex-col gap-2">
+            @if (hasTranscript()) {
+              <lfx-meeting-artifact-actions
+                kind="transcript"
+                icon="fa-light fa-file-lines"
+                label="See Transcript"
+                [fluid]="true"
+                testId="see-transcript-button"
+                (primaryClick)="openTranscriptModal()">
+              </lfx-meeting-artifact-actions>
+            }
             @if (hasRecording() || recordingDeleted()) {
               <lfx-meeting-artifact-actions
                 kind="recording"
@@ -666,12 +687,16 @@
             } @else if (meeting().committees && meeting().committees!.length > 0) {
               <div class="flex flex-col">
                 <h1>Meeting Members</h1>
-                <span class="text-base text-gray-500">{{ guestCount() }} members</span>
+                @if (guestCount() !== null) {
+                  <span class="text-base text-gray-500" data-testid="meeting-registrants-drawer-count">{{ guestCount() }} members</span>
+                }
               </div>
             } @else {
               <div class="flex flex-col">
                 <h1>Meeting Guests</h1>
-                <span class="text-base text-gray-500">{{ guestCount() }} guests</span>
+                @if (guestCount() !== null) {
+                  <span class="text-base text-gray-500" data-testid="meeting-registrants-drawer-count">{{ guestCount() }} guests</span>
+                }
               </div>
             }
           </div>
@@ -690,7 +715,9 @@
           [confirmedCountAdjustment]="confirmedSelfCountDelta()"
           (registrantsCountChange)="additionalRegistrantsCount.set($event)"
           (totalCountChange)="drawerGuestCount.set($event)"
-          (registrantsChange)="drawerRegistrants.set($event)"
+          (listedGuestCountChange)="listedGuestCount.set($event)"
+          (registrantsChange)="onDrawerRegistrantsChange($event)"
+          (unlistedGuestChanges)="onUnlistedGuestChanges($event)"
           (selfAdded)="onSelfAdded($event.meeting_id, $event)"
           (selfRemoved)="onSelfRemoved($event)"
           (resolvedHostsChange)="drawerHosts.set($event)">

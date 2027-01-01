@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
-import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
+import { CommitteeMemberAppointedBy, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type {
   Committee,
   CommitteeInvite,
@@ -46,6 +46,7 @@ import {
   getGroupCreatedToast,
   getGroupEditLink,
   getGroupRoleLabel,
+  getViewerGroupRoleLabel,
   seedGroupSettings,
   splitGroupName,
   withFollowedDisplayName,
@@ -635,6 +636,8 @@ describe('getMissingCommitteeMemberRequirements', () => {
   const voting = { business_email_required: false, enable_voting: true };
   const company = { name: 'Example Company', website: 'https://company.example' };
   const complete = { organization: company, role: { name: CommitteeMemberRole.CHAIR }, voting: { status: CommitteeMemberVotingStatus.OBSERVER } };
+  const noCompanyVoter = { organization: { name: 'Individual - No Account' }, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } };
+  const membership = CommitteeMemberAppointedBy.MEMBERSHIP_ENTITLEMENT;
 
   it.each([
     ['no requirements', {}, { business_email_required: false, enable_voting: false }, []],
@@ -643,6 +646,22 @@ describe('getMissingCommitteeMemberRequirements', () => {
     ['missing company website', { organization: { name: company.name } }, business, ['company name and HTTPS website']],
     ['non-HTTPS company website', { organization: { ...company, website: 'http://company.example' } }, business, ['company name and HTTPS website']],
     ['complete business details', { organization: company }, business, []],
+    ['an explicit no company', { organization: { name: 'Individual - No Account' } }, business, []],
+    ['no company on a community voting seat', { ...complete, ...noCompanyVoter, appointed_by: CommitteeMemberAppointedBy.COMMUNITY }, voting, []],
+    ['no company on a membership seat', { ...complete, ...noCompanyVoter, appointed_by: membership }, voting, ['company name and HTTPS website']],
+    [
+      'no company for a membership observer',
+      { ...complete, organization: noCompanyVoter.organization, appointed_by: membership },
+      voting,
+      ['company name and HTTPS website'],
+    ],
+    [
+      'no company on a membership seat with business email only',
+      { organization: noCompanyVoter.organization, appointed_by: membership },
+      business,
+      ['company name and HTTPS website'],
+    ],
+    ['a company on a membership seat', { ...complete, voting: noCompanyVoter.voting, appointed_by: membership }, voting, []],
     ['missing voting details', {}, voting, ['company name and HTTPS website', 'role', 'voting status']],
     ['missing role', { ...complete, role: null }, voting, ['role']],
     ['missing voting status', { ...complete, voting: null }, voting, ['voting status']],
@@ -956,6 +975,17 @@ describe('splitGroupName', () => {
   });
 });
 
+describe('getViewerGroupRoleLabel (#7894)', () => {
+  it.each([
+    [{ viewer_is_formation_manager: true, my_role: 'Member' as const }, 'Manager'],
+    [{ viewer_is_formation_manager: true }, 'Manager'],
+    [{ my_role: 'Member' as const }, 'Member'],
+    [{}, ''],
+  ])('labels %o as %s', (group, label) => {
+    expect(getViewerGroupRoleLabel(group)).toBe(label);
+  });
+});
+
 describe('getGroupRoleLabel', () => {
   it.each([
     [CommitteeMemberRole.CHAIR, 'Chair'],
@@ -1258,6 +1288,12 @@ describe('toGroupRosterRow', () => {
       permissionTone: 'success',
       permissionTooltip: '',
     });
+  });
+
+  it('shows a member with no company as "Individual" with no link (#7730)', () => {
+    const organization = { name: 'Individual - No Account', website: 'http://placeholder.example' };
+    const row = toGroupRosterRow(committee(), member({ organization } as Partial<CommitteeMember>), engagement, true);
+    expect(row).toMatchObject({ company: 'Individual', companyUrl: null });
   });
 
   it('explains an inherited manager grant in the permission tooltip (#7277)', () => {

@@ -79,6 +79,7 @@ import type {
   MetaAttributionSettingChoice,
   MetaBrandSafetyLevel,
   MetaBrandSafetyTierView,
+  MetaSpecialAdCategory,
   MetaCreateControlKey,
   MetaAdSchedule,
   MetaAdScheduleDayOption,
@@ -89,6 +90,8 @@ import type {
   MetaFrequencyCap,
   MetaObjective,
   MetaObjectiveParams,
+  MetaMorePlacement,
+  MetaMorePlacementView,
   MetaPlacement,
   MetaTargetingBox,
   MetaTargetingPickKey,
@@ -107,7 +110,6 @@ import type {
   RedditCustomAudienceListView,
   RedditDeliveryDraft,
   RedditAttributionWindow,
-  RedditTrafficGoal,
   RedditEventTrackerType,
   RedditAdGroupBudgetsDraft,
   RedditPostOptionsDraft,
@@ -122,6 +124,7 @@ import type {
   RedditTargetingExclusionsDraft,
   RedditTargetingListView,
   RedditBidStrategy,
+  RedditBidStrategyOption,
   RedditManualBidType,
   RedditObjective,
   RedditObjectiveParams,
@@ -1514,9 +1517,10 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
-  // LEAD_GENERATION and the form on the ad's call to action.
+  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
+  // website leads campaign, and with `metaConfig.callPhoneNumber` (#7984) a phone call campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
 } as const;
@@ -1584,13 +1588,14 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
- * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one.
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
+ * conversion (#7979) or a phone number (#7984) in its place.
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
- * persisted `leads` brief without a form still dispatches — as traffic — and still renders a name.
+ * persisted `leads` brief without any of them still dispatches — as traffic — and still renders a name.
  */
 export const META_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'engagement', 'conversions'] as const satisfies readonly SelectableMetaObjective[];
 
@@ -1667,7 +1672,7 @@ export const META_MAX_GEO_LOCATIONS = 25;
 export const META_LOCATION_TYPES = ['region', 'city'] as const;
 /**
  * The Meta creative formats `metaConfig.format` takes (#6331; campaign-service#550 gap 10, `meta.NormalizeFormat`): `single`
- * (one ad per variant, the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
+ * (one ad per variant, or one mixed from them all with `dynamicCreative`; the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
  */
 export const META_AD_FORMATS = ['single', 'carousel'] as const;
 /** A Meta carousel's card count, one card per variant (Meta `child_attachments`; campaign-service `MinCarouselCards`/`MaxCarouselCards`). */
@@ -1899,6 +1904,16 @@ export const META_BRAND_SAFETY_LEVELS: readonly { level: MetaBrandSafetyLevel; l
   { level: 'STANDARD', label: 'Moderate' },
   { level: 'STRICT', label: 'Limited' },
 ];
+/** The special ad categories a Meta create may declare (campaign-service `specialAdCategories`). Meta's political one is not supported. */
+export const META_SPECIAL_AD_CATEGORIES: readonly { value: MetaSpecialAdCategory; label: string }[] = [
+  { value: 'HOUSING', label: 'Housing' },
+  { value: 'EMPLOYMENT', label: 'Employment' },
+  { value: 'FINANCIAL_PRODUCTS_SERVICES', label: 'Financial products and services' },
+];
+/** The minimum ROAS Meta takes, a ratio (campaign-service `CheckMinROAS`), in steps of 1 / `META_MIN_ROAS_STEPS_PER_UNIT`. */
+export const META_MIN_ROAS_LOWEST = 0.01;
+export const META_MIN_ROAS_HIGHEST = 1000;
+export const META_MIN_ROAS_STEPS_PER_UNIT = 10_000;
 /** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
 export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
 /** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
@@ -1917,6 +1932,116 @@ export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
   restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
   unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
 } as const;
+/** The coded 403 and 503 of the Meta custom conversion read (#7978), and of a create that names one (#7979). */
+export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_CUSTOM_CONVERSIONS_RESTRICTED',
+    message: 'Only the LF marketing team can choose a custom conversion, because every foundation shares one Meta ad account.',
+  },
+  unavailable: {
+    code: 'META_CUSTOM_CONVERSIONS_ACCESS_UNAVAILABLE',
+    message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
+/** The coded 403 and 503 of a create whose ads call a phone number (#7984): its Leads objective is offered only to that team. */
+export const META_CALL_ADS_ACCESS_ERRORS = {
+  restricted: { code: 'META_CALL_ADS_RESTRICTED', message: 'Only the LF marketing team can create Meta ads that call a phone number.' },
+  unavailable: {
+    code: 'META_CALL_ADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to Meta ads that call a phone number could not be verified. Try again in a few minutes.',
+  },
+} as const;
+export const META_CUSTOM_CONVERSIONS_LOADING = "Loading the Meta ad account's custom conversions…";
+export const META_CUSTOM_CONVERSIONS_REASONS = {
+  restricted: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.message,
+  failed: "Couldn't load the Meta ad account's custom conversions. Reload the page to try again.",
+  empty: 'The Meta ad account has no custom conversion to use. Make one in Meta Events Manager, then reload.',
+} as const;
+
+/** A Facebook Page post id (#7981), `<page id>_<post id>`, as campaign-service's `boostPostRE` has it. */
+export const META_BOOST_POST_PATTERN = /^[1-9][0-9]{0,19}_[1-9][0-9]{0,19}$/;
+/** The objectives a promoted post may have: it can be given neither a form nor a registration link. */
+export const META_BOOST_OBJECTIVES = ['awareness', 'engagement', 'traffic'] as const;
+
+/** The two ways the check for an Instagram post on a Meta create fails (#7988): promoting one needs `global_marketing_ops`. */
+export const META_BOOST_INSTAGRAM_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_BOOST_INSTAGRAM_RESTRICTED',
+    message: 'Only the LF marketing team can promote an existing Instagram post.',
+  },
+  unavailable: {
+    code: 'META_BOOST_INSTAGRAM_ACCESS_UNAVAILABLE',
+    message: 'Your access to promote an existing Instagram post could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
+/** The apps a Meta ad's button can open a chat in (#7982), as campaign-service's `messageApps` has them. */
+export const META_MESSAGE_APPS = [
+  { value: 'messenger', label: 'Messenger, with the connected Facebook Page' },
+  { value: 'instagram', label: "Instagram, with the campaign's Instagram account" },
+] as const;
+
+/** A phone number a Meta ad's button can call (#7984), as campaign-service's `callPhoneNumberRE` has it: a plus sign, then the country code and the number, digits only. */
+export const META_CALL_PHONE_NUMBER_PATTERN = /^\+[1-9][0-9]{6,14}$/;
+
+/** The two ways a partner check on a Meta create fails (#7985): naming one needs `global_marketing_ops`. */
+export const META_PARTNER_ADS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_PARTNER_ADS_RESTRICTED',
+    message: 'Only the LF marketing team can name a partner on Meta ads, because Meta may ask the partner for permission.',
+  },
+  unavailable: {
+    code: 'META_PARTNER_ADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to name a partner on Meta ads could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
+/** The largest cost per result goal campaign-service takes on a Meta create (#7989), its `metaMaxBid`. */
+export const META_COST_CAP_MAX = 1_000_000;
+
+/**
+ * The Meta placements offered beyond `META_SELECTABLE_PLACEMENTS` (#7990), as campaign-service's `MorePlacements` has them. Its
+ * `InstagramExplore` is left out ({@link META_REMOVED_PLACEMENT}).
+ */
+export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
+  { value: 'facebookMarketplace', label: 'Facebook Marketplace', needs: 'facebookFeed' },
+  { value: 'facebookVideoFeeds', label: 'Facebook video feeds' },
+  { value: 'facebookRightColumn', label: 'Facebook right column' },
+  { value: 'facebookSearch', label: 'Facebook search results', needs: 'facebookFeed' },
+  { value: 'facebookInstreamVideo', label: 'Facebook in-stream videos', needs: 'facebookFeed' },
+  { value: 'facebookReelsOverlay', label: 'Ads on Facebook Reels' },
+  { value: 'facebookProfileFeed', label: 'Facebook profile feed', needs: 'facebookFeed' },
+  { value: 'facebookNotification', label: 'Facebook notifications', needs: 'facebookFeed' },
+  { value: 'instagramExploreHome', label: 'Instagram Explore home' },
+  { value: 'instagramProfileFeed', label: 'Instagram profile feed' },
+  { value: 'instagramSearch', label: 'Instagram search results' },
+  { value: 'instagramProfileReels', label: 'Instagram profile Reels' },
+  { value: 'threadsFeed', label: 'Threads feed', needs: 'instagramFeed' },
+];
+
+/** The placement Meta removed that campaign-service still reads in `metaConfig.placements`: never offered, and refused when sent (#7990). */
+export const META_REMOVED_PLACEMENT = 'instagramExplore';
+
+/** How many ad sets one Meta campaign may have when it has several (#7996), and how long a name may be: campaign-service's `MinAdSets`, `MaxAdSets` and `MaxAdSetNameChars`. */
+export const META_MIN_AD_SETS = 2;
+export const META_MAX_AD_SETS = 5;
+export const META_AD_SET_NAME_MAX_LENGTH = 100;
+
+/** The more placements Meta can't give an image of their own (#7991), so none runs beside a separate Stories image: campaign-service's `storyRulePositions` lacks them. */
+export const META_PLACEMENTS_WITHOUT_OWN_IMAGE: readonly MetaMorePlacement[] = [
+  'facebookInstreamVideo',
+  'facebookReelsOverlay',
+  'facebookProfileFeed',
+  'instagramProfileReels',
+  'threadsFeed',
+];
+
+/** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
+export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
+export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
+export const META_DYNAMIC_CREATIVE_MAX_PRIMARY_TEXT_CHARS = 1024;
+/** For a headline and for a description. */
+export const META_DYNAMIC_CREATIVE_MAX_HEADLINE_CHARS = 255;
 
 /**
  * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
@@ -1926,24 +2051,96 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   spendCap: 'A Meta spend cap is not available on this deployment. Clear it to create the campaign without one.',
   brandSafety: 'Meta brand safety is not available on this deployment. Clear it to create the campaign without it.',
   advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
+  advantagePlacements: 'Meta Advantage+ placements are not available on this deployment. Turn them off to create the campaign.',
+  campaignBudget: 'A Meta campaign budget is not available on this deployment. Turn it off to create the campaign.',
+  advantagePlus: 'A Meta Advantage+ campaign is not available on this deployment. Turn it off to create the campaign.',
+  specialAdCategories: 'Meta special ad categories are not available on this deployment. Create this campaign in Meta Ads Manager.',
+  valueBidding: 'Aiming for purchase value is not available for Meta on this deployment. Turn it off to create the campaign.',
+  customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
+  dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
+  boostPost: 'Promoting an existing Facebook post is not available on this deployment. Clear it to create the campaign.',
+  boostInstagramMedia: 'Promoting an existing Instagram post is not available to you on this deployment. Clear it to create the campaign.',
+  messageApp: 'Meta ads that open a chat are not available on this deployment. Choose no chat to create the campaign.',
+  callPhoneNumber: 'Meta ads that call a phone number are not available to you on this deployment. Clear the number to create the campaign.',
+  partnerPageId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
+  partnerInstagramUserId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
+  costCap: 'A Meta cost per result goal is not available on this deployment. Clear it to create the campaign.',
+  morePlacements: 'More Meta placements are not available on this deployment. Clear them to create the campaign.',
+  storyImageUrl: 'A separate Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
+  storyImageAssetId: 'A stored Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
+  adSets: 'Several Meta ad sets are not available on this deployment. Remove the extra ad sets to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: 'Checking whether a Meta spend cap can be sent.',
   brandSafety: 'Checking whether Meta brand safety can be sent.',
   advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
+  advantagePlacements: 'Checking whether Meta Advantage+ placements can be sent.',
+  campaignBudget: 'Checking whether a Meta campaign budget can be sent.',
+  advantagePlus: 'Checking whether a Meta Advantage+ campaign can be created.',
+  specialAdCategories: 'Checking whether a Meta special ad category can be sent.',
+  valueBidding: 'Checking whether Meta can aim for purchase value.',
+  customConversionId: 'Checking whether a Meta custom conversion can be sent.',
+  dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
+  boostPost: 'Checking whether an existing Facebook post can be promoted.',
+  boostInstagramMedia: 'Checking whether an existing Instagram post can be promoted.',
+  messageApp: 'Checking whether Meta ads can open a chat.',
+  callPhoneNumber: 'Checking whether Meta ads can call a phone number.',
+  partnerPageId: 'Checking whether Meta ads can name a partner.',
+  partnerInstagramUserId: 'Checking whether Meta ads can name a partner.',
+  costCap: 'Checking whether a Meta cost per result goal can be sent.',
+  morePlacements: 'Checking whether more Meta placements can be sent.',
+  storyImageUrl: 'Checking whether a separate Meta Stories image can be sent.',
+  storyImageAssetId: 'Checking whether a stored Meta Stories image can be sent.',
+  adSets: 'Checking whether several Meta ad sets can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: "A Meta spend cap can't be checked until this brief is saved. Save the brief, or clear it.",
   brandSafety: "Meta brand safety can't be checked until this brief is saved. Save the brief, or clear it.",
   advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+  advantagePlacements: "Meta Advantage+ placements can't be checked until this brief is saved. Save the brief, or turn them off.",
+  campaignBudget: "A Meta campaign budget can't be checked until this brief is saved. Save the brief, or turn it off.",
+  advantagePlus: "A Meta Advantage+ campaign can't be checked until this brief is saved. Save the brief, or turn it off.",
+  specialAdCategories: "A Meta special ad category can't be checked until this brief is saved. Save the brief first.",
+  valueBidding: "Aiming for purchase value on Meta can't be checked until this brief is saved. Save the brief, or turn it off.",
+  customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
+  dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
+  boostPost: "Promoting an existing Facebook post can't be checked until this brief is saved. Save the brief, or clear the post.",
+  boostInstagramMedia: "Promoting an existing Instagram post can't be checked until this brief is saved. Save the brief, or clear the post.",
+  messageApp: "Meta ads that open a chat can't be checked until this brief is saved. Save the brief, or choose no chat.",
+  callPhoneNumber: "Meta ads that call a phone number can't be checked until this brief is saved. Save the brief, or clear the number.",
+  partnerPageId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
+  partnerInstagramUserId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
+  costCap: "A Meta cost per result goal can't be checked until this brief is saved. Save the brief, or clear it.",
+  morePlacements: "More Meta placements can't be checked until this brief is saved. Save the brief, or clear them.",
+  storyImageUrl: "A separate Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
+  storyImageAssetId: "A stored Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
+  adSets: "Several Meta ad sets can't be checked until this brief is saved. Save the brief, or remove the extra ad sets.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
   spendCap: 'Could not confirm that a Meta spend cap can be sent. Retry the check, or clear it.',
   brandSafety: 'Could not confirm that Meta brand safety can be sent. Retry the check, or clear it.',
   advantageCreative: 'Could not confirm that Meta Advantage+ creative can be sent. Retry the check, or turn it off.',
+  advantagePlacements: 'Could not confirm that Meta Advantage+ placements can be sent. Retry the check, or turn them off.',
+  campaignBudget: 'Could not confirm that a Meta campaign budget can be sent. Retry the check, or turn it off.',
+  advantagePlus: 'Could not confirm that a Meta Advantage+ campaign can be created. Retry the check, or turn it off.',
+  specialAdCategories: 'Could not confirm that a Meta special ad category can be sent. Retry the check.',
+  valueBidding: 'Could not confirm that Meta can aim for purchase value. Retry the check, or turn it off.',
+  customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
+  dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
+  boostPost: 'Could not confirm that an existing Facebook post can be promoted. Retry the check, or clear the post.',
+  boostInstagramMedia: 'Could not confirm that an existing Instagram post can be promoted. Retry the check, or clear the post.',
+  messageApp: 'Could not confirm that Meta ads can open a chat. Retry the check, or choose no chat.',
+  callPhoneNumber: 'Could not confirm that Meta ads can call a phone number. Retry the check, or clear the number.',
+  partnerPageId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
+  partnerInstagramUserId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
+  costCap: 'Could not confirm that a Meta cost per result goal can be sent. Retry the check, or clear it.',
+  morePlacements: 'Could not confirm that more Meta placements can be sent. Retry the check, or clear them.',
+  storyImageUrl: 'Could not confirm that a separate Meta Stories image can be sent. Retry the check, or clear it.',
+  storyImageAssetId: 'Could not confirm that a stored Meta Stories image can be sent. Retry the check, or clear it.',
+  adSets: 'Could not confirm that several Meta ad sets can be sent. Retry the check, or remove the extra ad sets.',
 };
 
 /**
@@ -2407,9 +2604,9 @@ export const CAMPAIGN_BIDDING_RULES: Readonly<Record<CampaignBiddingPlatform, Ca
     dailyBudgetMultiple: null,
     bidAtMostDailyBudget: false,
     automaticDescription: 'Reddit sets every bid.',
-    manualDescription: 'Bids a manual cost per click on the campaign and ad group.',
+    manualDescription: 'Bids a manual cost per click on each ad group.',
     currencyHint: "In the ad account's currency. Not converted from USD.",
-    limitText: 'Needs the Traffic objective — the other objectives bid per thousand impressions.',
+    limitText: 'Needs the Traffic objective and per-ad-group budgets.',
   },
   'twitter-ads': {
     label: 'X',
@@ -2666,6 +2863,11 @@ export const META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE =
 /** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
 export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE';
 export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Meta custom audiences could not be verified. Try again in a few minutes.';
+/** The two together, as the create route's access check takes them. */
+export const META_CUSTOM_AUDIENCES_ACCESS_ERRORS = {
+  restricted: { code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE, message: META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE },
+  unavailable: { code: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, message: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
 /** The 400 a create gets for `metaConfig.leadFormId` while Meta lead forms are off on this deployment (#5940). */
 export const META_LEAD_FORMS_OFF_MESSAGE = 'Meta lead forms are not available on this deployment. Reload the page, then create again without one.';
 /** The 400 a create gets for Meta interests while interest targeting is off on this deployment (#5904 row 4). */
@@ -5360,13 +5562,20 @@ export const REDDIT_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'conversion
  */
 export const REDDIT_BID_STRATEGIES = ['targetCost', 'costCap'] as const;
 
-/** The objectives a Reddit bid strategy may go with (`reddit.ResolveCampaignBidStrategy`): campaign-service refuses Video Views and Lead Generation. */
-export const REDDIT_BID_STRATEGY_OBJECTIVES: readonly RedditObjective[] = ['awareness', 'traffic', 'conversions'];
+/**
+ * The objectives each Reddit bid strategy may go with (`campaignBidStrategyObjectives` in campaign-service's
+ * `reddit/bid_strategy.go`). Reddit refuses a target cost on Traffic (lfx-v2-campaign-service#1192) and a cost cap on
+ * Conversions (#1196); campaign-service refuses both on Video Views and Lead Generation.
+ */
+export const REDDIT_BID_STRATEGY_OBJECTIVES: Readonly<Record<RedditBidStrategy, readonly RedditObjective[]>> = {
+  targetCost: ['awareness', 'conversions'],
+  costCap: ['awareness', 'traffic'],
+};
 
 /**
- * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943): `CPC` on the
- * Traffic objective, and, with per-ad-group budgets and `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on Awareness and `CPV15`
- * on Video Views with the 15-second goal.
+ * The bid types a Reddit manual bid can be in (`reddit.ManualBidSupported`, lfx-v2-campaign-service#943), each only with
+ * per-ad-group budgets (#881): `CPC` on the Traffic objective, and, with `REDDIT_MANUAL_CPM_CPV_ENABLED`, `CPM` on
+ * Awareness and `CPV15` on Video Views with the 15-second goal.
  */
 export const REDDIT_MANUAL_BID_TYPES = ['CPC', 'CPM', 'CPV15'] as const;
 
@@ -5396,10 +5605,10 @@ export const REDDIT_MANUAL_BID_KINDS: Readonly<Record<Exclude<RedditManualBidTyp
 
 /** The Reddit Bidding control's limits line while manual CPM and CPV bids are offered and the choices make a max CPC (#7562). */
 export const REDDIT_MANUAL_BID_LIMIT_TEXT =
-  'Needs the Traffic objective, or, with per-ad-group budgets, Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
+  'Needs per-ad-group budgets, with the Traffic objective (per click), Awareness (per 1,000 impressions) or Video Views with the 15-second goal (per 15-second view).';
 
 /** The Reddit bid strategy choices, with what each does, in picker order. */
-export const REDDIT_BID_STRATEGY_OPTIONS: readonly { value: RedditBidStrategy; label: string; description: string }[] = [
+export const REDDIT_BID_STRATEGY_OPTIONS: readonly RedditBidStrategyOption[] = [
   { value: 'targetCost', label: 'Target cost', description: 'Reddit aims for this average cost per result.' },
   { value: 'costCap', label: 'Cost cap', description: 'Reddit gets as many results as it can without paying more than this per result.' },
 ];
@@ -6279,27 +6488,22 @@ export const REDDIT_ATTRIBUTION_WINDOW_LABELS: Readonly<Record<RedditAttribution
   SEVEN_DAY_CLICKS: '7 days after a click only',
 };
 /**
- * The optimization goals a Reddit traffic create may choose (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
- * campaign-service's `reddit.TrafficGoals` lists them: the first is the traffic objective's default.
+ * The optimization goals a Reddit traffic create may carry (#7560, linuxfoundation/lfx-v2-campaign-service#942), as
+ * campaign-service's `reddit.TrafficGoals` lists them: only the default, so the Implement tab offers no choice.
  */
-export const REDDIT_TRAFFIC_GOALS = ['CLICKS', 'LANDING_PAGE_VISIT'] as const;
-/** What the Implement tab calls each Reddit traffic goal (#7560). */
-export const REDDIT_TRAFFIC_GOAL_LABELS: Readonly<Record<RedditTrafficGoal, string>> = {
-  CLICKS: 'Clicks',
-  LANDING_PAGE_VISIT: 'Landing-page visits',
-};
+export const REDDIT_TRAFFIC_GOALS = ['CLICKS'] as const;
+/** In Reddit's enum, but Reddit refuses it on every traffic campaign (lfx-v2-campaign-service#1175), so it has its own refusal. */
+export const REDDIT_REFUSED_TRAFFIC_GOAL = 'LANDING_PAGE_VISIT';
 /** Campaign-service's longest Reddit display URL, in characters (`reddit.MaxDisplayURLRunes`, #7477). */
 export const REDDIT_DISPLAY_URL_MAX_LENGTH = 2048;
 /**
- * The Reddit post options a fresh form starts from (#7477, #7560): comments off, no display URL, Reddit's default
- * attribution window and the traffic objective's default goal, which is what campaign-service sends when a create carries
- * none of them.
+ * The Reddit post options a fresh form starts from (#7477): comments off, no display URL and Reddit's default
+ * attribution window, which is what campaign-service sends when a create carries none of them.
  */
 export const DEFAULT_REDDIT_POST_OPTIONS: Readonly<RedditPostOptionsDraft> = {
   allowComments: false,
   displayUrl: '',
   attributionWindow: 'SEVEN_DAY_CLICKS_ONE_DAY_VIEW',
-  trafficGoal: 'CLICKS',
 };
 /** When a Reddit third-party tracker is called (D14), campaign-service's `reddit.EventTrackerTypes`. */
 export const REDDIT_EVENT_TRACKER_TYPES = ['CLICK', 'VIEW'] as const;

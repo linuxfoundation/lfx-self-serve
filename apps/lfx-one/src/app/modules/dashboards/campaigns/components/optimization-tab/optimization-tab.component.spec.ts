@@ -55,6 +55,7 @@ import {
   CampaignServiceMetaAdSets,
   CampaignServiceSettingsReadback,
   CampaignStatusUpdateResult,
+  MetaAdAddContent,
   RedditEntityPanelRequest,
 } from '@lfx-one/shared/interfaces';
 import { CampaignKeywordTargetingService } from '@services/campaign-keyword-targeting.service';
@@ -68,6 +69,7 @@ import { CampaignBidFormComponent } from '../campaign-bid-form/campaign-bid-form
 import { LinkedInEndDateFormComponent } from '../linkedin-end-date-form/linkedin-end-date-form.component';
 import { LinkedInTargetingUpdateFormComponent } from '../linkedin-targeting-update-form/linkedin-targeting-update-form.component';
 import { RedditTargetingUpdateFormComponent } from '../reddit-targeting-update-form/reddit-targeting-update-form.component';
+import { MetaAdAddFormComponent } from '../meta-ad-add-form/meta-ad-add-form.component';
 import { CampaignSettingsDrawerComponent } from '../campaign-settings-drawer/campaign-settings-drawer.component';
 import { CampaignBudgetFormComponent } from '../campaign-budget-form/campaign-budget-form.component';
 import { CampaignKeywordTargetingPanelComponent } from '../campaign-keyword-targeting-panel/campaign-keyword-targeting-panel.component';
@@ -4188,6 +4190,22 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
     expect(form.retryStartDate()).toBe('2099-04-01');
   });
 
+  /** #7952: Meta rows behind their own flag; the date rule is table-tested in campaign-schedule-update.utils.spec.ts. */
+  it("offers Change end date on Meta rows behind Meta's own flag, and sends the Meta platform", () => {
+    fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
+    render([doc({ platform: 'meta-ads' })]);
+    expect(q('optimization-campaign-mt-end-date-edit-c-1')).toBeNull();
+
+    fixture.componentRef.setInput('metaScheduleUpdateEnabled', true);
+    fixture.detectChanges();
+    (q('optimization-campaign-mt-end-date-edit-c-1') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(LinkedInEndDateFormComponent)).componentInstance as LinkedInEndDateFormComponent;
+    form.submitEndDate.emit({ endDate: '2099-04-01' });
+
+    expect(updateCampaignSchedule).toHaveBeenCalledWith(expect.objectContaining({ campaignId: 'c-1', endDate: '2099-04-01', platform: 'meta-ads' }));
+  });
+
   it('names an end-date change in flight as another change, not an ad set change, on the budget editor', () => {
     updateCampaignSchedule.mockReturnValue(new Subject<never>().asObservable());
     fixture.componentRef.setInput('linkedInScheduleUpdateEnabled', true);
@@ -5002,6 +5020,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
   let fixture: ComponentFixture<OptimizationTabComponent>;
   let updateMetaAdSetStatus: ReturnType<typeof vi.fn>;
   let updateMetaAdStatus: ReturnType<typeof vi.fn>;
+  let addMetaAd: ReturnType<typeof vi.fn>;
   let listMetaAdSets: ReturnType<typeof vi.fn>;
   let updateCampaignStatus: ReturnType<typeof vi.fn>;
   let getCampaignRecord: ReturnType<typeof vi.fn>;
@@ -5061,6 +5080,11 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
       .mockReturnValue(
         of({ campaign_id: 'c-1', ad_set_id: '120210000000000888', ad_id: '120210000000000999', requested_status: 'PAUSED', outcome: 'APPLIED', etag: '"4"' })
       );
+    addMetaAd = vi
+      .fn()
+      .mockReturnValue(
+        of({ campaign_id: 'c-1', ad_set_id: '120210000000000888', ad_id: '120210000000000777', creative_id: '1', status: 'PAUSED', etag: '"4"' })
+      );
     listMetaAdSets = vi.fn().mockReturnValue(of(adSets([adSet()])));
     // The authoritative row read does not answer unless a test says so, so the index path is what
     // releases a hold by default.
@@ -5083,6 +5107,7 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
           useValue: {
             updateMetaAdSetStatus,
             updateMetaAdStatus,
+            addMetaAd,
             listMetaAdSets,
             listMetaAds: vi.fn().mockReturnValue(
               of({
@@ -5141,6 +5166,64 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
     (q(`meta-ad-set-toggle-${id}`) as HTMLButtonElement).click();
     fixture.detectChanges();
   }
+
+  /** #7961: the form's own rules are tested in the shared utils spec and the form's spec. */
+  describe('Add ad (#7961)', () => {
+    const ad: MetaAdAddContent = { primaryText: 'Text', headline: 'Headline', activate: false, adSetId: '120210000000000888' };
+    const form = () => fixture.debugElement.query(By.directive(MetaAdAddFormComponent));
+
+    function openForm(): void {
+      render([doc()]);
+      fixture.componentRef.setInput('metaAdAdd', { enabled: true, video: false });
+      openPanel();
+      showForm();
+    }
+
+    function showForm(): void {
+      (q('meta-ad-set-ads-toggle-120210000000000888') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      (q('meta-ad-add-open-120210000000000888') as HTMLButtonElement).click();
+      fixture.detectChanges();
+    }
+
+    it('sends the reviewed ad with the row validator, closes the form and uses the new validator next', () => {
+      openForm();
+      form().componentInstance.submitted.emit(ad);
+      fixture.detectChanges();
+
+      expect(addMetaAd).toHaveBeenCalledExactlyOnceWith('tlf', 'c-1', { ...ad, briefId: 'b-1', etag: doc().etag });
+      expect(q('meta-ad-sets-outcome-applied')!.textContent).toContain('Added a paused ad');
+      expect(form()).toBeNull();
+      clickToggle();
+      expect(updateMetaAdSetStatus).toHaveBeenCalledWith(expect.objectContaining({ etag: '"4"' }));
+    });
+
+    it('closes the form and holds the row when the ad may exist, and keeps the form when it was refused', () => {
+      openForm();
+      addMetaAd.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400, error: { error: 'Too long', code: 'BAD_REQUEST' } })));
+      form().componentInstance.submitted.emit(ad);
+      fixture.detectChanges();
+      expect(q('meta-ad-sets-outcome-failed')).not.toBeNull();
+      expect(form()).not.toBeNull();
+
+      // The refresh a refusal can ask for removes the panel; the form then starts from the refused ad.
+      fixture.componentRef.setInput('briefCampaigns', null);
+      fixture.detectChanges();
+      expect(form()).toBeNull();
+      render([doc()]);
+      showForm();
+      expect(form().componentInstance['form'].getRawValue()).toMatchObject({ primaryText: 'Text', headline: 'Headline' });
+
+      addMetaAd.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+      form().componentInstance.submitted.emit(ad);
+      fixture.detectChanges();
+      expect(q('meta-ad-sets-outcome-unconfirmed')!.textContent).toContain('could not be confirmed');
+      expect(q('meta-ad-sets-record-check-advice')).toBeNull();
+      expect(form()).toBeNull();
+      expect((q('meta-ad-add-open-120210000000000888') as HTMLButtonElement).disabled).toBe(true);
+      expect(getCampaignRecord).toHaveBeenCalledOnce();
+    });
+  });
 
   /** #7524: the panel's rules and its own read and write are tested in the shared utils spec and the panel's spec. */
   it('offers Ad groups on Reddit rows only while its flag is on, withheld with its reason for an adopted campaign', () => {

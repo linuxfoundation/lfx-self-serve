@@ -33,7 +33,6 @@ import {
   mentorshipPersonInitials,
 } from '@lfx-one/shared/utils';
 import { environment } from '@environments/environment';
-import { MentorshipPublicUrlPipe } from '@pipes/mentorship-public-url.pipe';
 import { startWith, tap } from 'rxjs';
 
 import { ApplicantTasksPanelComponent } from '../../../../components/applicant-tasks-panel/applicant-tasks-panel.component';
@@ -46,20 +45,16 @@ import { PersonCellComponent } from '../../../../components/person-cell/person-c
  */
 @Component({
   selector: 'lfx-mentorship-mentor-applicants-tab',
-  imports: [
-    ReactiveFormsModule,
-    ApplicantTasksPanelComponent,
-    ButtonComponent,
-    InputTextComponent,
-    PersonCellComponent,
-    TableComponent,
-    MentorshipPublicUrlPipe,
-  ],
+  imports: [ReactiveFormsModule, ApplicantTasksPanelComponent, ButtonComponent, InputTextComponent, PersonCellComponent, TableComponent],
   templateUrl: './mentor-applicants-tab.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MentorApplicantsTabComponent {
   public readonly applicants = input.required<MentorshipMentorProgramApplicant[]>();
+  /** Mentee details' route up to the application id, `/mentorship/mentor/programs/:programId/applications`; each name links to its row's. */
+  public readonly detailsPath = input.required<string>();
+  /** Carried on each name's link: the tab to come back to. */
+  public readonly detailsQueryParams = input<Record<string, string>>({});
   /** Called with the application id and the task as saved from an expanded row, so the page patches its lists. */
   public readonly taskSaved = input.required<(applicationId: string, task: MentorshipApplicantTask) => void>();
   public readonly noteRequested = output<MentorshipNoteRequest>();

@@ -170,6 +170,7 @@ import {
   mentorshipMenteeApplyBlockedState,
   mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
+  toMentorshipMenteeDetailsRow,
 } from './mentorship.utils';
 import {
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
@@ -2786,6 +2787,48 @@ describe('findMentorshipMenteeStipendApplication', () => {
     ]);
     expect(found?.id).toBe('newer');
   });
+
+  describe('the 6 months after the term ends', () => {
+    const nowMs = Date.parse('2026-12-30T12:00:00Z');
+    const graduated = (endDate?: string, id = 'app-1') =>
+      menteeApplication({ id, upstreamStatus: 'graduated', programIsPaid: true, term: { id: 'term-1', name: 'Test Term', endDate } });
+    const isShown = (endDate?: string, now = nowMs) => findMentorshipMenteeStipendApplication([graduated(endDate)], now) !== null;
+
+    it('shows a term that ended 5 months ago and hides one that ended 7 months ago', () => {
+      expect(isShown('2026-07-31T23:59:59.999Z')).toBe(true);
+      expect(isShown('2026-05-31T23:59:59.999Z')).toBe(false);
+    });
+
+    it('shows a term that has not ended, has no end date or has one that does not parse', () => {
+      expect(isShown('2027-03-31T23:59:59.999Z')).toBe(true);
+      expect(isShown(undefined)).toBe(true);
+      expect(isShown('')).toBe(true);
+      expect(isShown('not a date')).toBe(true);
+    });
+
+    it('hides it for an accepted mentee too', () => {
+      const accepted = { ...graduated('2026-05-31T23:59:59.999Z'), upstreamStatus: 'accepted' as const };
+      expect(findMentorshipMenteeStipendApplication([accepted], nowMs)).toBeNull();
+    });
+
+    it('counts from the last day of the end month, across the year end', () => {
+      for (const endDate of ['2026-06-01', '2026-06-30T23:59:59.999Z']) {
+        expect(isShown(endDate, Date.parse('2026-12-31T23:59:59.999Z'))).toBe(true);
+        expect(isShown(endDate, Date.parse('2027-01-01T00:00:00Z'))).toBe(false);
+      }
+    });
+
+    it('falls back to an older application when only its term is still in the window', () => {
+      const found = findMentorshipMenteeStipendApplication(
+        [
+          { ...graduated('2026-05-31T23:59:59.999Z', 'newer-expired'), createdOn: '2026-02-01T00:00:00Z' },
+          { ...graduated('2026-09-30T23:59:59.999Z', 'older-current'), createdOn: '2026-01-01T00:00:00Z' },
+        ],
+        nowMs
+      );
+      expect(found?.id).toBe('older-current');
+    });
+  });
 });
 
 describe('buildMentorshipMenteeOverview', () => {
@@ -3109,5 +3152,18 @@ describe('buildMentorshipGraduateTaskWarning', () => {
   it('counts the outstanding tasks, singular for one', () => {
     expect(buildMentorshipGraduateTaskWarning(4, 1)).toBe("3 tasks aren't Submitted or Completed.");
     expect(buildMentorshipGraduateTaskWarning(4, 3)).toBe("1 task isn't Submitted or Completed.");
+  });
+});
+
+describe('toMentorshipMenteeDetailsRow', () => {
+  const application = { programId: 'p1', programName: 'Program One', status: 'pending', prerequisitesDone: false, createdOn: '2026-11-14' } as const;
+
+  it('splits pending on the prerequisites, as the applicant list does', () => {
+    expect(toMentorshipMenteeDetailsRow(application)).toMatchObject({ statusLabel: 'Applied', createdLabel: 'Nov 14, 2026' });
+    expect(toMentorshipMenteeDetailsRow({ ...application, prerequisitesDone: true }).statusLabel).toBe('Tasks Completed');
+  });
+
+  it('shows every other status as it is, whatever the prerequisites, and no date without one', () => {
+    expect(toMentorshipMenteeDetailsRow({ ...application, status: 'withdrawn', createdOn: '' })).toMatchObject({ statusLabel: 'Withdrawn', createdLabel: '' });
   });
 });

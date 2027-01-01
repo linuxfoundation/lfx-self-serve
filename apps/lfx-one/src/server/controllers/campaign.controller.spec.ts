@@ -53,6 +53,12 @@ import {
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
+  META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_CALL_ADS_ACCESS_ERRORS,
+  META_PARTNER_ADS_ACCESS_ERRORS,
+  META_BOOST_INSTAGRAM_ACCESS_ERRORS,
+  META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
+  META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -2178,7 +2184,8 @@ describe('CampaignController.createCampaign cutover', () => {
       linkedInConfig: { budgetUsd: 100, bidding },
       metaConfig: { budgetUsd: 250, lifetimeBudget: false, objective: 'traffic', geoTargets: ['US'], variants: [{ primaryText: 'p', headline: 'h' }], bidding },
       microsoftConfig: microsoftConfig({ bidding }),
-      redditConfig: { budgetUsd: 50, objective: 'traffic', bidding },
+      // Per-ad-group budgets, which a manual Reddit bid needs (#7861).
+      redditConfig: { budgetUsd: 50, objective: 'traffic', adGroupBudgets: { adGroup: 50 }, bidding },
     });
 
     const flagsWith = (bidding: boolean, cutover: boolean): void => {
@@ -3095,9 +3102,129 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
     });
 
+    it('sends a cost per result goal only on its own flag and below the budget, creating nothing otherwise (#7989)', async () => {
+      expect(await sendWith({ costCap: 25, budgetUsd: 25 })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.costCap');
+      expect(await sendWith({ costCap: 25, budgetUsd: 500 })).toMatchObject({ costCap: 25, budget: 500 });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaCostCap);
+      createCampaigns.mockClear();
+      expect(await sendWith({ costCap: 25, budgetUsd: 500 })).toBeNull();
+      const off = vi.mocked(next).mock.calls[1]?.[0] as unknown as ServiceValidationError;
+      expect(off.toResponse()['errors'][0].field).toBe('metaConfig.costCap');
+    });
+
+    it('turns more placements on inside placements only on their own flag, creating nothing otherwise (#7990)', async () => {
+      const meta = { placements: { stories: true }, morePlacements: ['threadsFeed'] };
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ placements: { stories: true, threadsFeed: true } });
+      expect(sent).not.toHaveProperty('morePlacements');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaMorePlacements);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(await sendWith({ placements: { threadsFeed: true } })).toBeNull();
+      const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
+      expect(fields).toEqual(['metaConfig.morePlacements', 'metaConfig.placements.threadsFeed']);
+    });
+
+    it('sets a Stories image on the variants only on its own flag, creating nothing otherwise (#7991)', async () => {
+      const own = { primaryText: 'Join', headline: 'Go', imageUrl: 'https://example.com/own.png' };
+      const storyImageUrl = 'https://example.com/story.png';
+      const meta = { objective: 'traffic', placements: { stories: true }, variants: [own], storyImageUrl };
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ variants: [{ ...own, storyImageUrl }] });
+      expect(sent).not.toHaveProperty('storyImageUrl');
+      const storyImageAssetId = '33333333-3333-4333-8333-333333333333';
+      createCampaigns.mockClear();
+      const stored = await sendWith({ ...meta, storyImageUrl: undefined, storyImageAssetId });
+      expect(stored).toMatchObject({ variants: [{ ...own, storyImageAssetId }] });
+      expect(stored).not.toHaveProperty('storyImageAssetId');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaStoryImage);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(await sendWith({ variants: [{ ...own, storyImageUrl }] })).toBeNull();
+      const byId = { ...meta, storyImageUrl: undefined, storyImageAssetId };
+      expect(await sendWith(byId)).toBeNull();
+      // Stored Meta images off: the address still goes, the stored image doesn't.
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAssets);
+      expect(await sendWith(byId)).toBeNull();
+      expect(await sendWith(meta)).not.toBeNull();
+      const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
+      expect(fields).toEqual(['metaConfig.storyImageUrl', 'metaConfig.variants[0]', 'metaConfig.storyImageAssetId', 'metaConfig.storyImageAssetId']);
+    });
+
+    it('sends several ad sets in place of one, only on their own flag and with the access each audience needs (#7996)', async () => {
+      const fields = () => vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors']?.[0]?.field ?? null);
+      const us = { name: 'US', budgetUsd: 20, geoTargets: ['US'] };
+      const de = { name: 'DE', budgetUsd: 10, geoTargets: ['DE'], targeting: { ageMin: 25 } };
+      const meta = { budgetUsd: 0, budget: 500, geoTargets: [], adSets: [us, de] };
+      const sent = await sendWith(meta);
+      expect(sent?.['adSets']).toEqual([
+        { name: 'US', budget: 20, geoTargets: ['US'] },
+        { name: 'DE', budget: 10, geoTargets: ['DE'], targeting: { ageMin: 25 } },
+      ]);
+      expect(sent).not.toHaveProperty('budget');
+      const bare = [us, de].map(({ name, geoTargets }) => ({ name, geoTargets }));
+      createCampaigns.mockClear();
+      expect(await sendWith({ ...meta, budgetUsd: 50, campaignBudget: true, adSets: bare })).toMatchObject({ budget: 50, adSets: bare });
+
+      createCampaigns.mockClear();
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith({ ...meta, adSets: [us, { ...de, targeting: { customAudiences: ['123'] } }] })).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith({ ...meta, adSets: [us, { ...de, targeting: { excludedCustomAudiences: ['123'] } }] })).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
+      expect(await sendWith(meta)).toBeNull();
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAdSets);
+      expect(await sendWith(meta)).toBeNull();
+      expect(fields().slice(2)).toEqual(['metaConfig.adSets[1].targeting', 'metaConfig.adSets']);
+    });
+
+    it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
+      const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
+      expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.campaignBudget');
+
+      expect(await sendWith({ campaignBudget: true })).toMatchObject({ campaignBudget: true });
+    });
+
+    it('refuses a special ad category beside targeting Meta does not allow, creating nothing, and sends it alone (#7975)', async () => {
+      expect(await sendWith({ specialAdCategories: ['EMPLOYMENT'], targeting: { ageMin: 30 } })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.specialAdCategories');
+      expect(await sendWith({ specialAdCategories: ['employment'] })).toMatchObject({ specialAdCategories: ['EMPLOYMENT'] });
+    });
+
+    it('sends value bidding as campaign-service takes it, and refuses it beside another event, creating nothing (#7976)', async () => {
+      const value = { objective: 'conversions', pixelId: '111', valueBidding: { minRoas: 2 } };
+      expect(await sendWith({ ...value, conversionEvent: 'LEAD' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.valueBidding');
+
+      const sent = await sendWith(value);
+      expect(sent).toMatchObject({ optimizationGoal: 'VALUE', minRoas: 2 });
+      expect(sent).not.toHaveProperty('valueBidding');
+    });
+
+    it('refuses an Advantage+ campaign whose other settings would not count, creating nothing (#7974)', async () => {
+      expect(await sendWith({ advantagePlus: true, campaignBudget: true, advantagePlacements: true })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.advantagePlus');
+    });
+
     it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
-      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+      expect(
+        await sendWith({ spendCap: 500, advantageCreative: false, advantagePlacements: true, brandSafety: { contentFilterLevels: ['feed_strict'] } })
+      ).toMatchObject({
         spendCap: 500,
+        advantagePlacements: true,
         brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
       });
       expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');
@@ -3109,6 +3236,125 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendWith({ brandSafety: { excludedPublisherListIds: ['7'] } })).toBeNull();
       expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE });
+    });
+
+    it('sends a custom conversion only for a caller with global_marketing_ops, and never beside a pixel (#7979)', async () => {
+      const meta = { objective: 'conversions', customConversionId: ' 11 ' };
+      expect(await sendWith({ ...meta, pixelId: '111' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.customConversionId');
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[2]?.[0]).toMatchObject({ code: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.unavailable.code });
+
+      expect(await sendWith(meta)).toMatchObject({ customConversionId: '11' });
+    });
+
+    it('sends dynamic creative as one object in place of the variants, and refuses it without an image, creating nothing (#7980)', async () => {
+      const variant = { primaryText: 'Join us', headline: 'KubeCon' };
+      const meta = { objective: 'conversions', pixelId: '111', dynamicCreative: true };
+      expect(await sendWith({ ...meta, variants: [variant] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.dynamicCreative');
+
+      const imageUrl = 'https://cdn.example/a.png';
+      const variants = [
+        { ...variant, imageUrl },
+        { primaryText: 'Learn more', headline: 'KubeCon', imageUrl },
+      ];
+      const sent = await sendWith({ ...meta, variants });
+      expect(sent).toMatchObject({ dynamicCreative: { images: [{ imageUrl }], primaryTexts: ['Join us', 'Learn more'], headlines: ['KubeCon'] } });
+      expect(sent).not.toHaveProperty('variants');
+    });
+
+    it('sends a promoted post with the boost format and no variants, and refuses it beside ads, creating nothing (#7981)', async () => {
+      const meta = { objective: 'traffic', boostPost: ' 11_22 ' };
+      expect(await sendWith({ ...meta, variants: [{ primaryText: 'P', headline: 'H' }] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.boostPost');
+
+      const sent = await sendWith({ ...meta, variants: [] });
+      expect(sent).toMatchObject({ format: 'boost', boostPost: '11_22' });
+      expect(sent).not.toHaveProperty('variants');
+    });
+
+    it('promotes an Instagram post only on its own flag and for a caller with global_marketing_ops (#7988)', async () => {
+      const meta = { objective: 'traffic', boostInstagramMedia: ' 33 ', instagramUserId: '444', variants: [] };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_BOOST_INSTAGRAM_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_BOOST_INSTAGRAM_ACCESS_ERRORS.unavailable.code });
+
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ format: 'boost', boostInstagramMedia: '33', instagramUserId: '444' });
+      expect(sent).not.toHaveProperty('variants');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaBoostInstagram);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[2]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.boostInstagramMedia');
+    });
+
+    it('sends the chat app lower-cased, and refuses it on another objective, creating nothing (#7982)', async () => {
+      expect(await sendWith({ objective: 'traffic', messageApp: 'Messenger' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.messageApp');
+      expect(await sendWith({ objective: 'engagement', messageApp: 'Messenger' })).toMatchObject({ messageApp: 'messenger' });
+    });
+
+    it('sends the phone number trimmed, and refuses it for two countries, creating nothing (#7984)', async () => {
+      expect(await sendWith({ objective: 'leads', callPhoneNumber: '+14155550100', geoTargets: ['US', 'CA'] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
+      expect(await sendWith({ objective: 'leads', callPhoneNumber: ' +14155550100 ', geoTargets: ['US'] })).toMatchObject({ callPhoneNumber: '+14155550100' });
+    });
+
+    it('sends a phone number only where lead forms are on and for a caller with global_marketing_ops (#7984)', async () => {
+      const meta = { objective: 'leads', callPhoneNumber: '+14155550100', geoTargets: ['US'] };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_CALL_ADS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CALL_ADS_ACCESS_ERRORS.unavailable.code });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaLeadForms);
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[2]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
+    });
+
+    it('sends a partner only on its own flag and for a caller with global_marketing_ops (#7985)', async () => {
+      const meta = { partnerPageId: ' 111 ' };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.unavailable.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith({ partnerInstagramUserId: '222' })).toBeNull();
+      expect(vi.mocked(next).mock.calls[2]?.[0]).toMatchObject({ code: META_PARTNER_ADS_ACCESS_ERRORS.restricted.code });
+
+      expect(await sendWith(meta)).toMatchObject({ partnerPageId: '111' });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaPartnerAds);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[3]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.partnerPageId');
     });
 
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
@@ -12865,6 +13111,10 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaCustomAudiencesEnabled: conversions,
         // Meta lead forms (#5940) on the same relation.
         metaLeadFormsEnabled: conversions,
+        // A partner on Meta ads (#7985) on the same relation.
+        metaPartnerAdsEnabled: conversions,
+        // So is an existing Instagram post (#7988).
+        metaBoostInstagramEnabled: conversions,
         // Reddit custom audiences (#6108 row 1) on the same relation.
         redditCustomAudiencesEnabled: conversions,
       })
@@ -12888,6 +13138,8 @@ describe('CampaignController.listBriefCampaigns', () => {
         googlePerformanceMaxAudienceSignalEnabled: null,
         metaCustomAudiencesEnabled: null,
         metaLeadFormsEnabled: null,
+        metaPartnerAdsEnabled: null,
+        metaBoostInstagramEnabled: null,
         redditCustomAudiencesEnabled: null,
       })
     );
@@ -12906,6 +13158,8 @@ describe('CampaignController.listBriefCampaigns', () => {
         metaCustomAudiencesEnabled: false,
         metaLeadFormsEnabled: false,
         redditCustomAudiencesEnabled: false,
+        metaPartnerAdsEnabled: false,
+        metaBoostInstagramEnabled: false,
       })
     );
     expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();

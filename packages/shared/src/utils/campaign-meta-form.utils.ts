@@ -79,6 +79,14 @@ export function metaHasPlacement(placements: MetaPlacement): boolean {
   return META_SELECTABLE_PLACEMENTS.some((key) => placements[key]);
 }
 
+/**
+ * The placements the form's rules read: the ones ticked, or the defaults while Meta chooses (Advantage+ placements, #7972).
+ * That is how campaign-service judges such a create, and it leaves {@link metaPlacementOverrides} nothing to send beside it.
+ */
+export function metaPlacementsInForce(placements: MetaPlacement, metaChooses: boolean): MetaPlacement {
+  return metaChooses ? { ...META_DEFAULT_PLACEMENTS } : placements;
+}
+
 /** Whether the ad set runs on Instagram: Feed, Stories or Reels, the placements campaign-service maps there (`meta.UsesInstagram`). */
 export function metaUsesInstagram(placements: MetaPlacement): boolean {
   return placements.instagramFeed || placements.stories || placements.reels;
@@ -97,9 +105,9 @@ export function metaPlacementOverrides(placements: MetaPlacement): Partial<MetaP
   return overrides;
 }
 
-/** Whether the pixel applies: only `conversions` carries a promoted pixel object. */
-export function metaRequiresPixel(objective: MetaObjective): boolean {
-  return objective === 'conversions';
+/** Whether the pixel applies: only `conversions` carries a promoted pixel object, unless a custom conversion takes its place (#7979). */
+export function metaRequiresPixel(objective: MetaObjective, customConversion = false): boolean {
+  return objective === 'conversions' && !customConversion;
 }
 
 /**
@@ -107,29 +115,31 @@ export function metaRequiresPixel(objective: MetaObjective): boolean {
  * sent), else non-empty and numeric after trimming, the two checks campaign-service's `buildPromotedObject`
  * applies before any mutating call.
  */
-export function metaPixelValid(objective: MetaObjective, pixelId: string): boolean {
-  if (!metaRequiresPixel(objective)) return true;
+export function metaPixelValid(objective: MetaObjective, pixelId: string, customConversion = false): boolean {
+  if (!metaRequiresPixel(objective, customConversion)) return true;
   const trimmed = pixelId.trim();
   return trimmed !== '' && META_NUMERIC_ID_PATTERN.test(trimmed);
 }
 
 /**
- * The `pixelId` key a create carries: only under `conversions`, trimmed as upstream trims. Under any other
+ * The `pixelId` key a create carries: only where {@link metaRequiresPixel}, trimmed as upstream trims. Under any other
  * objective the promoted object is a page id or nothing, so a stale id left in the box is not sent.
  */
-export function metaPixelField(objective: MetaObjective, pixelId: string): Pick<MetaCampaignCreateRequest, 'pixelId'> {
-  return metaRequiresPixel(objective) ? { pixelId: pixelId.trim() } : {};
+export function metaPixelField(objective: MetaObjective, pixelId: string, customConversion = false): Pick<MetaCampaignCreateRequest, 'pixelId'> {
+  return metaRequiresPixel(objective, customConversion) ? { pixelId: pixelId.trim() } : {};
 }
 
 /**
  * Why the Instagram account id cannot be sent, or `null`. Required only when the capability is on AND an
  * Instagram placement is on (Meta creates the ad without it but will not publish it); numeric after
- * trimming, as campaign-service's `numericIDRE` requires.
+ * trimming, as campaign-service's `numericIDRE` requires. `metaChooses` is Advantage+ placements (#7972), whose way out is
+ * that switch: the placements themselves cannot be unticked then.
  */
-export function metaInstagramUserIdError(available: boolean, usesInstagram: boolean, instagramUserId: string): string | null {
+export function metaInstagramUserIdError(available: boolean, usesInstagram: boolean, instagramUserId: string, metaChooses = false): string | null {
   if (!available || !usesInstagram) return null;
   const id = instagramUserId.trim();
-  if (id === '') return 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off Instagram Feed, Stories and Reels.';
+  if (id === '' && metaChooses) return 'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.';
+  if (id === '') return 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off every Instagram placement.';
   if (!META_NUMERIC_ID_PATTERN.test(id)) return 'The Instagram account ID must be numeric.';
   return null;
 }
@@ -259,13 +269,21 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
   if (input.carousel) {
     // A carousel's cards take the variants' place: already a whole message.
     if (input.carousel.refusal !== null) return input.carousel.refusal;
-  } else if (!input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
+  } else if (input.boostPost) {
+    // A promoted post (#7981, #7988) needs neither copy nor a video.
+  } else if (!input.dynamicCreative && !input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
     return 'Meta Ads: give at least one ad both primary text and a headline.';
   } else if (input.video) {
     // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
     return input.video;
   }
+  // Dynamic creative (#7980) and an Instagram chat (#7982) ask for an image below, which would hide the notice saying why the
+  // chosen one is not sent.
+  if ((input.dynamicCreative || input.instagramChat) && input.imageHeld) return 'Meta Ads: resolve the image notice.';
   if (!input.hasPlacement) return 'Meta Ads: choose at least one placement.';
+  // The create controls come before the fields an objective asks for: one can need another objective, which would make the
+  // pixel or lead form asked for below one it cannot have (#7982).
+  if (input.createControlsError) return `Meta Ads: ${input.createControlsError}`;
   if (!input.pixelValid) return 'Meta Ads: fix the pixel.';
   if (input.instagramDsaInvalid) return 'Meta Ads: fix the Instagram account or the EU disclosure fields.';
   const message =
@@ -281,7 +299,6 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     input.adOptionsBlock ??
     input.adOptionsError ??
     input.leadFormError ??
-    input.createControlsError ??
     null;
   return message === null ? null : `Meta Ads: ${message}`;
 }

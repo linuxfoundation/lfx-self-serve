@@ -45,6 +45,7 @@ import type {
   LINKEDIN_OBJECTIVES,
   LINKEDIN_TARGETING_SEARCH_FACETS,
   META_AD_FORMATS,
+  META_MESSAGE_APPS,
   MICROSOFT_KEYWORDS_WINDOWS,
   MONITOR_DATE_RANGE_OPTIONS,
   REDDIT_ATTRIBUTION_WINDOWS,
@@ -553,8 +554,17 @@ export interface RedditManualBidInput {
   videoGoal: RedditVideoGoal | null;
   /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
   adGroupBudgets: boolean;
+  /** Whether the tab offers per-ad-group budgets (`CampaignListResult.redditAdGroupBudgetsEnabled`), so a refusal can name them as the fix. */
+  adGroupBudgetsOffered: boolean;
   /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
   enabled: boolean | null;
+}
+
+/** One choice in the Reddit target cost or cost cap picker (`REDDIT_BID_STRATEGY_OPTIONS`). */
+export interface RedditBidStrategyOption {
+  value: RedditBidStrategy;
+  label: string;
+  description: string;
 }
 
 /** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
@@ -1511,7 +1521,7 @@ export interface CampaignEventDetails {
 }
 
 /** What the edition rules (`campaignEventEditionYear` and the rest, #6654) read from a brief's event details. */
-export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug'>;
+export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug' | 'eventPageUrl'>;
 
 export interface CampaignKeyword {
   term: string;
@@ -2366,7 +2376,7 @@ export interface CampaignImplementationDraft {
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
   /**
-   * The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), carried only once one differs
+   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs
    * from its default and kept whatever the capabilities say; only the request is gated on them.
    */
   redditPostOptions?: RedditPostOptionsDraft;
@@ -2983,6 +2993,29 @@ export interface CampaignBriefLoadResult {
 export interface CampaignBriefLookupHit {
   result: CampaignBriefLoadResult | null;
   matchedSlug: string;
+  /** Several saved briefs share the event's page address (#7859), so none is offered until the operator picks one. */
+  matches?: CampaignEventBriefMatch[];
+}
+
+/** An event page's address, split into what names the event (`campaignEventAddressParts`, #7859). */
+export interface CampaignEventAddressParts {
+  host: string;
+  segments: string[];
+  /** The query without tracking parameters, sorted; `''` when the path alone names the event. */
+  query: string;
+}
+
+/** A saved brief planned from the same event page, whatever slug it was filed under (#7859). */
+export interface CampaignEventBriefMatch {
+  eventSlug: string;
+  name: string;
+  dates: string;
+  platforms: string[];
+}
+
+/** Response of `GET /api/campaigns/briefs/by-event`. */
+export interface CampaignEventBriefsResponse {
+  briefs: CampaignEventBriefMatch[];
 }
 
 /**
@@ -4428,8 +4461,8 @@ export interface RedditCampaignCreateRequest {
   attributionWindow?: RedditAttributionWindow;
   /**
    * The traffic objective's optimization goal (#7560, campaign-service #942), sent as the campaign's and the ad group's
-   * `optimization_goal`; omitted is `CLICKS`. Traffic only. Only while `CampaignListResult.redditTrafficGoalEnabled`: the
-   * create route refuses it otherwise, `CLICKS` included (`redditPostOptionsRefusal`).
+   * `optimization_goal`; omitted is `CLICKS`, the only value. Traffic only. The Implement tab never sends it, and the create
+   * route refuses it while `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL` is off (`redditPostOptionsRefusal`).
    */
   trafficGoal?: RedditTrafficGoal;
   /**
@@ -4483,7 +4516,7 @@ export interface RedditCampaignCreateResult {
 // Meta Ads — Campaign Creation
 // ---------------------------------------------------------------------------
 
-/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant, or one carousel ad whose cards are the variants. */
+/** A Meta creative format (`metaConfig.format`, #6331): one ad per variant (or one mixed from them all with `dynamicCreative`), or one carousel ad whose cards are the variants. A `boostPost` or `boostInstagramMedia` create sends campaign-service `boost` instead. */
 export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
@@ -4639,12 +4672,20 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
-  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  /** Why a Meta create control (`MetaCreateControlKey`) cannot be sent, or `null`/absent when clear. */
   createControlsError?: string | null;
+  /** Dynamic creative is on (#7980): its one ad pools the variants' texts, so no single variant has to be complete. */
+  dynamicCreative?: boolean;
+  /** The ads open an Instagram chat (#7982), which needs an image or a video in every ad. */
+  instagramChat?: boolean;
+  /** The Meta image notice holds Create (`metaImageAssetBlock`): where the ads need an image, it is named before that need, which it explains. */
+  imageHeld?: boolean;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
   video?: string | null;
+  /** Whether the campaign promotes an existing post (#7981, #7988), which takes the place of the variants and their videos. */
+  boostPost?: boolean;
   /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */
   carousel?: { refusal: string | null };
 }
@@ -4654,8 +4695,8 @@ export type MetaObjective = 'awareness' | 'traffic' | 'engagement' | 'leads' | '
 /**
  * Objectives withheld from the objective selector unless a condition holds.
  *
- * `leads` dispatches as a website-traffic campaign without a lead form (see `META_OBJECTIVE_PARAMS`),
- * so it is offered only to a caller who may send one (`metaObjectiveChoices`, #5940).
+ * `leads` dispatches as a website-traffic campaign without a lead form, a custom conversion or a phone number (see `META_OBJECTIVE_PARAMS`),
+ * so it is offered only to a caller who may send a lead form (`metaObjectiveChoices`, #5940).
  *
  * Declared as a type so `SelectableMetaObjective` can be DERIVED rather than restated: a new member
  * of `MetaObjective` is then a compile error in `META_SELECTABLE_OBJECTIVES` unless it is named
@@ -4693,7 +4734,7 @@ export interface MetaCampaignCreateRequest {
   geoTargets: string[];
   variants: MetaAdVariant[];
   /**
-   * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant;
+   * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant, or one mixed from them all with `dynamicCreative`;
    * `carousel` is ONE ad whose 2 to 10 cards are `variants`, in order, each with an image (`imageUrl` or
    * `imageAssetId`) and no video, with variant 1's `primaryText` as the one message, never with `leadFormId`. Sent as
    * anything but single ONLY when `CampaignListResult.metaCarouselEnabled` is a yes; the create route refuses it with a
@@ -4782,6 +4823,112 @@ export interface MetaCampaignCreateRequest {
    * `metaAdvantageCreativeEnabled`.
    */
   advantageCreative?: boolean;
+  /**
+   * Advantage+ placements (#7972; campaign-service #1037): `true` lets Meta choose among all its placements, and is refused
+   * beside any entry of `placements`. Same gate, on `metaAdvantagePlacementsEnabled`.
+   */
+  advantagePlacements?: boolean;
+  /**
+   * Advantage campaign budget (#7973; campaign-service #1205): `true` puts the budget and the bidding on the campaign, which
+   * Meta shares out across its ad sets. Refused beside `spendCap`, `adSchedule` or `frequencyCap`. Same gate, on
+   * `metaCampaignBudgetEnabled`.
+   */
+  campaignBudget?: boolean;
+  /**
+   * An Advantage+ sales or leads campaign (#7974; campaign-service #1233). Meta decides that from the other settings, so `true`
+   * changes nothing it is sent: campaign-service refuses a create that would not count.
+   * Same gate, on `metaAdvantagePlusEnabled`.
+   */
+  advantagePlus?: boolean;
+  /**
+   * The special ad categories the campaign declares (#7975; campaign-service #1029). Each limits the targeting. The countries are
+   * left out, so campaign-service declares the targeted ones. Same gate, on `metaSpecialAdCategoriesEnabled`.
+   */
+  specialAdCategories?: string[];
+  /**
+   * Aim for the highest purchase value rather than the most conversions (#7976; campaign-service #1187), with an optional minimum
+   * return on ad spend. The create route sends it as `optimizationGoal: "VALUE"` and `minRoas`. Same gate, on `metaValueBiddingEnabled`.
+   */
+  valueBidding?: MetaValueBidding;
+  /**
+   * The custom conversion of the ad account the ad set optimizes for (#7979; campaign-service #1139), in place of a pixel and its
+   * conversion event, or of a lead form. Only `global_marketing_ops` may send one. Same gate, on `metaCustomConversionEnabled`.
+   */
+  customConversionId?: string;
+  /**
+   * One ad that Meta mixes from the variants' image and texts (#7980; campaign-service #1154), instead of one ad per variant. The
+   * create route sends campaign-service's `dynamicCreative` object in place of `variants`. Same gate, on `metaDynamicCreativeEnabled`.
+   */
+  dynamicCreative?: boolean;
+  /**
+   * An existing post of the connected Facebook Page to promote (#7981; campaign-service #1136), as `<page id>_<post id>`, in place
+   * of `variants`, which must then be empty. The create route adds `format: "boost"`. Same gate, on `metaBoostPostEnabled`.
+   */
+  boostPost?: string;
+  /**
+   * An existing Instagram post of `instagramUserId` to promote (#7988; campaign-service #1202), as its numeric id, instead of a
+   * `boostPost`. Needs a placement on Instagram and `global_marketing_ops`; same gate, on `metaBoostInstagramEnabled`.
+   */
+  boostInstagramMedia?: string;
+  /**
+   * The app the ads' button opens a chat in (#7982; campaign-service #1228), on the Engagement objective: Messenger with the
+   * connection's Page, or Instagram with `instagramUserId`. Same gate, on `metaMessageAppEnabled`.
+   */
+  messageApp?: MetaMessageApp;
+  /**
+   * The number the ads' button calls (#7984; campaign-service #1226), with its country code, on the Leads objective in place of a
+   * lead form or a custom conversion. Same gate, on `metaCallAdsEnabled`.
+   */
+  callPhoneNumber?: string;
+  /**
+   * The Facebook Page of a partner every ad names beside the connection's own (#7985; campaign-service #1224). Without the partner's
+   * permission Meta holds the ads and asks for it. Needs `global_marketing_ops`; same gate, on `metaPartnerAdsEnabled`.
+   */
+  partnerPageId?: string;
+  /** The same partner's Instagram account, never `instagramUserId`. Either id may be sent alone. */
+  partnerInstagramUserId?: string;
+  /**
+   * The average cost per result to aim for (#7989; campaign-service #1038), in whole units of the ad account's currency like the
+   * budget, which it must be below. Meta may pay more for some results. Same gate, on `metaCostCapEnabled`.
+   */
+  costCap?: number;
+  /**
+   * Placements beyond `placements` (#7990; campaign-service #1145), each once. The create route turns them on in `placements`, where
+   * campaign-service reads them. Same gate, on `metaMorePlacementsEnabled`.
+   */
+  morePlacements?: MetaMorePlacement[];
+  /**
+   * The https address of a second image, shown in Stories in place of each image ad's own (#7991; campaign-service #1167). The create
+   * route sets it on the variants, where campaign-service reads it. Same gate, on `metaStoryImageEnabled`.
+   */
+  storyImageUrl?: string;
+  /** The same second image as one stored for the brief (#7992), in place of `storyImageUrl`: one or the other. Same gate, and `metaAssetUploadEnabled`. */
+  storyImageAssetId?: string;
+  /**
+   * 2 to 5 ad sets in the one campaign, all running the same ads (#7996; campaign-service #1161), in place of `budgetUsd` (then 0),
+   * `geoTargets` (then empty) and `targeting`. With `campaignBudget` the campaign's `budgetUsd` stays and no ad set has its own. Sent
+   * ONLY when `CampaignListResult.metaAdSetsEnabled` is a yes; the create route refuses it with a 400 otherwise.
+   */
+  adSets?: MetaAdSet[];
+}
+
+/** One of a Meta campaign's several ad sets (#7996). `budgetUsd` is daily or lifetime as the campaign's `lifetimeBudget` says. */
+export interface MetaAdSet {
+  name: string;
+  budgetUsd?: number;
+  geoTargets?: string[];
+  targeting?: MetaTargeting;
+}
+
+/** A chat app a Meta ad's button can open. */
+export type MetaMessageApp = (typeof META_MESSAGE_APPS)[number]['value'];
+
+/** campaign-service's `metaConfig.dynamicCreative`: every image and text of the one ad Meta mixes. No `descriptions` lets Meta take it from the linked page. */
+export interface MetaDynamicCreative {
+  images: Pick<MetaAdVariant, 'imageAssetId' | 'imageUrl'>[];
+  primaryTexts: string[];
+  headlines: string[];
+  descriptions?: string[];
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -5453,7 +5600,7 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
+  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
@@ -5506,7 +5653,7 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560); absent when the draft carries none. */
+  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
   postOptions?: RedditPostOptionsDraft;
   /** The third-party trackers (D14); absent when the draft carries none. */
   eventTrackers?: RedditEventTracker[];
@@ -5552,7 +5699,7 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
-  /** Comments off, no display URL, Reddit's default attribution window (#7477) and traffic goal (#7560). */
+  /** Comments off, no display URL and Reddit's default attribution window (#7477). */
   postOptions: RedditPostOptionsDraft;
   /** No third-party trackers (D14). */
   eventTrackers: RedditEventTracker[];
@@ -5754,20 +5901,27 @@ export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number
 /** A Reddit traffic objective's optimization goal (`REDDIT_TRAFFIC_GOALS`, #7560). */
 export type RedditTrafficGoal = (typeof REDDIT_TRAFFIC_GOALS)[number];
 
-/** The Reddit post options as the Implement tab holds them (#7477, #7560). Every value is campaign-service's default until changed. */
+/** The Reddit post options as the Implement tab holds them (#7477). Every value is campaign-service's default until changed. */
 export interface RedditPostOptionsDraft {
   allowComments: boolean;
   displayUrl: string;
   attributionWindow: RedditAttributionWindow;
-  trafficGoal: RedditTrafficGoal;
 }
 
-/** The capabilities the Reddit post options answer to (#7477, #7560); `null` is unanswered, read as no. */
+/** The capabilities the Reddit post options answer to (#7477); `null` is unanswered, read as no. */
 export interface RedditPostOptionsCapabilities {
   allowComments: boolean | null;
   displayUrl: boolean | null;
   attributionWindow: boolean | null;
-  trafficGoal: boolean | null;
+}
+
+/** The budget choices a Reddit spend cap depends on (`redditSpendCapDraftRefusal`), as the create sends them, and which the tab offers. */
+export interface RedditSpendCapBudget {
+  budgetType: RedditBudgetType;
+  /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`). */
+  adGroupBudgets: boolean;
+  dailyOffered: boolean;
+  adGroupBudgetsOffered: boolean;
 }
 
 /** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
@@ -5776,16 +5930,15 @@ export interface RedditPostOptionsContext {
   objective: RedditObjective;
 }
 
-/** Which Reddit post options the Implement tab offers (#7477, #7560, `redditPostOptionsOffered`). */
+/** Which Reddit post options the Implement tab offers (#7477, `redditPostOptionsOffered`). */
 export interface RedditPostOptionsOffered {
   allowComments: boolean;
   displayUrl: boolean;
   attributionWindow: boolean;
-  trafficGoal: boolean;
 }
 
-/** The `redditConfig` keys a Reddit create carries for the post options (#7477, #7560); each omitted at its default. */
-export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow' | 'trafficGoal'>;
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
 
 /** When a Reddit third-party tracker is called (`REDDIT_EVENT_TRACKER_TYPES`, D14): on a click, or on an impression. */
 export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number];
@@ -6047,16 +6200,60 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
+  /** Whether a custom conversion (#7979, `metaCustomConversionChosen`) or a phone number (#7984, `metaCallAdChosen`) takes the form's place. */
+  formReplaced?: boolean;
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
 /** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
 export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
 
-export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
-/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlKey =
+  | 'spendCap'
+  | 'brandSafety'
+  | 'advantageCreative'
+  | 'advantagePlacements'
+  | 'campaignBudget'
+  | 'advantagePlus'
+  | 'specialAdCategories'
+  | 'valueBidding'
+  | 'customConversionId'
+  | 'dynamicCreative'
+  | 'boostPost'
+  | 'boostInstagramMedia'
+  | 'messageApp'
+  | 'callPhoneNumber'
+  | 'partnerPageId'
+  | 'partnerInstagramUserId'
+  | 'costCap'
+  | 'morePlacements'
+  | 'storyImageUrl'
+  | 'storyImageAssetId'
+  | 'adSets';
+/** A Meta placement offered beyond the main ones (#7990), as `metaConfig.placements` spells it. */
+export type MetaMorePlacement =
+  | 'facebookRightColumn'
+  | 'facebookMarketplace'
+  | 'facebookVideoFeeds'
+  | 'facebookSearch'
+  | 'facebookInstreamVideo'
+  | 'facebookReelsOverlay'
+  | 'facebookProfileFeed'
+  | 'facebookNotification'
+  | 'instagramExploreHome'
+  | 'instagramProfileFeed'
+  | 'instagramSearch'
+  | 'instagramProfileReels'
+  | 'threadsFeed';
+/** One of them as the Implement tab shows it. `needs` is the main placement Meta accepts it only with. */
+export interface MetaMorePlacementView {
+  value: MetaMorePlacement;
+  label: string;
+  needs?: 'facebookFeed' | 'instagramFeed';
+}
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
-/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
 export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
   pixelList: boolean | null;
 }
@@ -6064,6 +6261,12 @@ export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
 export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
 /** A Meta content filter level: Expanded, Moderate or Limited inventory. */
 export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
+/** A Meta special ad category campaign-service takes. */
+export type MetaSpecialAdCategory = 'HOUSING' | 'EMPLOYMENT' | 'FINANCIAL_PRODUCTS_SERVICES';
+/** `metaConfig.valueBidding`: `minRoas` is a ratio, so 2 asks for two units of purchase value per unit spent. Absent is no minimum. */
+export interface MetaValueBidding {
+  minRoas?: number;
+}
 /** One brand-safety tier as the Implement tab shows it. */
 export interface MetaBrandSafetyTierView {
   tier: MetaBrandSafetyTier;
@@ -6077,6 +6280,46 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number, a partner, a cost per result goal, more placements or a Stories image depends on. */
+export type MetaCreateControlsContext = Partial<
+  Pick<
+    MetaCampaignCreateRequest,
+    | 'objective'
+    | 'adSchedule'
+    | 'frequencyCap'
+    | 'targeting'
+    | 'leadFormId'
+    | 'conversionEvent'
+    | 'bidding'
+    | 'variants'
+    | 'format'
+    | 'callToAction'
+    | 'placements'
+    | 'instagramUserId'
+    | 'geoTargets'
+    | 'budgetUsd'
+  >
+>;
+/** One of several Meta ad sets as typed on the Implement tab (#7998): the budget as text, the countries as codes with commas or spaces between. */
+export interface MetaAdSetDraft {
+  /** Tells this ad set from the others on the page, whatever is removed; never sent. */
+  key: number;
+  name: string;
+  budget: string;
+  countries: string;
+  /** An audience of its own (#8034), in place of the tab's; absent for the tab's. */
+  audience?: MetaAdSetAudienceDraft;
+}
+/** One ad set's own audience as edited (#8034). Region and city picks are never in it: each ad set names its countries. */
+export interface MetaAdSetAudienceDraft {
+  targeting: MetaAudienceTargetingDraft;
+  picks: MetaDetailedTargetingPicks;
+}
+/**
+ * What is known of the parts of an own audience (#8034) this deployment, and for custom audiences this caller, may send: the tab's
+ * own answers, `null` while unanswered, and what the audience blocks need to say why.
+ */
+export type MetaAdSetAudienceOffer = Omit<MetaAudienceTargetingBlockInput, 'targeting'> & { detailedEnabled: MetaDetailedTargetingEnabled };
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */
@@ -6087,6 +6330,43 @@ export interface MetaCreateControlsDraft {
   excludedPublisherListIds: string[];
   /** Advantage+ creative: off (opted out) unless turned on. */
   advantageCreative: boolean;
+  /** Advantage+ placements (#7972): off, so the placements ticked are used, unless turned on. */
+  advantagePlacements: boolean;
+  /** Advantage campaign budget (#7973): off, so the ad set holds the budget, unless turned on. */
+  campaignBudget: boolean;
+  /** Advantage+ sales or leads (#7974): off, so the settings are not held to Meta's list, unless turned on. */
+  advantagePlus: boolean;
+  /** Special ad categories (#7975): none. */
+  specialAdCategories: string[];
+  /** Value bidding (#7976): off, so the ad set aims for the most conversions, unless turned on. */
+  valueBidding: boolean;
+  /** The minimum ROAS as typed; read only while `valueBidding` is on. */
+  minRoas: string;
+  /** The custom conversion picked (#7979); blank is none. */
+  customConversionId: string;
+  /** Dynamic creative (#7980): off, so each variant is an ad of its own, unless turned on. */
+  dynamicCreative: boolean;
+  /** The Page post to promote as typed (#7981); blank is none. */
+  boostPost: string;
+  /** The Instagram post to promote as typed (#7988); blank is none. */
+  boostInstagramMedia: string;
+  /** The app the ads open a chat in (#7982); blank is none, so they lead to the registration page. */
+  messageApp: MetaMessageApp | '';
+  /** The number the ads call as typed (#7984); blank is none. */
+  callPhoneNumber: string;
+  /** The partner's Facebook Page and Instagram account as typed (#7985); blank is none. */
+  partnerPageId: string;
+  partnerInstagramUserId: string;
+  /** The cost per result goal as typed (#7989); blank is none. */
+  costCap: string;
+  /** The placements picked beyond the main ones (#7990): none. */
+  morePlacements: string[];
+  /** The Stories image's address as typed (#7991); blank is none. */
+  storyImageUrl: string;
+  /** The Stories image picked from the brief's stored ones (#7992); blank is none. */
+  storyImageAssetId: string;
+  /** The campaign's several ad sets (#7998): none, so it has the one the rest of the form describes. */
+  adSets: MetaAdSetDraft[];
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -6130,6 +6410,31 @@ export interface MetaPublisherBlockListsResult {
   accountId: string;
   blockLists: MetaPublisherBlockListOption[];
   blockListCount: number;
+}
+/** One custom conversion of the Meta ad account a new campaign may optimize for (#7978). */
+export interface MetaCustomConversionOption {
+  id: string;
+  /** The custom conversion's name; may be empty. Not an identifier. */
+  name: string;
+  /** The event it counts as, in Meta's own words, e.g. `COMPLETE_REGISTRATION`. Absent when Meta sent none. */
+  eventType?: string;
+}
+/** The Meta custom conversion read (`GET /api/campaigns/meta/custom-conversions`). */
+export interface MetaCustomConversionsResult {
+  accountId: string;
+  customConversions: MetaCustomConversionOption[];
+}
+/** Where the Meta custom conversion picker stands; `unavailable` carries why. */
+export interface MetaCustomConversionPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  customConversions: MetaCustomConversionOption[];
+  reason: string | null;
+}
+/** What the custom conversion picker shows: a select over the read list (a held id it lacks kept as its own option), or why not. */
+export interface MetaCustomConversionPickerView {
+  mode: 'loading' | 'select' | 'note';
+  choices: { value: string; label: string }[];
+  note: string | null;
 }
 /** Where the Meta block list picker stands; `unavailable` carries why. */
 export interface MetaPublisherBlockListPickerState {
@@ -7191,7 +7496,7 @@ export interface GoogleCreativeCropUpload {
  */
 export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
-/** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
+/** The Implement tab's read of the brief's creative-asset library, for every picker of a stored image, PDF or video. */
 export interface CreativeAssetLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   assets: StoredCreativeAsset[];
@@ -9958,6 +10263,21 @@ export interface CampaignServiceMetaPublisherBlockLists {
   block_list_count: number;
 }
 
+/** campaign-service `GET /projects/{project_id}/meta-ads/custom-conversions` (`global_marketing_ops`; #1138). A state Meta did not report is absent. */
+export interface CampaignServiceMetaCustomConversions {
+  account_id: string;
+  custom_conversions: {
+    id: string;
+    name: string;
+    custom_event_type?: string;
+    pixel_id?: string;
+    last_fired_time?: string;
+    is_archived?: boolean;
+    is_unavailable?: boolean;
+  }[];
+  custom_conversion_count: number;
+}
+
 /**
  * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
  * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
@@ -10219,6 +10539,15 @@ export interface CampaignMonitorCostRateCells {
   cpm: MonitorCellView;
 }
 
+/** The fields of a monitor row its cost per conversion is computed from (#7970). */
+export interface CampaignMonitorConversionCostRow {
+  spend: number;
+  conversions: number;
+  /** `false` when `conversions` is a placeholder, not a count. */
+  conversionsMeasured?: boolean;
+  fetchFailed?: boolean;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -10307,6 +10636,8 @@ export interface AccountMonitorCampaignRowView {
   cpc: CampaignMonitorCostRateCells['cpc'];
   cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
+  /** Meta only (#7970): spend over conversions, or a dash; absent when no row measured conversions, and on every other platform. */
+  costPerConversion?: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
   /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
@@ -10325,6 +10656,8 @@ export interface AccountMonitorPanelView {
   empty: boolean;
   /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
   emptyListNote: string | null;
+  /** Meta only (#7970): the rows carry `costPerConversion`, so the table shows its column. */
+  showCostPerConversion?: boolean;
   /** LinkedIn only (#7549): the engagement columns this table shows, empty when campaign-service sent none. Absent elsewhere. */
   engagementColumns?: LinkedInEngagementColumn[];
 }
@@ -11277,11 +11610,11 @@ export interface CampaignRow {
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
   /**
-   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`): LinkedIn (#7462) or Reddit
-   * (#7515) campaigns, each while the deployment turns it on; `null` when the row shows none.
+   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`), each platform
+   * while the deployment turns it on; `null` when the row shows none.
    */
   schedulePlatform: CampaignSchedulePlatform | null;
-  /** The short key in the end-date control's DOM ids and `data-testid`s (`li` for LinkedIn, `rd` for Reddit), or `''`. */
+  /** The short key in the end-date control's DOM ids and `data-testid`s (`domKey` of `CAMPAIGN_SCHEDULE_UPDATE_COPY`), or `''`. */
   scheduleDomKey: string;
   /** Why that control is disabled (`campaignScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
   scheduleUnavailableReason: string;
@@ -11943,6 +12276,13 @@ export interface CampaignListResult {
    */
   googleScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Meta rows on the Optimize tab offer **Change end date** (#7952):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  metaScheduleUpdateEnabled?: boolean;
+  /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
    * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that
@@ -11974,6 +12314,11 @@ export interface CampaignListResult {
    * (cs#926). Optional, so a BFF that predates it reads as off.
    */
   googleKeywordAddEnabled?: boolean;
+  /**
+   * Whether one ad can be added to a live Meta campaign (#7959): `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD`, which
+   * follows campaign-service's own `META_AD_ADD_ENABLED` (cs#1105). Optional, so a BFF that predates it reads as off.
+   */
+  metaAdAddEnabled?: boolean;
   /**
    * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
@@ -12211,12 +12556,6 @@ export interface CampaignListResult {
   redditDisplayUrlEnabled?: boolean;
   redditAttributionWindowEnabled?: boolean;
   /**
-   * Whether a Reddit traffic create may carry `redditConfig.trafficGoal` (#7560): the campaign-service create path AND
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
-   * Optional, so a BFF that predates it reads as unanswered.
-   */
-  redditTrafficGoalEnabled?: boolean;
-  /**
    * Whether a Reddit create may carry `redditConfig.eventTrackers` (D14) and `excludedSubCountryGeoTargets` (D12): the
    * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS` and
    * `_SUBCOUNTRY_EXCLUSIONS`, which follow campaign-service's `REDDIT_EVENT_TRACKERS_ENABLED` and
@@ -12341,6 +12680,44 @@ export interface CampaignListResult {
   metaPixelListEnabled?: boolean;
   metaBrandSafetyEnabled?: boolean;
   metaAdvantageCreativeEnabled?: boolean;
+  /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */
+  metaAdvantagePlacementsEnabled?: boolean;
+  /** The same for `metaConfig.campaignBudget` (#7973), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET`. */
+  metaCampaignBudgetEnabled?: boolean;
+  /** The same for `metaConfig.advantagePlus` (#7974), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS`. */
+  metaAdvantagePlusEnabled?: boolean;
+  /** The same for `metaConfig.specialAdCategories` (#7975), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES`. */
+  metaSpecialAdCategoriesEnabled?: boolean;
+  /** The same for `metaConfig.valueBidding` (#7976), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING`. */
+  metaValueBiddingEnabled?: boolean;
+  /** The same for `metaConfig.customConversionId` (#7979), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION`. */
+  metaCustomConversionEnabled?: boolean;
+  /** The same for `metaConfig.dynamicCreative` (#7980), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_DYNAMIC_CREATIVE`. */
+  metaDynamicCreativeEnabled?: boolean;
+  /** The same for `metaConfig.boostPost` (#7981), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST`. */
+  metaBoostPostEnabled?: boolean;
+  /**
+   * Whether THIS caller may promote an existing Instagram post on a Meta create (#7988), `metaConfig.boostInstagramMedia`: on
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_INSTAGRAM` and `global_marketing_ops`. `null` when that check cannot be made.
+   */
+  metaBoostInstagramEnabled?: boolean | null;
+  /** The same for `metaConfig.messageApp` (#7982), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MESSAGE_ADS`. */
+  metaMessageAppEnabled?: boolean;
+  /** The same for `metaConfig.callPhoneNumber` (#7984), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS`. */
+  metaCallAdsEnabled?: boolean;
+  /** The same for `metaConfig.costCap` (#7989), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP`. */
+  metaCostCapEnabled?: boolean;
+  /** The same for `metaConfig.morePlacements` (#7990), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS`. */
+  metaMorePlacementsEnabled?: boolean;
+  /** The same for `metaConfig.storyImageUrl` (#7991) and `storyImageAssetId` (#7992), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE`. */
+  metaStoryImageEnabled?: boolean;
+  /** The same for `metaConfig.adSets` (#7996), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SETS`. */
+  metaAdSetsEnabled?: boolean;
+  /**
+   * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.
+   */
+  metaPartnerAdsEnabled?: boolean | null;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
@@ -13791,11 +14168,12 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
- * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables, Google's
+ * conversions-by-action table, Meta's daily table) shows when it fails: its copy, and its not-served code if it has one.
  */
 export interface PerCampaignPerformanceReadCopy {
-  notServedCode: string;
+  /** The BFF's not-served code; absent on a read every deployment serves (Meta's daily table, #7965). */
+  notServedCode?: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
   fallback: string;
@@ -14050,8 +14428,17 @@ export interface CampaignServiceCampaignMetrics {
    * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
    */
   currency?: string;
+  /**
+   * On-Facebook leads over the window: Meta, for a campaign created with an Instant Form, while
+   * META_EXTENDED_METRICS_ENABLED is on (lfx-v2-campaign-service#987); LinkedIn, lead gen form submissions (#820).
+   * ABSENT when not measured; a present 0 is a measured zero.
+   */
+  leads?: number;
+  /** Meta only (#987, same flag): landing page views over the window. ABSENT when Meta lists none, never a measured 0. */
+  landing_page_views?: number;
   /*
-   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on). Every
+   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on), except that
+   * Meta also sends its own estimates as `reach` and `frequency` (#987, META_EXTENDED_METRICS_ENABLED). Every
    * one is OPTIONAL and ABSENT when not measured, never a measured 0. `reach` and `frequency` are
    * present only when Reddit's report was a single row for the window (unique users do not add up
    * across rows); `frequency` is Reddit's own figure, never impressions over reach. The rest are sums
@@ -14059,7 +14446,7 @@ export interface CampaignServiceCampaignMetrics {
    */
   /** Unique users who saw the ad over the window (REACH). */
   reach?: number;
-  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it; on Meta, Meta's own estimate. */
   frequency?: number;
   /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
   engaged_clicks?: number;

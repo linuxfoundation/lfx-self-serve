@@ -41,6 +41,19 @@ import {
   GOOGLE_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
   GOOGLE_SCHEDULE_UPDATE_VERIFY_ADVICE,
 } from './campaign-google-schedule.constants';
+import {
+  META_SCHEDULE_UPDATE_ADOPTED_REASON,
+  META_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
+  META_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
+  META_SCHEDULE_UPDATE_CS_FLAG,
+  META_SCHEDULE_UPDATE_FIELD_LABEL,
+  META_SCHEDULE_UPDATE_NOTE,
+  META_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+  META_SCHEDULE_UPDATE_PAST_MESSAGE,
+  META_SCHEDULE_UPDATE_PLATFORM,
+  META_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
+  META_SCHEDULE_UPDATE_VERIFY_ADVICE,
+} from './campaign-meta-schedule.constants';
 
 /** The LinkedIn end-date field's label: LinkedIn runs the campaign through the end of this day in UTC. */
 export const LINKEDIN_SCHEDULE_UPDATE_FIELD_LABEL = 'New end date (UTC)';
@@ -48,8 +61,9 @@ export const LINKEDIN_SCHEDULE_UPDATE_FIELD_LABEL = 'New end date (UTC)';
 /**
  * The end-date panel's wording and date rule per platform (#7462, #7515). LinkedIn runs a campaign THROUGH its end date,
  * so today (UTC) is the earliest; Reddit stops it at 00:00 UTC OF its end date, so tomorrow (UTC) is the earliest. Google
- * Ads (#7548) runs it through its end date in the ad account's time zone, so today (UTC) is the earliest offered and
- * campaign-service holds the date against the account's own day; Google alone offers a start date.
+ * Ads (#7548) runs it through its end date in the ad account's time zone, so yesterday (UTC) is the earliest offered and
+ * campaign-service holds the date against the account's own day; Google alone offers a start date. Meta (#7952) runs it
+ * through its end date in UTC, like LinkedIn.
  */
 export const CAMPAIGN_SCHEDULE_UPDATE_COPY: Readonly<Record<CampaignSchedulePlatform, CampaignScheduleUpdateCopy>> = {
   [LINKEDIN_SCHEDULE_UPDATE_PLATFORM]: {
@@ -103,5 +117,22 @@ export const CAMPAIGN_SCHEDULE_UPDATE_COPY: Readonly<Record<CampaignSchedulePlat
     dateZone: "ad account's time zone",
     outcomeUnconfirmed: GOOGLE_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
     domKey: 'gg',
+  },
+  [META_SCHEDULE_UPDATE_PLATFORM]: {
+    platformName: 'Meta',
+    fieldLabel: META_SCHEDULE_UPDATE_FIELD_LABEL,
+    note: META_SCHEDULE_UPDATE_NOTE,
+    earliestOffsetDays: 0,
+    pastMessage: META_SCHEDULE_UPDATE_PAST_MESSAGE,
+    unprovisionedReason: META_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
+    adoptedReason: META_SCHEDULE_UPDATE_ADOPTED_REASON,
+    startFieldLabel: '',
+    csFlag: META_SCHEDULE_UPDATE_CS_FLAG,
+    csDisabledMessage: META_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
+    conflictMessage: META_SCHEDULE_UPDATE_CONFLICT_MESSAGE,
+    verifyAdvice: META_SCHEDULE_UPDATE_VERIFY_ADVICE,
+    dateZone: 'UTC',
+    outcomeUnconfirmed: META_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED,
+    domKey: 'mt',
   },
 };

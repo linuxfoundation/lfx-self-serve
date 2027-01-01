@@ -173,8 +173,8 @@
               <div>
                 <div class="font-medium text-gray-900">{{ member | fullName }}</div>
                 <div class="text-sm text-gray-500">{{ member.email }}</div>
-                @if (member.organization?.name) {
-                  <div class="text-xs text-gray-400">{{ member.organization?.name }}</div>
+                @if (member.organization | companyName; as company) {
+                  <div class="text-xs text-gray-400">{{ company }}</div>
                 }
               </div>
             </div>

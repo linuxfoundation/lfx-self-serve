@@ -31,6 +31,7 @@ const handlers = vi.hoisted(() => {
     adoptCampaign: ok(),
     updateMetaAdSetStatus: ok(),
     updateMetaAdStatus: ok(),
+    addMetaAd: ok(),
     updateRedditEntityStatus: ok(),
     updateGoogleBidStrategy: ok(),
     changeRedditAdCreative: ok(),
@@ -56,6 +57,7 @@ vi.mock('../controllers/campaign-optimize.controller', () => ({
     public adoptCampaign = handlers.adoptCampaign;
     public updateMetaAdSetStatus = handlers.updateMetaAdSetStatus;
     public updateMetaAdStatus = handlers.updateMetaAdStatus;
+    public addMetaAd = handlers.addMetaAd;
     public updateRedditEntityStatus = handlers.updateRedditEntityStatus;
     public updateGoogleBidStrategy = handlers.updateGoogleBidStrategy;
     public changeRedditAdCreative = handlers.changeRedditAdCreative;
@@ -73,6 +75,8 @@ vi.mock('../middleware/require-marketing-access.middleware', () => ({
   requireMetaLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaPixelsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaPublisherBlockListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireMetaSpendingLimitAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireMetaCustomConversionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireLinkedInAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireLinkedInConversionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireLinkedInLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
@@ -146,6 +150,7 @@ describe.each<{ method: 'POST' | 'PATCH'; path: string; handler: keyof typeof ha
   { method: 'POST', path: '/adopt', handler: 'adoptCampaign' },
   { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/status`, handler: 'updateMetaAdSetStatus' },
   { method: 'POST', path: `/${campaignId}/meta-ad-sets/as-1/ads/ad-1/status`, handler: 'updateMetaAdStatus' },
+  { method: 'POST', path: `/${campaignId}/meta-ads`, handler: 'addMetaAd' },
   { method: 'POST', path: `/${campaignId}/reddit-ad-groups/g_1/status`, handler: 'updateRedditEntityStatus' },
   { method: 'POST', path: `/${campaignId}/reddit-ads/a_1/status`, handler: 'updateRedditEntityStatus' },
   { method: 'POST', path: `/${campaignId}/reddit-ads/a_1/creative`, handler: 'changeRedditAdCreative' },

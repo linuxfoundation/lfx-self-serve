@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MeetingCommittee } from './meeting.interface';
 import { AuditUserProfile, DocumentKind, ProjectDocumentSource, ProjectDocumentType } from './project.interface';
 import type { PastMeetingArtifactTombstone } from './meeting.interface';
 
@@ -102,7 +103,7 @@ export interface MailingListMeetingMaterial {
   media_type?: string;
   /** Title of the mailing list it was sent to. */
   mailing_list_name?: string;
-  /** When it was emailed (RFC3339), the time the window rule used. */
+  /** When it was emailed (RFC3339): the send that placed it, or for minutes placed by their name the latest known one. */
   received_at: string;
   email?: MailingListMaterialEmail;
 }
@@ -113,7 +114,7 @@ export interface MailingListMeetingMaterials {
   omitted_count: number;
 }
 
-/** Which of an artifact's emails put it in a meeting's window. */
+/** Which of an artifact's emails is shown with a meeting: the one in its window, or the latest for minutes naming its date. */
 export interface MailingListArtifactMatch {
   /** When that email was received (RFC3339). */
   received_at: string;
@@ -296,6 +297,32 @@ export interface GroupDocumentRow extends Record<string, unknown> {
 export interface MailingListMaterialsWindow {
   from: number;
   to: number;
+}
+
+/** The occurrence the mailing-list materials are collected for. */
+export interface MailingListMaterialsMeeting {
+  meetingId: string;
+  committees: MeetingCommittee[] | undefined;
+  startIso: string;
+  timezone?: string;
+  /** Set when the meeting's series could not be read, so its scheduled dates are unknown. */
+  seriesUnread?: boolean;
+}
+
+/** A board mailing list the materials are read from. */
+export interface MailingListMaterialsList {
+  name: string | undefined;
+  /** The meeting's governing boards the list belongs to. */
+  boardUids: string[];
+}
+
+/** One date another meeting of the governing boards is held. */
+export interface MailingListMaterialsBoardMeeting {
+  start: string;
+  /** The calendar date (`YYYY-MM-DD`) where the meeting is held. */
+  date: string;
+  /** The meeting's governing boards that hold it. */
+  boardUids: string[];
 }
 
 /** What the mailing-list materials section reads: a past meeting, or one occurrence of a scheduled meeting. */

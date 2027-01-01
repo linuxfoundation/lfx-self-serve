@@ -2,7 +2,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (host.multiple) {
-  <lfx-ui-checkbox [ariaLabel]="label()" [checked]="isSelected()" [disabled]="disabled() || isLocked()" (checkedChange)="pick()" />
+  <lfx-ui-checkbox
+    [ariaLabel]="label()"
+    [checked]="isSelected()"
+    [disabled]="disabled() || isLocked()"
+    [disabledReason]="disabled() ? disabledReason() : ''"
+    [reasonTooltip]="false"
+    (checkedChange)="pick()" />
 }
 @if (icon()) {
   <span class="inline-flex shrink-0 items-center text-[14px] text-ui-neutral-600 group-aria-disabled:text-ui-neutral-500" data-testid="ui-option-icon"
@@ -12,7 +18,7 @@
 <!-- Native title: a tooltip here would be pointer-only. In a multi-value row the checkbox has focus and carries the label. -->
 <!-- The text parts touch the emphasis on purpose: a space there would show in the row. -->
 <!-- prettier-ignore -->
-<span class="min-w-0 flex-1 truncate" [attr.title]="label()" data-testid="ui-option-content"><ng-content>{{ labelParts().before }}@if (labelParts().match) {<strong class="font-medium">{{ labelParts().match }}</strong>}{{ labelParts().after }}</ng-content></span>
+<span class="min-w-0 flex-1 truncate" [attr.title]="isExplained() ? null : label()" data-testid="ui-option-content"><ng-content>{{ labelParts().before }}@if (labelParts().match) {<strong class="font-medium">{{ labelParts().match }}</strong>}{{ labelParts().after }}</ng-content></span>
 @if (host.multiple) {
   @if (!disabled()) {
     <!-- Shown on hover and while the row has focus. Faded rather than hidden: visibility:hidden would stop the arrow keys from focusing it. Ignores the pointer while faded, so a tap cannot hit it unseen. -->

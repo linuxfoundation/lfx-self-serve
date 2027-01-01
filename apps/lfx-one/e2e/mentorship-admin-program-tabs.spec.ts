@@ -112,6 +112,16 @@ test.describe('Admin program detail — header and tabs', () => {
     await expect(meta.getByTestId('mentorship-program-meta-admin-email')).toHaveAttribute('href', 'mailto:test.admin@example.org');
   });
 
+  test('shows whether the program pays a stipend', async ({ page }) => {
+    const stipend = page.getByTestId('mentorship-program-detail-stipend');
+    await expect(stipend).toHaveText('Pays a stipend: Yes', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+
+    // The later stub answers first, so opening the page again reads an unpaid program.
+    await stubAdminProgramPage(page, { ...ADMIN_PROGRAM_PAGE, program: { ...ADMIN_PROGRAM_PAGE.program, isPaid: false } });
+    await openMentorPage(page, ADMIN_PROGRAM_URL);
+    await expect(stipend).toHaveText('Pays a stipend: No', { timeout: MENTOR_PAGE_LOAD_TIMEOUT });
+  });
+
   test('opens on Current Mentees with the first page of rows, splitting pending into Applied and Tasks Completed', async ({ page }) => {
     await expect(page.locator('[data-testid^="mentorship-current-mentee-row-"]')).toHaveCount(10);
     await expect(page.getByTestId(`mentorship-current-mentee-row-${FIRST_ID}`)).toContainText('Test Applicant 01');

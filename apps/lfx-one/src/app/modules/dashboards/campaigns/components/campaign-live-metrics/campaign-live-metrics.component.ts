@@ -14,6 +14,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 import { CampaignConversionPerformancePanelComponent } from '../campaign-conversion-performance-panel/campaign-conversion-performance-panel.component';
 import { CampaignCreativePerformancePanelComponent } from '../campaign-creative-performance-panel/campaign-creative-performance-panel.component';
+import { CampaignMetaDailyPanelComponent } from '../campaign-meta-daily-panel/campaign-meta-daily-panel.component';
 
 /**
  * One Optimize-tab campaign row's live counters — impressions (opens on the email channel), clicks,
@@ -38,11 +39,11 @@ import { CampaignCreativePerformancePanelComponent } from '../campaign-creative-
  * while the tab's read is reloading, or if it fails, the row keeps its own settled answer.
  *
  * A LinkedIn row also carries the creative table (#7535) and the conversions-by-rule table (#7556),
- * each a separate on-demand read of its own.
+ * each a separate on-demand read of its own. A Meta row carries its results per day (#7965), read the same way.
  */
 @Component({
   selector: 'lfx-campaign-live-metrics',
-  imports: [AdsPctPipe, CampaignConversionPerformancePanelComponent, CampaignCreativePerformancePanelComponent, DecimalPipe],
+  imports: [AdsPctPipe, CampaignConversionPerformancePanelComponent, CampaignCreativePerformancePanelComponent, CampaignMetaDailyPanelComponent, DecimalPipe],
   templateUrl: './campaign-live-metrics.component.html',
   styleUrl: './campaign-live-metrics.component.scss',
 })

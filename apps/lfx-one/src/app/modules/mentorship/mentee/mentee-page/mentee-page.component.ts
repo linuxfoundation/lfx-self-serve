@@ -22,7 +22,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
  * Shell for the mentee experience — owns the page H1 ("My Mentorship"), the
  * "Find a Program" button, and the underline tab bar (Overview, My Tasks, Mentee
  * Profile — always all three; My Tasks renders its own empty state — then Stipend,
- * only for an accepted or graduated mentee of a paid program).
+ * only for an accepted or graduated mentee of a paid program, until 6 months after the term ends).
  *
  * The shell reads the same cached applications as its tabs to decide whether to show
  * "Find a Program", the "N open" badge on My Tasks and the Stipend tab. A failed read

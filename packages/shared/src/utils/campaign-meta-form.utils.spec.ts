@@ -24,6 +24,7 @@ import {
   metaPixelValid,
   metaPlacementIsSelectable,
   metaPlacementOverrides,
+  metaPlacementsInForce,
   metaRequiresPixel,
   metaUsesInstagram,
 } from './campaign-meta-form.utils';
@@ -165,6 +166,15 @@ describe('placements', () => {
   ])('%j sends the overrides %j', (overrides, expected) => {
     expect(metaPlacementOverrides(placements(overrides))).toEqual(expected);
   });
+
+  it('reads the ticked placements, or the defaults with nothing to send while Meta chooses (#7972)', () => {
+    const ticked = placements({ facebookFeed: false, instagramFeed: false, audienceNetwork: true });
+    expect(metaPlacementsInForce(ticked, false)).toBe(ticked);
+
+    const automatic = metaPlacementsInForce(ticked, true);
+    expect(metaPlacementOverrides(automatic)).toEqual({});
+    expect([metaHasPlacement(automatic), metaUsesInstagram(automatic), automatic.audienceNetwork]).toEqual([true, true, false]);
+  });
 });
 
 describe('pixel', () => {
@@ -200,10 +210,16 @@ describe('pixel', () => {
   ] as const)('%s with pixel %j sends %j', (objective, pixelId, expected) => {
     expect(metaPixelField(objective, pixelId)).toEqual(expected);
   });
+
+  it('neither needs nor sends a pixel under conversions once a custom conversion takes its place (#7979)', () => {
+    expect(metaRequiresPixel('conversions', true)).toBe(false);
+    expect(metaPixelValid('conversions', '', true)).toBe(true);
+    expect(metaPixelField('conversions', '111', true)).toEqual({});
+  });
 });
 
 describe('metaInstagramUserIdError', () => {
-  const REQUIRED = 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off Instagram Feed, Stories and Reels.';
+  const REQUIRED = 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off every Instagram placement.';
 
   it.each([
     // Off, or no Instagram placement: never required, whatever was typed.
@@ -217,6 +233,12 @@ describe('metaInstagramUserIdError', () => {
     [true, true, ' 17841400000000000 ', null],
   ])('available %s, Instagram %s, id %j: %j', (available, usesInstagram, id, expected) => {
     expect(metaInstagramUserIdError(available, usesInstagram, id)).toBe(expected);
+  });
+
+  it('points at Advantage+ placements while Meta chooses them (#7972)', () => {
+    expect(metaInstagramUserIdError(true, true, '', true)).toBe(
+      'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.'
+    );
   });
 });
 
@@ -470,6 +492,15 @@ describe('metaCreateRefusal', () => {
     expect(metaCreateRefusal(clear)).toBeNull();
   });
 
+  it('lets dynamic creative pool its texts from ads that are each half filled in, and leaves the image notice of other ads to its own check (#7980)', () => {
+    const variants = [
+      { primaryText: 'Join us', headline: '' },
+      { primaryText: '', headline: 'KubeCon' },
+    ];
+    expect(metaCreateRefusal({ ...clear, variants, dynamicCreative: true })).toBeNull();
+    expect(metaCreateRefusal({ ...clear, imageHeld: true })).toBeNull();
+  });
+
   it.each([
     [{ variants: [] }, 'Meta Ads: give at least one ad both primary text and a headline.'],
     [
@@ -496,8 +527,9 @@ describe('metaCreateRefusal', () => {
     [{ adOptionsBlock: 'ad options are loading.' }, 'Meta Ads: ad options are loading.'],
     [{ adOptionsError: 'fix the CTA.' }, 'Meta Ads: fix the CTA.'],
     [{ leadFormError: 'choose a lead form.' }, 'Meta Ads: choose a lead form.'],
-    // The spend cap, brand safety and Advantage+ creative (#7418), after every other Meta field.
-    [{ createControlsError: 'fix the spend cap.' }, 'Meta Ads: fix the spend cap.'],
+    // The create controls (#7418) come after the placements and before what the objective asks for, which one can rule out (#7982).
+    [{ createControlsError: 'fix the spend cap.', hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
+    [{ createControlsError: 'fix the spend cap.', pixelValid: false, leadFormError: 'choose a lead form.' }, 'Meta Ads: fix the spend cap.'],
     // A carousel (#6331): held rather than sent as single ads, and its cards replace the variant check.
     [{ carouselUnavailable: true }, 'Meta Ads: carousel ads are not available right now. Choose single image ads as the ad format.'],
     [{ carousel: { refusal: 'Meta Ads: card 2 needs an image.' } }, 'Meta Ads: card 2 needs an image.'],
@@ -505,6 +537,12 @@ describe('metaCreateRefusal', () => {
     // The variants' videos (#6332): after the copy check, before the placements; a carousel's cards replace them.
     [{ video: 'Meta Ads: a video ad cannot use a lead form.', hasPlacement: false }, 'Meta Ads: a video ad cannot use a lead form.'],
     [{ video: 'Meta Ads: x', carousel: { refusal: null }, pixelValid: false }, 'Meta Ads: fix the pixel.'],
+    // Dynamic creative (#7980): the image notice before its own "needs an image".
+    [{ dynamicCreative: true, imageHeld: true, createControlsError: 'Dynamic creative needs an image.' }, 'Meta Ads: resolve the image notice.'],
+    [{ instagramChat: true, imageHeld: true, createControlsError: 'an Instagram chat needs an image.' }, 'Meta Ads: resolve the image notice.'],
+    [{ dynamicCreative: true, variants: [], createControlsError: 'Dynamic creative needs a headline.' }, 'Meta Ads: Dynamic creative needs a headline.'],
+    // A promoted post (#7981) needs neither copy nor a video, and keeps every other check.
+    [{ boostPost: true, variants: [], video: 'Meta Ads: x', hasPlacement: false }, 'Meta Ads: choose at least one placement.'],
   ] as [Partial<MetaCreateRefusalInput>, string][])('refuses %j with %j', (overrides, expected) => {
     expect(metaCreateRefusal({ ...clear, ...overrides })).toBe(expected);
   });

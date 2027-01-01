@@ -35,7 +35,9 @@ import {
   requireLinkedInLeadFormsAccess,
   requireMetaLeadFormsAccess,
   requireMetaPixelsAccess,
+  requireMetaCustomConversionsAccess,
   requireMetaPublisherBlockListsAccess,
+  requireMetaSpendingLimitAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -100,6 +102,10 @@ router.get('/monitor', requireGoogleMonitorAccess, (req, res, next) => campaignC
 // its slug BEFORE the guard runs: the guard and the brief index both key a project by slug, and the same
 // project must get the same authorization and the same briefs whichever identifier names it (#4507).
 router.get('/briefs', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listAdoptableBriefs(req, res, next));
+
+// The saved briefs planned from one event page, for the Plan tab's offer (Query Service, #7859). Same flag, same order and
+// same reason as the list above.
+router.get('/briefs/by-event', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listEventBriefs(req, res, next));
 
 // The enabled conversion actions on the Google Ads account a create uses, for the Implement tab's
 // picker (#4991). The account is shared, so the list names every foundation's actions: answered only
@@ -168,12 +174,16 @@ router.get('/reddit/pixels', requireRedditPixelsAccess, (req, res, next) => camp
 // only to `global_marketing_ops` on the project, as campaign-service answers. 404 while Meta lead forms are off.
 // Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/meta/lead-forms', requireMetaLeadFormsAccess, (req, res, next) => campaignController.getMetaLeadForms(req, res, next));
-// The pixels and the Publisher Block Lists of the Meta ad account a create uses (#7418): the account is shared by every
+// The pixels, the Publisher Block Lists (#7418) and the custom conversions (#7978) of the Meta ad account a create uses: the account is shared by every
 // foundation, so each is answered only on `global_marketing_ops`, checked in the controller like the lead form read.
 router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaignController.getMetaPixels(req, res, next));
 router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
   campaignController.getMetaPublisherBlockLists(req, res, next)
 );
+router.get('/meta/custom-conversions', requireMetaCustomConversionsAccess, (req, res, next) => campaignController.getMetaCustomConversions(req, res, next));
+// That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
+// on `global_marketing_ops` like the reads above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on
@@ -341,9 +351,9 @@ router.get('/audiences', (req, res, next) => campaignController.listAudiences(re
 router.post('/keywords/actions', blockDuringImpersonation, (req, res, next) => campaignController.executeKeywordActions(req, res, next));
 // Refused while impersonating (#7508), like every live-campaign write below.
 router.patch('/:campaignId/status', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
-// campaign-service only, LinkedIn (#7462) and Reddit (#7515): a live campaign's end date, `{ briefId, etag, endDate,
-// platform? }`. 404 while the platform's flag (LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE or
-// LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
+// campaign-service only, LinkedIn (#7462), Reddit (#7515), Google Ads (#7548) and Meta (#7952): a live campaign's end
+// date, `{ briefId, etag, endDate, platform?, startDate? }`. 404 while the platform's own flag
+// (LFX_CUTOVER_CAMPAIGN_SERVICE_<PLATFORM>_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
 // Refused while impersonating: the write would reach the platform under the impersonated manager's token.
 router.patch('/:campaignId/schedule', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignSchedule(req, res, next));
 // campaign-service only: the id must be a campaign-service UUID. Amount in the ad account's own currency.
@@ -424,9 +434,12 @@ router.post('/adopt', blockDuringImpersonation, (req, res, next) => optimizeCont
 // act-from-Monitor dialog, for its levers' If-Match.
 router.get('/:campaignId/record', (req, res, next) => optimizeController.getCampaignRecord(req, res, next));
 router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCampaignSettings(req, res, next));
+// One campaign's results per day (#7965): the Optimize tab's per-row daily table on Meta.
+router.get('/:campaignId/daily-performance', (req, res, next) => optimizeController.getDailyPerformance(req, res, next));
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
+router.get('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/preview', (req, res, next) => optimizeController.getMetaAdPreview(req, res, next));
 // If-Match from the body's etag. A 503 that may have reached Meta answers code META_AD_SET_STATUS_UNCONFIRMED.
 // Refused while impersonating (#7508), as is the per-ad lever below.
 router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonation, (req, res, next) =>
@@ -436,6 +449,9 @@ router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonatio
 router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', blockDuringImpersonation, (req, res, next) =>
   optimizeController.updateMetaAdStatus(req, res, next)
 );
+// Adds one ad to a live Meta campaign (#7959); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD is off. Never retried: a
+// repeat adds another ad, so code META_AD_ADD_UNCONFIRMED or META_AD_ADD_INCOMPLETE says when one may or does exist.
+router.post('/:campaignId/meta-ads', blockDuringImpersonation, (req, res, next) => optimizeController.addMetaAd(req, res, next));
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
 // Positional response: results[i] answers keywords[i]. Reddit requires the read's revision. Refused while impersonating (#7502).
 router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation, (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));

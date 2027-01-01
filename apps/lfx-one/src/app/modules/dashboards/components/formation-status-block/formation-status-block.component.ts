@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, linkedSignal, Signal, viewChild } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, Signal, signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { TagComponent } from '@components/tag/tag.component';
 import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY } from '@lfx-one/shared/constants';
@@ -13,6 +13,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, retry, switchMap, throwError } from 'rxjs';
 
+import { FormationBriefCardComponent } from '../formation-brief-card/formation-brief-card.component';
 import { FormationCardComponent } from '../formation-card/formation-card.component';
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
 import { FormationStageStripComponent } from '../../../formations/components/formation-stage-strip/formation-stage-strip.component';
@@ -21,11 +22,20 @@ import { FormationStageStripComponent } from '../../../formations/components/for
  * The "Project in formation" block on the project Dashboard (#7083): stage, expected launch, Formation Lead and the stage strip,
  * shown to everyone who can open the project. Stage and launch come from the project context, so they need no extra read; the
  * Formation Lead comes from the pipeline summary read, which only the formation team and LF staff may make, so it is requested
- * for them alone and left out (never "Not set") for anyone else. The companies section sits under it for the formation team only.
+ * for them alone and left out (never "Not set") for anyone else. The Formation status card (#7896) sits under the strip, and the companies
+ * section under the block, both for the formation team only.
  */
 @Component({
   selector: 'lfx-formation-status-block',
-  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent, SkeletonModule, TooltipModule],
+  imports: [
+    TagComponent,
+    FormationStageStripComponent,
+    FormationBriefCardComponent,
+    FormationCompaniesSectionComponent,
+    FormationCardComponent,
+    SkeletonModule,
+    TooltipModule,
+  ],
   templateUrl: './formation-status-block.component.html',
 })
 export class FormationStatusBlockComponent {
@@ -49,6 +59,9 @@ export class FormationStatusBlockComponent {
    * can write (or that reads by project) is mounted until it matches the selected context (#7120).
    */
   protected readonly isCurrentProject = computed(() => this.projectUid() !== null && this.projectUid() === this.projectContextService.activeContextUid());
+  protected readonly projectSlug = computed(() => this.projectContextService.activeProject()?.slug ?? '');
+  /** Bumped after the settings values are saved, so the status brief card reads the picked committee again. */
+  protected readonly briefReloadKey = signal(0);
   protected readonly stage = computed(() => this.projectContextService.activeProject()?.stage ?? '');
   protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.stage()));
   protected readonly stageSeverity = computed(() => {
@@ -122,6 +135,10 @@ export class FormationStatusBlockComponent {
 
   protected onLeadSaved(saved: FormationLeadSaved): void {
     this.savedLead.set(saved);
+  }
+
+  protected onSourcesSaved(): void {
+    this.briefReloadKey.update((key) => key + 1);
   }
 
   protected onRetrySummary(): void {

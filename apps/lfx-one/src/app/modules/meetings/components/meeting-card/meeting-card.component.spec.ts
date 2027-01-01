@@ -1,11 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router, RouterLink } from '@angular/router';
 import {
   Meeting,
@@ -33,7 +36,7 @@ import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Observable, of, Subject, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingCardComponent } from './meeting-card.component';
 
@@ -354,6 +357,7 @@ describe('MeetingCardComponent — invitee panels', () => {
   } as unknown as Meeting;
 
   let renderedFixture: ComponentFixture<MeetingCardComponent>;
+  let pastTranscript: unknown = null;
 
   async function render(meeting: Meeting, inputs: Record<string, unknown> = {}): Promise<HTMLElement> {
     // The card's animate-on-scroll directive needs IntersectionObserver, which jsdom lacks.
@@ -383,12 +387,16 @@ describe('MeetingCardComponent — invitee panels', () => {
             refreshUserMeetings: vi.fn(),
             clearConfirmedMeetingRsvps: vi.fn(),
             isMeetingRsvpCurrent: vi.fn(() => true),
+            confirmedMeetingRsvps: vi.fn(() => []),
           },
         },
         { provide: ProjectService, useValue: { project: signal(null) } },
         { provide: MeetingComposerService, useValue: { open: vi.fn() } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: vi.fn() } },
+        // The organizer's deferred people column builds these.
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: MeetingService,
           useValue: {
@@ -401,6 +409,12 @@ describe('MeetingCardComponent — invitee panels', () => {
             getMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPastMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPublicMeetingJoinUrl: vi.fn().mockReturnValue(of({ link: '' })),
+            getPastMeetingRecording: vi.fn().mockReturnValue(of(null)),
+            getPastMeetingSummary: vi.fn().mockReturnValue(of(null)),
+            getPastMeetingTranscript: vi.fn().mockReturnValue(of(pastTranscript)),
+            createRegistrantFormGroup: vi.fn(() => new FormGroup({})),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+            getPastMeetingParticipants: vi.fn().mockReturnValue(of([])),
           },
         },
       ],
@@ -442,6 +456,53 @@ describe('MeetingCardComponent — invitee panels', () => {
 
     expect(card.querySelector('lfx-rsvp-button-group')).not.toBeNull();
     expect(card.querySelector('lfx-meeting-invitee-attendees')).toBeNull();
+  });
+
+  describe('the past meeting transcript link', () => {
+    const transcript = { recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/t/1' }] };
+
+    afterEach(() => {
+      pastTranscript = null;
+    });
+
+    it.each([
+      ['there is none', null],
+      ['it was deleted', { ...transcript, deleted_at: '2026-12-07T12:00:00Z' }],
+    ])('is not rendered when %s', async (_label, value) => {
+      pastTranscript = value;
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
+    });
+
+    it('is not rendered once the transcript was deleted this session', async () => {
+      pastTranscript = transcript;
+      const changeOf = vi.spyOn(PastMeetingTranscriptStateService.prototype, 'changeOf').mockReturnValue('deleted');
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).toBeNull();
+      changeOf.mockRestore();
+    });
+
+    it('is rendered for a transcript restored this session while the read still returns it as deleted', async () => {
+      pastTranscript = { ...transcript, deleted_at: '2026-12-07T12:00:00Z' };
+      const changeOf = vi.spyOn(PastMeetingTranscriptStateService.prototype, 'changeOf').mockReturnValue('restored');
+
+      const card = await render(INVITED, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).not.toBeNull();
+      changeOf.mockRestore();
+    });
+
+    it.each([false, true])('is rendered when a transcript exists (organizer: %s)', async (organizer) => {
+      pastTranscript = transcript;
+
+      const card = await render({ ...INVITED, organizer } as Meeting, { pastMeeting: true });
+
+      expect(card.querySelector('[data-testid="see-transcript-button"]')).not.toBeNull();
+    });
   });
 
   describe('the sub-project line', () => {
@@ -1696,6 +1757,205 @@ describe('MeetingCardComponent — add myself', () => {
     expect(component.guestCount()).toBe(2);
     expect(component.confirmedSelfCountDelta()).toBe(-1);
     expect(component.canAddMyself()).toBe(true);
+  });
+
+  describe('guest panel total for a recurring meeting (#7844)', () => {
+    const DATE = { occurrence_id: '4070944800', start_time: '2099-01-01T10:00:00Z', duration: 30 } as MeetingOccurrence;
+    const RECURRING = {
+      ...ORGANIZER,
+      registrant_count: 10,
+      start_time: DATE.start_time,
+      duration: 30,
+      timezone: 'UTC',
+      recurrence: { type: 2, repeat_interval: 1 },
+      occurrences: [DATE],
+    } as unknown as Meeting;
+
+    const NEXT_DATE = { ...DATE, occurrence_id: '4071549600', start_time: '2099-01-08T10:00:00Z' } as MeetingOccurrence;
+    const guest = (id: string): MeetingRegistrant =>
+      ({ uid: `guest-${id}`, email: `${id}@acme-motors.example`, first_name: 'Synthetic', last_name: id, type: 'direct' }) as MeetingRegistrant;
+
+    /** The real card and its children; deferred blocks wait for the test to render them. */
+    async function render(meeting: Meeting): Promise<ComponentFixture<MeetingCardComponent>> {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          public observe = vi.fn();
+          public unobserve = vi.fn();
+          public disconnect = vi.fn();
+        }
+      );
+      TestBed.configureTestingModule({
+        deferBlockBehavior: DeferBlockBehavior.Manual,
+        providers: [
+          provideNoopAnimations(),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          { provide: LensService, useValue: { activeLens: signal('project') } },
+          { provide: ProjectService, useValue: { project: signal(null) } },
+          { provide: MeetingComposerService, useValue: { open: vi.fn() } },
+          { provide: MessageService, useValue: { add: vi.fn() } },
+          { provide: DialogService, useValue: { open: vi.fn() } },
+          { provide: MeetingSelfInviteService, useValue: { add$, isPending: () => false, describeFailure: vi.fn() } },
+        ],
+      });
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingCardComponent);
+      fixture.componentRef.setInput('meetingInput', meeting);
+      fixture.detectChanges();
+      return fixture;
+    }
+
+    it('takes the total only from the list loaded for the date, never the series total', async () => {
+      const component = await mount(RECURRING);
+      component.drawerGuestCount.set(10);
+      expect(component.guestCount()).toBeNull();
+
+      component.listedGuestCount.set(0);
+      expect(component.guestCount()).toBe(0);
+      component.listedGuestCount.set(2);
+      expect(component.guestCount()).toBe(2);
+    });
+
+    it.each([
+      ['a one-time meeting', ORGANIZER, {}],
+      ['a past meeting', { ...RECURRING, registrant_count: 3 } as Meeting, { past: true }],
+    ])('leaves the total of %s as it was', async (_label, meeting, options) => {
+      const component = await mount(meeting, options);
+      component.listedGuestCount.set(1);
+      expect(component.guestCount()).toBe(3);
+    });
+
+    it.each([
+      ['Meeting Guests', '2 guests', {}],
+      ['Meeting Members', '2 members', { committees: [{ uid: 'group-1', name: 'TAC' }] }],
+    ])('shows only the title in the %s header until the list loads, then "%s"', async (title, total, overrides) => {
+      const fixture = await render({ ...RECURRING, ...overrides } as Meeting);
+      const headings = (): string[] => Array.from(document.querySelectorAll('h1')).map((heading) => (heading.textContent ?? '').trim());
+      const count = (): string | undefined => document.querySelector('[data-testid="meeting-registrants-drawer-count"]')?.textContent?.trim();
+
+      fixture.componentInstance.showRegistrants.set(true);
+      fixture.detectChanges();
+      expect(headings()).toContain(title);
+      expect(document.body.textContent).not.toContain(total.replace('2', '10'));
+      expect(count()).toBeUndefined();
+
+      const requests = TestBed.inject(HttpTestingController).match((request) => request.url === '/api/meetings/meeting-1/registrants');
+      expect(requests.map((request) => request.request.params.get('occurrence_id'))).toContain(DATE.occurrence_id);
+      const rows = ['a', 'b'].map(guest);
+      requests.forEach((request) => request.flush(rows));
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(count()).toBe(total);
+    });
+
+    describe('People Invited summary (#7903)', () => {
+      it('drops the panel’s list when a recurring card moves to another date, and only then', async () => {
+        const component = await mount(RECURRING);
+        const move = (occurrence: MeetingOccurrence): void => {
+          mountedFixture!.componentRef.setInput('occurrenceInput', occurrence);
+          mountedFixture!.detectChanges();
+        };
+        move(DATE);
+        component.drawerRegistrants.set([guest('a')]);
+
+        component.meeting.set({ ...RECURRING });
+        move({ ...DATE, occurrence_id: `${DATE.occurrence_id}000` });
+        expect(component.drawerRegistrants()).toEqual([guest('a')]);
+
+        move(NEXT_DATE);
+        expect(component.drawerRegistrants()).toBeNull();
+      });
+
+      it('keeps the panel’s list on a one-time card when its occurrence changes', async () => {
+        const component = await mount();
+        component.drawerRegistrants.set([guest('a')]);
+        mountedFixture!.componentRef.setInput('occurrenceInput', NEXT_DATE);
+        mountedFixture!.detectChanges();
+        expect(component.drawerRegistrants()).toEqual([guest('a')]);
+      });
+
+      it('leaves out an all-dates answer from a viewer who is not on the panel’s list for the date', async () => {
+        const answer = { id: 'answer', meeting_id: 'meeting-1', registrant_id: 'guest-a', response_type: 'accepted', scope: 'all' } as MeetingRsvp;
+        const component = await mount({ ...RECURRING, my_registrant_ids: ['guest-a'] } as Meeting);
+        component.confirmedRsvps.set([answer]);
+        expect(component.overviewConfirmedRsvps()).toEqual([answer]);
+
+        component.drawerRegistrants.set([guest('b')]);
+        expect(component.overviewConfirmedRsvps()).toEqual([]);
+        component.drawerRegistrants.set([guest('a'), guest('b')]);
+        expect(component.overviewConfirmedRsvps()).toEqual([answer]);
+
+        // Added to one date and not listed yet: their answer counts on that date only.
+        component.confirmedSelfRegistrants.set([{ ...guest('a'), occurrence_id: DATE.occurrence_id }]);
+        for (const [occurrence, expected] of [
+          [DATE, [answer]],
+          [NEXT_DATE, []],
+        ] as const) {
+          mountedFixture!.componentRef.setInput('occurrenceInput', occurrence);
+          mountedFixture!.detectChanges();
+          component.drawerRegistrants.set([guest('b')]);
+          expect(component.overviewConfirmedRsvps()).toEqual(expected);
+        }
+      });
+
+      it('follows the next date a meeting without listed occurrences shows', async () => {
+        const undated = { ...RECURRING, occurrences: [], next_occurrence_start_time: DATE.start_time } as Meeting;
+        const component = await mount(undated);
+        component.drawerRegistrants.set([guest('a')]);
+        component.meeting.set({ ...undated });
+        expect(component.drawerRegistrants()).toEqual([guest('a')]);
+
+        component.meeting.set({ ...undated, next_occurrence_start_time: NEXT_DATE.start_time });
+        expect(component.drawerRegistrants()).toBeNull();
+      });
+
+      it('has the summary load its own list for guests the panel saved but could not list, until the panel lists them', async () => {
+        const component = await mount(RECURRING);
+        component.drawerRegistrants.set([guest('a')]);
+        component.confirmedSelfRegistrants.set([guest('b')]);
+
+        component.onUnlistedGuestChanges({ added: [guest('b'), guest('c')], removed_registrant_ids: ['guest-a'] });
+        expect(component.drawerRegistrants()).toBeNull();
+        expect(component.summaryReloadRequest()).toBe(1);
+        expect(component.overviewConfirmedRegistrants()).toEqual([guest('b'), guest('c')]);
+        expect(component.overviewRemovedRegistrantIds()).toEqual(['guest-a']);
+
+        component.onDrawerRegistrantsChange([guest('b')]);
+        expect(component.drawerRegistrants()).toEqual([guest('b')]);
+        expect(component.overviewConfirmedRegistrants()).toEqual([guest('b')]);
+        expect(component.overviewRemovedRegistrantIds()).toEqual([]);
+      });
+
+      it('shows the date’s total, then the next date’s, with the panel closed', async () => {
+        const fixture = await render(RECURRING);
+        for (const block of await fixture.getDeferBlocks()) {
+          await block.render(DeferBlockState.Complete);
+        }
+        fixture.detectChanges();
+        const summary = (testId: string): string | undefined =>
+          (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`)?.textContent?.trim();
+        const answer = (occurrenceId: string, rows: MeetingRegistrant[]): void => {
+          const requests = TestBed.inject(HttpTestingController).match((request) => request.url === '/api/meetings/meeting-1/registrants');
+          expect(requests.map((request) => request.request.params.get('occurrence_id'))).toEqual([occurrenceId]);
+          requests[0].flush(rows);
+          fixture.detectChanges();
+        };
+
+        expect(summary('rsvp-details-invitee-count')).toBeUndefined();
+        answer(DATE.occurrence_id, [guest('a'), guest('b')]);
+        expect(summary('rsvp-details-invitee-count')).toBe('2 invited');
+
+        fixture.componentRef.setInput('occurrenceInput', NEXT_DATE);
+        fixture.detectChanges();
+        fixture.detectChanges();
+        expect(summary('rsvp-details-invitee-count')).toBeUndefined();
+        expect(summary('rsvp-details-loading')).toBeDefined();
+        answer(NEXT_DATE.occurrence_id, [guest('a'), guest('b'), guest('c')]);
+        expect(summary('rsvp-details-invitee-count')).toBe('3 invited');
+      });
+    });
   });
 
   it('offers Add Myself again once the viewer confirms Remove Myself, and on the rebuilt card', async () => {

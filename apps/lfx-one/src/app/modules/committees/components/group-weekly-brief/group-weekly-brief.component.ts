@@ -5,6 +5,9 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING } from '@lfx-one/shared/constants';
+import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
+import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { GroupWeeklyBriefShareRequest, GroupWeeklyBriefStatus } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -20,6 +23,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
+import { weeklyBriefEmailConfirmMessage } from '@shared/utils/weekly-brief-messages.util';
 
 import { ToastMessageOptions } from 'primeng/api';
 import { distinctUntilChanged, filter, skip, take } from 'rxjs';
@@ -35,6 +39,8 @@ import { WeeklyBriefCardComponent } from '../weekly-brief-card/weekly-brief-card
 @Component({
   selector: 'lfx-group-weekly-brief',
   imports: [
+    BriefActionItemsCardComponent,
+    BriefSummaryCardComponent,
     NgTemplateOutlet,
     GroupPastBriefsComponent,
     SourceChipContextDirective,
@@ -87,6 +93,8 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
     () => this.emailHint() || (this.shareAccessFailed() ? 'Unable to verify sharing access. Please retry.' : '')
   );
   protected readonly slackHint: Signal<string> = this.initSlackHint();
+  protected readonly emailConfirmHeading = WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING;
+  protected readonly emailConfirmMessage: Signal<string> = computed(() => weeklyBriefEmailConfirmMessage(this.shareAudienceLabel()));
 
   public constructor() {
     super();
@@ -246,7 +254,7 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
           actionLabel: this.canEdit() ? 'Try again' : '',
           actionDisabled: !canRetry,
           action: 'generate',
-          footnote: this.canEdit() && !canRetry ? 'Weekly regeneration limit reached' : '',
+          footnote: this.canEdit() ? this.regenerateDisabledReason() : '',
         };
       }
       if (this.renderableBrief()) return null;
@@ -272,7 +280,7 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
         actionLabel: this.canEdit() ? 'Generate Brief' : '',
         actionDisabled: !this.canGenerate(),
         action: 'generate',
-        footnote: this.canEdit() && !this.canGenerate() ? 'Weekly generate limit reached' : '',
+        footnote: this.canEdit() ? this.generateDisabledReason() : '',
       };
     });
   }

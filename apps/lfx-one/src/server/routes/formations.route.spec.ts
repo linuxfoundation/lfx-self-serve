@@ -34,6 +34,7 @@ const updateSources = vi.fn();
 const isImpersonating = vi.fn(() => false);
 
 vi.mock('../services/formation-companies.service', () => ({ formationCompaniesService: { getCompanies: vi.fn() } }));
+vi.mock('../services/formation-status-brief.service', () => ({ formationStatusBriefService: { getStatusBrief: vi.fn() } }));
 vi.mock('../services/formation-sources.service', () => ({ formationSourcesService: { getSources: vi.fn(), updateSources } }));
 vi.mock('../services/formation.service', () => ({
   formationService: {
@@ -75,6 +76,7 @@ vi.mock('../services/logger.service', () => ({
 }));
 
 const formationsRouter = (await import('./formations.route')).default;
+const { logger } = await import('../services/logger.service');
 const { apiErrorHandler } = await import('../middleware/error-handler.middleware');
 
 let server: Server;
@@ -83,6 +85,10 @@ let baseUrl: string;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    Object.assign(req, { appSession: { impersonator: { sub: 'auth0|staff' }, impersonationUser: { sub: 'auth0|target' } } });
+    next();
+  });
   app.use('/api', formationsRouter);
   app.use(apiErrorHandler);
   await new Promise<void>((resolve) => {
@@ -160,7 +166,7 @@ describe('formations router — requireLiveFormation gate (GH-2328)', () => {
   });
 });
 
-describe('formations router — settings write while impersonating (#7827)', () => {
+describe('formations router — settings write while impersonating', () => {
   const put = () =>
     fetch(`${baseUrl}/api/formations/project:test-1/sources`, {
       method: 'PUT',
@@ -168,14 +174,23 @@ describe('formations router — settings write while impersonating (#7827)', () 
       body: JSON.stringify({ formation_lead: { name: 'Pat Lead', email: 'pat.lead@example.test' } }),
     });
 
-  it('refuses with 403 before the service is called', async () => {
+  it('reaches the service and logs the write while impersonating', async () => {
     isImpersonating.mockReturnValueOnce(true);
+    updateSources.mockResolvedValue({ formation_committee_uid: null, formation_mailing_list_uid: null, formation_lead: null });
 
     const res = await put();
 
-    expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');
-    expect(updateSources).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(updateSources).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: '/api/formations/:projectUid/sources',
+      project_uid: 'project:test-1',
+      method: 'PUT',
+      action: 'sources',
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
   });
 
   it('reaches the service otherwise', async () => {
@@ -186,7 +201,7 @@ describe('formations router — settings write while impersonating (#7827)', () 
   });
 });
 
-describe('formations router — checklist item writes while impersonating (#7869)', () => {
+describe('formations router — checklist item writes while impersonating', () => {
   const WRITES = [
     ['POST', '/status', updateFormationItemStatus],
     ['POST', '/assignment', updateFormationItemAssignment],
@@ -201,14 +216,18 @@ describe('formations router — checklist item writes while impersonating (#7869
 
   beforeEach(() => assertFormationMutable.mockResolvedValue(undefined));
 
-  it.each(WRITES)('%s %s refuses with 403 before the service is called', async (method, suffix, serviceFn) => {
+  it.each(WRITES)('%s %s reaches the service and logs the write while impersonating', async (method, suffix, serviceFn) => {
     isImpersonating.mockReturnValueOnce(true);
 
-    const res = await send(method, suffix);
+    await send(method, suffix);
 
-    expect(res.status).toBe(403);
-    expect((await res.json()).code).toBe('IMPERSONATION_READ_ONLY');
-    expect(serviceFn).not.toHaveBeenCalled();
+    expect(serviceFn).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.anything(),
+      'impersonation_write',
+      expect.any(String),
+      expect.objectContaining({ project_uid: 'project:test-1', method, outcome: 'allowed', impersonator_sub: 'auth0|staff', target_sub: 'auth0|target' })
+    );
   });
 
   it.each(WRITES)('%s %s reaches the service otherwise', async (method, suffix, serviceFn) => {

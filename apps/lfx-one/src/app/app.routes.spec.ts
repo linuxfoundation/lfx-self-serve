@@ -28,6 +28,7 @@ import { MyNewslettersComponent } from './modules/newsletters/my-newsletters/my-
 import { NewsletterSharePreviewComponent } from './modules/newsletters/newsletter-share-preview/newsletter-share-preview.component';
 import { NEWSLETTER_ROUTES } from './modules/newsletters/newsletters.routes';
 import { EventRegisterComponent } from './modules/events/event-register/event-register.component';
+import { PublicEventPageComponent } from './modules/events/public-event/public-event-page/public-event-page.component';
 import { VoteDetailComponent } from './modules/votes/vote-detail/vote-detail.component';
 import { authGuard } from './shared/guards/auth.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
@@ -637,5 +638,23 @@ describe('retired formation checklist page (#7028)', () => {
   it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
     const overview = findRoute(routes, 'project/overview');
     expect(overview?.canActivate).toEqual([projectQueryParamGuard]);
+  });
+});
+
+describe('Public event page route (#7936)', () => {
+  const publicPage = routes.find((route) => route.path === 'events/:slug')!;
+
+  it('is a full one-segment match outside the shell, with no guard', async () => {
+    expect(publicPage).toMatchObject({ pathMatch: 'full' });
+    expect(publicPage.canActivate).toBeUndefined();
+    expect(routes.indexOf(publicPage)).toBeLessThan(routes.indexOf(shellRoute));
+    expect(await publicPage.loadComponent!()).toBe(PublicEventPageComponent);
+  });
+
+  it('leaves the register and share-kit URLs to their own routes', () => {
+    // A `full` match on two segments cannot take a three-segment URL, so the router goes on to these.
+    expect(shellRoute.children!.some((route) => route.path === 'events/:slug/register')).toBe(true);
+    expect(routes.some((route) => route.path === 'events/:eventSlug/share-kit')).toBe(true);
+    expect(publicPage.path!.split('/')).toHaveLength(2);
   });
 });

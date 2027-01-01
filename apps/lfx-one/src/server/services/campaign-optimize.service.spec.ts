@@ -37,6 +37,9 @@ import {
   KEYWORD_TARGETING_REMOVAL_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_SET_PAUSE_RECORD_UNCONFIRMED_CODE,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_TIMEOUT_MS,
+  META_AD_ADD_UNCONFIRMED_CODE,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_STATUS_OUTCOME_UNCONFIRMED,
@@ -315,6 +318,27 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     });
   });
 
+  it('GETs the Meta preview of one ad with the placement as a QUERY parameter (#7966)', async () => {
+    await new CampaignOptimizeService().getMetaAdPreview(req, { ...ref, adSetId: '888', adId: '999' }, 'facebook_reels');
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/meta-ad-sets/888/ads/999/preview',
+      'GET',
+      { format: 'facebook_reels' }
+    );
+  });
+
+  it('GETs the daily performance of one campaign, over the range asked for or none of its own (#7965, #7969)', async () => {
+    const path = '/projects/tlf/briefs/b-1/campaigns/c-1/daily-performance';
+    await new CampaignOptimizeService().getDailyPerformance(req, ref, null);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', undefined);
+
+    await new CampaignOptimizeService().getDailyPerformance(req, ref, { startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', { start_date: '2026-11-01', end_date: '2026-11-30' });
+  });
+
   it("GETs one ad set's Meta ads under the encoded ad-set path, with the window as a QUERY parameter", async () => {
     const data = { ad_set_id: '888', ads: [], ad_count: 0, truncated: false };
     proxyRequest.mockResolvedValueOnce(data);
@@ -479,6 +503,62 @@ describe('CampaignOptimizeService.updateMetaAdStatus', () => {
     });
     const record = await failureFor(upstreamError(503, 'the ad WAS paused on Meta, but whether that was recorded on the campaign could not be confirmed'));
     expect(record.toResponse()).toMatchObject({ code: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE, error: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED });
+  });
+});
+
+describe('CampaignOptimizeService.addMetaAd (#7959)', () => {
+  const args = { ...ref, etag: '"3"', ad: { primaryText: 'Join us', headline: 'Open source summit', activate: false } };
+
+  it('POSTs the ad once with the etag as If-Match and time for the upload, and returns the ETag header', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ ad_id: '12', status: 'PAUSED' }, { etag: '"4"' }));
+
+    const result = await new CampaignOptimizeService().addMetaAd(req, args);
+
+    expect(proxyRequestWithResponse.mock.calls).toEqual([
+      [
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        '/projects/tlf/briefs/b-1/campaigns/c-1/meta-ads',
+        'POST',
+        undefined,
+        { primary_text: 'Join us', headline: 'Open source summit', activate: false },
+        { 'If-Match': '"3"' },
+        { timeoutMs: META_AD_ADD_TIMEOUT_MS },
+      ],
+    ]);
+    expect(result.etag).toBe('"4"');
+  });
+
+  it.each<[string, MicroserviceError, number, string]>([
+    [
+      'an ad left paused',
+      upstreamError(503, 'the new ad 12 (creative 13) was added but is still PAUSED: activating it failed'),
+      503,
+      META_AD_ADD_INCOMPLETE_CODE,
+    ],
+    [
+      'a row changed after the add',
+      upstreamError(409, 'the new ad 12 WAS added on Meta (paused), but this campaign was modified'),
+      409,
+      META_AD_ADD_INCOMPLETE_CODE,
+    ],
+    ['an unsure add', upstreamError(503, 'the creative 13 was created, but whether its ad was created is UNCONFIRMED'), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['no answer', transportError(), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['a 409 whose body was cut off', new MicroserviceError('Conflict', 409, 'CONFLICT', { transportFailure: true }), 409, META_AD_ADD_UNCONFIRMED_CODE],
+    ['an unsure creative with no ad', upstreamError(503, "whether the new ad's creative was created is UNCONFIRMED: no ad was created"), 503, 'UPSTREAM'],
+    ['an unsure upload with no ad', upstreamError(503, 'so no creative or ad was created; whether its upload arrived is UNCONFIRMED'), 503, 'UPSTREAM'],
+    ['a stale row', upstreamError(412, 'the supplied ETag does not match the current version'), 412, CAMPAIGN_ETAG_STALE_CODE],
+    ['a definite failure', upstreamError(503, "the new ad's creative was not created, so no ad was created"), 503, 'UPSTREAM'],
+  ])('reports %s', async (_label, error, status, code) => {
+    proxyRequestWithResponse.mockRejectedValueOnce(error);
+
+    await expect(new CampaignOptimizeService().addMetaAd(req, args)).rejects.toMatchObject({ statusCode: status, code });
+  });
+
+  it.each([null, {}, { ad_id: '' }])('reports a success that does not name the new ad (%j) as unconfirmed', async (data) => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(data));
+
+    await expect(new CampaignOptimizeService().addMetaAd(req, args)).rejects.toMatchObject({ statusCode: 502, code: META_AD_ADD_UNCONFIRMED_CODE });
   });
 });
 
@@ -1024,6 +1104,28 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   it('refuses an empty project without calling the Query Service', async () => {
     await expect(new CampaignOptimizeService().listAdoptableBriefs(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeService.listEventBriefs', () => {
+  it('reads every page of the index and returns the briefs planned from that event page', async () => {
+    const doc = (eventSlug: string, eventPageUrl: string) => ({
+      type: 'campaign_brief',
+      id: eventSlug,
+      data: { id: eventSlug, event_slug: eventSlug, status: 'approved', delivery_type: 'paid-marketing', stage: '', event_details: { eventPageUrl } },
+    });
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [doc('day-2027', 'https://events.example.org/con/day/')], page_token: 'p2' })
+      .mockResolvedValueOnce({ resources: [doc('con-2027', 'https://events.example.org/con/'), doc('day-con-2027', 'https://events.example.org/con/day')] });
+
+    const briefs = await new CampaignOptimizeService().listEventBriefs(req, 'tlf', 'https://events.example.org/con/day/', 'paid-marketing', '');
+
+    expect(briefs.map((brief) => brief.eventSlug)).toEqual(['day-2027', 'day-con-2027']);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'campaign_brief',
+      parent: 'project:tlf',
+      page_token: 'p2',
+    });
   });
 });
 

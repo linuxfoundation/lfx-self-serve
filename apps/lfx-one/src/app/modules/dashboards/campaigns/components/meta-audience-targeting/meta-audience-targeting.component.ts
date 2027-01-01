@@ -54,6 +54,9 @@ export class MetaAudienceTargetingComponent {
   public readonly projectSlug = input.required<string>();
   public readonly customAudiencesEnabled = input<boolean>(false);
 
+  /** Another of these editors' custom audience list (#8034), `null` until it has one, so that several on a page read it once; absent, this one reads its own. */
+  public readonly sharedPicker = input<MetaCustomAudiencePickerState | null | undefined>(undefined);
+
   public readonly targeting = model.required<MetaAudienceTargetingDraft>();
 
   /** Why the last typed or picked audience was not added, or `null`. */
@@ -75,7 +78,8 @@ export class MetaAudienceTargetingComponent {
   protected readonly hasCustomAudiences = computed<boolean>(
     () => this.targeting().customAudiences.length + this.targeting().excludedCustomAudiences.length > 0
   );
-  protected readonly picker: Signal<MetaCustomAudiencePickerState> = this.initPicker();
+  /** The custom audience list this editor offers. Public so that the page can hand it to others. */
+  public readonly picker: Signal<MetaCustomAudiencePickerState> = this.initPicker();
   /** Each listed audience's label, by id; a typed id the list does not hold shows as itself. */
   private readonly audienceLabels: Signal<Map<string, string>> = computed(
     () => new Map(this.picker().audiences.map((a) => [a.id, this.audienceLabel(a)] as const))
@@ -148,8 +152,8 @@ export class MetaAudienceTargetingComponent {
       truncated: false,
       reason,
     });
-    const trigger = computed(() => ({ projectSlug: this.projectSlug(), shown: this.customAudiencesEnabled() }));
-    return toSignal(
+    const trigger = computed(() => ({ projectSlug: this.projectSlug(), shown: this.customAudiencesEnabled() && this.sharedPicker() === undefined }));
+    const own = toSignal(
       toObservable(trigger).pipe(
         switchMap(({ projectSlug, shown }) => {
           if (projectSlug === '' || !shown) return of(state('idle'));
@@ -167,6 +171,10 @@ export class MetaAudienceTargetingComponent {
       ),
       { initialValue: state('idle') }
     );
+    return computed(() => {
+      const shared = this.sharedPicker();
+      return shared === undefined ? own() : (shared ?? state('idle'));
+    });
   }
 
   private audienceLabel(audience: MetaCustomAudienceOption): string {

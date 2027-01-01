@@ -2159,6 +2159,7 @@ describe('VoteService', () => {
 
     it.each([
       Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `committee_name:Synthetic Group ${i}`])),
+      Array.from({ length: 21 }, (_, i) => `committee_name:Synthetic Group ${i}`),
       [],
       ['committee_name:Synthetic Board', ' '],
       ['committee_name:'],
@@ -2167,12 +2168,56 @@ describe('VoteService', () => {
       ['Synthetic Board'],
       ['committee_name:Synthetic Board', 5],
       5,
-    ])('rejects a malformed filters_or before any upstream call (#6971): %j', async (filtersOr) => {
+    ])('rejects a malformed filters_or before any upstream call (#6971, #7736): %j', async (filtersOr) => {
       const query = { parent: `project:${PROJECT_UID}`, filters_or: filtersOr };
       await expect(service.getVotes(req, query, { includeProject: false })).rejects.toThrow(ServiceValidationError);
       await expect(service.getVotesCount(req, query)).rejects.toThrow(ServiceValidationError);
       expect(proxyRequest).not.toHaveBeenCalled();
       expect(fetchAllQueryResources).not.toHaveBeenCalled();
+    });
+
+    it('names the field and the limit when the list or count gets 21 distinct filters_or clauses (#7736)', async () => {
+      const query = {
+        parent: `project:${PROJECT_UID}`,
+        filters_or: Array.from({ length: 21 }, (_, i) => `committee_name:Synthetic Group ${i}`),
+      };
+      const limitError = {
+        statusCode: 400,
+        validationErrors: [expect.objectContaining({ field: 'filters_or', message: expect.stringContaining('1 to 20') })],
+      };
+      await expect(service.getVotes(req, query, { includeProject: false })).rejects.toMatchObject(limitError);
+      await expect(service.getVotesCount(req, query)).rejects.toMatchObject(limitError);
+    });
+
+    it.each([
+      ['20 distinct clauses', []],
+      ['an exact duplicate of one of 20 clauses', ['committee_name:Synthetic Group 0']],
+      ['a duplicate that differs only by spaces after the colon', ['committee_name:  Synthetic Group 0']],
+    ])('accepts %s on the list and count and forwards filters_or unchanged (#7736)', async (_case, duplicates) => {
+      const filtersOr = [...Array.from({ length: 20 }, (_, i) => `committee_name:Synthetic Group ${i}`), ...duplicates];
+      const expectedFiltersOr = [...filtersOr];
+      const parent = `project:${PROJECT_UID}`;
+      drainPages();
+      proxyRequest.mockResolvedValue({ resources: [], count: 0 });
+      try {
+        await expect(service.getVotes(req, { parent, filters_or: filtersOr }, { includeProject: false })).resolves.toMatchObject({ data: [] });
+        expect(proxyRequest).toHaveBeenLastCalledWith(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          expect.objectContaining({ filters_or: expectedFiltersOr })
+        );
+        await expect(service.getVotesCount(req, { parent, filters_or: filtersOr })).resolves.toBe(0);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', {
+          parent,
+          filters_or: expectedFiltersOr,
+          type: 'vote',
+        });
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
     });
 
     it('filters before sorting/slicing and returns a full closing count from the same snapshot', async () => {

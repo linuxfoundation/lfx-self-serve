@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS, META_ATTRIBUTION_SETTING_CHOICES, META_EVENT_CONVERSION_EVENT } from '../constants/campaign.constants';
+import {
+  DEFAULT_META_OBJECTIVE,
+  META_AD_OPTION_FIELDS,
+  META_ATTRIBUTION_SETTING_CHOICES,
+  META_EVENT_CONVERSION_EVENT,
+  META_MORE_PLACEMENTS,
+  META_REMOVED_PLACEMENT,
+} from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
   CampaignCapabilityReadState,
@@ -32,6 +39,16 @@ export function metaConfigRecord(raw: unknown): Record<string, unknown> | undefi
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
 }
 
+/** `value` trimmed when it is text, else blank. `String()` would throw on a request body's `{ "toString": null }`. */
+export function metaConfigText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Whether a request field holds something: text that is not blank, or any other value but `null`, whose type its own rule refuses. */
+export function metaValueHeld(value: unknown): boolean {
+  return typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null;
+}
+
 /** The `metaConfig` keys the create route reads or rebuilds by their exact spelling. */
 const META_CONFIG_EXACT_KEYS = [
   'targeting',
@@ -39,6 +56,7 @@ const META_CONFIG_EXACT_KEYS = [
   'placements',
   'lifetimeBudget',
   'leadFormId',
+  'pixelId',
   'adSchedule',
   'frequencyCap',
   'callToAction',
@@ -53,9 +71,39 @@ const META_CONFIG_EXACT_KEYS = [
   'spendCap',
   'brandSafety',
   'advantageCreative',
+  'advantagePlacements',
+  'campaignBudget',
+  'advantagePlus',
+  'specialAdCategories',
+  'valueBidding',
+  'minRoas',
+  'customConversionId',
+  'dynamicCreative',
+  'boostPost',
+  'boostInstagramMedia',
+  'messageApp',
+  'callPhoneNumber',
+  'partnerPageId',
+  'partnerInstagramUserId',
+  'costCap',
+  'morePlacements',
+  'storyImageUrl',
+  'storyImageAssetId',
+  'adSets',
+  'geoTargets',
+  'instagramUserId',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */
-const META_PLACEMENT_KEYS = ['facebookFeed', 'instagramFeed', 'stories', 'reels', 'audienceNetwork', 'messengerInbox'] as const;
+const META_PLACEMENT_KEYS = [
+  'facebookFeed',
+  'instagramFeed',
+  'stories',
+  'reels',
+  'audienceNetwork',
+  'messengerInbox',
+  ...META_MORE_PLACEMENTS.map((more) => more.value),
+  META_REMOVED_PLACEMENT,
+] as const;
 /**
  * Every `metaConfig.targeting` key, audience and detailed, which the targeting gates and rules read by their exact
  * spelling. A record over `keyof MetaTargeting`, so a key added to the interface fails the type-check until it is listed.
@@ -76,7 +124,7 @@ const META_TARGETING_KEY_SET: Record<keyof MetaTargeting, true> = {
   regions: true,
   cities: true,
 };
-const META_TARGETING_KEYS = Object.keys(META_TARGETING_KEY_SET);
+export const META_TARGETING_KEYS = Object.keys(META_TARGETING_KEY_SET);
 
 /** A key as Go's `encoding/json` matches it: Unicode case folding, which upper-casing first catches (`ſ` is `s`). */
 function foldKey(key: string): string {
@@ -108,9 +156,14 @@ export function metaConfigKeyVariant(raw: unknown): string | null {
   const placements = metaConfigRecord(record['placements']);
   const placement = placements ? keyVariantIn(placements, META_PLACEMENT_KEYS) : null;
   if (placement !== null) return `metaConfig.placements.${placement}`;
-  const targeting = metaConfigRecord(record['targeting']);
-  const target = targeting ? keyVariantIn(targeting, META_TARGETING_KEYS) : null;
-  return target === null ? null : `metaConfig.targeting.${target}`;
+  // Each ad set's own targeting (#7996) is read the same way. Its other keys are held to their exact spelling by `metaAdSetsRefusal`.
+  const adSets = Array.isArray(record['adSets']) ? (record['adSets'] as unknown[]).map((entry) => metaConfigRecord(entry)?.['targeting']) : [];
+  for (const [index, block] of [record['targeting'], ...adSets].entries()) {
+    const targeting = metaConfigRecord(block);
+    const target = targeting ? keyVariantIn(targeting, META_TARGETING_KEYS) : null;
+    if (target !== null) return `metaConfig.${index === 0 ? '' : `adSets[${index - 1}].`}targeting.${target}`;
+  }
+  return null;
 }
 
 /**

@@ -82,6 +82,14 @@ describe('metaObjectiveChoices', () => {
     expect(metaObjectiveChoices(false)).toEqual(['awareness', 'traffic', 'engagement', 'conversions']);
     expect(metaObjectiveChoices(true)).toEqual(['awareness', 'traffic', 'engagement', 'leads', 'conversions']);
   });
+
+  it.each([
+    ['not with a carousel, which carries no form', true, true, false, false],
+    ['with a carousel whose custom conversion replaces the form (#7979)', true, true, true, true],
+    ['never without lead forms, custom conversion or not', false, true, true, false],
+  ])('offers leads %s', (_label, leadForms, carousel, customConversion, offered) => {
+    expect(metaObjectiveChoices(leadForms, carousel, customConversion).includes('leads')).toBe(offered);
+  });
 });
 
 describe('metaLeadFormChoices', () => {
@@ -128,6 +136,7 @@ describe('metaLeadFormDraftRefusal', () => {
     ['another objective', { ...draft, objective: 'traffic' as const, leadFormId: '' }],
     ['a form on leads', draft],
     ['a form with a call to action it can carry', { ...draft, callToAction: 'SIGN_UP' }],
+    ['a custom conversion in place of the form (#7979)', { ...draft, leadFormId: '', formReplaced: true }],
   ])('accepts %s', (_label, value) => {
     expect(metaLeadFormDraftRefusal(value)).toBeNull();
   });

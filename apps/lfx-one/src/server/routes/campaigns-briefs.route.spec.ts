@@ -168,6 +168,19 @@ describe('GET /api/campaigns/briefs addressed by slug or uid', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
+  it('guards the event page lookup the same way, by slug and by uid', async () => {
+    const byPage = (project: string): Promise<Response> =>
+      fetch(`${baseUrl}/briefs/by-event?project=${encodeURIComponent(project)}&event_url=${encodeURIComponent('https://events.example.org/acme-summit/')}`);
+
+    expect((await byPage(PROJECT_SLUG)).status).toBe(403);
+    expect((await byPage(PROJECT_UID)).status).toBe(403);
+    expect(proxyRequest).not.toHaveBeenCalled();
+
+    checkSingleAccess.mockResolvedValue(true);
+    expect((await byPage(PROJECT_UID)).status).toBe(200);
+    expect(proxyRequest.mock.calls[0][4]).toMatchObject({ parent: `project:${PROJECT_SLUG}` });
+  });
+
   it('refuses a uid that names no project exactly as it refuses an unknown slug', async () => {
     checkSingleAccess.mockResolvedValue(true);
 

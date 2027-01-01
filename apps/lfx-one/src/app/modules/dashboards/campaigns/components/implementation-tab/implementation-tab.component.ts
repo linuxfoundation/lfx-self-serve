@@ -481,6 +481,7 @@ import type {
   RedditCallToAction,
   RedditBidStrategyDraft,
   RedditBidStrategyInput,
+  RedditBidStrategyOption,
   RedditConversionEvent,
   RedditCustomAudiencesDraft,
   RedditBudgetCopy,
@@ -509,6 +510,9 @@ import type {
   MetaDeliveryDraft,
   MetaCreateCapabilities,
   MetaCreateControlsCheck,
+  MetaAdSetAudienceDraft,
+  MetaAdSetAudienceOffer,
+  MetaAdSetDraft,
   MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
@@ -756,6 +760,8 @@ import {
   redditSubCountryGeoDraftRefusal,
   redditCreatePreview,
   redditSubCountryGeoField,
+  redditBidStrategyForObjective,
+  redditBidStrategyOptions,
   redditBidStrategyRefusal,
   redditBidStrategyShown,
   redditBiddingView,
@@ -836,6 +842,8 @@ import {
   metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
+  metaAdOptionsInForce,
+  metaCustomConversionChosen,
   metaAudienceTargetingBlock,
   metaAudienceTargetingCapabilities,
   metaAudienceTargetingRefusal,
@@ -846,6 +854,15 @@ import {
   metaDetailedTargetingRefusal,
   emptyMetaDeliveryDraft,
   emptyMetaCreateControlsDraft,
+  metaCreateCapabilities,
+  metaBoostPostChosen,
+  metaCallAdChosen,
+  metaAdSetBudgets,
+  metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAllOwnAudience,
+  metaAdSetsAudienceUnconfirmed,
+  metaAdSetsCountries,
+  metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
@@ -899,6 +916,8 @@ import {
   metaEffectiveGeoTargets,
   metaFoundationChange,
   metaGeoIsIneligible,
+  metaTotalBudget,
+  metaWithAdSets,
   metaHasPlacement,
   metaLocationPickCountries,
   metaLocationPicksSent,
@@ -924,7 +943,9 @@ import {
   metaPixelField,
   metaPixelValid,
   metaPlacementIsSelectable,
+  metaMorePlacementsUseInstagram,
   metaPlacementOverrides,
+  metaPlacementsInForce,
   metaPreviewImageLabel,
   metaRequiresPixel,
   metaUsesInstagram,
@@ -932,6 +953,7 @@ import {
   metaVariantsWithMedia,
   metaVariantVideosWith,
   metaVariantVideosWithout,
+  metaStoryImageStoredProblem,
   metaVariantVideoViews,
   metaVideoCreateRefusal,
   metaVideoDraftFields,
@@ -1071,6 +1093,7 @@ import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-deli
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaAdSetsEditorComponent } from '../meta-ad-sets-editor/meta-ad-sets-editor.component';
 import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
 import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
@@ -1201,6 +1224,7 @@ let linkedInVariantKeySequence = 0;
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaAdSetsEditorComponent,
     MetaCreateControlsComponent,
     MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
@@ -1531,14 +1555,11 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
   public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
   public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
-  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
-  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
-  /** All four, as the post option rules read them: only an explicit yes counts. */
+  /** All three, as the post option rules read them: only an explicit yes counts. */
   protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
     allowComments: this.redditAllowCommentsEnabled(),
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
-    trafficGoal: this.redditTrafficGoalEnabled(),
   }));
   /**
    * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
@@ -2061,10 +2082,10 @@ export class ImplementationTabComponent implements OnInit {
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
   /**
-   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * The capabilities of the Meta pixel list and of each Meta create control (`MetaCreateControlKey`), read together from
    * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
    */
-  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the pixel is a pick from the ad account's pixels (#7418, brief E6) rather than the typed box: an explicit yes. */
   protected readonly metaPixelListAvailable = computed<boolean>(() => this.metaCreateCapabilities().pixelList === true);
   /** The schedule is offered on its explicit yes and a lifetime budget, which Meta needs for one. */
@@ -2434,11 +2455,11 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
-   * form would run as traffic. See that constant for why.
+   * form, a custom conversion or a phone number would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
-    // Not while a carousel is chosen: a carousel carries no lead form (#6331).
-    metaObjectiveChoices(this.metaLeadFormsAvailable() && !this.metaCarouselSelected())
+    // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
+    metaObjectiveChoices(this.metaLeadFormsAvailable(), this.metaCarouselSelected(), metaCustomConversionChosen(this.metaCreateControls(), 'leads'))
   );
   /**
    * True when the restored objective is one the picker no longer offers — today only `leads`.
@@ -2780,16 +2801,91 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
   /**
-   * The Meta spend cap, brand safety and Advantage+ creative as edited in `lfx-meta-create-controls` (#7418). Not kept in
-   * the draft: a reload starts them empty, which sends nothing.
+   * The Meta create controls (`MetaCreateControlKey`) as edited in `lfx-meta-create-controls` (#7418). Not kept in the draft: a reload starts them empty, which sends nothing.
    */
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
+  /** Whether a custom conversion takes the place of the pixel and its event, or of the lead form (#7979). */
+  protected readonly metaCustomConversion = computed<boolean>(() => metaCustomConversionChosen(this.metaCreateControls(), this.metaObjective()));
+  /** Whether something takes the place of the lead form under Leads: a custom conversion (#7979) or a phone number the ads call (#7984). */
+  private readonly metaLeadFormReplaced = computed<boolean>(
+    () => this.metaCustomConversion() || metaCallAdChosen(this.metaCreateControls(), this.metaObjective())
+  );
+  /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
+  protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
-  protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
+  protected readonly metaCreateControlsShown = computed(() =>
+    metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaInstagramDsaAvailable())
+  );
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
-  protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck())
+  protected readonly metaCreateControlsError = computed<string | null>(
+    () =>
+      this.metaAdSetsError() ??
+      metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
+        objective: this.metaObjective(),
+        ...this.metaDeliveryRequested(),
+        ...this.metaTargetingField(),
+        conversionEvent: this.metaAdOptionsField().conversionEvent,
+        callToAction: this.metaAdOptionsField().callToAction,
+        ...this.biddingField('meta-ads'),
+        ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
+        ...this.metaCreativesField(),
+        placements: this.metaPlacementOverrides(),
+        instagramUserId: this.metaInstagramDsaFields().instagramUserId,
+        budgetUsd: this.metaBudgetUsd(),
+        // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
+        geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
+      }) ??
+      metaStoryImageStoredProblem(this.googleCreativeLibrary(), this.metaCreateControls().storyImageAssetId)
+  );
+  /** Why the several ad sets (#7998) cannot be sent, or `null`; shown by their editor. */
+  protected readonly metaAdSetsError = computed<string | null>(() =>
+    metaAdSetsDraftProblem(
+      this.metaCreateControls().adSets,
+      this.metaCreateControls().campaignBudget,
+      this.metaLocationPicksSent().length > 0,
+      this.metaAdSetAudienceOffer()
+    )
+  );
+  /** What is known of the parts an ad set's own audience (#8034) may have: the tab's own answers. */
+  protected readonly metaAdSetAudienceOffer = computed<MetaAdSetAudienceOffer>(() => ({
+    targetingEnabled: this.metaAudienceTargetingEnabled(),
+    customAudiencesEnabled: this.metaCustomAudiencesEnabled(),
+    detailedEnabled: this.metaDetailedTargetingEnabled(),
+    createCapabilityRead: this.createCapabilityRead(),
+    briefId: this.briefPersistence().briefId,
+  }));
+  /** Retry beside the ad sets only where it can help: an own audience waits on a check that failed. */
+  protected readonly metaAdSetsRetry = computed<boolean>(() => metaAdSetsAudienceUnconfirmed(this.metaCreateControls().adSets, this.metaAdSetAudienceOffer()));
+  /** What in the tab's audience holds Create: nothing while every ad set has its own, as then no ad set gets it. */
+  private readonly metaTabAudienceHolds = computed(() => {
+    const unused = metaAdSetsAllOwnAudience(this.metaCreateControls().adSets);
+    return {
+      audienceTargetingBlock: unused ? null : (this.metaAudienceTargetingBlock()?.message ?? null),
+      audienceTargetingError: unused ? null : this.metaAudienceTargetingError(),
+      detailedTargetingBlock: unused ? null : (this.metaDetailedTargetingBlock()?.message ?? null),
+      detailedTargetingError: unused ? null : this.metaDetailedTargetingError(),
+    };
+  });
+  private readonly metaAudienceEditor = viewChild(MetaAudienceTargetingComponent);
+  /** The tab's custom audience list, which the ad sets' own audiences share. */
+  protected readonly metaAudiencePicker = computed(() => this.metaAudienceEditor()?.picker() ?? null);
+  /** The tab's audience, which an ad set's own starts as. */
+  protected readonly metaTabAudience = computed<MetaAdSetAudienceDraft>(() => ({
+    targeting: this.metaAudienceTargeting(),
+    picks: this.metaDetailedTargeting(),
+  }));
+  /** Whether the campaign has several ad sets, whose countries then take the place of the campaign's. */
+  protected readonly metaHasAdSets = computed<boolean>(() => this.metaCreateControls().adSets.length > 0);
+  /** Whether those hold the budget too: not while the campaign does. */
+  protected readonly metaBudgetOnAdSets = computed<boolean>(() => this.metaHasAdSets() && !this.metaCreateControls().campaignBudget);
+  /** What the Meta campaign spends in all: the ad sets' own budgets together, or the one Meta budget. */
+  protected readonly metaTotalBudget = computed<number>(() =>
+    metaTotalBudget(this.metaCreateControls().adSets, this.metaCreateControls().campaignBudget, this.metaBudgetUsd())
+  );
+  /** The brief's stored images for the Stories image (#7992), or `null` while it is not offered. */
+  protected readonly metaStoredImages = computed<CreativeAssetLibraryState | null>(() =>
+    this.metaCreateControlsShown().storyImageAssetId ? this.googleCreativeLibrary() : null
   );
   /**
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
@@ -3297,9 +3393,9 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
-  /** The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say; only the request is gated. */
+  /** The Reddit comments, display URL and attribution window (#7477), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
-  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions, the goal for traffic. */
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions. */
   protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
     redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
   );
@@ -3445,8 +3541,23 @@ export class ImplementationTabComponent implements OnInit {
       nowMs: Date.now(),
     });
   });
+  /** Whether the create sends per-ad-group budgets, which a manual bid needs and a spend cap accepts instead of a daily budget. */
+  private readonly redditSendsAdGroupBudgets = computed<boolean>(
+    () => redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined
+  );
   /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`), or `null`; holds Create. */
-  protected readonly redditSpendCapRefusal = computed<string | null>(() => redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled()));
+  protected readonly redditSpendCapRefusal = computed<string | null>(() =>
+    redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled(), {
+      budgetType: redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities()).budgetType,
+      adGroupBudgets: this.redditSendsAdGroupBudgets(),
+      dailyOffered: this.redditBudgetTypeEnabled() === true,
+      adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
+    })
+  );
+  /** The strategies Reddit takes on the chosen objective, plus a held one (`redditBidStrategyOptions`). */
+  protected readonly redditBidStrategyOptions = computed<readonly RedditBidStrategyOption[]>(() =>
+    redditBidStrategyOptions(this.redditObjective(), this.redditBidStrategy().strategy)
+  );
   /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
   protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
   /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
@@ -4416,11 +4527,12 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
   /**
    * Whether the variants' video controls are shown (#6332): offered, or a video already chosen (or still uploading for this
-   * brief) so it can be taken off or cancelled; never on a carousel.
+   * brief) so it can be taken off or cancelled; never on a carousel or beside a promoted post (#7981).
    */
   protected readonly metaVideoShown = computed<boolean>(
     () =>
       !this.metaCarouselSelected() &&
+      !this.metaBoostPost() &&
       (this.metaVideoAvailable() ||
         // An upload for this brief still running when the capability is withdrawn keeps its Cancel and its Create hold.
         (this.metaVideoUploadStatus() === 'uploading' && this.metaVideoUploadForThisBrief()) ||
@@ -4428,9 +4540,10 @@ export class ImplementationTabComponent implements OnInit {
           .slice(0, this.metaVariants().length)
           .some((video) => video.assetId !== ''))
   );
-  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad, which hides its input. */
-  protected readonly metaImageWanted = computed<boolean>(() =>
-    metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
+  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad or a post is promoted (#7981), which hides its input. */
+  protected readonly metaImageWanted = computed<boolean>(
+    () =>
+      !this.metaBoostPost() && metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
   );
   /**
    * Whether the one Meta video upload (running, or its failure) belongs to the brief on screen (#6332). After a brief
@@ -4484,6 +4597,10 @@ export class ImplementationTabComponent implements OnInit {
    * merge per-field upstream, so an override-only payload is both correct and smaller.
    */
   protected readonly metaPlacements = signal<MetaPlacement>({ ...META_DEFAULT_PLACEMENTS });
+  /** The placements the rules and the request read: the ticked ones, unless Meta chooses (Advantage+ placements, #7972). */
+  private readonly metaPlacementsInForce = computed<MetaPlacement>(() =>
+    metaPlacementsInForce(this.metaPlacements(), this.metaCreateControls().advantagePlacements)
+  );
   /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
   protected readonly metaPixelId = signal('');
   /**
@@ -4716,9 +4833,14 @@ export class ImplementationTabComponent implements OnInit {
    * was supplied, and `canSubmit` blocks on it rather than letting the server pick a country on the
    * operator's behalf. With region or city picks sent it means those picks are the whole targeting:
    * they replace the `countryCode` fallback, and Create goes ahead (#5904).
+   *
+   * With several ad sets (#7998) it is every country they name, for what reads the campaign's countries. The create then sends
+   * each ad set its own list and none on the campaign (`metaWithAdSets`), and region or city picks hold Create.
    */
   protected readonly metaEffectiveGeoTargets = computed<string[]>(() =>
-    metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue(), this.metaLocationPicksSent().length > 0)
+    this.metaHasAdSets()
+      ? metaAdSetsCountries(this.metaCreateControls().adSets)
+      : metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue(), this.metaLocationPicksSent().length > 0)
   );
 
   /** The region and city picks the create sends (#5904): with any, they replace the `countryCode` fallback. */
@@ -5588,14 +5710,23 @@ export class ImplementationTabComponent implements OnInit {
     return Number.isFinite(parsed) && parsed >= MICROSOFT_MIN_CPC_BID && parsed <= MICROSOFT_MAX_CPC_BID;
   });
 
-  /** Whether the pixel field applies at all — only `conversions` carries a promoted pixel object. */
-  protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective()));
+  /** Whether the pixel field applies at all — only `conversions` carries a promoted pixel object, unless a custom conversion replaces it. */
+  protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective(), this.metaCustomConversion()));
   /**
    * Whether an events brief may still seed its Meta objective (#6976): the operator has not chosen one. Set by
    * `populateFromBrief`, restored from the draft (`metaEventObjectiveSeedPendingFromDraft`), saved with it, and cleared
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
+  /** Whether that seed decides now: it waits while a custom conversion (#7979), a promoted post (#7981), a chat app (#7982) or a phone number (#7984) is held, and decides again once it is cleared. */
+  private readonly metaEventObjectiveSeedActive = computed<boolean>(
+    () =>
+      this.metaEventObjectiveSeedPending() &&
+      this.metaCreateControls().customConversionId === '' &&
+      this.metaCreateControls().messageApp === '' &&
+      this.metaCreateControls().callPhoneNumber.trim() === '' &&
+      !this.metaBoostPost()
+  );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
   private readonly metaEventObjectiveInput = computed(() => ({
     programType: this.briefData()?.programType,
@@ -5610,11 +5741,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaPixelShown = computed(
     () =>
       this.metaRequiresPixel() ||
-      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedActive(), objective: this.metaObjective() })
   );
   /** The line saying an event campaign will optimize for clicks, and why (#6976), or `null`. */
   protected readonly metaEventClicksNote = computed<string | null>(() =>
-    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedActive(), objective: this.metaObjective() })
   );
 
   /**
@@ -5626,14 +5757,16 @@ export class ImplementationTabComponent implements OnInit {
    * emptiness check is even reached — so counting it would let the UI pass a config the service
    * fails twice over.
    */
-  protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacements()));
+  protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacementsInForce()));
 
   /**
-   * Whether the ad set runs on Instagram — Instagram Feed, Stories or Reels, the three placements
-   * campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
+   * Whether the ad set runs on Instagram: Instagram Feed, Stories, Reels, or one of More placements on Instagram (#7990),
+   * the placements campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
    * account id sent, and only then does Meta need it to publish.
    */
-  protected readonly metaUsesInstagram = computed(() => metaUsesInstagram(this.metaPlacements()));
+  protected readonly metaUsesInstagram = computed(
+    () => metaUsesInstagram(this.metaPlacementsInForce()) || metaMorePlacementsUseInstagram(this.metaCreateControls().morePlacements)
+  );
 
   /** The targeted countries that make Meta require the EU DSA disclosures, in request order. */
   protected readonly metaDsaCountries = computed<string[]>(() =>
@@ -5646,7 +5779,12 @@ export class ImplementationTabComponent implements OnInit {
    * Numeric, as campaign-service's `numericIDRE` requires; trimmed first because upstream trims.
    */
   protected readonly metaInstagramUserIdError = computed<string | null>(() =>
-    metaInstagramUserIdError(this.metaInstagramDsaAvailable(), this.metaUsesInstagram(), this.metaInstagramDsaDraft().instagramUserId)
+    metaInstagramUserIdError(
+      this.metaInstagramDsaAvailable(),
+      this.metaUsesInstagram(),
+      this.metaInstagramDsaDraft().instagramUserId,
+      this.metaCreateControls().advantagePlacements
+    )
   );
 
   /**
@@ -5722,7 +5860,9 @@ export class ImplementationTabComponent implements OnInit {
    * placement. Shown and holding Create rather than cleared, so turning Audience Network on never silently widens a
    * desktop-only ad set.
    */
-  protected readonly metaDeviceOsError = computed<string | null>(() => metaDeviceOsError(this.metaDeviceOs(), this.metaObjective(), this.metaPlacements()));
+  protected readonly metaDeviceOsError = computed<string | null>(() =>
+    metaDeviceOsError(this.metaDeviceOs(), this.metaObjective(), this.metaPlacementsInForce())
+  );
 
   /** Why the detailed fields cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaDetailedTargetingError = computed<string | null>(
@@ -5733,15 +5873,17 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaManualBidding = computed<boolean>(() => this.biddingField('meta-ads').bidding?.strategy === 'manual');
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
-    metaAdOptionViews(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested())
+    metaAdOptionViews(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested(), this.metaCustomConversion())
   );
   /** Why the Meta ad choices cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaAdOptionsError = computed<string | null>(
     () => metaAdOptionsRefusal(this.metaAdOptions(), this.metaObjective(), this.metaManualBidding())?.message ?? null
   );
-  /** Whether the create carries a lead form (#5940): only `leads`, and only for a caller who may send one. */
-  protected readonly metaLeadFormRequested = computed<boolean>(() => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads');
-  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, and the form the create route's own rules (#5940). */
+  /** Whether the create carries a lead form (#5940): only `leads` without a custom conversion or a phone number, and only for a caller who may send one. */
+  protected readonly metaLeadFormRequested = computed<boolean>(
+    () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
+  );
+  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, a custom conversion or a phone number, and the form the create route's own rules (#5940). */
   protected readonly metaLeadFormError = computed<string | null>(
     () =>
       metaLeadFormDraftRefusal({
@@ -5750,6 +5892,7 @@ export class ImplementationTabComponent implements OnInit {
         leadFormId: this.metaLeadFormId(),
         manualBidding: this.metaManualBidding(),
         callToAction: this.metaAdOptions().callToAction,
+        formReplaced: this.metaLeadFormReplaced(),
       })?.message ??
       // A held form the Page now lists as inactive (#6107): refused here rather than at create.
       (this.metaLeadFormRequested() ? this.metaLeadFormHeldRefusal() : null)
@@ -5800,7 +5943,7 @@ export class ImplementationTabComponent implements OnInit {
    * `true`, so the difference filter drops it — the payload cannot carry the one value the
    * service rejects outright.
    */
-  protected readonly metaPlacementOverrides = computed<Partial<MetaPlacement>>(() => metaPlacementOverrides(this.metaPlacements()));
+  protected readonly metaPlacementOverrides = computed<Partial<MetaPlacement>>(() => metaPlacementOverrides(this.metaPlacementsInForce()));
 
   /**
    * Whether the pixel id is acceptable for the CURRENT objective.
@@ -5813,7 +5956,7 @@ export class ImplementationTabComponent implements OnInit {
    * hear it. Trimmed first because upstream trims before both checks, so `' '` must read as
    * empty here too rather than passing a truthiness test locally and being refused there.
    */
-  protected readonly metaPixelValid = computed(() => metaPixelValid(this.metaObjective(), this.metaPixelId()));
+  protected readonly metaPixelValid = computed(() => metaPixelValid(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion()));
   protected readonly selectedLinkedInAccount = computed(() => {
     const accounts = this.linkedInAccounts();
     return accounts.find((a) => a.accountId === this.linkedInAccountId()) ?? accounts[0];
@@ -5945,7 +6088,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaPreviewImageLabel = computed(() => metaPreviewImageLabel(this.metaImageField(), this.metaImageAssetName()));
 
   /**
-   * The brief's stored images, read while a Google image slot offers the library. Re-read on every
+   * The brief's stored images, read while a control that picks from them is on screen. Re-read on every
    * `creativeLibraryRevision` bump, so an upload here or in the Reddit and Meta sections is
    * offered as soon as it is stored.
    */
@@ -6336,7 +6479,7 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRefusal !== null) return linkedInRefusal;
     // Budget, then no usable geo at all (which would let the server default to US). Reddit's budget
     // and geo come next, before the rest of the Meta form, so the Meta checks are split in two.
-    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaBudgetUsd(), this.metaEffectiveGeoTargets(), this.metaLocationPicksSent().length > 0) : null;
+    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaTotalBudget(), this.metaEffectiveGeoTargets(), this.metaLocationPicksSent().length > 0) : null;
     if (metaBasics !== null) return metaBasics;
     // Reddit's client rejects a non-positive budget at dispatch (client.go: "invalid budget:
     // must be a positive number"), and because creation is async that surfaces as a dead job
@@ -6425,10 +6568,7 @@ export class ImplementationTabComponent implements OnInit {
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
           instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
-          audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
-          audienceTargetingError: this.metaAudienceTargetingError(),
-          detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
-          detailedTargetingError: this.metaDetailedTargetingError(),
+          ...this.metaTabAudienceHolds(),
           deliveryBlock: this.metaDeliveryBlock()?.message ?? null,
           deliveryError: this.metaDeliveryError(),
           deviceOsBlock: this.metaDeviceOsBlock()?.message ?? null,
@@ -6437,6 +6577,10 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
           createControlsError: this.metaCreateControlsError(),
+          dynamicCreative: this.metaCreateControls().dynamicCreative,
+          instagramChat: this.metaCreateControls().messageApp === 'instagram',
+          imageHeld: this.metaImageAssetBlock() !== null,
+          boostPost: this.metaBoostPost(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
@@ -6657,7 +6801,7 @@ export class ImplementationTabComponent implements OnInit {
   /** What the Meta budget comes to over the flight on screen (#6879); the flight dates are the form's, shared with Google. */
   protected readonly metaBudgetFlight: Signal<MetaBudgetFlight | null> = computed(() => {
     const { start, end } = this.googleBudgetInputs();
-    return metaBudgetFlight(this.metaBudgetUsd(), this.metaLifetimeBudget(), start, end);
+    return metaBudgetFlight(this.metaTotalBudget(), this.metaLifetimeBudget(), start, end);
   });
   /**
    * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
@@ -7556,7 +7700,7 @@ export class ImplementationTabComponent implements OnInit {
     // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
     // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
     // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
-    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedPending())))
+    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedActive())))
       .pipe(
         filter((objective): objective is MetaObjective => objective !== null),
         takeUntilDestroyed(this.destroyRef)
@@ -7798,6 +7942,18 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
+        // And an ad set's own custom audiences (#8034), the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984), the partner (#7985) and the stored Stories image (#7992), which belong to the previous foundation.
+        this.metaCreateControls.update((controls) => ({
+          ...controls,
+          adSets: metaAdSetsAfterFoundationSwitch(controls.adSets),
+          customConversionId: '',
+          boostPost: '',
+          boostInstagramMedia: '',
+          callPhoneNumber: '',
+          partnerPageId: '',
+          partnerInstagramUserId: '',
+          storyImageAssetId: '',
+        }));
         this.emitDraft();
       });
   }
@@ -8055,8 +8211,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The objective, and a target cost or cost cap Reddit does not take on the new one cleared (`redditBidStrategyForObjective`). */
   protected onRedditObjectiveChange(event: Event): void {
-    this.redditObjective.set((event.target as HTMLSelectElement).value as RedditObjective);
+    const objective = (event.target as HTMLSelectElement).value as RedditObjective;
+    this.redditObjective.set(objective);
+    this.redditBidStrategy.update((draft) => redditBidStrategyForObjective(draft, objective));
     this.emitDraft();
   }
 
@@ -9204,6 +9363,10 @@ export class ImplementationTabComponent implements OnInit {
   protected onMetaCreateControlsChange(controls: MetaCreateControlsDraft): void {
     this.metaCreateControlsOwner = this.metaCreateControlsOwnerNow();
     this.metaCreateControls.set(controls);
+  }
+
+  protected onMetaAdSetsChange(adSets: MetaAdSetDraft[]): void {
+    this.onMetaCreateControlsChange({ ...this.metaCreateControls(), adSets });
   }
 
   protected removeMetaGeoTarget(index: number): void {
@@ -10938,7 +11101,7 @@ export class ImplementationTabComponent implements OnInit {
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
-              // The comments, display URL, attribution window (#7477) and traffic goal (#7560), each offered and other than its default.
+              // The comments, display URL and attribution window (#7477), each offered and other than its default.
               ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
                 postUrl: this.redditPostUrl(),
                 objective: this.redditObjective(),
@@ -10979,7 +11142,8 @@ export class ImplementationTabComponent implements OnInit {
         : {}),
       ...(platforms.includes('meta-ads')
         ? {
-            metaConfig: {
+            // Several ad sets (#7998) take the budget, the countries and the audience off the campaign; one may have its own audience (#8034).
+            metaConfig: metaWithAdSets({
               eventName: form.eventName,
               eventSlug: slug,
               registrationUrl: form.registrationUrl,
@@ -10988,17 +11152,17 @@ export class ImplementationTabComponent implements OnInit {
               lifetimeBudget: this.metaLifetimeBudget(),
               startDate: form.startDate,
               endDate: form.endDate,
-              // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
+              // The SAME value the preview renders — see `metaEffectiveGeoTargets`. `metaWithAdSets` drops it for several ad sets.
               geoTargets: this.metaEffectiveGeoTargets(),
               // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
               ...this.metaCreativesField(),
               objective: this.metaObjective(),
               placements: this.metaPlacementOverrides(),
-              // Sent only under `conversions`. Under every other objective the promoted object is
+              // Sent only under `conversions` without a custom conversion. Under every other objective the promoted object is
               // a page id or nothing at all, so an id left in the box from an earlier selection
               // would be a field the service ignores — and one a reader of the payload would
               // reasonably take as meaningful. Trimmed to match the upstream trim.
-              ...metaPixelField(this.metaObjective(), this.metaPixelId()),
+              ...metaPixelField(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion()),
               ...this.metaInstagramDsaFields(),
               // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
               ...this.metaTargetingField(),
@@ -11008,11 +11172,11 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The spend cap, brand safety and Advantage+ creative this deployment sends (#7418); any other holds Create.
+              // The Meta create controls (`MetaCreateControlKey`) this deployment sends; any other holds Create.
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
-            },
+            }),
           }
         : {}),
       ...(platforms.includes('microsoft-ads')
@@ -11369,8 +11533,9 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), else the variants. */
+  /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), none beside a promoted post (#7981), else the variants. */
   private metaCreativesField(): { variants: MetaAdVariant[]; format?: MetaAdFormat } {
+    if (this.metaBoostPost()) return { variants: [] };
     if (!this.metaCarouselSelected()) return { variants: this.metaVariantsForCreate() };
     return {
       format: 'carousel',
@@ -14968,7 +15133,7 @@ export class ImplementationTabComponent implements OnInit {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
       }
       if (this.showMetaSection())
-        channels.push({ platform: 'meta-ads', amount: this.metaBudgetUsd(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
+        channels.push({ platform: 'meta-ads', amount: this.metaTotalBudget(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
       if (this.showMicrosoftSection()) {
         channels.push({ platform: 'microsoft-ads', amount: this.microsoftBudgetUsd(), period: 'daily', openEnded: !this.microsoftScheduleAvailable() });
       }
@@ -15248,7 +15413,7 @@ export class ImplementationTabComponent implements OnInit {
    * One library read per request identity, `switchMap` dropping an answer the operator has moved
    * past — the slot grid's pattern (`CreativeSlotGridComponent.initState`).
    *
-   * Read only while a Google image slot is on screen with the library offered; otherwise `idle`,
+   * Read only while a control that picks from it is on screen (`wanted` lists them); otherwise `idle`,
    * which nothing reads as "empty". A failure is `error`, never an empty `ready` list: an empty
    * library would tell every held image it had been deleted.
    */
@@ -15266,6 +15431,8 @@ export class ImplementationTabComponent implements OnInit {
           this.linkedInDocumentSelected() ||
           // And a Meta carousel's cards (#6331), while stored images are offered.
           (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
+          // And the Meta Stories image (#7992).
+          (this.showMetaSection() && this.metaCreateControlsShown().storyImageAssetId) ||
           // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
           (this.showRedditSection() && this.redditVideoAvailable()) ||
           // And a Reddit carousel's cards (#7481), once one is started.
@@ -16283,7 +16450,14 @@ export class ImplementationTabComponent implements OnInit {
    * Create waits or offers Retry, because the choice may well be sendable once it answers.
    */
   private initMetaAdOptionsBlock(): Signal<CampaignBiddingCapabilityBlock | null> {
-    return computed(() => metaAdOptionsBlock(this.metaAdOptions(), this.metaAdOptionsEnabled(), this.createCapabilityRead(), this.briefPersistence().briefId));
+    return computed(() =>
+      metaAdOptionsBlock(
+        metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion()),
+        this.metaAdOptionsEnabled(),
+        this.createCapabilityRead(),
+        this.briefPersistence().briefId
+      )
+    );
   }
 
   /**
@@ -19225,21 +19399,28 @@ export class ImplementationTabComponent implements OnInit {
     }
   }
 
+  /** The smallest budget one Meta ad set has, which a manual bid is held to. */
+  private metaSmallestBudget(): number {
+    const { adSets, campaignBudget } = this.metaCreateControls();
+    return Math.min(...metaAdSetBudgets(adSets, campaignBudget, this.metaBudgetUsd()));
+  }
+
   /**
-   * The rest of a platform's config its bidding rules read: Meta's objective and DAILY budget (a
+   * The rest of a platform's config its bidding rules read: Meta's objective and DAILY budget (the smallest of several ad sets', #7998; a
    * lifetime budget has no 5× rule), Reddit's objective. The same signals `submit` sends, so the
    * check and the request cannot disagree.
    */
   private biddingContext(platform: CampaignBiddingPlatform): CampaignBiddingContext {
     switch (platform) {
       case 'meta-ads':
-        return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
-      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise the max CPC on Traffic.
+        return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaSmallestBudget() };
+      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise a max CPC on Traffic, which needs them too.
       case 'reddit-ads':
         return redditManualBidContext({
           objective: this.redditObjective(),
           videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
-          adGroupBudgets: redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined,
+          adGroupBudgets: this.redditSendsAdGroupBudgets(),
+          adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
           enabled: this.redditManualCpmCpvEnabled(),
         });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
@@ -19285,7 +19466,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The Meta ad choices for the request: each only on an explicit yes, "Not set" never sent. */
   private metaAdOptionsField(): MetaAdOptions {
-    return metaAdOptionsForCreate(this.metaAdOptions(), this.metaAdOptionsEnabled());
+    return metaAdOptionsForCreate(metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion()), this.metaAdOptionsEnabled());
   }
 
   /** Clears the schedule off a daily budget and the cap off any objective but awareness (#5904 row 5). */

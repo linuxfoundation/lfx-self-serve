@@ -25,6 +25,13 @@ import {
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
+  META_AD_ADD_EXISTS_MARKER,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_INCOMPLETE_MESSAGE,
+  META_AD_ADD_TIMEOUT_MS,
+  META_AD_ADD_UNCONFIRMED_CODE,
+  META_AD_ADD_UNCONFIRMED_OUTCOME,
+  META_AD_ID_PATTERN,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -51,6 +58,7 @@ import type {
   CampaignServiceGoogleSharedNegativeListChanges,
 } from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
 import type {
+  ApiResponse,
   CampaignAdoptableBrief,
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntityStatusChange,
@@ -59,6 +67,8 @@ import type {
   RedditEntityKind,
   RedditEntityRequestedStatus,
   CampaignAdoptPlatform,
+  CampaignDeliveryType,
+  CampaignEventBriefMatch,
   CampaignAudiencePlatform,
   CampaignLeverUnconfirmedOutcome,
   CampaignMetricsWindow,
@@ -74,6 +84,10 @@ import type {
   GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
+  CampaignServiceMetaAdPreview,
+  CampaignServiceDailyPerformance,
+  DailyPerformanceRange,
+  CampaignServiceMetaAdAdd,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -82,9 +96,10 @@ import type {
   CampaignServiceRedditKeywords,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalItem,
+  MetaAdPreviewFormat,
+  MetaAdAddContent,
   MetaAdSetStatus,
   QueryServiceResponse,
-  RedditAudienceDimension,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -95,6 +110,7 @@ import {
   REDDIT_ENTITY_PAUSE_RECORD_UNCONFIRMED_CODE,
   REDDIT_ENTITY_STATUS_UNCONFIRMED_OUTCOME,
 } from '@lfx-one/shared/constants/campaign-reddit-entity-status.constants';
+import { campaignEventBriefMatches } from '@lfx-one/shared/utils/campaign-event-brief.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { toCampaignServiceRedditAdCreativeBody } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { redditEntityStatusPathSegment } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
@@ -105,6 +121,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { googleBidStrategyRequestBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { googleNegativeRemovalAnswerReadable, googleSharedListChangeAnswerReadable } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
+import { toCampaignServiceMetaAdAddBody } from '@lfx-one/shared/utils/campaign-meta-ad-add.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -149,7 +166,7 @@ export class CampaignOptimizeService {
     projectSlug: string,
     platform: P,
     window?: string,
-    dimensions?: readonly RedditAudienceDimension[]
+    dimensions?: readonly string[]
   ): Promise<CampaignServicePlatformAudienceMap[P]> {
     if (projectSlug === '') {
       throw ServiceValidationError.forField('project', 'An audience read requires the project it is scoped to.', {
@@ -164,7 +181,7 @@ export class CampaignOptimizeService {
       });
     }
     logger.debug(req, 'get_platform_audience', 'Reading audience demographics from campaign-service', { platform, window, dimensions });
-    // `dimensions` (Reddit only, #866/#879) goes out as a repeated query parameter, as campaign-service's design reads it.
+    // `dimensions` (Reddit #866/#879, Meta #7962) goes out as a repeated query parameter, as campaign-service's design reads it.
     const query: Record<string, string | string[]> = {};
     if (window) query['window'] = window;
     if (dimensions && dimensions.length > 0) query['dimensions'] = [...dimensions];
@@ -274,6 +291,25 @@ export class CampaignOptimizeService {
       : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
   }
 
+  /**
+   * One campaign's results per day (lfx-v2-campaign-service#1009), read live: over `range` (#7969), or campaign-service's
+   * default 30 days.
+   */
+  public async getDailyPerformance(
+    req: Request,
+    ref: CampaignServiceCampaignTarget,
+    range: DailyPerformanceRange | null
+  ): Promise<CampaignServiceDailyPerformance> {
+    logger.debug(req, 'get_daily_performance', 'Reading daily performance from campaign-service', { campaign_id: ref.campaignId });
+    return this.microserviceProxy.proxyRequest<CampaignServiceDailyPerformance>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(ref)}/daily-performance`,
+      'GET',
+      range ? { start_date: range.startDate, end_date: range.endDate } : undefined
+    );
+  }
+
   /** A Meta campaign's ad sets with their delivery over `window`, read live. */
   public async listMetaAdSets(req: Request, ref: CampaignServiceCampaignTarget, window?: CampaignMetricsWindow): Promise<CampaignServiceMetaAdSets> {
     logger.debug(req, 'list_meta_ad_sets', 'Reading Meta ad sets from campaign-service', { campaign_id: ref.campaignId, window });
@@ -307,6 +343,22 @@ export class CampaignOptimizeService {
       `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads`,
       'GET',
       window ? { window } : undefined
+    );
+  }
+
+  /** Meta's preview of one existing ad in one placement (lfx-v2-campaign-service#1132), read live. Its address may grant access: never log it. */
+  public async getMetaAdPreview(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adSetId: string; adId: string },
+    format: MetaAdPreviewFormat
+  ): Promise<CampaignServiceMetaAdPreview> {
+    logger.debug(req, 'get_meta_ad_preview', 'Reading a Meta ad preview from campaign-service', { campaign_id: params.campaignId, ad_id: params.adId, format });
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaAdPreview>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads/${encodePathSegment(params.adId)}/preview`,
+      'GET',
+      { format }
     );
   }
 
@@ -355,6 +407,57 @@ export class CampaignOptimizeService {
       recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
       recordMessage: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
     });
+  }
+
+  /**
+   * Add ONE ad to an ad set of a live Meta campaign (`add-meta-ad`, #7959). Sent once with the row's ETag as `If-Match`,
+   * and never retried, because a repeat adds another ad. The answer's ETag is new when the add also paused a replaced ad.
+   *
+   * An answered failure that says the new ad exists (it could not be turned on, the replaced ad could not be paused, the
+   * row changed meanwhile) becomes `META_AD_ADD_INCOMPLETE` whatever its status, so nobody adds it again. Every other one
+   * is classified by `asLeverFailure`, a write that may have reached Meta as `META_AD_ADD_UNCONFIRMED`. So are a 409 whose
+   * body never arrived and a success that does not name the new ad.
+   */
+  public async addMetaAd(req: Request, params: CampaignServiceCampaignTarget & { etag: string; ad: MetaAdAddContent }): Promise<CampaignServiceMetaAdAdd> {
+    const operation = 'add_meta_ad';
+    logger.debug(req, operation, 'Sending a new Meta ad to campaign-service', { campaign_id: params.campaignId, activate: params.ad.activate });
+    const path = `${campaignPath(params)}/meta-ads`;
+    let response: ApiResponse<CampaignServiceMetaAdAdd>;
+    try {
+      response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceMetaAdAdd>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        toCampaignServiceMetaAdAddBody(params.ad),
+        { 'If-Match': params.etag },
+        { timeoutMs: META_AD_ADD_TIMEOUT_MS }
+      );
+    } catch (error) {
+      if (error instanceof MicroserviceError && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_ADD_EXISTS_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, operation, META_AD_ADD_INCOMPLETE_CODE, META_AD_ADD_INCOMPLETE_MESSAGE);
+        }
+      }
+      // campaign-service can answer 409 after the ad exists, so a 409 whose body never arrived says nothing either way.
+      if (error instanceof MicroserviceError && error.statusCode === 409 && !upstreamAnswered(error)) {
+        throw rewrap(error, operation, META_AD_ADD_UNCONFIRMED_CODE, META_AD_ADD_UNCONFIRMED_OUTCOME.message);
+      }
+      throw asLeverFailure(error, operation, META_AD_ADD_UNCONFIRMED_OUTCOME);
+    }
+    // A success that does not name the new ad cannot be passed on as one, and a retry could add a second ad.
+    const added: Partial<CampaignServiceMetaAdAdd> | null = response.data;
+    if (typeof added?.ad_id !== 'string' || !META_AD_ID_PATTERN.test(added.ad_id)) {
+      throw new MicroserviceError('Meta ad confirmation did not name the new ad', 502, META_AD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: META_AD_ADD_UNCONFIRMED_OUTCOME.message,
+      });
+    }
+    return { ...response.data, etag: readEtag(response) ?? response.data.etag };
   }
 
   /**
@@ -409,16 +512,7 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
-    const docs = await fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type: 'campaign_brief',
-          parent: `project:${projectSlug}`,
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: true }
-    );
+    const docs = await this.readIndexedBriefs(req, projectSlug);
     const briefs = docs
       .filter(
         (d) => typeof d?.id === 'string' && d.id !== '' && d.status === 'approved' && (d.delivery_type === undefined || d.delivery_type === 'paid-marketing')
@@ -430,6 +524,24 @@ export class CampaignOptimizeService {
         platforms: Array.isArray(d.platforms) ? d.platforms.filter((p): p is string => typeof p === 'string') : [],
       }));
     logger.debug(req, 'list_adoptable_briefs', 'Filtered indexed briefs to approved paid briefs', { indexed: docs.length, adoptable: briefs.length });
+    return briefs;
+  }
+
+  /**
+   * The project's saved briefs planned from one event page, whatever slug each was filed under (#7859), from the Query
+   * Service: campaign-service finds a brief only by its exact slug. The rule is `campaignEventBriefMatches`. The index
+   * trails a write by a moment, so the caller still opens a match through campaign-service.
+   */
+  public async listEventBriefs(
+    req: Request,
+    projectSlug: string,
+    eventUrl: string,
+    deliveryType: CampaignDeliveryType,
+    stage: string
+  ): Promise<CampaignEventBriefMatch[]> {
+    const docs = await this.readIndexedBriefs(req, projectSlug);
+    const briefs = campaignEventBriefMatches(docs, eventUrl, deliveryType, stage);
+    logger.debug(req, 'list_event_briefs', 'Matched indexed briefs on the event page address', { indexed: docs.length, matched: briefs.length });
     return briefs;
   }
 
@@ -877,6 +989,20 @@ export class CampaignOptimizeService {
     } catch (error) {
       throw asLeverFailure(error, operation, REDDIT_AD_CREATIVE_UNCONFIRMED_OUTCOME);
     }
+  }
+
+  /** Every indexed brief of the project. A listing cut short is an error, never a shorter list. */
+  private readIndexedBriefs(req: Request, projectSlug: string): Promise<CampaignServiceBriefIndexDoc[]> {
+    return fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'campaign_brief',
+          parent: `project:${projectSlug}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
+    );
   }
 
   /**

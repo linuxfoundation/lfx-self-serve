@@ -160,6 +160,8 @@ describe('isPlaceholderCompany', () => {
     expect(isPlaceholderCompany('Acme', '001Kc000002THcsIAG')).toBe(true);
     expect(isPlaceholderCompany('Individual - No Account', null)).toBe(true);
     expect(isPlaceholderCompany('individual with no account', undefined)).toBe(true);
+    expect(isPlaceholderCompany('Individual - No Account 20', null)).toBe(true);
+    expect(isPlaceholderCompany('Acme', '001QP00000d1O8QYAU')).toBe(true);
     expect(isPlaceholderCompany('Individual Robotics', null)).toBe(false);
     expect(isPlaceholderCompany('Acme', '0014100001AbCdEAAZ')).toBe(false);
     expect(isPlaceholderCompany('', null)).toBe(false);

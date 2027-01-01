@@ -62,24 +62,17 @@ describe('UserFormComponent', () => {
     close = vi.fn();
   });
 
-  describe('while viewing as someone else (#7869)', () => {
-    it.each([{}, { isEditing: true, user: { name: 'Sam', email: 'sam@example.com', username: 'sam', role: 'view' } }])(
-      'says editing is unavailable, disables submit and writes nothing (%o)',
-      async (data) => {
-        await mount(data, true);
-        component.form().patchValue({ email: 'someone@example.com', role: 'manage' });
+  describe('while viewing as someone else', () => {
+    it('keeps submit enabled and adds the user', async () => {
+      await mount({}, true);
+      component.form().patchValue({ email: 'someone@example.com', role: 'manage' });
 
-        component.onSubmit();
+      component.onSubmit();
 
-        const el: HTMLElement = fixture.nativeElement;
-        expect(el.querySelector('[data-testid="settings-user-form-impersonating"]')?.textContent).toContain(
-          'Editing is not available while viewing as someone else'
-        );
-        expect(el.querySelector('[data-testid="settings-user-form-submit"] button')?.hasAttribute('disabled')).toBe(true);
-        expect(addUserToProject).not.toHaveBeenCalled();
-        expect(updateUserRole).not.toHaveBeenCalled();
-      }
-    );
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.textContent).not.toContain('Editing is not available');
+      expect(addUserToProject).toHaveBeenCalledWith('project-1', { email: 'someone@example.com', role: 'manage' });
+    });
   });
 
   describe('adding a user', () => {

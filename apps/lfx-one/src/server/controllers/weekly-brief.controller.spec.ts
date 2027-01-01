@@ -10,6 +10,7 @@ const { weeklyBriefSvc, assertCommitteeRead, assertCommitteeWrite } = vi.hoisted
   weeklyBriefSvc: {
     getCurrentBrief: vi.fn(),
     getActionItems: vi.fn(),
+    getStatusLine: vi.fn(),
     generateBrief: vi.fn(),
     saveBrief: vi.fn(),
     shareBrief: vi.fn(),
@@ -64,10 +65,11 @@ vi.mock('../services/logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+import { logger } from '../services/logger.service';
 import { WeeklyBriefController } from './weekly-brief.controller';
 
 function buildReq(body: unknown = {}, query: Record<string, string | string[]> = {}): any {
-  return { params: { committeeId: COMMITTEE_ID }, query, body, path: '/test', log: {} };
+  return { params: { committeeId: COMMITTEE_ID }, query, body, path: '/test', log: {}, bearerToken: 'caller-token' };
 }
 
 function buildRatingReq(body: unknown = {}): any {
@@ -95,7 +97,7 @@ describe('WeeklyBriefController', () => {
 
       await controller.generateBrief(buildReq(undefined), buildRes(), next);
 
-      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: undefined });
+      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: undefined }, expect.anything());
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -104,7 +106,7 @@ describe('WeeklyBriefController', () => {
 
       await controller.generateBrief(buildReq({ force: true }), buildRes(), vi.fn());
 
-      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: true });
+      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: true }, expect.anything());
     });
 
     it('rejects a non-boolean force instead of forwarding it upstream (LFXV2-2175 review: no whitelist previously)', async () => {
@@ -130,7 +132,7 @@ describe('WeeklyBriefController', () => {
 
       await controller.generateBrief(buildReq({ revision: 7, reason: 'because' }), buildRes(), vi.fn());
 
-      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: undefined });
+      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, { force: undefined }, expect.anything());
     });
   });
 
@@ -147,13 +149,77 @@ describe('WeeklyBriefController', () => {
     });
   });
 
+  describe('generateBrief — while impersonating', () => {
+    const impersonatingReq = (accessToken: unknown) => ({
+      ...buildReq({}),
+      bearerToken: 'target-token',
+      appSession: { impersonationToken: 'target-token' },
+      oidc: { accessToken },
+    });
+
+    it('checks write access and generates with the real staff token, leaving the session token in place', async () => {
+      const req = impersonatingReq({ access_token: 'staff-token', isExpired: () => false });
+      weeklyBriefSvc.generateBrief.mockResolvedValueOnce({ status: 202, data: {} });
+
+      await controller.generateBrief(req, buildRes(), vi.fn());
+
+      expect(assertCommitteeWrite).toHaveBeenCalledWith(req, COMMITTEE_ID, 'generate_weekly_brief', { bearerToken: 'staff-token' });
+      expect(weeklyBriefSvc.generateBrief).toHaveBeenCalledWith(req, COMMITTEE_ID, { force: undefined }, { bearerToken: 'staff-token' });
+      expect(req.bearerToken).toBe('target-token');
+    });
+
+    it('does not generate when the staff member has no write access of their own', async () => {
+      const forbidden = Object.assign(new Error('You do not have access to this committee.'), { statusCode: 403 });
+      assertCommitteeWrite.mockRejectedValueOnce(forbidden);
+      const next = vi.fn();
+
+      await controller.generateBrief(impersonatingReq({ access_token: 'staff-token', isExpired: () => false }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(forbidden);
+      expect(weeklyBriefSvc.generateBrief).not.toHaveBeenCalled();
+    });
+
+    it('leaves an INFO trail for a generate, without either identity', async () => {
+      const req = impersonatingReq({ access_token: 'staff-token', isExpired: () => false });
+      Object.assign(req, { impersonationActive: true });
+      weeklyBriefSvc.generateBrief.mockResolvedValueOnce({ status: 202, data: {} });
+
+      await controller.generateBrief(req, buildRes(), vi.fn());
+
+      expect(logger.info).toHaveBeenCalledWith(req, 'generate_weekly_brief', 'Weekly brief generation requested during impersonation', {
+        committee_id: COMMITTEE_ID,
+      });
+    });
+
+    it('leaves an INFO trail for an email, without either identity', async () => {
+      const req = { ...impersonatingReq(undefined), body: { revision: 1 }, impersonationActive: true };
+      weeklyBriefSvc.shareBrief.mockResolvedValueOnce({ committee_name: 'Group', total_recipients: 2 });
+
+      await controller.shareBrief(req, buildRes(), vi.fn());
+
+      expect(logger.info).toHaveBeenCalledWith(req, 'share_weekly_brief', 'Weekly brief email accepted during impersonation', {
+        committee_id: COMMITTEE_ID,
+      });
+    });
+
+    it('fails closed, without generating as the impersonated user, when the real token cannot be resolved', async () => {
+      const next = vi.fn();
+
+      await controller.generateBrief(impersonatingReq(undefined), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+      expect(assertCommitteeWrite).not.toHaveBeenCalled();
+      expect(weeklyBriefSvc.generateBrief).not.toHaveBeenCalled();
+    });
+  });
+
   describe('generateBrief — write access gate', () => {
     it('checks committee write access before generating (dealako review: generate had no server-side authz)', async () => {
       weeklyBriefSvc.generateBrief.mockResolvedValue({ status: 202, data: {} });
 
       await controller.generateBrief(buildReq({}), buildRes(), vi.fn());
 
-      expect(assertCommitteeWrite).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, 'generate_weekly_brief');
+      expect(assertCommitteeWrite).toHaveBeenCalledWith(expect.anything(), COMMITTEE_ID, 'generate_weekly_brief', { bearerToken: 'caller-token' });
       const accessOrder = assertCommitteeWrite.mock.invocationCallOrder[0];
       const generateOrder = weeklyBriefSvc.generateBrief.mock.invocationCallOrder[0];
       expect(accessOrder).toBeLessThan(generateOrder);
@@ -334,6 +400,19 @@ describe('WeeklyBriefController', () => {
       await controller.getCurrentBrief(buildReq(), res, vi.fn());
 
       expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    });
+  });
+
+  describe('getStatusLine (#7927)', () => {
+    it('propagates a 403 from assertCommitteeRead via next without calling the service', async () => {
+      const forbidden = new Error('forbidden');
+      assertCommitteeRead.mockRejectedValueOnce(forbidden);
+      const next = vi.fn();
+
+      await controller.getStatusLine(buildReq(), buildRes(), next);
+
+      expect(next).toHaveBeenCalledWith(forbidden);
+      expect(weeklyBriefSvc.getStatusLine).not.toHaveBeenCalled();
     });
   });
 

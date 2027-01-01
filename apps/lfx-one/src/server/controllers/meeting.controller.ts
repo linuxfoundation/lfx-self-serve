@@ -3003,9 +3003,9 @@ export class MeetingController {
 
   /**
    * Resolves the caller-supplied agenda cap to a value the agenda field can actually hold.
-   * The value reaches the model twice — as `maxLength` in the response schema and interpolated into
-   * the prompt — so an unvalidated `-1` / `"abc"` / `{}` off the request body would either produce an
-   * opaque upstream 500 or let a caller ask for an agenda the `description` control can't hold.
+   * The value reaches the model twice — in the response schema's description and interpolated into
+   * the prompt — so an unvalidated `-1` / `"abc"` / `{}` off the request body would either send the
+   * model a nonsense cap or let a caller ask for an agenda the `description` control can't hold.
    * Out-of-range values fall back to the default rather than being pinned to the nearest bound: a cap
    * of 1 is honoured nonsense that guarantees a useless completion, and the caller still pays for it.
    * A caller that asked for an out-of-range cap gets no signal that it was substituted — acceptable

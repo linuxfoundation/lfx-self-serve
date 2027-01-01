@@ -12,6 +12,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   OnInit,
   output,
   runInInjectionContext,
@@ -66,6 +67,7 @@ import {
   MeetingRegistrant,
   MeetingRsvp,
   MeetingSelfRegistrationRemovalEvent,
+  MeetingUnlistedGuestChanges,
   MeetingRecurrence,
   RecurringMeetingEditScopeResult,
   MEETING_TYPE_CONFIGS,
@@ -90,12 +92,16 @@ import {
   getMeetingSelfRemovalMessage,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  isMeetingMessageGuestOfOccurrence,
   canReviewPastMeetingSummary,
   isPastMeetingArtifactDeleted,
   isPastMeetingSummaryReadOnly,
   isSameOccurrenceId,
+  occurrenceIdToSeconds,
+  resolveGuestListOccurrenceId,
   retainConfirmedRsvp,
 } from '@lfx-one/shared/utils';
+import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { RecordingModalComponent } from '@components/recording-modal/recording-modal.component';
 import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { LinkifyPipe } from '@pipes/linkify.pipe';
@@ -109,6 +115,7 @@ import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifac
 import { PastMeetingArtifactRestoreService } from '@services/past-meeting-artifact-restore.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
+import { PastMeetingTranscriptStateService } from '@services/past-meeting-transcript-state.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -191,6 +198,7 @@ export class MeetingCardComponent implements OnInit {
   private readonly userService = inject(UserService);
   private readonly composer = inject(MeetingComposerService);
   private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
+  private readonly transcriptState = inject(PastMeetingTranscriptStateService);
   private readonly artifactRestore = inject(PastMeetingArtifactRestoreService);
 
   private readonly destroyRef = inject(DestroyRef);
@@ -225,8 +233,31 @@ export class MeetingCardComponent implements OnInit {
   public readonly confirmedSelfRegistrants = signal<MeetingRegistrant[]>([]);
   public readonly confirmedRemovedRegistrantIds = signal<string[]>([]);
   public readonly selfIdentityPending = signal(false);
-  /** Reuse the drawer's reconciled roster after it has loaded, rather than counting its writes twice. */
-  public readonly drawerRegistrants = signal<MeetingRegistrant[] | null>(null);
+  /** The date whose guests a recurring card shows. Its own computed, so a refreshed copy of the same meeting does not count as a change. */
+  private readonly drawerRosterKey: Signal<string> = computed(() =>
+    !this.pastMeeting() && this.meeting().recurrence
+      ? JSON.stringify([this.meeting().id, occurrenceIdToSeconds(resolveGuestListOccurrenceId(this.meeting(), this.occurrence()))])
+      : ''
+  );
+  /**
+   * Reuse the drawer's reconciled roster after it has loaded, rather than counting its writes twice.
+   * An upcoming recurring meeting has a list per date, so moving the card to another date drops it (#7903).
+   */
+  public readonly drawerRegistrants: WritableSignal<MeetingRegistrant[] | null> = linkedSignal<string, MeetingRegistrant[] | null>({
+    source: this.drawerRosterKey,
+    computation: () => null,
+  });
+  /** Guests the drawer saved but could not list. The summary loads its own list and applies these until that list has them (#7903). */
+  private readonly unlistedGuestChanges = signal<MeetingUnlistedGuestChanges | null>(null);
+  public readonly summaryReloadRequest = signal(0);
+  public readonly overviewConfirmedRegistrants: Signal<MeetingRegistrant[]> = computed(() => {
+    const own = this.confirmedSelfRegistrants();
+    const ownIds = new Set(own.map((row) => row.uid));
+    return [...own, ...(this.unlistedGuestChanges()?.added ?? []).filter((row) => !ownIds.has(row.uid))];
+  });
+  public readonly overviewRemovedRegistrantIds: Signal<string[]> = computed(() => [
+    ...new Set([...this.confirmedRemovedRegistrantIds(), ...(this.unlistedGuestChanges()?.removed_registrant_ids ?? [])]),
+  ]);
   public readonly confirmedRsvps = signal<MeetingRsvp[]>([]);
   /**
    * What the registrants drawer counted, or `null` while it has not counted yet.
@@ -237,8 +268,11 @@ export class MeetingCardComponent implements OnInit {
    * its participant list is fetched by the drawer, so between opening the drawer and that fetch landing
    * there is a window where a `0` would be a claim nobody made. It is set back to `null` on
    * {@link refreshMeeting} for the same reason — a reloaded meeting has no drawer answer any more.
+   * An upcoming recurring meeting's header ignores this and reads {@link listedGuestCount} instead.
    */
   public drawerGuestCount: WritableSignal<number | null> = signal(null);
+  /** Guests listed for the card's date, or `null` while that list is not loaded. Only the registrants drawer writes it (#7844). */
+  public readonly listedGuestCount = signal<number | null>(null);
   private readonly optimisticInvited: WritableSignal<boolean> = signal(false);
   // True once the user has removed themselves, so the card does not offer "Remove" again while a refetched
   // `invited` flag is stale (query-service indexing lag). Read from the service so it outlasts this card.
@@ -411,7 +445,7 @@ export class MeetingCardComponent implements OnInit {
   public readonly canRespondAsOrganizer: Signal<boolean> = computed(
     () => !!this.meeting().organizer && this.effectivelyInvited() && !this.pastMeeting() && this.inviteResponsesEnabled()
   );
-  public readonly guestCount: Signal<number> = this.initGuestCount();
+  public readonly guestCount: Signal<number | null> = this.initGuestCount();
 
   public readonly meetingTitle: Signal<string> = this.initMeetingTitle();
   public readonly groupLinks: Signal<MeetingGroupLink[]> = this.initGroupLinks();
@@ -506,9 +540,22 @@ export class MeetingCardComponent implements OnInit {
         this.confirmedRemovedRegistrantIds.set([]);
         this.selfIdentityPending.set(false);
         this.drawerRegistrants.set(null);
+        this.unlistedGuestChanges.set(null);
         this.additionalRegistrantsCount.set(0);
         this.drawerGuestCount.set(null);
       });
+  }
+
+  /** The drawer's own list already holds its saved guests, so it replaces any changes it could not list before. */
+  public onDrawerRegistrantsChange(registrants: MeetingRegistrant[]): void {
+    this.drawerRegistrants.set(registrants);
+    this.unlistedGuestChanges.set(null);
+  }
+
+  public onUnlistedGuestChanges(changes: MeetingUnlistedGuestChanges): void {
+    this.drawerRegistrants.set(null);
+    this.unlistedGuestChanges.set(changes);
+    this.summaryReloadRequest.update((request) => request + 1);
   }
 
   public onRsvpChanged(rsvp: MeetingRsvp): void {
@@ -839,6 +886,19 @@ export class MeetingCardComponent implements OnInit {
           summary: 'Download Failed',
           detail: 'Unable to download the attachment. Please try again.',
         }),
+    });
+  }
+
+  public openTranscriptModal(): void {
+    if (!this.hasTranscript()) return;
+    this.dialogService.open(TranscriptModalComponent, {
+      header: 'Transcript',
+      width: '700px',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      // View only: deleting stays on the meeting's own pages.
+      data: { pastMeetingUid: this.pastMeetingResourceId(), meetingTitle: this.meetingTitle(), canDelete: false },
     });
   }
 
@@ -1374,7 +1434,14 @@ export class MeetingCardComponent implements OnInit {
       const confirmed = [...this.confirmedRsvps(), ...this.userService.confirmedMeetingRsvps(meeting.id)].filter((rsvp) =>
         this.userService.isMeetingRsvpCurrent(rsvp, meeting)
       );
-      return supplied ? [...confirmed, supplied] : confirmed;
+      const responses = supplied ? [...confirmed, supplied] : confirmed;
+      const listed = !this.pastMeeting() && meeting.recurrence ? this.drawerRegistrants() : null;
+      if (!listed) return responses;
+      // An all-dates answer from someone invited to another date must not add them to this date's list (#7903).
+      const occurrenceId = resolveGuestListOccurrenceId(meeting, this.occurrence());
+      const saved = this.confirmedSelfRegistrants().filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId));
+      const guestIds = new Set([...listed, ...saved].map((row) => row.uid));
+      return responses.filter((rsvp) => guestIds.has(rsvp.registrant_id));
     });
   }
 
@@ -1443,7 +1510,12 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasTranscript(): Signal<boolean> {
-    return computed(() => getPastMeetingTranscriptUrl(this.transcript()) !== null);
+    return computed(() => {
+      const change = this.transcriptState.changeOf(this.pastMeetingResourceId());
+      // A change made this session outranks a fetched tombstone the index has not replaced yet.
+      if (change === 'deleted' || (change !== 'restored' && isPastMeetingArtifactDeleted(this.transcript()))) return false;
+      return getPastMeetingTranscriptUrl(this.transcript()) !== null;
+    });
   }
 
   private initSummaryContent(): Signal<string | null> {
@@ -1602,9 +1674,11 @@ export class MeetingCardComponent implements OnInit {
     });
   }
 
-  private initGuestCount(): Signal<number> {
+  private initGuestCount(): Signal<number | null> {
     return computed(() => {
       const meeting = this.meeting();
+      // A series total also counts guests of other dates, so a recurring meeting only reports its date's loaded list (#7844).
+      if (!this.pastMeeting() && meeting.recurrence) return this.listedGuestCount();
       const meetingBaseCount = resolveMeetingBaseCount(meeting) ?? 0;
       const meetingTotalCount = meetingBaseCount + this.additionalRegistrantsCount() + this.confirmedSelfCountDelta();
       return Math.max(meetingTotalCount, this.drawerGuestCount() ?? 0);

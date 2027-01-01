@@ -368,3 +368,24 @@ describe('EventUidResolver with an LFX event ID (#7822)', () => {
     await expect(resolver.resolveDetailed({} as never, 'Example-Summit-2027')).resolves.toEqual({ kind: 'found', value: { eventUid: ID } });
   });
 });
+
+describe('EventUidResolver with a served key that is not a slug (#8001)', () => {
+  const KEY = 'Scz_Bp3';
+  const served = () => setup([], (query) => (query['slug'] === KEY ? { event_uid: 'a0AMockEventId0001' } : notFound()));
+
+  it('resolves it as written, without the warehouse', async () => {
+    const { resolver, execute } = served();
+    await expect(resolver.isServedKey({} as never, KEY)).resolves.toBe(true);
+    await expect(resolver.resolveDetailed({} as never, KEY)).resolves.toEqual({ kind: 'found', value: { eventUid: 'a0AMockEventId0001' } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('takes neither an unserved key, a page slug nor a value outside the public alphabet', async () => {
+    const { resolver, execute } = served();
+    for (const value of ['Not_Served', 'example-summit-2027', 'a.b', 'A'.repeat(201)]) {
+      await expect(resolver.isServedKey({} as never, value), value).resolves.toBe(false);
+    }
+    await expect(resolver.resolveDetailed({} as never, 'a.b')).resolves.toEqual({ kind: 'none' });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});

@@ -8,11 +8,11 @@ import { MicroserviceError, ServiceValidationError } from '../errors';
 
 // The Optimize tab's LinkedIn end-date change (#7462, campaign-service `update-campaign-schedule`). The date rules are
 // table rows in `campaign-linkedin-schedule-update.utils.spec.ts`; these prove the route is gated, applies them, and
-// passes the upstream answer on. Reddit (#7515) and Google Ads (#7548, which may also send a start) share the route,
+// passes the upstream answer on. Reddit (#7515), Google Ads (#7548, which may also send a start) and Meta (#7952) share the route,
 // each behind its own flag, picked by the body's `platform`.
 const { svcUpdate, gate, logger } = vi.hoisted(() => ({
   svcUpdate: vi.fn(),
-  gate: { on: true, reddit: false, google: false },
+  gate: { on: true, reddit: false, google: false, meta: false },
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -23,6 +23,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
     canUpdateLinkedInSchedule: () => gate.on,
     canUpdateRedditSchedule: () => gate.reddit,
     canUpdateGoogleSchedule: () => gate.google,
+    canUpdateMetaSchedule: () => gate.meta,
     CampaignServiceClient: class {
       public updateCampaignSchedule = svcUpdate;
     },
@@ -56,6 +57,7 @@ describe('CampaignController.updateCampaignSchedule', () => {
     gate.on = true;
     gate.reddit = false;
     gate.google = false;
+    gate.meta = false;
   });
 
   it('answers 404 while the deployment flag is off, before any upstream call', async () => {
@@ -123,8 +125,23 @@ describe('CampaignController.updateCampaignSchedule', () => {
     }
   });
 
+  it.each<[string, boolean, number | null]>([
+    ['Meta flag off, every other on: 404', false, 404],
+    ['Meta flag on, every other off: forwarded', true, null],
+  ])("a Meta change follows Meta's own flag: %s", async (_label, meta, status) => {
+    gate.on = gate.reddit = gate.google = !meta;
+    gate.meta = meta;
+    svcUpdate.mockResolvedValue({ id: CAMPAIGN_ID, platform: 'meta-ads', status: 'active', etag: '"4"' });
+    const next = vi.fn();
+
+    await new CampaignController().updateCampaignSchedule(buildReq({ ...BODY, platform: 'meta-ads' }), buildRes(), next);
+
+    expect(svcUpdate.mock.calls.map(([, params]) => params.platform)).toEqual(status === null ? ['meta-ads'] : []);
+    expect((nextError(next) as MicroserviceError | undefined)?.statusCode ?? null).toBe(status);
+  });
+
   it.each<[string, Request, string]>([
-    ['a platform without an end-date change', buildReq({ ...BODY, platform: 'meta-ads' }), 'platform'],
+    ['a platform without an end-date change', buildReq({ ...BODY, platform: 'microsoft-ads' }), 'platform'],
     ['a non-UUID id', buildReq(BODY, 'abc'), 'campaignId'],
     ['a day that does not exist', buildReq({ ...BODY, endDate: '2099-02-30' }), 'endDate'],
     ['no etag', buildReq({ ...BODY, etag: '' }), 'etag'],

@@ -22,8 +22,8 @@ export interface LinkedInScheduleUpdateRequest {
   /** The campaign row's current ETag, sent as `If-Match`. A missing one is a 428 upstream and a stale one a 412. */
   etag: string;
   /**
-   * The new end date, `YYYY-MM-DD`. LinkedIn runs the campaign through 23:59:59.999 UTC of that day; Reddit stops it at
-   * 00:00 UTC of that day (#7515).
+   * The new end date, `YYYY-MM-DD`. LinkedIn and Meta (#7952) run the campaign through that day in UTC; Reddit stops it at
+   * 00:00 UTC of that day (#7515); Google Ads runs it through that day in the ad account's time zone (#7548).
    */
   endDate: string;
   /** Google Ads only (#7548): a new start date, `YYYY-MM-DD`, sent upstream as `start_date`. Refused for other platforms. */

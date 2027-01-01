@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { FormControl, FormGroup } from '@angular/forms';
@@ -19,7 +19,7 @@ import { MeetingService } from '@services/meeting.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { BehaviorSubject, Observable, of, Subject, take, throwError } from 'rxjs';
+import { BehaviorSubject, defer, Observable, of, Subject, take, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingRegistrantsDisplayComponent } from './meeting-registrants-display.component';
@@ -604,6 +604,10 @@ describe('MeetingRegistrantsDisplayComponent — guest rows on mobile (#4864)', 
   });
 });
 
+/** The real panel without its template, for tests that only read state. Providers are repeated because component metadata is not inherited. */
+@Component({ selector: 'lfx-meeting-registrants-display-state-only', template: '', providers: [ConfirmationService] })
+class StateOnlyMeetingRegistrantsDisplayComponent extends MeetingRegistrantsDisplayComponent {}
+
 /**
  * "Add myself" (#5798) in the guests drawer of a meeting card or the join page.
  * @description The drawer saves each guest straight away, so the button sends the create call itself:
@@ -641,6 +645,8 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       visible?: boolean;
       /** The drawer's own fetch, as on a meeting card, instead of a parent-supplied list. */
       fetched?: Observable<MeetingRegistrant[]>;
+      /** Skips the template, for tests that never read the DOM. */
+      stateOnly?: boolean;
     } = {}
   ) {
     TestBed.configureTestingModule({
@@ -670,7 +676,7 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     });
     await TestBed.compileComponents();
 
-    const fixture = TestBed.createComponent(MeetingRegistrantsDisplayComponent);
+    const fixture = TestBed.createComponent(options.stateOnly ? StateOnlyMeetingRegistrantsDisplayComponent : MeetingRegistrantsDisplayComponent);
     fixture.componentRef.setInput('meeting', options.meeting ?? ({ id: 'meeting-1', timezone: 'UTC' } as Meeting));
     fixture.componentRef.setInput('occurrence', options.occurrence ?? null);
     // A parent-supplied list, as on the join page, unless the test has the drawer fetch its own.
@@ -707,6 +713,19 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(button()).not.toBeNull();
   });
 
+  it('leaves the no-company marker off a guest row', async () => {
+    const { fixture } = await mount({
+      registrants: [
+        { ...listed('ada@example.com'), org_name: 'Individual - No Account' },
+        { ...listed('bo@example.com'), org_name: 'Example Company' },
+      ],
+    });
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+
+    expect(text).toContain('Example Company');
+    expect(text).not.toContain('No Account');
+  });
+
   it('is hidden when the user is already listed under another of their emails', async () => {
     const { button } = await mount({ registrants: [listed('Pat@Vendor-Corp.example')] });
 
@@ -736,6 +755,367 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     await fixture.whenStable();
 
     expect(fetch.mock.calls.map((call) => call[2])).toEqual(['1893492000', '1894096800']);
+  });
+
+  describe('listed guest count (#7844)', () => {
+    const NEXT_DATE = { ...OCCURRENCE, occurrence_id: '1894096800' };
+    const GUESTS = [listed('a@acme-motors.example'), listed('b@acme-motors.example')];
+
+    /** Opens a recurring meeting's panel with 10 people across the series; each fetch waits for the test to answer it. */
+    async function open() {
+      const requests: Subject<MeetingRegistrant[]>[] = [];
+      const fetched = defer(() => {
+        const request = new Subject<MeetingRegistrant[]>();
+        requests.push(request);
+        return request;
+      });
+      const { fixture } = await mount({
+        fetched,
+        meeting: { ...RECURRING_MEETING, registrant_count: 10 } as Meeting,
+        occurrence: OCCURRENCE,
+        visible: false,
+        stateOnly: true,
+      });
+      const counts: (number | null)[] = [];
+      fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
+      const shared: string[][] = [];
+      fixture.componentInstance.registrantsChange.subscribe((rows) => shared.push(rows.map((row) => row.email).sort()));
+      const unlisted: { added: string[]; removed: string[] }[] = [];
+      fixture.componentInstance.unlistedGuestChanges.subscribe((changes) =>
+        unlisted.push({ added: changes.added.map((row) => row.email), removed: changes.removed_registrant_ids })
+      );
+      const settle = async (): Promise<void> => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+      };
+      const setInput = async (name: string, value: unknown): Promise<void> => {
+        fixture.componentRef.setInput(name, value);
+        await settle();
+      };
+      const answer = async (rows: MeetingRegistrant[]): Promise<void> => {
+        const request = requests[requests.length - 1];
+        request.next([...rows]);
+        request.complete();
+        await settle();
+      };
+      await setInput('visible', true);
+      const fail = async (): Promise<void> => {
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+      };
+      return { fixture, requests, counts, shared, unlisted, settle, setInput, answer, fail };
+    }
+
+    it('is unknown until the list loads, then counts its rows rather than the series', async () => {
+      const { requests, counts, answer } = await open();
+      expect(requests).toHaveLength(1);
+      expect(counts).toEqual([]);
+
+      await answer(GUESTS);
+      expect(counts).toEqual([2]);
+    });
+
+    it('stays unknown when the list fails to load', async () => {
+      const { requests, counts, settle } = await open();
+      requests[0].error(new Error('upstream down'));
+      await settle();
+
+      expect(counts).toEqual([]);
+    });
+
+    it('is unknown after a date change until that date loads, without the other date’s pending add', async () => {
+      const { fixture, requests, counts, setInput, answer } = await open();
+      await answer(GUESTS);
+      fixture.componentInstance.inviteScopeForm.setValue({ scope: 'occurrence' });
+      fixture.componentInstance.onAddSelf();
+      await answer(GUESTS);
+      expect(counts).toEqual([2, 3]);
+
+      await setInput('occurrence', NEXT_DATE);
+      expect(requests).toHaveLength(3);
+      expect(counts).toEqual([2, 3, null]);
+
+      await answer([GUESTS[0]]);
+      expect(counts).toEqual([2, 3, null, 1]);
+    });
+
+    it('follows an add and a removal while each reload is still pending', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      await answer(GUESTS);
+
+      fixture.componentInstance.onAddSelf();
+      await settle();
+      expect(requests).toHaveLength(2);
+      expect(counts).toEqual([2, 3]);
+
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+      confirm.mock.calls[0][0].accept?.();
+      await settle();
+      expect(requests).toHaveLength(3);
+      expect(counts).toEqual([2, 3, 2]);
+    });
+
+    it('stays known when the card replaces its meeting after the viewer adds or removes themselves', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      const component = fixture.componentInstance;
+      // The card answers both events with a copy of the same meeting, which reloads the list.
+      const replaceMeeting = (invited: boolean): void => fixture.componentRef.setInput('meeting', { ...component.meeting(), invited });
+      component.selfAdded.subscribe(() => replaceMeeting(true));
+      component.selfRemoved.subscribe(() => replaceMeeting(false));
+      const self = { ...listed(SELF_GUEST.email), uid: 'saved-self' };
+      addMeetingRegistrants.mockReturnValueOnce(of({ ...SUCCESS, successes: [self] }));
+      await answer(GUESTS);
+
+      component.onAddSelf();
+      await settle();
+      expect(requests[requests.length - 1].observed).toBe(true);
+      expect(counts).toEqual([2, 3]);
+      await answer([...GUESTS, self]);
+
+      const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+      component.onRequestRemoveGuest(self);
+      confirm.mock.calls[0][0].accept?.();
+      // Removing yourself from a series reads the complete list before the delete.
+      await answer([...GUESTS, self]);
+      expect(requests[requests.length - 1].observed).toBe(true);
+      expect(counts).toEqual([2, 3, 2]);
+    });
+
+    it('becomes unknown when the reload after an add fails', async () => {
+      const { fixture, requests, counts, settle, answer } = await open();
+      await answer(GUESTS);
+      fixture.componentInstance.onAddSelf();
+      await settle();
+      expect(counts).toEqual([2, 3]);
+
+      requests[requests.length - 1].error(new Error('upstream down'));
+      await settle();
+      expect(counts).toEqual([2, 3, null]);
+    });
+
+    it('is reported again after closing and reopening on the same date', async () => {
+      const { counts, setInput, answer } = await open();
+      await answer(GUESTS);
+      await setInput('visible', false);
+      await setInput('visible', true);
+      expect(counts).toEqual([2, null]);
+
+      await answer(GUESTS);
+      expect(counts).toEqual([2, null, 2]);
+    });
+
+    describe('list shared with the card (#7903)', () => {
+      const [A, B] = GUESTS.map((guest) => guest.email);
+      const last = (shared: string[][]): string[] | undefined => shared[shared.length - 1];
+      const SAVED = { ...listed('saved@vendor-corp.example'), uid: 'saved-guest' };
+
+      /** Saves a guest through the add form, which stays available when the list failed to load. */
+      async function addSaved({ fixture, settle }: Awaited<ReturnType<typeof open>>): Promise<void> {
+        addMeetingRegistrants.mockReturnValueOnce(of({ ...SUCCESS, successes: [SAVED] }));
+        const form = fixture.componentInstance.addRegistrantForm;
+        form.addControl('email', new FormControl(SAVED.email));
+        form.addControl('first_name', new FormControl('Saved'));
+        form.addControl('last_name', new FormControl('Guest'));
+        fixture.componentInstance.onAddRegistrant();
+        await settle();
+      }
+
+      it('is shared once loaded, then after an add and a removal while each reload is still pending', async () => {
+        const { fixture, shared, settle, answer } = await open();
+        expect(shared).toEqual([]);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+        fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+        confirm.mock.calls[0][0].accept?.();
+        await settle();
+        expect(last(shared)).toEqual([B, SELF_GUEST.email]);
+      });
+
+      it('never shares the old date’s guests after a date change, even with a guest of that date still pending', async () => {
+        const { fixture, shared, setInput, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.inviteScopeForm.setValue({ scope: 'occurrence' });
+        fixture.componentInstance.onAddSelf();
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const before = shared.length;
+        await setInput('occurrence', NEXT_DATE);
+        expect(shared).toHaveLength(before);
+
+        await answer([GUESTS[0]]);
+        expect(shared.length).toBeGreaterThan(before);
+        expect(shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+      });
+
+      it('leaves the last shared list in place when the reload after an add fails', async () => {
+        const { fixture, requests, shared, settle, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        const before = shared.length;
+
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+        expect(shared).toHaveLength(before);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+      });
+
+      it('hands a saved guest to the card when neither the first load nor the reload worked', async () => {
+        const panel = await open();
+        await panel.fail();
+        expect(panel.unlisted).toEqual([]);
+
+        await addSaved(panel);
+        expect(panel.unlisted).toEqual([]);
+        await panel.fail();
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+
+        // A later reload that works shares the list as usual, and hands nothing over again.
+        panel.fixture.componentInstance.refresh();
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toHaveLength(1);
+      });
+
+      it('hands nothing over when the list was already shared with the saved guest', async () => {
+        const panel = await open();
+        await panel.answer(GUESTS);
+        await addSaved(panel);
+        await panel.fail();
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('shares a reload that finishes after the panel closed on a guest saved without a list', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('hands over a guest saved without a list when the card moves to another date before the reload finishes', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.setInput('occurrence', NEXT_DATE);
+        expect(panel.unlisted).toEqual([]);
+
+        await panel.answer(GUESTS);
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+      });
+
+      it('loads and shares the next date’s guests when the meeting lists no occurrences', async () => {
+        const undated = { ...RECURRING_MEETING, occurrences: [], next_occurrence_start_time: OCCURRENCE.start_time } as Meeting;
+        const { requests, shared, setInput, answer } = await open();
+        await setInput('meeting', undated);
+        await setInput('occurrence', null);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        const before = requests.length;
+        await setInput('meeting', { ...undated, next_occurrence_start_time: '2030-01-08T10:00:00.000Z' });
+        expect(requests).toHaveLength(before + 1);
+        await answer([GUESTS[0]]);
+        expect(last(shared)).toEqual([A]);
+      });
+
+      describe('when the panel closes before a save finishes', () => {
+        const ADDED = { ...listed('added@vendor-corp.example'), uid: 'saved-added' };
+
+        /** Starts adding another guest and closes the panel; the returned function completes the save. */
+        async function addThenClose({ fixture, setInput, settle }: Awaited<ReturnType<typeof open>>, row = ADDED): Promise<() => Promise<void>> {
+          const save = new Subject<unknown>();
+          addMeetingRegistrants.mockReturnValueOnce(save);
+          const form = fixture.componentInstance.addRegistrantForm;
+          form.addControl('email', new FormControl(row.email));
+          form.addControl('first_name', new FormControl('Added'));
+          form.addControl('last_name', new FormControl('Guest'));
+          fixture.componentInstance.onAddRegistrant();
+          await setInput('visible', false);
+          return async () => {
+            save.next({ ...SUCCESS, successes: [row] });
+            save.complete();
+            await settle();
+          };
+        }
+
+        it('shares an added guest at once, and keeps them while the reload lags', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel);
+          expect(last(panel.shared)).toEqual([A, B]);
+
+          await finish();
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          // The panel header's own count stays unknown while it is closed.
+          expect(panel.counts[panel.counts.length - 1]).toBeNull();
+        });
+
+        it('shares a removal', async () => {
+          const { fixture, shared, settle, setInput, answer } = await open();
+          await answer(GUESTS);
+          const removal = new Subject<unknown>();
+          vi.mocked(TestBed.inject(MeetingService).deleteMeetingRegistrants).mockReturnValueOnce(removal as never);
+          const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+          fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+          confirm.mock.calls[0][0].accept?.();
+          await setInput('visible', false);
+          expect(last(shared)).toEqual([A, B]);
+
+          removal.next(SUCCESS);
+          removal.complete();
+          await settle();
+          expect(last(shared)).toEqual([B]);
+        });
+
+        it('waits for the list when the panel closed before its first load', async () => {
+          const panel = await open();
+          const finish = await addThenClose(panel);
+          await finish();
+          expect(panel.shared).toEqual([]);
+
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+        });
+
+        it('shares only the new date’s list when the card has moved on, without a guest of the old date', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel, { ...ADDED, occurrence_id: OCCURRENCE.occurrence_id });
+          await panel.setInput('occurrence', NEXT_DATE);
+          const before = panel.shared.length;
+          await finish();
+          expect(panel.shared).toHaveLength(before);
+
+          await panel.answer([GUESTS[0]]);
+          expect(panel.shared.length).toBeGreaterThan(before);
+          expect(panel.shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+        });
+
+        it('shares nothing from a closed panel when no guest was saved', async () => {
+          const { shared, setInput, answer } = await open();
+          await setInput('visible', false);
+          await answer(GUESTS);
+          expect(shared).toEqual([]);
+        });
+      });
+    });
   });
 
   it('is hidden when the drawer fetch failed, since the list may be incomplete', async () => {

@@ -2,6 +2,106 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <div class="flex flex-col gap-4" data-testid="meta-create-controls">
+  @if (shown().specialAdCategories) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-special-ad-categories">
+      <lfx-ui-multi-select
+        class="md:w-96"
+        label="Special ad category (optional)"
+        size="small"
+        [values]="controls().specialAdCategories"
+        (valuesChange)="onSpecialAdCategories($event)"
+        data-testid="meta-create-controls-special-ad-categories-select">
+        @for (category of specialAdCategories; track category.value) {
+          <lfx-ui-option [value]="category.value" [label]="category.label" />
+        }
+      </lfx-ui-multi-select>
+      <p class="text-xs text-gray-500">
+        Meta requires it for ads about housing, jobs or financial products, for example a job opening. It then allows no age or gender limits, interests,
+        behaviors, job titles, cities or Advantage+ audience, and refuses lookalike audiences.
+      </p>
+    </div>
+  }
+
+  @if (shown().customConversionId) {
+    <lfx-meta-custom-conversion-picker
+      [projectSlug]="projectSlug()"
+      [customConversionId]="controls().customConversionId"
+      (customConversionIdChange)="onCustomConversion($event)"
+      data-testid="meta-create-controls-custom-conversion" />
+  }
+
+  @if (shown().boostPost) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Promote an existing Facebook post (optional)"
+      size="small"
+      placeholder="e.g. 1234567890_9876543210"
+      hint="The post's id, not its link: the Page's id, an underscore and the post's id. The post must be on the connected Facebook Page. The campaign then has one ad, that post as it is, and needs the Awareness, Engagement or Traffic objective."
+      [value]="controls().boostPost"
+      (valueChange)="onBoostPost($event)"
+      data-testid="meta-create-controls-boost-post" />
+  }
+
+  @if (shown().boostInstagramMedia) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Promote an existing Instagram post (optional)"
+      size="small"
+      placeholder="e.g. 17900000000000000"
+      hint="The post's id, a number, not its link. The campaign's Instagram account must have published it, and stories can't be promoted. The campaign then has one ad, that post as it is, and needs the Awareness, Engagement or Traffic objective and a placement on Instagram."
+      [value]="controls().boostInstagramMedia"
+      (valueChange)="onBoostInstagram($event)"
+      data-testid="meta-create-controls-boost-instagram" />
+  }
+
+  @if (shown().messageApp) {
+    <lfx-ui-select
+      class="md:w-96"
+      label="Open a chat (optional)"
+      size="small"
+      [value]="controls().messageApp"
+      (valueChange)="onMessageApp($event)"
+      [hint]="messageAppHint()"
+      data-testid="meta-create-controls-message-app">
+      <lfx-ui-option value="" label="No chat" />
+      @for (app of messageApps(); track app.value) {
+        <lfx-ui-option [value]="app.value" [label]="app.label" />
+      }
+    </lfx-ui-select>
+  }
+
+  @if (shown().callPhoneNumber) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Call a phone number (optional)"
+      size="small"
+      placeholder="e.g. +14155550100"
+      hint="The ads' button calls this number instead of opening the registration page, so calls aren't tracked as sign-ups. It needs the Leads objective, takes the lead form's place, and shows only on phones, in the one country the number is from."
+      [value]="controls().callPhoneNumber"
+      (valueChange)="onCallPhoneNumber($event)"
+      data-testid="meta-create-controls-call-phone-number" />
+  }
+
+  @if (shown().partnerPageId || shown().partnerInstagramUserId) {
+    <div class="flex flex-col gap-2 md:w-96" data-testid="meta-create-controls-partner">
+      <lfx-ui-input
+        label="Partner's Facebook Page ID (optional)"
+        size="small"
+        placeholder="e.g. 1234567890"
+        [value]="controls().partnerPageId"
+        (valueChange)="onPartnerPage($event)"
+        data-testid="meta-create-controls-partner-page" />
+      <lfx-ui-input
+        label="Partner's Instagram account ID (optional)"
+        size="small"
+        placeholder="e.g. 17841400000000000"
+        hint="Every ad names the partner beside our Page. Enter one or both, as numbers. Unless the partner has already given permission, Meta asks them for it and the ads wait until they agree."
+        [value]="controls().partnerInstagramUserId"
+        (valueChange)="onPartnerInstagram($event)"
+        data-testid="meta-create-controls-partner-instagram" />
+    </div>
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"
@@ -13,6 +113,45 @@
       [value]="controls().spendCap"
       (valueChange)="onSpendCap($event)"
       data-testid="meta-create-controls-spend-cap" />
+  }
+
+  @if (shown().costCap) {
+    <lfx-ui-input
+      class="md:w-64"
+      label="Cost per result goal (optional)"
+      size="small"
+      inputmode="decimal"
+      placeholder="e.g. 25"
+      hint="The average cost per result to aim for, in the ad account's currency, like the budget. Meta may pay more for some results. Set too low, it may spend less than the budget."
+      [value]="controls().costCap"
+      (valueChange)="onCostCap($event)"
+      data-testid="meta-create-controls-cost-cap" />
+  }
+
+  @if (shown().valueBidding) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-value-bidding">
+      <lfx-ui-toggle
+        label="Aim for the highest purchase value"
+        [checked]="controls().valueBidding"
+        (checkedChange)="onValueBidding($event)"
+        data-testid="meta-create-controls-value-bidding-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so Meta aims for the most conversions. On, it aims for the most purchase value your pixel reports. It needs the Conversions objective,
+        the Purchase conversion event, no custom conversion and automatic bidding, and an ad account Meta lets optimize for value.
+      </p>
+      @if (controls().valueBidding) {
+        <lfx-ui-input
+          class="md:w-64"
+          label="Minimum ROAS (optional)"
+          size="small"
+          inputmode="decimal"
+          placeholder="e.g. 2"
+          hint="The lowest return on ad spend to accept: 2 means $2 of purchases for each $1 spent. Set too high, Meta may spend less than the budget."
+          [value]="controls().minRoas"
+          (valueChange)="onMinRoas($event)"
+          data-testid="meta-create-controls-min-roas" />
+      }
+    </div>
   }
 
   @if (shown().brandSafety) {
@@ -56,6 +195,110 @@
         <p class="text-xs text-gray-500" data-testid="meta-create-controls-block-lists-note">{{ note }}</p>
       }
     </fieldset>
+  }
+
+  @if (shown().advantagePlus) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-plus">
+      <lfx-ui-toggle
+        label="Create an Advantage+ sales or leads campaign"
+        [checked]="controls().advantagePlus"
+        (checkedChange)="onAdvantagePlus($event)"
+        data-testid="meta-create-controls-advantage-plus-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default. Meta decides this from the campaign's other settings, so turning it on only checks them before the campaign is created. It needs the
+        Conversions objective, or Leads with a lead form or a custom conversion; the budget on the campaign; Advantage+ placements; Advantage+ audience; no
+        special ad category; and no chosen devices or operating systems.
+      </p>
+    </div>
+  }
+
+  @if (shown().campaignBudget) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-campaign-budget">
+      <lfx-ui-toggle
+        label="Put the budget on the campaign (Advantage campaign budget)"
+        [checked]="controls().campaignBudget"
+        (checkedChange)="onCampaignBudget($event)"
+        data-testid="meta-create-controls-campaign-budget-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ad set holds the budget. On puts the same budget on the campaign, and Meta shares it out across the ad sets. It can't be used
+        with a spend cap, an ad schedule or a frequency cap.
+      </p>
+    </div>
+  }
+
+  @if (shown().morePlacements) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-more-placements">
+      <lfx-ui-multi-select
+        class="md:w-96"
+        label="More placements (optional)"
+        size="small"
+        [values]="controls().morePlacements"
+        (valuesChange)="onMorePlacements($event)"
+        data-testid="meta-create-controls-more-placements-select">
+        @for (placement of morePlacements; track placement.value) {
+          <lfx-ui-option [value]="placement.value" [label]="placement.label" />
+        }
+      </lfx-ui-multi-select>
+      <p class="text-xs text-gray-500">
+        Places the ads also run, besides the placements ticked above. Some need Facebook Feed or Instagram Feed ticked too. They can't be used with Advantage+
+        placements.
+      </p>
+    </div>
+  }
+
+  @if (shown().storyImageUrl) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Stories image URL (optional)"
+      size="small"
+      placeholder="https://…"
+      hint="A tall image (9:16) shown in Stories. The ads keep their own image in the other placements. Needs Stories and at least one other placement ticked. Can't be used with Reels, Messenger Inbox or Audience Network."
+      [value]="controls().storyImageUrl"
+      (valueChange)="onStoryImageUrl($event)"
+      data-testid="meta-create-controls-story-image" />
+  }
+
+  @if (shown().storyImageAssetId && storyImage(); as picker) {
+    <lfx-ui-select
+      class="md:w-96"
+      label="Stories image from this brief (optional)"
+      size="small"
+      [value]="controls().storyImageAssetId"
+      (valueChange)="onStoryImageAsset($event)"
+      [hint]="picker.note ?? 'One of the images stored for this brief, in place of the Stories image URL. The same rules apply.'"
+      data-testid="meta-create-controls-story-image-asset">
+      @for (option of picker.options; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  }
+
+  @if (shown().advantagePlacements) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
+      <lfx-ui-toggle
+        label="Let Meta choose the placements (Advantage+ placements)"
+        [checked]="controls().advantagePlacements"
+        (checkedChange)="onAdvantagePlacements($event)"
+        data-testid="meta-create-controls-advantage-placements-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ads run only on the placements ticked above. On lets Meta show them on any of its placements, Instagram included.
+      </p>
+    </div>
+  }
+
+  @if (shown().dynamicCreative) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-dynamic-creative">
+      <lfx-ui-toggle
+        label="Let Meta mix the ad texts in one ad (dynamic creative)"
+        [checked]="controls().dynamicCreative"
+        (checkedChange)="onDynamicCreative($event)"
+        data-testid="meta-create-controls-dynamic-creative-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so each ad text is an ad of its own. On creates a single ad from the image and all the texts, and Meta picks the mix each person sees.
+        It needs an image, at most 5 different primary texts, headlines and descriptions each, and the Conversions objective, or Leads with a custom conversion.
+        It can't be used with a carousel, videos, a lead form, Advantage+ creative or the purchase value switch. No ads can be added to the campaign later.
+      </p>
+    </div>
   }
 
   @if (shown().advantageCreative) {

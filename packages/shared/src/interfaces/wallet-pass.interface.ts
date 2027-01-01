@@ -28,6 +28,16 @@ export interface WalletPassRegistration {
    * request slug, so one event's details can never be written onto another's shared Google class. Absent for sources that have none (dev).
    */
   eventUid?: string;
+  /** What the event's public page says it looks like; absent when that is not known. */
+  look?: WalletPassEventLook;
+}
+
+/** The event's own look on its Google Wallet pass (#8049), from the public read only. */
+export interface WalletPassEventLook {
+  /** The event's banner, already checked to be on the events website. */
+  coverUrl?: string;
+  /** The event's brand colour, `#rrggbb`. */
+  color?: string;
 }
 
 /** Per-foundation pass branding. Colors are `#RRGGBB`; the logo is a public HTTPS image (Google fetches it). */
@@ -85,6 +95,8 @@ export interface MyPassResponse {
   eventName: string;
   startDate: string;
   endDate: string;
+  /** IANA time zone of the event, when the registration has one. */
+  timezone?: string;
   venue: string;
   ticketName: string;
   /** A platform is null when its signing config is absent; the in-app QR is the fallback. */

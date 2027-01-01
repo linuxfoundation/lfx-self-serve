@@ -40,6 +40,12 @@ describe('otel.mjs invite-token redaction', () => {
     expect(redactCredentialUrl('/events/test%2Fsummit/register?code=SECRET')).not.toContain('SECRET');
   });
 
+  it('redacts the discount code of the public event page, returnTo included', () => {
+    expect(redactCredentialUrl('/events/test-summit?code=SECRET&x=1')).toBe('/events/test-summit?code=redacted&x=1');
+    expect(redactCredentialUrl(`/login?returnTo=${encodeURIComponent('/events/test-summit?code=SECRET')}`)).not.toContain('SECRET');
+    expect(redactCredentialUrl('/events?code=keep')).toBe('/events?code=keep');
+  });
+
   it('redacts an invite URL carried in returnTo', () => {
     const redacted = redactCredentialUrl(`/login?returnTo=${encodeURIComponent('/mentorship/mentor/invites?token=SUPER.SECRET')}`);
 
@@ -201,6 +207,14 @@ describe('otel.mjs invite-token redaction', () => {
       expect(service).toContain('`${claServiceBaseUrl(SERVICE)}/v4/signatures/project/${encodeURIComponent(claGroupId)}`');
       expect(CCLA_SIGNATURE_SEARCH_UPSTREAM_PATH_PATTERN.test(`/v4/signatures/project/${GROUP}`)).toBe(true);
       expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamCclaSignatureSearch\(url\)/);
+    });
+  });
+
+  describe('Company Lens audit log search spans (#7608)', () => {
+    it('redacts the search text from the inbound span URL and keeps the other params', () => {
+      expect(redactCredentialUrl('/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=Ada%20Lovelace&page=1')).toBe(
+        '/api/orgs/a1b2c3/lens/audit-log?from=2026-01-01&search=redacted&page=1'
+      );
     });
   });
 

@@ -9,7 +9,10 @@ import type {
   OrgClaStatusDisplay,
   ProjectClaActivityFirstPage,
   ProjectClaGroupDetailPageState,
+  ProjectClaNameLookup,
   ProjectClaPermissionKey,
+  ProjectClaWizardPageState,
+  ProjectClaWizardStep,
   ProjectEasyclaPageState,
   ProjectCclaFirstPage,
   ProjectClaSignatureTypeOption,
@@ -1103,6 +1106,8 @@ export const PROJECT_CLA_ERROR_CODES = {
   rejected: 'EASYCLA_REJECTED',
   unavailable: 'EASYCLA_UNAVAILABLE',
   orgHasEnforcedRepositories: 'EASYCLA_ORG_HAS_ENFORCED_REPOSITORIES',
+  claGroupNameTaken: 'EASYCLA_CLA_GROUP_NAME_TAKEN',
+  claGroupProjectTaken: 'EASYCLA_CLA_GROUP_PROJECT_TAKEN',
 } as const;
 
 export const PROJECT_CLA_ERROR_MESSAGES = {
@@ -1692,4 +1697,149 @@ export const PROJECT_CLA_ACTIVITY_COPY = {
   noMatchesDetail: 'Search looks through the full EasyCLA record of each change. Try a different term.',
   loadMore: ORG_CLA_ACTIVITY_LOG_LOAD_MORE_COPY.label,
   loadMoreFailed: "More activity couldn't be loaded. Try again.",
+} as const;
+
+export const PROJECT_CLA_GROUP_NAME_MIN_LENGTH = 2;
+export const PROJECT_CLA_GROUP_NAME_MAX_LENGTH = 100;
+export const PROJECT_CLA_GROUP_DESCRIPTION_MAX_LENGTH = 256;
+
+export const PROJECT_CLA_GROUP_TEXT_START_PATTERN = /^[\w\p{L}]/iu;
+
+/**
+ * PCC's check for a CLA Group name and description, kept as it is so a name PCC accepts is accepted here.
+ * `\u002B-\u005F` is PCC's `+-_`: a range from `+` to `_`, so it also lets through `, - . / : ; < = > ? @ [ \ ] ^`.
+ * Do not narrow it to the characters the message names.
+ */
+export const PROJECT_CLA_GROUP_TEXT_PATTERN = /^[\w\p{L}][\w\s\p{L}()\u002B-\u005F]*$/iu;
+
+export const PROJECT_CLA_LEGAL_ENTITY_TYPES: readonly string[] = ['Incorporated Entity', 'Series LLC'];
+
+/** How far up the legal parents the wizard looks for the entity printed on the CLA. */
+export const PROJECT_CLA_LEGAL_PARENT_MAX_HOPS = 5;
+
+export const PROJECT_CLA_TEMPLATE_VARIABLES = {
+  projectName: 'PROJECT_NAME',
+  entityName: 'PROJECT_ENTITY_NAME',
+  contactEmail: 'CONTACT_EMAIL',
+} as const;
+
+export const PROJECT_CLA_WIZARD_ERRORS = {
+  staffOnly: PROJECT_CLA_CREATE_COPY.staffOnly,
+  linuxFoundation: 'A CLA Group cannot be created for The Linux Foundation itself. Open the project it is for.',
+  entityMissing: "The project's legal entity name could not be found. Contact the LF legal team at legal@linuxfoundation.org.",
+  templateUnavailable: 'This template is not available. Choose another one.',
+  selectionInvalid: 'These projects cannot be in one new CLA Group.',
+  nameTaken: 'A CLA Group with this name already exists. Check the CLA Groups list before choosing another name.',
+  projectTaken: 'One of the projects was added to another CLA Group in the meantime.',
+  createFailed: 'Error occurred while creating CLA group. Check the CLA Groups list before trying again. Please contact support for additional help.',
+  createUnconfirmed: 'EasyCLA did not confirm the new CLA Group. Check the CLA Groups list before trying again.',
+  previewFailed: 'Error previewing template. Please contact support for additional help.',
+} as const;
+
+export const PROJECT_CLA_NAME_CHECK_DEBOUNCE_MS = 300;
+export const PROJECT_CLA_PREVIEW_DEBOUNCE_MS = 1000;
+
+export const PROJECT_CLA_WIZARD_LOADING_STATE: ProjectClaWizardPageState = { kind: 'loading' };
+
+export const PROJECT_CLA_NAME_LOOKUP_IDLE: ProjectClaNameLookup = { status: 'idle', name: '', message: null };
+
+export const PROJECT_CLA_WIZARD_STEPS: readonly { id: ProjectClaWizardStep; title: string; subtitle: string }[] = [
+  { id: 'details', title: 'CLA Group Name', subtitle: 'Name CLA type' },
+  { id: 'template', title: 'Edit/Review Template', subtitle: 'Template, Info, PDF' },
+  { id: 'projects', title: 'Select Projects', subtitle: 'Projects under CLA Group' },
+];
+
+export const PROJECT_CLA_WIZARD_COPY = {
+  title: 'Add new CLA Group',
+  breadcrumbRoot: 'EasyCLA',
+  stepsLabel: 'Steps to add a CLA Group',
+  loadingLabel: 'Loading',
+  blockedTitle: 'Cannot create CLA Group',
+  blocked: {
+    'project-in-cla-group': 'CLA group already available for this project',
+    'projects-in-cla-groups': 'All projects here are already in a CLA Group',
+    'no-active-projects': 'No active projects are available',
+  },
+  backToEasycla: 'Back to EasyCLA',
+  goBack: 'Go Back',
+  next: 'Next',
+  retry: 'Try again',
+  nameLabel: 'CLA Group Name',
+  nameTip: 'CLA Group Names are internal group names used in the EasyCLA system and only visible to you in the administration system.',
+  descriptionLabel: 'Description',
+  descriptionTip: 'The Description will be used in the internal EasyCLA administration, and should be used to describe the purpose and scope of the CLA Group.',
+  nameErrors: {
+    required: 'This field is required.',
+    'first-character': 'CLA group name cannot start with a special character',
+    length: 'CLA group name must be between 2-100 characters',
+    characters: 'CLA group name can only contain + _ () [] - . , special characters',
+  },
+  descriptionErrors: {
+    'first-character': 'CLA group description cannot start with a special character',
+    length: 'CLA group description must be between 2-256 characters',
+    characters: 'CLA group description can only contain + _ () [] - . , special characters',
+  },
+  nameValid: 'Valid CLA Group Name',
+  nameChecking: 'Checking the name',
+  nameCheckFailed: 'The name could not be checked. EasyCLA is not responding right now.',
+  nameRefused: 'EasyCLA does not accept this CLA Group name. Use at least two letters or numbers.',
+  typesLabel: 'Select CLA type applicable to contributors of projects',
+  cclaLabel: 'Corporate CLA (Signed by Companies)',
+  iclaLabel: 'Individual CLA (Signed by Individuals)',
+  typeWarnings: {
+    none: 'Select at least one CLA type.',
+    'ccla-only': 'Warning: Your current selection only allows corporate contributors, individuals will not be allowed to contribute',
+    'icla-only': 'Warning: Your current selection only allows individual contributors. Companies will not be allowed to approve their employees',
+  },
+  supportNote: 'If you want to use a different template than the ones listed, please contact support.',
+  templateLabel: 'Template',
+  templatePlaceholder: 'Select Template',
+  projectNameLabel: 'Project Name',
+  entityNameLabel: 'Project Full Entity Name',
+  legalGuidance: "If the project name or full entity name is wrong, stop here. Don't create the CLA Group. Contact the LF legal team at",
+  legalEmail: 'legal@linuxfoundation.org',
+  legalLearnMoreLabel: 'Learn more about creating a CLA Group',
+  legalLearnMoreUrl: 'https://docs.linuxfoundation.org/lfx/easycla/v2-current/project-managers/create-new-cla-group',
+  entityNameMissing: 'has no formal entity name. Contact the LF legal team at legal@linuxfoundation.org.',
+  emailLabel: 'Project CLA contact email',
+  emailHelper: "Use a shared project address, not a personal email. It's printed on the CLA as the contact for questions.",
+  emailInvalid: 'Please enter a valid email',
+  previewHeadings: { ccla: 'CCLA Template', icla: 'ICLA Template' },
+  previewNotReady: 'Preview available once all fields are provided.',
+  previewLoading: 'Generating the preview',
+  previewOpen: 'Open in a new tab',
+  download: 'Download Reviewed Template',
+  downloadNames: { ccla: 'ccla.pdf', icla: 'icla.pdf' },
+  finish: 'Finish',
+  cancel: 'Cancel',
+  projectsIntro: 'Select the projects this CLA Group covers. A project can belong to only one CLA Group.',
+  projectsSingleIntro: 'This CLA Group will cover',
+  projectsTableLabel: 'Projects this CLA Group can cover',
+  nameColumn: 'Name',
+  totalProjectsColumn: 'Total Projects',
+  selectColumn: 'Select',
+  projectGroupTag: 'Project Group',
+  projectGroupTip: 'Please select this box if you want to create a CLA Group at Project Group Level',
+  rowLocks: {
+    taken: 'Already in',
+    unavailable: 'Not available in EasyCLA',
+    'children-covered': "A Project Group level CLA Group isn't available because some of its projects already belong to another CLA Group.",
+    'sibling-ticked': 'Only one of these projects can be in a new CLA Group.',
+    'other-level-ticked': 'Only one of these projects can be in a new CLA Group.',
+  },
+  /** A taken project whose CLA Group name EasyCLA's list did not give. */
+  rowTakenNoName: 'Already in a CLA Group',
+  groupLevelTitle: 'Foundation Level CLA group',
+  groupLevelMessage: 'By creating a project level CLA group for all sub-projects are not reversible. Are you sure you wish to continue?',
+  groupLevelAccept: 'Create Group',
+  created: 'CLA group created successfully',
+  missingDocumentTitle: 'CLA document missing',
+  missingDocuments: {
+    ccla: 'The CLA Group was created, but its Corporate CLA document could not be generated. Please contact support.',
+    icla: 'The CLA Group was created, but its Individual CLA document could not be generated. Please contact support.',
+  },
+  leaveTitle: 'Cancel',
+  leaveMessage: 'Are you sure you wish to cancel?',
+  leaveYes: 'Yes',
+  leaveNo: 'No',
 } as const;

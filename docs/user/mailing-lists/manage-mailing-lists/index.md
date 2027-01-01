@@ -4,7 +4,7 @@ description: How to find mailing lists, join or leave one, open a list's page, a
 audience: [all]
 product_area: Mailing Lists
 tags: [mailing-lists, join, leave, subscribe, filters, edit, linked groups]
-last_updated: 2026-12-17
+last_updated: 2026-12-31
 intercom_collection: Mailing Lists
 ---
 

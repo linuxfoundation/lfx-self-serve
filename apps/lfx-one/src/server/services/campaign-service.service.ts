@@ -142,7 +142,9 @@ import type {
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
   CampaignServiceMetaPixels,
+  CampaignServiceMetaSpendingLimit,
   CampaignServiceMetaPublisherBlockLists,
+  CampaignServiceMetaCustomConversions,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
@@ -1257,6 +1259,74 @@ export function canSetMetaBrandSafety(): boolean {
 export function canSetMetaAdvantageCreative(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantageCreative);
 }
+/** The same for `metaConfig.advantagePlacements` (#7972). */
+export function canSetMetaAdvantagePlacements(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements);
+}
+/** The same for `metaConfig.campaignBudget` (#7973). */
+export function canSetMetaCampaignBudget(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCampaignBudget);
+}
+/** The same for `metaConfig.advantagePlus` (#7974). */
+export function canSetMetaAdvantagePlus(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantagePlus);
+}
+/** The same for `metaConfig.specialAdCategories` (#7975). */
+export function canSetMetaSpecialAdCategories(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpecialAdCategories);
+}
+/** The same for `metaConfig.valueBidding` (#7976). */
+export function canSetMetaValueBidding(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaValueBidding);
+}
+/** The same for `metaConfig.customConversionId` (#7979), and whether `GET /api/campaigns/meta/custom-conversions` answers (#7978). */
+export function canSetMetaCustomConversion(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCustomConversion);
+}
+/** The same for `metaConfig.dynamicCreative` (#7980). */
+export function canSetMetaDynamicCreative(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaDynamicCreative);
+}
+/** The same for `metaConfig.boostPost` (#7981). */
+export function canSetMetaBoostPost(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBoostPost);
+}
+/** The same for `metaConfig.boostInstagramMedia` (#7988), which also needs `global_marketing_ops`. */
+export function canSetMetaBoostInstagram(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBoostInstagram);
+}
+/** The same for `metaConfig.messageApp` (#7982). */
+export function canSetMetaMessageApp(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMessageAds);
+}
+/** The same for `metaConfig.callPhoneNumber` (#7984). */
+export function canSetMetaCallPhoneNumber(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCallAds);
+}
+/** The same for `metaConfig.partnerPageId` and `partnerInstagramUserId` (#7985), which also need `global_marketing_ops`. */
+export function canSetMetaPartner(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPartnerAds);
+}
+/** The same for `metaConfig.costCap` (#7989). */
+export function canSetMetaCostCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCostCap);
+}
+/** The same for `metaConfig.morePlacements` (#7990). */
+export function canSetMetaMorePlacements(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMorePlacements);
+}
+/** The same for `metaConfig.storyImageUrl` (#7991). */
+export function canSetMetaStoryImage(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaStoryImage);
+}
+/** The same for `metaConfig.storyImageAssetId` (#7992): a stored image, so stored Meta images must be on too. */
+export function canSetMetaStoredStoryImage(): boolean {
+  return canUseMetaCreativeAssets() && canSetMetaStoryImage();
+}
+/** The same for `metaConfig.adSets` (#7996). */
+export function canSetMetaAdSets(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdSets);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -1550,6 +1620,15 @@ export function canUpdateGoogleSchedule(): boolean {
 }
 
 /**
+ * Whether a live Meta campaign's end date may be changed from the Optimize tab (#7952):
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+ * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). No create-path condition.
+ */
+export function canUpdateMetaSchedule(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaScheduleUpdate);
+}
+
+/**
  * Whether a live Reddit campaign's targeting may be read and changed from the Optimize tab (#7525):
  * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
  * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). No create-path condition, and
@@ -1594,6 +1673,15 @@ export function canAddRedditKeywords(): boolean {
  */
 export function canAddGoogleKeywords(): boolean {
   return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleKeywordAdd);
+}
+
+/**
+ * Whether one ad can be added to a live Meta campaign (#7959): `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD`, which follows
+ * campaign-service's own `META_AD_ADD_ENABLED` (cs#1105). No create-path condition: the lever addresses a campaign-service
+ * row by UUID.
+ */
+export function canAddMetaAd(): boolean {
+  return isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdAdd);
 }
 
 /**
@@ -1970,7 +2058,6 @@ export class CampaignServiceClient {
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
-        redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
         redditEventTrackersEnabled: canSetRedditEventTrackers(),
         redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
         redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
@@ -2005,11 +2092,13 @@ export class CampaignServiceClient {
         linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
         redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
         googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+        metaScheduleUpdateEnabled: canUpdateMetaSchedule(),
         redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
         redditEntityStatusEnabled: canChangeRedditEntityStatus(),
         redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
         redditKeywordAddEnabled: canAddRedditKeywords(),
         googleKeywordAddEnabled: canAddGoogleKeywords(),
+        metaAdAddEnabled: canAddMetaAd(),
         googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
         googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -2037,6 +2126,20 @@ export class CampaignServiceClient {
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
         metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
+        metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
+        metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
+        metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
+        metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
+        metaValueBiddingEnabled: canSetMetaValueBidding(),
+        metaCustomConversionEnabled: canSetMetaCustomConversion(),
+        metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
+        metaBoostPostEnabled: canSetMetaBoostPost(),
+        metaMessageAppEnabled: canSetMetaMessageApp(),
+        metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
+        metaCostCapEnabled: canSetMetaCostCap(),
+        metaMorePlacementsEnabled: canSetMetaMorePlacements(),
+        metaStoryImageEnabled: canSetMetaStoryImage(),
+        metaAdSetsEnabled: canSetMetaAdSets(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2125,7 +2228,6 @@ export class CampaignServiceClient {
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
-      redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
       redditEventTrackersEnabled: canSetRedditEventTrackers(),
       redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
       redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
@@ -2160,11 +2262,13 @@ export class CampaignServiceClient {
       linkedInScheduleUpdateEnabled: canUpdateLinkedInSchedule(),
       redditScheduleUpdateEnabled: canUpdateRedditSchedule(),
       googleScheduleUpdateEnabled: canUpdateGoogleSchedule(),
+      metaScheduleUpdateEnabled: canUpdateMetaSchedule(),
       redditTargetingUpdateEnabled: canUpdateRedditTargeting(),
       redditEntityStatusEnabled: canChangeRedditEntityStatus(),
       redditAdCreativeUpdateEnabled: canChangeRedditAdCreative(),
       redditKeywordAddEnabled: canAddRedditKeywords(),
       googleKeywordAddEnabled: canAddGoogleKeywords(),
+      metaAdAddEnabled: canAddMetaAd(),
       googleBidStrategyUpdateEnabled: canChangeGoogleBidStrategy(),
       googleNegativeKeywordRemoveEnabled: canEditGoogleNegatives(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
@@ -2192,6 +2296,20 @@ export class CampaignServiceClient {
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),
       metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
+      metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
+      metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
+      metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
+      metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
+      metaValueBiddingEnabled: canSetMetaValueBidding(),
+      metaCustomConversionEnabled: canSetMetaCustomConversion(),
+      metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
+      metaBoostPostEnabled: canSetMetaBoostPost(),
+      metaMessageAppEnabled: canSetMetaMessageApp(),
+      metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
+      metaCostCapEnabled: canSetMetaCostCap(),
+      metaMorePlacementsEnabled: canSetMetaMorePlacements(),
+      metaStoryImageEnabled: canSetMetaStoryImage(),
+      metaAdSetsEnabled: canSetMetaAdSets(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
@@ -3449,18 +3567,19 @@ export class CampaignServiceClient {
   }
 
   /**
-   * Change a live LinkedIn or Reddit campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row L20,
-   * linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903), then campaign-service records it on the row.
+   * Change a live LinkedIn, Reddit, Google Ads or Meta campaign's END DATE (`update-campaign-schedule`; LinkedIn brief row
+   * L20, linuxfoundation/lfx-v2-campaign-service#877; Reddit, #903; Google Ads, #925; Meta, #979), then campaign-service records it on the row.
    *
    * The bid change's sibling, with the same wire facts: a DISPATCHING write that campaign-service sends to the platform
    * first and persists only once the platform confirms, `If-Match` required (428 missing, 412 stale), and the fresh ETag taken off
    * the response header. `end_date` is `YYYY-MM-DD`; a LinkedIn campaign runs through 23:59:59.999 UTC of that day, and
    * a Reddit campaign (and every ad group it recorded) stops at 00:00 UTC of it; a Google Ads campaign runs through the
-   * end of it in the ad account's time zone, and may also take `start_date` (#925). `params.platform` is not sent:
+   * end of it in the ad account's time zone, and may also take `start_date` (#925); a Meta campaign's recorded ad sets
+   * run through 23:59:59 UTC of it. `params.platform` is not sent:
    * campaign-service routes by the row's own platform. It only picks the unconfirmed wording.
    *
    * Upstream owns every refusal (its per-platform gates `LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`,
-   * `REDDIT_SCHEDULE_UPDATE_ENABLED` and `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
+   * `REDDIT_SCHEDULE_UPDATE_ENABLED`, `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED` and `META_SCHEDULE_UPDATE_ENABLED`, a start change once a campaign started, a past date or one not after the start, each platform's lifetime floor, an ended,
    * archived, adopted or daily-capped lifetime campaign) and its message passes through
    * untouched. A failure nobody answered is rewritten as the platform's `outcomeUnconfirmed`, as for the bid.
    */
@@ -5407,6 +5526,26 @@ export class CampaignServiceClient {
   }
 
   /**
+   * The spending limit of the Meta ad account a create for this project uses (`get-meta-account-spending-limit`,
+   * lfx-v2-campaign-service#1036), for Monitor's Meta panel (#7967). Upstream answers it on `global_marketing_ops` of the
+   * path project, the relation the BFF checks first. Failures are left to the caller.
+   */
+  public async getMetaSpendingLimit(req: Request, projectSlug: string): Promise<CampaignServiceMetaSpendingLimit> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A spending limit read requires the project it belongs to.', {
+        operation: 'get_meta_spending_limit',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaSpendingLimit>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/spending-limit`,
+      'GET'
+    );
+  }
+
+  /**
    * The Publisher Block Lists of the Meta ad account a create for this project uses (`list-meta-publisher-block-lists`,
    * lfx-v2-campaign-service#848), for the brand-safety picker (#7418). Upstream answers it on `global_marketing_ops` of
    * the path project, and with a 400 while `META_BRAND_SAFETY_ENABLED` is off. Failures are left to the caller.
@@ -5422,6 +5561,26 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/publisher-block-lists`,
+      'GET'
+    );
+  }
+
+  /**
+   * The custom conversions of the Meta ad account a create for this project uses (`list-meta-custom-conversions`,
+   * lfx-v2-campaign-service#1138), archived and unavailable ones included. Upstream answers it on `global_marketing_ops` of
+   * the path project. More than 500 is a 503 that does not clear on retry. Failures are left to the caller.
+   */
+  public async listMetaCustomConversions(req: Request, projectSlug: string): Promise<CampaignServiceMetaCustomConversions> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A custom conversion read requires the project it belongs to.', {
+        operation: 'list_meta_custom_conversions',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaCustomConversions>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/custom-conversions`,
       'GET'
     );
   }

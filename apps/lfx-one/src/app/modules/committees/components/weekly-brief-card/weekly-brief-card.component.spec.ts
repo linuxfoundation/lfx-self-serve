@@ -20,6 +20,8 @@ import {
   WeeklyBriefThrottle,
 } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { WeeklyBriefService } from '@services/weekly-brief.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -88,9 +90,13 @@ describe('WeeklyBriefCardComponent — Share to Slack (LFXV2-3080)', () => {
           useValue: {
             getWeeklyBrief: vi.fn(() => of(BRIEF_RESPONSE)),
             shareWeeklyBriefToSlack,
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
             listWeeklyBriefs: vi.fn(() => of({ data: [] })),
           },
         },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
         { provide: MessageService, useValue: { add: messageAdd } },
         // Real service — see file docblock.
@@ -276,7 +282,17 @@ describe('WeeklyBriefCardComponent — Sources disclosure (LFXV2-3335)', () => {
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
-        { provide: WeeklyBriefService, useValue: { getWeeklyBrief, listWeeklyBriefs: vi.fn(() => of({ data: [] })) } },
+        {
+          provide: WeeklyBriefService,
+          useValue: {
+            getWeeklyBrief,
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
+            listWeeklyBriefs: vi.fn(() => of({ data: [] })),
+          },
+        },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         // Real service — see the Share to Slack describe block's docblock above for why.
@@ -548,7 +564,18 @@ describe('WeeklyBriefCardComponent — Current activity tally (GH-1922)', () => 
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
-        { provide: WeeklyBriefService, useValue: { getWeeklyBrief, listWeeklyBriefs: vi.fn(() => of({ data: [] })), generateWeeklyBrief } },
+        {
+          provide: WeeklyBriefService,
+          useValue: {
+            getWeeklyBrief,
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
+            listWeeklyBriefs: vi.fn(() => of({ data: [] })),
+            generateWeeklyBrief,
+          },
+        },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         // Real service — see the Share to Slack describe block's docblock above for why.
@@ -693,7 +720,17 @@ describe('WeeklyBriefCardComponent — Current activity tally (GH-1922)', () => 
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
-        { provide: WeeklyBriefService, useValue: { getWeeklyBrief, listWeeklyBriefs: vi.fn(() => of({ data: [] })) } },
+        {
+          provide: WeeklyBriefService,
+          useValue: {
+            getWeeklyBrief,
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
+            listWeeklyBriefs: vi.fn(() => of({ data: [] })),
+          },
+        },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1299,8 +1336,16 @@ describe('WeeklyBriefCardComponent — staleness indicator (GH-1966)', () => {
         provideNoopAnimations(),
         {
           provide: WeeklyBriefService,
-          useValue: { getWeeklyBrief: vi.fn(() => of(response)), listWeeklyBriefs: vi.fn(() => of({ data: [] })), generateWeeklyBrief },
+          useValue: {
+            getWeeklyBrief: vi.fn(() => of(response)),
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
+            listWeeklyBriefs: vi.fn(() => of({ data: [] })),
+            generateWeeklyBrief,
+          },
         },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1476,10 +1521,14 @@ describe('WeeklyBriefCardComponent — read-only auditor path (GH-2031)', () => 
           provide: WeeklyBriefService,
           useValue: {
             getWeeklyBrief: vi.fn(() => of(BRIEF_WITH_ACTIVITY)),
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
             listWeeklyBriefs: vi.fn(() => of({ data: [] })),
             generateWeeklyBrief: vi.fn(),
           },
         },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(false)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1602,9 +1651,13 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
           useValue: {
             getWeeklyBrief: vi.fn(() => of(BRIEF_RESPONSE)),
             shareWeeklyBrief,
+            getStatusLine: vi.fn(() => of({ status_line: null })),
+            getActionItems: vi.fn(() => of({ items: [] })),
             listWeeklyBriefs: vi.fn(() => of({ data: [] })),
           },
         },
+        { provide: ProjectContextService, useValue: { activeProject: signal(null) } },
+        { provide: ProjectService, useValue: { getProject: vi.fn(() => of(null)) } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: vi.fn(() => signal(true)) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
         ConfirmationService,
@@ -1677,16 +1730,11 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(shareWeeklyBrief).not.toHaveBeenCalled();
   });
 
-  it('hides the verification error while retrying or impersonating', async () => {
+  it('hides the verification error while retrying', async () => {
     await render({ canShare: false, failed: true, loading: true });
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
     expect(accessHint()).toBeNull();
     expect(shareButton()?.disabled).toBe(true);
-
-    impersonating.set(true);
-    await render({ canShare: false, failed: true });
-    expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-access-error"]')).toBeNull();
-    expect(shareButton()?.disabled).toBe(false);
   });
 
   it('keeps the existing no-mailing-list hint and omits the access hint when there is no mailing list', async () => {
@@ -1697,11 +1745,12 @@ describe('WeeklyBriefCardComponent — Email Group Members (#4688)', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-share-disabled-hint"]')).not.toBeNull();
   });
 
-  it('defers to the server check while impersonating, since the server authorizes the real caller', async () => {
+  it('keeps Email and Regenerate enabled while impersonating', async () => {
     impersonating.set(true);
-    await render({ canShare: false });
+    await render({ canShare: true });
 
     expect(shareButton()?.disabled).toBe(false);
-    expect(accessHint()).toBeNull();
+    const regenerate = fixture.nativeElement.querySelector('[data-testid="weekly-brief-card-regenerate-button"] button') as HTMLButtonElement;
+    expect(regenerate.disabled).toBe(false);
   });
 });

@@ -153,7 +153,7 @@ describe('CurrentMenteesTabComponent', () => {
 
     fixture = TestBed.createComponent(CurrentMenteesTabComponent);
     fixture.componentRef.setInput('programId', 'prog_1');
-    fixture.componentRef.setInput('programPublished', true);
+    fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
     fixture.componentRef.setInput('terms', [term('Fall 2026', 'open'), term('Winter 2027', 'open'), term('Spring 2026', 'closed')]);
     settle();
   });
@@ -281,7 +281,7 @@ describe('CurrentMenteesTabComponent', () => {
       fixture.destroy();
       fixture = TestBed.createComponent(CurrentMenteesTabComponent);
       fixture.componentRef.setInput('programId', 'prog_1');
-      fixture.componentRef.setInput('programPublished', true);
+      fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
       settle();
       clickNote('app_1');
 
@@ -307,7 +307,7 @@ describe('CurrentMenteesTabComponent', () => {
       getProgramMentees.mockReturnValue(staleRead);
       fixture = TestBed.createComponent(CurrentMenteesTabComponent);
       fixture.componentRef.setInput('programId', 'prog_1');
-      fixture.componentRef.setInput('programPublished', true);
+      fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
       settle();
 
       pending.next();
@@ -718,7 +718,7 @@ describe('CurrentMenteesTabComponent', () => {
       fixture.destroy();
       fixture = TestBed.createComponent(CurrentMenteesTabComponent);
       fixture.componentRef.setInput('programId', 'prog_1');
-      fixture.componentRef.setInput('programPublished', true);
+      fixture.componentRef.setInput('detailsPath', '/mentorship/admin/prog_1/applications');
       settle();
       const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
       createFor('app_4');

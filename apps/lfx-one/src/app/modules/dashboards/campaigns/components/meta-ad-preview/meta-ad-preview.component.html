@@ -1,0 +1,60 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="mt-1 flex flex-col gap-1">
+  <button
+    type="button"
+    (click)="toggle()"
+    [attr.aria-expanded]="open()"
+    [attr.aria-label]="(open() ? 'Hide preview of ' : 'Preview ') + adName()"
+    class="self-start text-xs font-medium text-blue-600 hover:underline"
+    [attr.data-testid]="'meta-ad-preview-toggle-' + adId()">
+    {{ open() ? 'Hide preview' : 'Preview' }}
+  </button>
+  @if (open()) {
+    <div class="flex max-w-sm flex-col gap-1" [attr.data-testid]="'meta-ad-preview-' + adId()">
+      <div class="flex flex-wrap gap-1" role="group" [attr.aria-label]="'Placement to preview ' + adName() + ' in'">
+        @for (format of formats; track format.value) {
+          <button
+            type="button"
+            (click)="pick(format.value)"
+            [attr.aria-pressed]="state().format === format.value"
+            [class]="
+              state().format === format.value
+                ? 'rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white'
+                : 'rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200'
+            "
+            [attr.data-testid]="'meta-ad-preview-' + format.value + '-' + adId()">
+            {{ format.label }}
+          </button>
+        }
+      </div>
+      <!-- Always rendered while open, so the polite region exists before the text it announces. -->
+      <div class="text-xs" role="status" aria-live="polite">
+        @switch (state().status) {
+          @case ('loading') {
+            <span class="text-gray-500">Reading the preview from Meta…</span>
+          }
+          @case ('error') {
+            <span class="text-red-600" [attr.data-testid]="'meta-ad-preview-error-' + adId()">{{ state().message }}</span>
+          }
+          @case ('ready') {
+            <!-- data-dd-privacy="mask": the href may grant access to the preview; keep it out of Session Replay. -->
+            <a
+              [href]="state().url"
+              data-dd-privacy="mask"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium text-blue-600 hover:underline"
+              [attr.data-testid]="'meta-ad-preview-link-' + adId()">
+              Open the {{ pickedLabel() }} preview
+              <i class="fa-light fa-arrow-up-right-from-square" aria-hidden="true"></i>
+              <span class="sr-only">(opens in a new tab)</span>
+            </a>
+          }
+        }
+      </div>
+      <p class="text-xs text-gray-500">Meta shows the preview only if you are signed in to Facebook with a role on the ad account.</p>
+    </div>
+  }
+</div>

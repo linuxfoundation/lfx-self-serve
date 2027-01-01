@@ -108,6 +108,7 @@ const FAMILY_READ_ROUTES = new Set([
   '/:orgUid/lens/events/:eventId/speakers',
   '/:orgUid/lens/people/all',
   '/:orgUid/lens/people/former',
+  '/:orgUid/lens/audit-log',
 ]);
 
 const GATE_VERDICT_ROUTES = new Set(['/:orgUid/lens/read-check']);

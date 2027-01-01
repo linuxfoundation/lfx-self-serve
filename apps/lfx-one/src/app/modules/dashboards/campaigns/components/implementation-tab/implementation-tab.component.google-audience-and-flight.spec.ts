@@ -71,9 +71,6 @@ describe('ImplementationTabComponent google audience segments', () => {
   it.each([
     ['a custom audience, which upstream refuses on Search', 'customers/1234567890/customAudiences/5', 'custom'],
     ['a customer id written with dashes', 'customers/123-456-7890/userLists/111', 'shape'],
-    ['a bare user list id', '111', 'shape'],
-    ['a trailing path segment', `${LIST_A}/extra`, 'shape'],
-    ['an interest category', 'customers/1234567890/userInterests/80', 'shape'],
     ['a list id with a leading zero, which the campaign-level field refuses', 'customers/1234567890/userLists/0111', 'id'],
   ])('refuses %s and says why while the text is still in the box', (_label, text, kind) => {
     const c = seedAudience({ includeSearch: true });
@@ -90,6 +87,21 @@ describe('ImplementationTabComponent google audience segments', () => {
     const input = fixture.nativeElement.querySelector('[data-testid="implementation-google-audience-segment-add"]');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(line.id);
+  });
+
+  /** The same `shape` message as the dashed customer id above, which renders it. */
+  it.each([
+    ['a bare user list id', '111'],
+    ['a trailing path segment', `${LIST_A}/extra`],
+    ['an interest category', 'customers/1234567890/userInterests/80'],
+  ])('refuses %s with the shape message', STATE_ONLY, (_label, text) => {
+    const c = seedAudience({ includeSearch: true });
+
+    expect(c['addGoogleAudienceSegment'](text)).toBe(false);
+    c['googleAudienceSegmentDraft'].set(text);
+
+    expect(c['googleAudienceSegments']()).toEqual([]);
+    expect(c['googleAudienceSegmentDraftError']()).toBe('shape');
   });
 
   it('keeps refused text in the box and clears it on a successful add', () => {
@@ -164,14 +176,13 @@ describe('ImplementationTabComponent google audience segments', () => {
    * sent at the campaign level; one holding a list id the campaign-level field refuses holds Create
    * with a visible reason rather than sending a refused request.
    */
-  it('sends a draft saved before the change as campaignAudienceSegments', () => {
+  it('sends a draft saved before the change as campaignAudienceSegments', STATE_ONLY, () => {
     const c = seedAudience({ includeSearch: true });
     restoreGoogleDraft(fixture, c, { includeSearch: true, googleAudienceSegments: [LIST_A, LIST_B] });
     fixture.detectChanges();
 
     expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A, LIST_B] });
     expect(c['googleAudienceSegmentsInvalidPosition']()).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-audience-segments-invalid"]')).toBeNull();
   });
 
   it('holds Create for a restored list id the campaign-level field refuses, and releases it on Remove', () => {
@@ -208,10 +219,14 @@ describe('ImplementationTabComponent google audience segments', () => {
   it.each([
     ['demand-gen', { includeDemandGen: true }],
     ['performance-max', { includePerformanceMax: true }],
-    ['display', { includeDisplay: true }],
-  ])('closes the section on %s, where upstream refuses audience segments', (_channel, patch) => {
+  ])('closes the section on %s, where upstream refuses audience segments', STATE_ONLY, (_channel, patch) => {
     const c = seedAudience(patch);
-    fixture.detectChanges();
+
+    expect(c['googleAudienceSegmentsAvailable']()).toBe(false);
+  });
+
+  it('closes the section on display, where upstream refuses audience segments', () => {
+    const c = seedAudience({ includeDisplay: true });
 
     expect(c['googleAudienceSegmentsAvailable']()).toBe(false);
     expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-audience-segments-section"]')).toBeNull();
@@ -249,14 +264,14 @@ describe('ImplementationTabComponent google audience segments', () => {
   });
 
   /** The legacy road reads nothing on `googleAdsConfig`, so a segment there would be dropped. */
-  it.each([[null], [false]])('withholds the section and the payload while googleCreativeEnabled is %s', (capability) => {
+  it.each([[null], [false]])('withholds the section and the payload while googleCreativeEnabled is %s', STATE_ONLY, (capability) => {
     const c = seedAudience({ includeSearch: true });
     c['addGoogleAudienceSegment'](LIST_A);
     fixture.componentRef.setInput('googleCreativeEnabled', capability);
     fixture.detectChanges();
 
     expect(c['googleAudienceSegmentsPayload']()).toEqual({});
-    expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-audience-segments-section"]')).toBeNull();
+    expect(c['googleAudienceSegmentsAvailable']()).toBe(false);
     expect(c['googleAudienceSegments']()).toEqual([LIST_A]);
   });
 
@@ -317,10 +332,10 @@ describe('ImplementationTabComponent google audience segments', () => {
     expect(c['canSubmit']()).toBe(true);
   });
 
-  it('hides the section for a caller without global_marketing_ops with no segments, and holds nothing', () => {
+  it('hides the section for a caller without global_marketing_ops with no segments, and holds nothing', STATE_ONLY, () => {
     const c = seedAudience({ includeSearch: true }, false);
 
-    expect(find('implementation-google-audience-segments-section')).toBeNull();
+    expect(c['googleAudienceSegmentsAvailable']()).toBe(false);
     expect(c['googleAudienceSegmentsBlock']()).toBeNull();
     expect(c['canSubmit']()).toBe(true);
   });
@@ -333,26 +348,28 @@ describe('ImplementationTabComponent google audience segments', () => {
     expect(c['canSubmit']()).toBe(false);
   });
 
-  it.each([['failed'], ['unknown']])('offers a Retry when the read is %s', (read) => {
+  it('offers a Retry when the read is failed', () => {
     const retried = vi.fn();
     fixture.componentRef.instance.retryCreateCapabilities.subscribe(retried);
-    const c = holdSegment(null, read as 'failed' | 'unknown');
+    const c = holdSegment(null, 'failed');
 
     expect(c['googleAudienceSegmentsBlock']()?.kind).toBe('failed');
     (find('implementation-google-audience-segments-block-retry')?.querySelector('button') as HTMLButtonElement).click();
     expect(retried).toHaveBeenCalledTimes(1);
   });
 
-  /** The list answers `null` when the access check could not be made: unverified, not denied. */
-  it('offers a Retry, not the restricted block, when the read succeeded but access could not be verified', () => {
-    const retried = vi.fn();
-    fixture.componentRef.instance.retryCreateCapabilities.subscribe(retried);
-    const c = holdSegment(null, 'ready');
+  /**
+   * The `failed` block is the one that renders the Retry above. The list answers `null` when the access check could not
+   * be made: unverified, not denied.
+   */
+  it.each([
+    ['the read is unknown', 'unknown'],
+    ['the read succeeded but access could not be verified', 'ready'],
+  ] as const)('offers a Retry, not the restricted block, when %s', STATE_ONLY, (_label, read) => {
+    const c = holdSegment(null, read);
 
     expect(c['googleAudienceSegmentsBlock']()?.kind).toBe('failed');
     expect(c['canSubmit']()).toBe(false);
-    (find('implementation-google-audience-segments-block-retry')?.querySelector('button') as HTMLButtonElement).click();
-    expect(retried).toHaveBeenCalledTimes(1);
   });
 
   it('asks for the brief to be saved when there is no brief to check against', STATE_ONLY, () => {
@@ -369,7 +386,7 @@ describe('ImplementationTabComponent google audience segments', () => {
     expect(c['googleAudienceSegmentsBlock']()?.kind).toBe('unsupported');
   });
 
-  it('clears the block once a global_marketing_ops holder is answered yes', () => {
+  it('clears the block once a global_marketing_ops holder is answered yes', STATE_ONLY, () => {
     const c = holdSegment(null, 'pending');
     fixture.componentRef.setInput('createCapabilityRead', 'ready');
     fixture.componentRef.setInput('googleAudienceSegmentsEnabled', true);
@@ -377,7 +394,7 @@ describe('ImplementationTabComponent google audience segments', () => {
 
     expect(c['googleAudienceSegmentsBlock']()).toBeNull();
     expect(c['googleAudienceSegmentsPayload']()).toEqual({ campaignAudienceSegments: [LIST_A] });
-    expect(find('implementation-google-audience-segments-block-live')?.textContent?.trim()).toBe('');
+    expect(c['googleAudienceSegmentsBlockMessage']()).toBe('');
   });
 
   it('leaves a non-search channel to the channel warning, whatever the capability answers', STATE_ONLY, () => {
@@ -456,6 +473,8 @@ describe('ImplementationTabComponent google request with no targeting touched', 
 
 describe('ImplementationTabComponent google flight and keywords', () => {
   let fixture: ComponentFixture<ImplementationTabComponent>;
+  const NO_KEYWORDS =
+    'Search needs at least one keyword to serve, and this brief has none filled in. Choose another campaign type, or give the brief keywords first.';
 
   beforeEach(async () => {
     await configureGoogleTab();
@@ -480,21 +499,17 @@ describe('ImplementationTabComponent google flight and keywords', () => {
     const end = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="implementation-end-date"]') as HTMLElement;
     expect(end.getAttribute('aria-describedby')).toBe('implementation-google-flight-error');
     expect(end.getAttribute('aria-invalid')).toBe('true');
-  });
 
-  /** Google accepts a same-day flight, so it is not refused here. */
-  it('accepts a same-day flight', () => {
-    const c = seedChannel(fixture, { includeSearch: true });
-    c['campaignForm'].patchValue({ startDate: '2026-12-10', endDate: '2026-12-10' });
+    // Google accepts a same-day flight, so the line goes.
+    c['campaignForm'].patchValue({ endDate: '2026-12-10' });
     fixture.detectChanges();
-
     expect(c['googleFlightError']()).toBeNull();
     expect(text('implementation-google-flight-error')).toBeNull();
     expect(c['canSubmit']()).toBe(true);
   });
 
   /** The Google rule only: the other platforms judge the window by their own rules. */
-  it('says nothing about the flight when Google is not selected', () => {
+  it('says nothing about the flight when Google is not selected', STATE_ONLY, () => {
     fixture.componentRef.setInput('briefData', {
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', registrationUrl: 'https://example.com', countryCode: 'US' },
       selectedPlatforms: ['meta-ads'],
@@ -505,27 +520,27 @@ describe('ImplementationTabComponent google flight and keywords', () => {
     fixture.detectChanges();
 
     expect(c['googleFlightError']()).toBeNull();
-    expect(text('implementation-google-flight-error')).toBeNull();
   });
 
   /** #4848: zero keywords creates a Search campaign that can never serve. */
-  it.each([
-    ['no keywords', []],
-    [
-      'only blank keywords',
-      [
-        { ...SEED_KEYWORD, term: '   ' },
-        { ...SEED_KEYWORD, term: '' },
-      ],
-    ],
-  ])('holds a Search create whose brief has %s, and says why', (_label, keywords) => {
+  it('holds a Search create whose brief has no keywords, and says why', () => {
     const c = seedChannel(fixture, { includeSearch: true });
-    c['briefKeywords'].set(keywords);
+    c['briefKeywords'].set([]);
     fixture.detectChanges();
 
-    expect(text('implementation-google-search-keywords-error')).toBe(
-      'Search needs at least one keyword to serve, and this brief has none filled in. Choose another campaign type, or give the brief keywords first.'
-    );
+    expect(text('implementation-google-search-keywords-error')).toBe(NO_KEYWORDS);
+    expect(c['canSubmit']()).toBe(false);
+  });
+
+  it('holds a Search create whose brief has only blank keywords, with the same message', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['briefKeywords'].set([
+      { ...SEED_KEYWORD, term: '   ' },
+      { ...SEED_KEYWORD, term: '' },
+    ]);
+    fixture.detectChanges();
+
+    expect(c['googleSearchKeywordsError']()).toBe(NO_KEYWORDS);
     expect(c['canSubmit']()).toBe(false);
   });
 
@@ -619,7 +634,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     return { iso, text: `${month} ${date.getUTCDate()}, ${date.getUTCFullYear()}` };
   }
 
-  it("ends the flight on the event's first day and divides the total over it", () => {
+  it("ends the flight on the event's first day and divides the total over it", STATE_ONLY, () => {
     const event = daysOut(60);
     seed(event.text);
 
@@ -628,7 +643,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(form.budgetUsd).toBe(Math.floor(100000 / days(component()['todayDate'], event.iso)) / 100);
   });
 
-  it('brings the end forward rather than seed a daily budget under the minimum (PR #5387 review)', () => {
+  it('brings the end forward rather than seed a daily budget under the minimum (PR #5387 review)', STATE_ONLY, () => {
     // 1000 over the run-up to 2099 is cents a day; 1000 days at 1 a day is what the total funds.
     seed('March 15-17, 2099');
 

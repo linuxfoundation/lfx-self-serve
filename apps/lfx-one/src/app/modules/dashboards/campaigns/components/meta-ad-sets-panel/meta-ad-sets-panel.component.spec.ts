@@ -96,6 +96,18 @@ describe('MetaAdSetsPanelComponent', () => {
 
   const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
+  it("shows an ad set's learning phase and delivery issues, and nothing where Meta reports none (#7964)", () => {
+    listMetaAdSets.mockReturnValue(
+      of(list([adSet({ learning_phase: { status: 'LEARNING', conversions: 12 }, issues: [{ error_summary: 'Payment issue' }] }), adSet({ id: '222' })]))
+    );
+    render();
+
+    expect(q('meta-ad-set-learning-111')!.textContent).toContain('12 conversions since the last significant edit.');
+    expect(q('meta-ad-set-issues-111')!.textContent).toContain('Payment issue');
+    expect(q('meta-ad-set-learning-222')).toBeNull();
+    expect(q('meta-ad-set-issues-222')).toBeNull();
+  });
+
   it('renders name, status, effective status, budget and the deliberately-paused badge', () => {
     listMetaAdSets.mockReturnValue(
       of(

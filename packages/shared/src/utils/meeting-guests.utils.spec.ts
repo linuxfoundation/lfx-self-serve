@@ -245,6 +245,16 @@ describe('row details', () => {
     expect(hidden).toMatchObject({ linkedinUrl: null, votingStatus: null, votingRep: false });
   });
 
+  it('leaves the no-company marker out of the details and the search text', () => {
+    const marker = { job_title: 'Engineer', org_name: 'Individual - No Account' };
+    const [guest] = buildRegistrantGuestRows([registrant({ uid: 'a', ...marker })], { organizers: [], committees: [] }, viewer, true);
+    const [attendee] = buildParticipantGuestRows([participant(marker)], { organizers: [], committees: [] }, viewer, []);
+    for (const row of [guest, attendee]) {
+      expect(row.meta).toBe('Engineer');
+      expect(row.searchText).not.toContain('no account');
+    }
+  });
+
   it('takes a participant voting status from the committee membership', () => {
     const [row] = buildParticipantGuestRows([participant({})], { organizers: [], committees }, viewer, [
       member('ada@acme.example', 'c-1', CommitteeMemberVotingStatus.ALTERNATE_VOTING_REP),
@@ -344,6 +354,7 @@ describe('composerGuestSubline', () => {
   it.each([
     ['an external guest', guest, false, 'ada@acme.example'],
     ['an external guest with a company', { ...guest, org_name: 'Acme' }, false, 'ada@acme.example · Acme'],
+    ['a guest stored with no company', { ...guest, org_name: 'Individual - No Account' }, false, 'ada@acme.example'],
     ['an LFX member', { ...guest, username: 'ada', org_name: 'Acme' }, false, 'ada@acme.example · LFX member · Acme'],
     ['a group guest', { ...guest, committee_name: 'TSC', org_name: 'Acme' }, false, 'ada@acme.example · via TSC'],
     ['a series guest in an occurrence edit', { ...guest, committee_name: 'TSC' }, true, 'ada@acme.example · Series guest'],

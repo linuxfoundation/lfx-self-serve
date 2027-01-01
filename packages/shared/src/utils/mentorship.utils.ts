@@ -50,6 +50,7 @@ import {
   MENTORSHIP_MENTEE_PAST_OUTCOME_CLASSES,
   MENTORSHIP_MENTEE_PAST_OUTCOME_LABELS,
   MENTORSHIP_MENTEE_PROFILE_UPDATE_KEYS,
+  MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS,
   MENTORSHIP_MENTEE_TASK_FILE_EXTENSIONS,
   MENTORSHIP_MENTEE_TASK_HINT_FILE_REQUIRED,
   MENTORSHIP_MENTEE_TASK_HINT_LOCKED,
@@ -76,6 +77,8 @@ import {
   MENTORSHIP_ADMIN_PATH,
   MENTORSHIP_APPLICANT_TASK_DUE_PREREQUISITE_LABEL,
   MENTORSHIP_APPLICANT_TASK_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES,
+  MENTORSHIP_APPLICANT_STATUS_LABELS,
   MENTORSHIP_APPLICANT_TASK_STATUS_LABELS,
   MENTORSHIP_DEADLINE_GRACE_MS,
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
@@ -168,6 +171,7 @@ import type {
   MentorshipMenteeTaskView,
   MentorshipMenteeUpdatableTaskStatus,
 } from '../interfaces/mentorship-mentee.interface';
+import type { MentorshipMenteeDetailsApplicationRow, MentorshipMenteeDetailsOtherApplication } from '../interfaces/mentorship-mentee-details.interface';
 import { formatIsoDateLabel, formatRelativeTime, monthYearToIsoDate, toLocalDateOnlyString } from './date-time.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { stripHtml } from './html-utils';
@@ -1446,6 +1450,25 @@ export function mentorshipApplicantDisplayStatus(application: MentorshipApplicat
 }
 
 /**
+ * One application on Mentee details with its status badge and date label. Upstream says there whether the prerequisites are
+ * done rather than how many tasks are, and that splits `pending` into Applied and Tasks Completed as on the applicant list.
+ */
+export function toMentorshipMenteeDetailsRow(application: MentorshipMenteeDetailsOtherApplication): MentorshipMenteeDetailsApplicationRow {
+  const pendingStatus: MentorshipApplicantDisplayStatus = application.prerequisitesDone ? 'tasks-completed' : 'applied';
+  const displayStatus = application.status === 'pending' ? pendingStatus : application.status;
+  return {
+    programId: application.programId,
+    programName: application.programName,
+    status: application.status,
+    prerequisitesDone: application.prerequisitesDone,
+    createdOn: application.createdOn,
+    statusLabel: MENTORSHIP_APPLICANT_STATUS_LABELS[displayStatus],
+    statusBadgeClass: MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES[displayStatus],
+    createdLabel: application.createdOn ? formatIsoDateLabel(application.createdOn) : '',
+  };
+}
+
+/**
  * Progress the mentor Mentees tab shows as a bar plus percent. Counts
  * `status === 'completed'` on the embedded `tasks` list, excluding prerequisites,
  * which the View Tasks panel can hide with its `hidePrerequisite` toggle.
@@ -1885,13 +1908,29 @@ function isMentorshipMenteeAccepted(app: MentorshipMenteeApplication): boolean {
 }
 
 /**
- * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
- * stipend, or `null` when there is none and the tab stays hidden. A mentee is accepted onto one program only, but a few graduated
- * from two before that rule, so the newest one is shown.
+ * Whether the Stipend tab still shows for a term. A term runs through the last day of its end month (UTC), as on the admin
+ * Terms tab, and the tab stays for `MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS` calendar months after that month: a term that ends
+ * in June keeps it through December 31. A missing or unparseable end date never hides it.
  */
-export function findMentorshipMenteeStipendApplication(applications: readonly MentorshipMenteeApplication[]): MentorshipMenteeApplication | null {
+function isWithinMentorshipStipendWindow(termEndDate: string | undefined, nowMs: number): boolean {
+  if (!termEndDate) return true;
+  const end = new Date(termEndDate);
+  if (Number.isNaN(end.getTime())) return true;
+  return nowMs < Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1 + MENTORSHIP_MENTEE_STIPEND_TAB_MONTHS, 1);
+}
+
+/**
+ * The application the Stipend tab is about: the mentee's newest accepted or graduated application on a program that pays a
+ * stipend, whose term ended less than 6 months ago, has not ended or has no end date. `null` when there is none and the tab
+ * stays hidden. A mentee is accepted onto one program only, but a few graduated from two before that rule, so the newest one is
+ * shown.
+ */
+export function findMentorshipMenteeStipendApplication(
+  applications: readonly MentorshipMenteeApplication[],
+  nowMs: number = Date.now()
+): MentorshipMenteeApplication | null {
   return applications
-    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app))
+    .filter((app) => app.programIsPaid === true && isMentorshipMenteeAccepted(app) && isWithinMentorshipStipendWindow(app.term.endDate, nowMs))
     .reduce<MentorshipMenteeApplication | null>(
       (newest, app) => (!newest || isoInstantMs(app.createdOn) > isoInstantMs(newest.createdOn) ? app : newest),
       null

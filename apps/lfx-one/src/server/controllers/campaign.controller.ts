@@ -138,11 +138,8 @@ import {
   googleCampaignAudienceSegmentsRefusal,
   googleSearchExcludedUserListsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-user-lists.utils';
-import {
-  compactMetaAudienceTargeting,
-  metaAudienceTargetingRefusal,
-  metaTargetingNamesCustomAudiences,
-} from '@lfx-one/shared/utils/campaign-meta-audience-targeting.utils';
+import { compactMetaTargeting, metaAdSetsRuleRefusal } from '@lfx-one/shared/utils/campaign-meta-ad-sets.utils';
+import { metaAudienceTargetingRefusal, metaTargetingNamesCustomAudiences } from '@lfx-one/shared/utils/campaign-meta-audience-targeting.utils';
 import {
   compactMetaAdOptions,
   metaAdOptionOffMessage,
@@ -153,14 +150,20 @@ import {
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
+import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-meta-dynamic-creative.utils';
+import { metaPlacementsWithMore } from '@lfx-one/shared/utils/campaign-meta-more-placements.utils';
+import { metaVariantsWithStoryImage } from '@lfx-one/shared/utils/campaign-meta-story-image.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
 import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
+import { metaSpendingLimitFromPayload } from '@lfx-one/shared/utils/campaign-meta-spending-limit.utils';
 import {
   compactMetaCreateControls,
   metaCreateControlsNameBlockLists,
   metaCreateControlsRefusal,
+  metaCreateControlsToSend,
   metaPublisherBlockListsFromPayload,
 } from '@lfx-one/shared/utils/campaign-meta-create-controls.utils';
+import { metaCustomConversionsFromPayload } from '@lfx-one/shared/utils/campaign-meta-custom-conversions.utils';
 import {
   compactMetaDeliveryOptions,
   metaAdScheduleRefusal,
@@ -169,7 +172,6 @@ import {
   metaFrequencyCapRefusal,
 } from '@lfx-one/shared/utils/campaign-meta-delivery.utils';
 import {
-  compactMetaDetailedTargeting,
   isMetaTargetingSearchType,
   metaDetailedTargetingRefusal,
   metaDeviceOsRefusal,
@@ -278,7 +280,7 @@ import type {
   MetaAdFormat,
   MetaAdOptions,
   MetaDeliveryOptions,
-  MetaAudienceTargeting,
+  MetaConfigRefusal,
   MetaTargeting,
   LinkedInGeoSearchResult,
   LinkedInAudiencesResult,
@@ -509,6 +511,7 @@ import {
   isMicrosoftMatchType,
   sniffCreativeAssetUploadMimeType,
   META_CUSTOM_AUDIENCE_ID_PATTERN,
+  META_CUSTOM_AUDIENCES_ACCESS_ERRORS,
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -529,7 +532,12 @@ import {
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
   META_PIXELS_ACCESS_ERRORS,
+  META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
+  META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_CALL_ADS_ACCESS_ERRORS,
+  META_PARTNER_ADS_ACCESS_ERRORS,
+  META_BOOST_INSTAGRAM_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -539,10 +547,12 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  CAMPAIGN_SCHEDULE_UPDATE_COPY,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
+  META_SCHEDULE_UPDATE_PLATFORM,
   CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
@@ -610,6 +620,7 @@ import {
   canUpdateLinkedInSchedule,
   canUpdateRedditSchedule,
   canUpdateGoogleSchedule,
+  canUpdateMetaSchedule,
   canUpdateRedditTargeting,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
@@ -626,12 +637,29 @@ import {
   canSetMetaLeadForm,
   canListMetaPixels,
   canSetMetaSpendCap,
+  canSetMetaValueBidding,
+  canSetMetaSpecialAdCategories,
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
+  canSetMetaAdvantagePlacements,
+  canSetMetaCampaignBudget,
+  canSetMetaCustomConversion,
+  canSetMetaDynamicCreative,
+  canSetMetaAdvantagePlus,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
+  canSetMetaBoostPost,
+  canSetMetaBoostInstagram,
+  canSetMetaCallPhoneNumber,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
+  canSetMetaMessageApp,
+  canSetMetaPartner,
+  canSetMetaCostCap,
+  canSetMetaMorePlacements,
+  canSetMetaStoryImage,
+  canSetMetaAdSets,
+  canSetMetaStoredStoryImage,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -1925,7 +1953,7 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      // The Meta create controls (`MetaCreateControlKey`), such as the spend cap. See `metaCreateControlsToForward`.
       const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
@@ -5065,6 +5093,8 @@ export class CampaignController {
       const conversionsDeployed = canCreateWithGoogleCriteria();
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
+      const metaPartnerDeployed = canSetMetaPartner();
+      const metaBoostInstagramDeployed = canSetMetaBoostInstagram();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
       const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
@@ -5072,6 +5102,8 @@ export class CampaignController {
         conversionsDeployed ||
         metaTargetingDeployed ||
         metaLeadFormsDeployed ||
+        metaPartnerDeployed ||
+        metaBoostInstagramDeployed ||
         redditCustomAudiencesDeployed ||
         twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
@@ -5108,6 +5140,18 @@ export class CampaignController {
       if (metaLeadFormsDeployed) {
         metaLeadFormsEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // A partner on Meta ads (#7985) on the deployment test and the same relation, which campaign-service checks before it
+      // creates with one (#1224).
+      let metaPartnerAdsEnabled: boolean | null = false;
+      if (metaPartnerDeployed) {
+        metaPartnerAdsEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
+      }
+      // An existing Instagram post to promote (#7988) on the deployment test and the same relation, which campaign-service checks
+      // before it creates with one (#1202).
+      let metaBoostInstagramEnabled: boolean | null = false;
+      if (metaBoostInstagramDeployed) {
+        metaBoostInstagramEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
+      }
       // The Reddit custom audiences (#6108 row 1) on the deployment test and the same relation, which campaign-service
       // checks before it lists them and before it creates with one (#549).
       let redditCustomAudiencesEnabled: boolean | null = false;
@@ -5122,6 +5166,8 @@ export class CampaignController {
         twitterWebsiteConversions,
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
+        metaPartnerAdsEnabled,
+        metaBoostInstagramEnabled,
         redditCustomAudiencesEnabled,
         googleAudienceSegmentsEnabled,
         googleConversionActionsEnabled,
@@ -6195,6 +6241,39 @@ export class CampaignController {
   }
 
   /**
+   * The spending limit of the Meta ad account a create for this project uses, for Monitor's Meta panel (#7967). Its
+   * figures cover every foundation on the shared account, so it is answered on `global_marketing_ops` like
+   * {@link getMetaPixels}. 404 while the campaign-service monitor is off. campaign-service's own 4xx and 503 pass
+   * through; an unreadable answer is a 502, never "no limit".
+   */
+  public async getMetaSpendingLimit(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_spending_limit';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitor)) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta spending limit read', META_SPENDING_LIMIT_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result = metaSpendingLimitFromPayload(await this.campaignServiceClient.getMetaSpendingLimit(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta spending limit.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { hasLimit: result.limit !== null });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * The Publisher Block Lists of the Meta ad account a create for this project uses, for the brand-safety picker
    * (#7418), camel-cased (`metaPublisherBlockListsFromPayload`). Answered on `global_marketing_ops` like
    * {@link getMetaPixels}, and 404 while Meta brand safety is off (`canSetMetaBrandSafety`), since campaign-service
@@ -6223,6 +6302,38 @@ export class CampaignController {
         });
       }
       logger.success(req, operation, startTime, { count: result.blockListCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The custom conversions a Meta create for this project may optimize for, for the Implement tab's picker (#7978), without the
+   * archived and unavailable ones (`metaCustomConversionsFromPayload`). Answered on `global_marketing_ops` like
+   * {@link getMetaPublisherBlockLists}: every foundation shares the ad account. 404 while `canSetMetaCustomConversion` is off.
+   */
+  public async getMetaCustomConversions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_custom_conversions';
+    if (!canSetMetaCustomConversion()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion read', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result = metaCustomConversionsFromPayload(await this.campaignServiceClient.listMetaCustomConversions(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta custom conversion read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.customConversions.length });
       res.json(result);
     } catch (error) {
       next(error);
@@ -7598,34 +7709,35 @@ export class CampaignController {
   }
 
   /**
-   * Change a live LinkedIn, Reddit or Google Ads campaign's end date through campaign-service's `update-campaign-schedule`
+   * Change a live LinkedIn, Reddit, Google Ads or Meta campaign's end date through campaign-service's `update-campaign-schedule`
    * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515; Google Ads, #925,
    * #7548, which may also move a start that has not come: the optional `startDate`, refused here for any other platform
-   * and shape-checked like the end), for the Optimize tab.
+   * and shape-checked like the end; Meta, #979, #7952), for the Optimize tab.
    *
    * Validated like the bid change. The end date is refused here only when it is not a date
    * (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar date), as campaign-service refuses it before resolving
    * credentials. A past date is NOT refused here: campaign-service records an end the platform already holds without a
    * write, even once it has passed, which is how a retry repairs its record after an unconfirmed change, and it refuses
-   * any other past date itself. Everything that depends on the campaign (LinkedIn or Reddit only, its start, the lifetime
+   * any other past date itself. Everything that depends on the campaign (its platform, its start, the lifetime
    * floor, an ended or adopted campaign, its own gate) is decided upstream, and its status and message reach the caller
    * unchanged through `apiErrorHandler`.
    *
    * GATES. The body's optional `platform` (`linkedin-ads` when absent, so a browser bundle that predates Reddit keeps
    * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`,
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` or `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, 404
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE` or
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, 404
    * while the picked one is off. That flag is a ROLLOUT gate
    * only: it decides which rows show the control and which requests this route forwards. It is not an enforcement
    * boundary, because the platform is the caller's claim (this BFF reads no campaign row) and is never sent upstream; a
    * request without `platform` reaches a Reddit row under the LinkedIn flag alone. The ENFORCING gate is
    * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`,
-   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`),
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, `META_SCHEDULE_UPDATE_ENABLED`),
    * applied to the row's own platform, which answers 400 while it is off. A claim that does not match the row is logged
    * once the row comes back.
    */
   public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_schedule_update';
-    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule()) {
+    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule() && !canUpdateMetaSchedule()) {
       next(this.monitorDisabledError(operation));
       return;
     }
@@ -7643,13 +7755,7 @@ export class CampaignController {
 
     const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
     if (body.platform !== undefined && !isCampaignSchedulePlatform(body.platform)) {
-      next(
-        ServiceValidationError.forField(
-          'platform',
-          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}, ${GOOGLE_SCHEDULE_UPDATE_PLATFORM}`,
-          context
-        )
-      );
+      next(ServiceValidationError.forField('platform', `platform must be one of: ${Object.keys(CAMPAIGN_SCHEDULE_UPDATE_COPY).join(', ')}`, context));
       return;
     }
     const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
@@ -12530,8 +12636,13 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
-   * `metaCreateControlsToForward` checked and compacted (#7418).
+   * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
+   * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
+   * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
+   * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post (#7981) or Instagram post (#7988) with the
+   * `boost` format and no variants, and more placements turned on in `placements` (`metaPlacementsWithMore`, #7990),
+   * a Stories image on each image variant (`metaVariantsWithStoryImage`, #7991, #7992), and several ad sets (#7996) in place of the
+   * campaign's own budget, which stays only with a campaign budget.
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -12544,7 +12655,7 @@ export class CampaignController {
   ): Record<string, unknown> | null {
     if (!body?.metaConfig) return null;
 
-    const { budgetUsd, ...rest } = body.metaConfig;
+    const { budgetUsd, variants: requestedVariants, ...rest } = body.metaConfig;
     delete rest.targeting;
     delete rest.leadFormId;
     delete rest.adSchedule;
@@ -12553,17 +12664,43 @@ export class CampaignController {
     delete rest.spendCap;
     delete rest.brandSafety;
     delete rest.advantageCreative;
+    delete rest.advantagePlacements;
+    delete rest.campaignBudget;
+    delete rest.advantagePlus;
+    delete rest.specialAdCategories;
+    delete rest.valueBidding;
+    delete rest.customConversionId;
+    delete rest.dynamicCreative;
+    delete rest.boostPost;
+    delete rest.boostInstagramMedia;
+    delete rest.messageApp;
+    delete rest.callPhoneNumber;
+    delete rest.partnerPageId;
+    delete rest.partnerInstagramUserId;
+    delete rest.costCap;
+    delete rest.morePlacements;
+    delete rest.storyImageUrl;
+    delete rest.storyImageAssetId;
+    delete rest.adSets;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
+    const variants = metaVariantsWithStoryImage(metaVariantsToSend(requestedVariants, canSetMetaVideo()), createControls);
+    const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
+    // Several ad sets each hold their own budget, unless the campaign holds one for all of them.
+    const budgetOnAdSets = createControls.adSets !== undefined && createControls.campaignBudget !== true;
+    // campaign-service's own name for it, which only `budgetUsd` may set.
+    delete (rest as Record<string, unknown>)['budget'];
     return {
       ...rest,
-      budget: budgetUsd,
+      ...(budgetOnAdSets ? {} : { budget: budgetUsd }),
       ...(targeting ? { targeting } : {}),
       ...metaAdOptionsToSend(adOptions),
       ...(leadFormId !== null ? { leadFormId } : {}),
       ...delivery,
       ...(format !== null ? { format } : {}),
-      ...createControls,
-      ...(rest.variants !== undefined ? { variants: metaVariantsToSend(rest.variants, canSetMetaVideo()) } : {}),
+      ...metaCreateControlsToSend(createControls),
+      ...metaPlacementsWithMore(rest.placements, createControls.morePlacements),
+      ...(variants !== undefined && !createControls.dynamicCreative && !promotesPost ? { variants } : {}),
+      ...(createControls.dynamicCreative ? { dynamicCreative: metaDynamicCreativeFromVariants(variants) } : {}),
     };
   }
 
@@ -12646,14 +12783,24 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
+   * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
+   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981), `boostInstagramMedia` (#7988),
+   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985), `costCap` (#7989),
+   * `morePlacements` (#7990), `storyImageUrl` (#7991) or `storyImageAssetId` (#7992), and `adSets` (#7996) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
-   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
+   *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
+   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`, `canSetMetaStoredStoryImage`,
+   *   `canSetMetaAdSets`), or a targeting field of an ad set that a single ad set could not send either: 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
-   *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
-   *   relation (lfx-v2-campaign-service#848);
+   * - excluded block lists, a custom conversion, an Instagram post, a partner or an ad set's custom audiences from a caller without `global_marketing_ops` on the
+   *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
+   *   partner for permission, and campaign-service checks the same relation (lfx-v2-campaign-service#848, #1139, #1202, #1224);
+   * - a phone number from such a caller, with the same answers, and 400 while lead forms are off (`canSetMetaLeadForm`): its Leads
+   *   objective is offered only to those callers. campaign-service does not check this;
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
@@ -12665,6 +12812,25 @@ export class CampaignController {
       spendCap: canSetMetaSpendCap(),
       brandSafety: canSetMetaBrandSafety(),
       advantageCreative: canSetMetaAdvantageCreative(),
+      advantagePlacements: canSetMetaAdvantagePlacements(),
+      campaignBudget: canSetMetaCampaignBudget(),
+      advantagePlus: canSetMetaAdvantagePlus(),
+      specialAdCategories: canSetMetaSpecialAdCategories(),
+      valueBidding: canSetMetaValueBidding(),
+      customConversionId: canSetMetaCustomConversion(),
+      dynamicCreative: canSetMetaDynamicCreative(),
+      boostPost: canSetMetaBoostPost(),
+      boostInstagramMedia: canSetMetaBoostInstagram(),
+      messageApp: canSetMetaMessageApp(),
+      // The Leads objective it needs is offered only where lead forms are, as the tab has it (`metaCreateCapabilities`).
+      callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
+      partnerPageId: canSetMetaPartner(),
+      partnerInstagramUserId: canSetMetaPartner(),
+      costCap: canSetMetaCostCap(),
+      morePlacements: canSetMetaMorePlacements(),
+      storyImageUrl: canSetMetaStoryImage(),
+      storyImageAssetId: canSetMetaStoredStoryImage(),
+      adSets: canSetMetaAdSets(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12672,7 +12838,28 @@ export class CampaignController {
     if (metaCreateControlsNameBlockLists(meta)) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block lists', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
     }
-    return compactMetaCreateControls(meta);
+    const controls = compactMetaCreateControls(meta);
+    // Each ad set's targeting (#7996) is held to the flags and the custom audience access of a single one's.
+    const flagRefusal = metaAdSetsRuleRefusal(meta, ({ targeting }) => this.metaTargetingOffRefusal(targeting));
+    if (flagRefusal !== null) {
+      throw ServiceValidationError.forField(flagRefusal.field, flagRefusal.message, { operation, service: 'campaign_controller' });
+    }
+    if (controls.adSets?.some(({ targeting }) => metaTargetingNamesCustomAudiences(targeting ?? null))) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences', META_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+    }
+    if (controls.customConversionId !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+    }
+    if (controls.callPhoneNumber !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta phone number', META_CALL_ADS_ACCESS_ERRORS);
+    }
+    if (controls.boostInstagramMedia !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Instagram post', META_BOOST_INSTAGRAM_ACCESS_ERRORS);
+    }
+    if (controls.partnerPageId !== undefined || controls.partnerInstagramUserId !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta partner', META_PARTNER_ADS_ACCESS_ERRORS);
+    }
+    return controls;
   }
 
   /**
@@ -12750,15 +12937,7 @@ export class CampaignController {
     const operation = 'campaign_create';
     const raw: unknown = body?.metaConfig?.targeting;
     if (raw === undefined || raw === null) return null;
-    const flagRefusal = metaTargetingFlagRefusal(raw, {
-      audience: canSetMetaAudienceTargeting(),
-      interest: canSetMetaInterestTargeting(),
-      behavior: canSetMetaBehaviorTargeting(),
-      locale: canSetMetaLocaleTargeting(),
-      region: canSetMetaRegionTargeting(),
-      device: canSetMetaDeviceTargeting(),
-      os: canSetMetaOsTargeting(),
-    });
+    const flagRefusal = this.metaTargetingOffRefusal(raw);
     if (flagRefusal !== null) {
       throw ServiceValidationError.forField(flagRefusal.field, flagRefusal.message, { operation, service: 'campaign_controller' });
     }
@@ -12769,27 +12948,25 @@ export class CampaignController {
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }
-    const audience = compactMetaAudienceTargeting(raw as MetaAudienceTargeting);
-    const detailed = compactMetaDetailedTargeting(raw);
-    const targeting: MetaTargeting | null = audience === null && detailed === null ? null : { ...audience, ...detailed };
-    if (!metaTargetingNamesCustomAudiences(audience)) return targeting;
-    const access = await this.googleMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences');
-    if (access === 'denied') {
-      throw new AuthorizationError(META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE, {
-        operation,
-        service: 'campaign_controller',
-        path: req.path,
-        code: META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
-      });
-    }
-    if (access === 'unverified') {
-      throw new MicroserviceError(META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE, 503, META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, {
-        operation,
-        service: 'campaign_controller',
-        clientMessage: META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
-      });
+    const targeting = compactMetaTargeting(raw);
+    if (metaTargetingNamesCustomAudiences(targeting)) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom audiences', META_CUSTOM_AUDIENCES_ACCESS_ERRORS);
     }
     return targeting;
+  }
+
+  /** The first field of a targeting block this deployment does not send, as `metaTargetingFlagRefusal` has it, or `null`. No block is none. */
+  private metaTargetingOffRefusal(raw: unknown): MetaConfigRefusal | null {
+    if (raw === undefined || raw === null) return null;
+    return metaTargetingFlagRefusal(raw, {
+      audience: canSetMetaAudienceTargeting(),
+      interest: canSetMetaInterestTargeting(),
+      behavior: canSetMetaBehaviorTargeting(),
+      locale: canSetMetaLocaleTargeting(),
+      region: canSetMetaRegionTargeting(),
+      device: canSetMetaDeviceTargeting(),
+      os: canSetMetaOsTargeting(),
+    });
   }
 
   /**
@@ -13368,9 +13545,10 @@ function notServedOr(error: unknown, operation: string, req: Request, code: stri
   return error;
 }
 
-/** This app's rollout flag for one platform's date change (#7462, #7515, #7548). */
+/** This app's rollout flag for one platform's date change (#7462, #7515, #7548, #7952). */
 function scheduleUpdateFlagFor(platform: CampaignSchedulePlatform): boolean {
   if (platform === REDDIT_SCHEDULE_UPDATE_PLATFORM) return canUpdateRedditSchedule();
   if (platform === GOOGLE_SCHEDULE_UPDATE_PLATFORM) return canUpdateGoogleSchedule();
+  if (platform === META_SCHEDULE_UPDATE_PLATFORM) return canUpdateMetaSchedule();
   return canUpdateLinkedInSchedule();
 }
