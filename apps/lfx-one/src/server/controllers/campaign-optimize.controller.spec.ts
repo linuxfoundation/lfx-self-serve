@@ -16,6 +16,7 @@ const {
   resolvePlatformCampaign,
   getRedditAdsKeywords,
   getCampaignSettings,
+  getMetaAdPreview,
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
@@ -43,6 +44,7 @@ const {
   resolvePlatformCampaign: vi.fn(),
   getRedditAdsKeywords: vi.fn(),
   getCampaignSettings: vi.fn(),
+  getMetaAdPreview: vi.fn(),
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
@@ -73,6 +75,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public resolvePlatformCampaign = resolvePlatformCampaign;
     public getRedditAdsKeywords = getRedditAdsKeywords;
     public getCampaignSettings = getCampaignSettings;
+    public getMetaAdPreview = getMetaAdPreview;
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
@@ -453,6 +456,42 @@ describe('CampaignOptimizeController per-campaign reads', () => {
 
     await controller.listMetaAdSets(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF, window: 'forever' } }), res, next);
     expectFieldError(next, 'window');
+  });
+});
+
+describe('CampaignOptimizeController.getMetaAdPreview (#7966)', () => {
+  const params = { campaignId: CAMPAIGN, adSetId: '888', adId: '999' };
+  const query = { project: 'tlf', briefId: BRIEF, format: 'instagram_feed' };
+
+  it('reads one ad in one placement, uncached, and keeps the address out of the logs', async () => {
+    const data = { ad_id: '999', format: 'instagram_feed', preview_url: 'https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE' };
+    getMetaAdPreview.mockResolvedValue(data);
+    const setHeader = vi.fn();
+    const response = { json: vi.fn(), setHeader } as unknown as Response;
+
+    await controller.getMetaAdPreview(buildReq({ params, query }), response, next);
+
+    expect(getMetaAdPreview).toHaveBeenCalledWith(
+      expect.anything(),
+      { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN, adSetId: '888', adId: '999' },
+      'instagram_feed'
+    );
+    expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(response.json).toHaveBeenCalledWith(data);
+    expect(
+      JSON.stringify([logger.startOperation.mock.calls, logger.success.mock.calls].map((calls) => calls.map((call: unknown[]) => call.slice(1))))
+    ).not.toContain('preview_iframe');
+  });
+
+  it.each([
+    ['format', { params, query: { ...query, format: 'messenger' } }],
+    ['adId', { params: { ...params, adId: '0' }, query }],
+    ['adSetId', { params: { ...params, adSetId: 'x' }, query }],
+  ])('refuses a bad %s before any upstream call', async (field, request) => {
+    await controller.getMetaAdPreview(buildReq(request), res, next);
+
+    expect(getMetaAdPreview).not.toHaveBeenCalled();
+    expectFieldError(next, field);
   });
 });
 

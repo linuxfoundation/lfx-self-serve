@@ -76,6 +76,7 @@ import type {
   GoogleBidStrategyUpdateRequest,
   GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
+  CampaignServiceMetaAdPreview,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -84,6 +85,7 @@ import type {
   CampaignServiceRedditKeywords,
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalItem,
+  MetaAdPreviewFormat,
   MetaAdSetStatus,
   QueryServiceResponse,
   RedditKeywordsWindow,
@@ -309,6 +311,22 @@ export class CampaignOptimizeService {
       `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads`,
       'GET',
       window ? { window } : undefined
+    );
+  }
+
+  /** Meta's preview of one existing ad in one placement (lfx-v2-campaign-service#1132), read live. Its address may grant access: never log it. */
+  public async getMetaAdPreview(
+    req: Request,
+    params: CampaignServiceCampaignTarget & { adSetId: string; adId: string },
+    format: MetaAdPreviewFormat
+  ): Promise<CampaignServiceMetaAdPreview> {
+    logger.debug(req, 'get_meta_ad_preview', 'Reading a Meta ad preview from campaign-service', { campaign_id: params.campaignId, ad_id: params.adId, format });
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaAdPreview>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(params)}/meta-ad-sets/${encodePathSegment(params.adSetId)}/ads/${encodePathSegment(params.adId)}/preview`,
+      'GET',
+      { format }
     );
   }
 

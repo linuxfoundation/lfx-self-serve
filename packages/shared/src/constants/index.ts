@@ -10,6 +10,7 @@ export * from './campaign-event-brief.constants';
 export * from './campaign-email-hero-image.constants';
 export * from './campaign-survey-audience.constants';
 export * from './campaign-email-template.constants';
+export * from './campaign-meta-ad-preview.constants';
 export * from './campaign-optimize.constants';
 export * from './campaign-meta-audience.constants';
 export * from './campaign-google-lead-form.constants';

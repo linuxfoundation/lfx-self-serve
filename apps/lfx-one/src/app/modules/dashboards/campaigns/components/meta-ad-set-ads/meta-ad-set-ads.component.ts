@@ -27,6 +27,8 @@ import { CampaignService } from '@services/campaign.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
 
+import { MetaAdPreviewComponent } from '../meta-ad-preview/meta-ad-preview.component';
+
 /**
  * The ads under ONE Meta ad set, inside the Optimize tab's ad-set panel: each ad's name, status,
  * creative and delivery, with a Pause/Resume per ad (`toMetaAdDisplayRow` decides which).
@@ -40,7 +42,7 @@ import { catchError, EMPTY, map, of, switchMap } from 'rxjs';
  */
 @Component({
   selector: 'lfx-meta-ad-set-ads',
-  imports: [ButtonComponent, DatePipe, DecimalPipe, PercentPipe, TagComponent],
+  imports: [ButtonComponent, DatePipe, DecimalPipe, MetaAdPreviewComponent, PercentPipe, TagComponent],
   templateUrl: './meta-ad-set-ads.component.html',
   styleUrl: './meta-ad-set-ads.component.scss',
 })
