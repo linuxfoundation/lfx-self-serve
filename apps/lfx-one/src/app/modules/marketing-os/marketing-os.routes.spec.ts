@@ -44,6 +44,13 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
+  it('protects unsaved plan edits without trapping a closed page', () => {
+    const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === 'plans');
+    const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
+    expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
+    expect(leave(null, null!, null!, null!)).toBe(true);
+  });
+
   it('has a page for each address in the sidebar', async () => {
     const paths = MARKETING_OS_ROUTES[0].children?.filter((route) => route.loadComponent).map((route) => route.path);
     expect(paths?.sort()).toEqual(MARKETING_OS_PAGES.map(({ page }) => page).sort());

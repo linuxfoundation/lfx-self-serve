@@ -11,6 +11,7 @@ import {
   MARKETING_OS_MAX_DECISION_BYTES,
   MARKETING_OS_MAX_MODEL_SETTINGS_BYTES,
   MARKETING_OS_MAX_NOTE_LENGTH,
+  MARKETING_OS_MAX_PLAN_BYTES,
   MARKETING_OS_MAX_URL_LENGTH,
   MARKETING_OS_NOTES_LENGTH,
   MARKETING_OS_PROJECT_UID_PATTERN,
@@ -41,6 +42,23 @@ import { addShutdownHook, isShuttingDown } from '../utils/shutdown';
 /** `/api/marketing-os/projects/:projectUid/*`: checks the shape of each request and passes it to the project's Marketing OS. */
 export class MarketingOsController {
   public readonly getSession = this.jsonHandler('get_marketing_os_session', (req, projectUid) => this.service.getSession(req, projectUid));
+
+  public readonly listPlans = this.jsonHandler('list_marketing_os_plans', (req, projectUid) => this.service.listPlans(req, projectUid));
+  public readonly createPlan = this.jsonHandler('create_marketing_os_plan', (req, projectUid) =>
+    this.service.createPlan(req, projectUid, jsonObject(req.body, MARKETING_OS_MAX_PLAN_BYTES))
+  );
+  public readonly getPlan = this.jsonHandler('get_marketing_os_plan', (req, projectUid) =>
+    this.service.getPlan(req, projectUid, uuid(req.params['planId'], 'planId'))
+  );
+  public readonly getPlanConversation = this.jsonHandler('get_marketing_os_plan_conversation', (req, projectUid) =>
+    this.service.getPlanConversation(req, projectUid, uuid(req.params['planId'], 'planId'))
+  );
+  public readonly getPlanSlides = this.jsonHandler('get_marketing_os_plan_slides', (req, projectUid) =>
+    this.service.getPlanSlides(req, projectUid, uuid(req.params['planId'], 'planId'), uuid(req.params['materialId'], 'materialId'))
+  );
+  public readonly declinePlanTurn = this.jsonHandler('decline_marketing_os_plan_turn', (req, projectUid) =>
+    this.service.declinePlanTurn(req, projectUid, uuid(req.params['planId'], 'planId'), uuid(req.params['turnId'], 'turnId'))
+  );
 
   public readonly getModelSettings = this.jsonHandler('get_marketing_os_model_settings', (req, projectUid) => this.service.getModelSettings(req, projectUid));
 
@@ -126,6 +144,12 @@ export class MarketingOsController {
 
   public constructor(private readonly service: MarketingOsService = new MarketingOsService()) {
     addShutdownHook(closeMarketingOsStreams);
+  }
+
+  public updatePlan(action: 'save' | 'share'): RequestHandler {
+    return this.jsonHandler(`marketing_os_plan_${action}`, (req, projectUid) =>
+      this.service.updatePlan(req, projectUid, uuid(req.params['planId'], 'planId'), action, jsonObject(req.body, MARKETING_OS_MAX_PLAN_BYTES))
+    );
   }
 
   public readonly run: RequestHandler = async (req, res, next) => {

@@ -19,6 +19,15 @@ const project = '/projects/:projectUid';
 
 router.get(`${project}/session`, read, controller.getSession);
 
+router.get(`${project}/plans`, read, controller.listPlans);
+router.post(`${project}/plans`, write, controller.createPlan);
+router.get(`${project}/plans/:planId`, read, controller.getPlan);
+router.post(`${project}/plans/:planId/save`, write, controller.updatePlan('save'));
+router.post(`${project}/plans/:planId/share`, write, controller.updatePlan('share'));
+router.get(`${project}/plans/:planId/conversation`, read, controller.getPlanConversation);
+router.post(`${project}/plans/:planId/conversation/:turnId/decline`, write, controller.declinePlanTurn);
+router.get(`${project}/plans/:planId/materials/:materialId/slides`, read, controller.getPlanSlides);
+
 router.get(`${project}/model-settings`, read, controller.getModelSettings);
 router.post(`${project}/model-settings/test`, write, controller.testModelSettings);
 router.post(`${project}/model-settings`, write, controller.saveModelSettings);

@@ -43,6 +43,7 @@ export class MarketingOsShellComponent {
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
     if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
+    if (this.page() === 'plans') return session?.features?.plans === true;
     if (this.page() === 'approvals') return marketingOsHasApprovals(session);
     return this.page() !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
   });
