@@ -32,7 +32,7 @@ describe('MarketingOsService', () => {
 
   afterEach(() => http.verify());
 
-  it('checks model administration for the menu without using or replacing another account', () => {
+  it('checks admin access for the menu without using or replacing another account', () => {
     open();
     const answer = vi.fn();
     service.menuAccess('project-b').subscribe(answer);
@@ -40,8 +40,34 @@ describe('MarketingOsService', () => {
     expect(probe.request.headers.get('MOS-Account')).toBeNull();
     expect(probe.request.headers.get('X-MOS-Request')).toBe('1');
     probe.flush({ ...session, project: { uid: 'project-b' }, features: { modelSettings: true } }, { headers: { 'MOS-Account': 'grant-b' } });
-    expect(answer).toHaveBeenCalledWith({ models: true, playbooks: false });
+    expect(answer).toHaveBeenCalledWith({ admin: true, plans: false, playbooks: false });
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
+  });
+
+  it.each([
+    [undefined, false],
+    [false, undefined],
+  ])('keeps a same-grant session when disabled Plans changes from %s to %s', (before, after) => {
+    service.open('project-a');
+    const headers = { 'MOS-Account': 'grant-1' };
+    http.expectOne(`${base}/session`).flush({ ...session, features: { plans: before } }, { headers });
+    const generation = service.generation();
+    service.checkAccess();
+    http.expectOne(`${base}/session`).flush({ ...session, features: { plans: after } }, { headers });
+    http.expectNone(`${base}/session`);
+    expect(service.generation()).toBe(generation);
+    expect(service.status()).toBe('ready');
+  });
+
+  it.each([true, false])('reopens when the same grant changes Plans access to %s', (plans) => {
+    service.open('project-a');
+    const headers = { 'MOS-Account': 'grant-1' };
+    http.expectOne(`${base}/session`).flush({ ...session, features: { plans: !plans } }, { headers });
+    service.checkAccess();
+    http.expectOne(`${base}/session`).flush({ ...session, features: { plans } }, { headers });
+    expect(service.session()).toBeNull();
+    http.expectOne(`${base}/session`).flush({ ...session, features: { plans } }, { headers });
+    expect(service.session()?.features?.plans).toBe(plans);
   });
 
   it('tears down model settings if permission disappears on a same-grant recheck', () => {

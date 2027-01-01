@@ -1,0 +1,69 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex min-h-[calc(100vh-120px)] w-full gap-0" data-testid="marketing-os-admin-shell">
+  @if (menuOpen()) {
+    <aside
+      aria-label="Admin sections"
+      class="w-[248px] shrink-0 border-r border-ui-neutral-200 bg-ui-neutral-50/40 pr-[16px] pt-[4px] pb-[24px]"
+      data-testid="marketing-os-admin-sidebar">
+      <div class="mb-[14px]">
+        <a
+          routerLink="../chat"
+          queryParamsHandling="preserve"
+          class="copy-13 inline-flex items-center gap-[8px] rounded-[8px] px-[10px] py-[7px] text-ui-neutral-600 transition-colors hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
+          data-testid="marketing-os-admin-back-to-app">
+          <i class="ui-icon fa-light fa-arrow-left text-[13px]" aria-hidden="true"></i>
+          <span>Back to app</span>
+        </a>
+      </div>
+
+      <nav class="flex flex-col gap-[18px]">
+        <div>
+          <a
+            routerLink="./"
+            queryParamsHandling="preserve"
+            routerLinkActive="bg-ui-neutral-200/70 font-medium text-ui-neutral-900"
+            [routerLinkActiveOptions]="{ exact: true }"
+            class="copy-14 flex items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] text-ui-neutral-700 transition-colors hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
+            data-testid="marketing-os-admin-nav-overview">
+            <span>Overview</span>
+          </a>
+        </div>
+
+        @for (section of sections(); track section.id) {
+          <div class="flex flex-col gap-[2px]">
+            <p class="px-[10px] pb-[4px] text-[11px] font-semibold uppercase tracking-wider text-ui-neutral-500">
+              {{ section.title }}
+            </p>
+            @for (item of section.items; track item.page) {
+              <a
+                [routerLink]="relativeLink(item.page)"
+                queryParamsHandling="preserve"
+                routerLinkActive="bg-ui-neutral-200/70 font-medium text-ui-neutral-900"
+                class="copy-13 flex items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] text-ui-neutral-700 transition-colors hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
+                [attr.data-testid]="'marketing-os-admin-nav-' + item.page.replace('admin/', '')">
+                <i class="ui-icon {{ item.icon }} w-[16px] text-center text-ui-neutral-500" aria-hidden="true"></i>
+                <span class="truncate">{{ item.title }}</span>
+              </a>
+            }
+          </div>
+        }
+      </nav>
+    </aside>
+  }
+
+  <div class="min-w-0 flex-1 pl-0 md:pl-[28px]">
+    <div class="mb-[14px]">
+      <lfx-ui-button
+        size="small"
+        variant="secondary"
+        [icon]="menuOpen() ? 'fa-light fa-bars' : 'fa-light fa-sidebar'"
+        (click)="menuOpen.set(!menuOpen())"
+        data-testid="marketing-os-admin-toggle-menu"
+        >{{ menuOpen() ? 'Hide menu' : 'Show menu' }}</lfx-ui-button
+      >
+    </div>
+    <router-outlet />
+  </div>
+</div>

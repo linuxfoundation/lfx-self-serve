@@ -92,6 +92,38 @@ describe('/api/marketing-os', () => {
     });
   const sentBody = () => JSON.parse(proxyRawRequest.mock.calls[0][3].body);
 
+  it.each(['/plans', `/plans/${uid}`, `/plans/${uid}/conversation`, `/plans/${uid}/materials/${approvalId}/slides`])(
+    'relays the current grant for %s without forwarding arbitrary query parameters',
+    async (path) => {
+      expect((await get(path + '?owner=other')).status).toBe(200);
+      expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api${path}`);
+      expect(proxyRawRequest.mock.calls[0][3]).toMatchObject({ method: 'GET', headers: { 'MOS-Account': 'grant' } });
+      expect(proxyRawRequest.mock.calls[0][3].search).toBeUndefined();
+    }
+  );
+
+  it.each(['/plans', `/plans/${uid}/save`, `/plans/${uid}/share`, `/plans/${uid}/conversation/${approvalId}/decline`])(
+    'does not retry a stale plan write to %s',
+    async (path) => {
+      proxyRawRequest.mockResolvedValueOnce(answer({ code: 'PLAN_CHANGED' }, { status: 409 }));
+      const body = path.endsWith('/decline') ? {} : { revision: 4 };
+      expect((await post(path, body)).status).toBe(409);
+      expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+      expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api${path}`);
+      expect(sentBody()).toEqual(body);
+    }
+  );
+
+  it('requires a current grant, valid plan IDs and bounded plan updates', async () => {
+    expect((await fetch(`${base}/${uid}/plans`, { headers: { 'X-MOS-Request': '1' } })).status).toBe(403);
+    expect((await get('/plans/not-an-id')).status).toBe(400);
+    expect((await post(`/plans/${uid}/conversation/invalid/decline`)).status).toBe(400);
+    expect((await post(`/plans/${uid}/save`, { body: 'x'.repeat(256 * 1024) })).status).toBe(413);
+    isFlagEnabled.mockResolvedValue(false);
+    expect((await get('/plans')).status).toBe(404);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
+
   it('answers 404 and calls nothing while the flag is off', async () => {
     isFlagEnabled.mockResolvedValue(false);
     const response = await get('/session');

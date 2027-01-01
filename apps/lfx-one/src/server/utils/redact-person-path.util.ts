@@ -10,6 +10,9 @@ const PERSON_PATH_PATTERNS = [
   /(\/api\/+orgs\/+[^/?#]+\/+lens\/+cla-groups\/+[^/?#]+\/+managers\/+)[^/?#]+/gi,
   // Matched only ahead of `/primary`, so `/emails/meeting-invite` stays readable.
   /(\/api\/+profile\/+emails\/+)[^/?#]+(?=\/+primary(?:[/?#]|$))/gi,
+  // Marketing OS admin people path segments & free-text search query values.
+  /(\/api\/+marketing-os\/+projects\/+[^/?#]+\/+admin\/+org\/+people\/+)[^/?#]+/gi,
+  /(\/api\/+marketing-os\/+projects\/+[^/?#]+\/+admin\/+[^#]*?[?&]search=)[^&#]*/gi,
 ];
 
 /** Replaces the username or email in a request path or URL, so it can be logged. */

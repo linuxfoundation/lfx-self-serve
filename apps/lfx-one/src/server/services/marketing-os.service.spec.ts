@@ -185,4 +185,12 @@ describe('MarketingOsService', () => {
     proxyRawRequest.mockResolvedValue(response);
     await expect(service.getLogo(request('g'), uid, { approvedId: 'b', url: 'https://brand.example/a' })).rejects.toMatchObject({ statusCode: 502 });
   });
+
+  it('refuses admin control calls without a MOS-Account header with 403 ACCOUNT_CHANGED', async () => {
+    await expect(service.adminJson(request(), uid, '/api/admin/controls/credentials', 'GET')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'ACCOUNT_CHANGED',
+    });
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
 });

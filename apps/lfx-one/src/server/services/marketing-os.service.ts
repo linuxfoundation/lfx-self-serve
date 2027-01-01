@@ -10,12 +10,15 @@ import {
   MARKETING_OS_ERROR_MESSAGES,
   MARKETING_OS_GATEWAY_PREFIX,
   MARKETING_OS_LOGO_TYPES,
+  MARKETING_OS_MAX_AUDIT_EXPORT_BYTES,
   MARKETING_OS_MAX_ERROR_BYTES,
   MARKETING_OS_MAX_LOGO_BYTES,
   MARKETING_OS_READ_TIMEOUT_MS,
   MARKETING_OS_WRITE_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import type {
+  MarketingOsAdminPeopleQuery,
+  MarketingOsAdminPeopleResponse,
   MarketingOsCampaignRun,
   MarketingOsPlaybookOverview,
   MarketingOsPlaybookSource,
@@ -23,6 +26,10 @@ import type {
   MarketingOsApprovalDecisionRequest,
   MarketingOsApprovalDecisionResponse,
   MarketingOsApprovalLive,
+  MarketingOsAuditExportResult,
+  MarketingOsAuditQuery,
+  MarketingOsAuditResponse,
+  MarketingOsBotAdminSummary,
   MarketingOsBrandBookAction,
   MarketingOsBrandBookState,
   MarketingOsBrandLogoRequest,
@@ -41,6 +48,7 @@ import type {
   MarketingOsModelSettings,
   MarketingOsModelTestRequest,
   MarketingOsModelTestResult,
+  MarketingOsModelUsageResponse,
   MarketingOsSavedModel,
   MarketingOsSession,
   MarketingOsUpstreamRequest,
@@ -64,6 +72,35 @@ export class MarketingOsService {
 
   public getSession(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsSession>> {
     return this.json(req, { projectUid, path: '/session', method: 'GET' });
+  }
+
+  // The gateway checks the current project, ownership, visibility and revision on each operation.
+  public listPlans(req: Request, projectUid: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'GET' });
+  }
+
+  public getPlan(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}`, method: 'GET' });
+  }
+
+  public createPlan(req: Request, projectUid: string, body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: '/api/plans', method: 'POST', body });
+  }
+
+  public updatePlan(req: Request, projectUid: string, planId: string, action: 'save' | 'share', body: Record<string, unknown>): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/${action}`, method: 'POST', body });
+  }
+
+  public getPlanConversation(req: Request, projectUid: string, planId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation`, method: 'GET' });
+  }
+
+  public getPlanSlides(req: Request, projectUid: string, planId: string, materialId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/materials/${materialId}/slides`, method: 'GET' });
+  }
+
+  public declinePlanTurn(req: Request, projectUid: string, planId: string, turnId: string): Promise<MarketingOsJsonResult> {
+    return this.json(req, { projectUid, path: `/api/plans/${planId}/conversation/${turnId}/decline`, method: 'POST', body: {} });
   }
 
   // The gateway checks the caller's current admin grant on every request. Only public fields may return to the browser.
@@ -129,6 +166,97 @@ export class MarketingOsService {
       return { ...result, data: { saved: publicSavedModel(saved) } };
     }
     throw new MicroserviceError('Unexpected model settings response', 502, 'BAD_GATEWAY', { operation: 'save_marketing_os_model_settings', service: SERVICE });
+  }
+
+  // ── Admin: Usage, Audit, People & Bot summary ───────────────────────────────
+
+  public getModelUsage(req: Request, projectUid: string, range: { from?: string; to?: string }): Promise<MarketingOsJsonResult<MarketingOsModelUsageResponse>> {
+    return this.json(req, {
+      projectUid,
+      path: '/api/platform-usage',
+      method: 'GET',
+      search: { from: range.from, to: range.to },
+    });
+  }
+
+  public getAuditEvents(req: Request, projectUid: string, query: MarketingOsAuditQuery): Promise<MarketingOsJsonResult<MarketingOsAuditResponse>> {
+    return this.json(req, {
+      projectUid,
+      path: '/api/admin/audit-events',
+      method: 'GET',
+      search: {
+        from: query.from,
+        to: query.to,
+        limit: query.limit !== undefined ? String(query.limit) : undefined,
+        cursor: query.cursor,
+        search: query.search,
+        eventType: query.eventType,
+      },
+    });
+  }
+
+  public async exportAuditCsv(req: Request, projectUid: string, query: Omit<MarketingOsAuditQuery, 'limit' | 'cursor'>): Promise<MarketingOsAuditExportResult> {
+    const request: MarketingOsUpstreamRequest = {
+      projectUid,
+      path: '/api/admin/audit-events/export',
+      method: 'GET',
+      search: {
+        from: query.from,
+        to: query.to,
+        search: query.search,
+        eventType: query.eventType,
+      },
+      headers: { Accept: 'text/csv, text/plain' },
+      timeoutMs: MARKETING_OS_READ_TIMEOUT_MS,
+    };
+    return this.withTimeout(request, async (signal) => {
+      const response = await this.send(req, { ...request, signal });
+      if (!response.headers.get('content-type')?.startsWith('text/csv')) throw await this.unexpected(response, request);
+      const bytes = await readBytes(response, MARKETING_OS_MAX_AUDIT_EXPORT_BYTES);
+      if (!bytes) throw await this.unexpected(response, request);
+      const truncatedRaw = response.headers.get('openbot-export-truncated');
+      const truncatedCount = truncatedRaw && /^\d+$/.test(truncatedRaw) ? Number(truncatedRaw) : null;
+      return {
+        csv: new TextDecoder().decode(bytes),
+        truncatedCount,
+        ...this.fileHeaders(response),
+      };
+    });
+  }
+
+  public getAdminPeople(req: Request, projectUid: string, query: MarketingOsAdminPeopleQuery): Promise<MarketingOsJsonResult<MarketingOsAdminPeopleResponse>> {
+    return this.json(req, {
+      projectUid,
+      path: '/api/admin/people',
+      method: 'GET',
+      search: { search: query.search, cursor: query.cursor },
+    });
+  }
+
+  public getBotAdminSummary(req: Request, projectUid: string, days: 7 | 30 | 90): Promise<MarketingOsJsonResult<MarketingOsBotAdminSummary>> {
+    return this.json(req, {
+      projectUid,
+      path: '/api/bot-admin/summary',
+      method: 'GET',
+      search: { days: String(days) },
+    });
+  }
+
+  /** Generic validated JSON relay for Admin Controls, Org People/Roles/Invites/Access Log, and Connections. */
+  public adminJson<T = unknown>(
+    req: Request,
+    projectUid: string,
+    path: string,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    options: { search?: Record<string, string | undefined>; body?: unknown } = {}
+  ): Promise<MarketingOsJsonResult<T>> {
+    return this.json<T>(req, {
+      projectUid,
+      path,
+      method,
+      ...(options.search && { search: options.search }),
+      ...(options.body !== undefined && { body: options.body }),
+    });
   }
 
   // ── Chat ────────────────────────────────────────────────────────────────────
@@ -309,10 +437,15 @@ export class MarketingOsService {
 
   private async send(req: Request, request: MarketingOsUpstreamRequest): Promise<Response> {
     const account = req.get(MARKETING_OS_ACCOUNT_HEADER);
-    if (
-      (request.path.startsWith('/api/model-settings') || request.path.startsWith('/api/journeys/playbooks/')) &&
-      (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))
-    ) {
+    const requiresGrant =
+      request.path.startsWith('/api/journeys/playbooks/') ||
+      request.path.startsWith('/api/plans') ||
+      request.path.startsWith('/api/model-settings') ||
+      request.path.startsWith('/api/admin/') ||
+      request.path.startsWith('/api/platform-usage') ||
+      request.path.startsWith('/api/connections') ||
+      request.path === '/api/bot-admin/summary';
+    if (requiresGrant && (!account || !MARKETING_OS_ACCOUNT_PATTERN.test(account))) {
       throw new MicroserviceError('Marketing OS grant required', 403, 'ACCOUNT_CHANGED', { operation: 'marketing_os_request', service: SERVICE });
     }
     const path = `/projects/${request.projectUid}${MARKETING_OS_GATEWAY_PREFIX}${request.path}`;
