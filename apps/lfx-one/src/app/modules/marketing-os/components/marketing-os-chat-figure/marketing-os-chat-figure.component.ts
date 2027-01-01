@@ -8,7 +8,12 @@ import { difference, longDay, orUnknown, range, weekStart, nextSort, sortRows } 
 @Component({
   selector: 'lfx-marketing-os-chat-figure',
   templateUrl: './marketing-os-chat-figure.component.html',
-  host: { class: 'block min-w-0' },
+  // The plot itself reveals counts even if the answer and labels are masked.
+  host: {
+    class: 'block min-w-0',
+    'data-dd-privacy': 'hidden',
+    'data-dd-action-name': 'Marketing OS chat figure',
+  },
 })
 export class MarketingOsChatFigureComponent {
   public readonly snapshot = input.required<MarketingOsFigure>();
