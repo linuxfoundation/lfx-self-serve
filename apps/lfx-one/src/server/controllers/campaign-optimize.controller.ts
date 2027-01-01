@@ -349,6 +349,27 @@ export class CampaignOptimizeController {
     }
   }
 
+  /**
+   * `GET /api/campaigns/:campaignId/daily-performance?project=&briefId=`: one campaign's results per day (#7965), over
+   * campaign-service's default 30 days. It answers a platform other than Meta or LinkedIn with its own 400.
+   */
+  public async getDailyPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_daily_performance_read';
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.getDailyPerformance(req, target);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, dayCount: Array.isArray(data.daily) ? data.daily.length : 0 });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** `GET /api/campaigns/:campaignId/meta-ad-sets?project=&briefId=&window=`. */
   public async listMetaAdSets(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ad_sets_list';

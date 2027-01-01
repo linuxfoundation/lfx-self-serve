@@ -13836,11 +13836,12 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
- * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables, Google's
+ * conversions-by-action table, Meta's daily table) shows when it fails: its copy, and its not-served code if it has one.
  */
 export interface PerCampaignPerformanceReadCopy {
-  notServedCode: string;
+  /** The BFF's not-served code; absent on a read every deployment serves (Meta's daily table, #7965). */
+  notServedCode?: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
   fallback: string;

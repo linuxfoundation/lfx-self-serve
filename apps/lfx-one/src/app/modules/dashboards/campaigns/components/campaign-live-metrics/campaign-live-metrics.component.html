@@ -132,6 +132,10 @@
       }
     </p>
   }
+  @if (platform() === 'meta-ads') {
+    <!-- Meta only (#7965): results per day, read on its own and only when asked. -->
+    <lfx-campaign-meta-daily-panel [projectSlug]="projectSlug()" [briefId]="briefId()" [campaignId]="campaignId()" [campaignName]="campaignName()" />
+  }
   @if (platform() === 'linkedin-ads') {
     <!-- LinkedIn only (#7535): performance per creative, read on its own and only when asked. -->
     <lfx-campaign-creative-performance-panel [projectSlug]="projectSlug()" [briefId]="briefId()" [campaignId]="campaignId()" [campaignName]="campaignName()" />

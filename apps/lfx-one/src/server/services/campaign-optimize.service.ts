@@ -77,6 +77,7 @@ import type {
   GoogleKeywordAddEntry,
   CampaignServiceKeywordTargetingRemovals,
   CampaignServiceMetaAdPreview,
+  CampaignServiceDailyPerformance,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -276,6 +277,17 @@ export class CampaignOptimizeService {
           signal,
         })
       : this.microserviceProxy.proxyRequest<CampaignServiceSettingsReadback>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET');
+  }
+
+  /** One campaign's results per day over campaign-service's default 30 days (lfx-v2-campaign-service#1009), read live. */
+  public async getDailyPerformance(req: Request, ref: CampaignServiceCampaignTarget): Promise<CampaignServiceDailyPerformance> {
+    logger.debug(req, 'get_daily_performance', 'Reading daily performance from campaign-service', { campaign_id: ref.campaignId });
+    return this.microserviceProxy.proxyRequest<CampaignServiceDailyPerformance>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `${campaignPath(ref)}/daily-performance`,
+      'GET'
+    );
   }
 
   /** A Meta campaign's ad sets with their delivery over `window`, read live. */

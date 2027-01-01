@@ -31,6 +31,9 @@ import {
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_ERRORS,
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_READ_FALLBACK,
   CAMPAIGN_GOOGLE_CONVERSIONS_BY_ACTION_UNAVAILABLE_MESSAGE,
+  CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_META_DAILY_READ_ERRORS,
+  CAMPAIGN_META_DAILY_READ_FALLBACK,
 } from '@lfx-one/shared/constants';
 import {
   CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE,
@@ -121,7 +124,7 @@ export function campaignAdStrengthReadErrorMessage(error: unknown): string {
 
 /**
  * What a per-campaign performance table (LinkedIn's creative and conversions-by-rule tables, Google's
- * conversions-by-action table) shows when its read fails. A deployment that does not
+ * conversions-by-action table, Meta's daily table, which keeps only the message) shows when its read fails. A deployment that does not
  * serve the read yet — the BFF's own not-served 404 for THIS read (its flag off, or a campaign-service
  * predating the route) or a 501 — is `unavailable`: a quiet note and no button, never an error. A 409's
  * and campaign-service's own 404's sentence is kept, taken only from the BFF's envelope; every other
@@ -131,7 +134,7 @@ function perCampaignReadFailure(error: unknown, copy: PerCampaignPerformanceRead
   const status = error instanceof HttpErrorResponse ? error.status : 0;
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
   const code = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
-  if (status === 501 || (status === 404 && code === copy.notServedCode)) {
+  if (status === 501 || (status === 404 && copy.notServedCode !== undefined && code === copy.notServedCode)) {
     return { status: 'unavailable', table: null, message: copy.unavailable };
   }
   // The BFF's own field refusal names what was wrong; it is not the upstream "<platform> campaigns only" 400.
@@ -158,6 +161,16 @@ export function campaignCreativePerformanceFailureState(error: unknown): Campaig
     fallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_FALLBACK,
     conflictFallback: CAMPAIGN_CREATIVE_PERFORMANCE_READ_CONFLICT_FALLBACK,
   });
+}
+
+/** What a Meta campaign's daily table (#7965) says when its read fails (lfx-v2-campaign-service#1009). */
+export function campaignMetaDailyFailureMessage(error: unknown): string {
+  return perCampaignReadFailure(error, {
+    unavailable: CAMPAIGN_META_DAILY_READ_FALLBACK,
+    errors: CAMPAIGN_META_DAILY_READ_ERRORS,
+    fallback: CAMPAIGN_META_DAILY_READ_FALLBACK,
+    conflictFallback: CAMPAIGN_META_DAILY_READ_CONFLICT_FALLBACK,
+  }).message;
 }
 
 /** What the conversions-by-rule table (#7556) shows when its read fails (lfx-v2-campaign-service#938). */

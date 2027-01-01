@@ -170,6 +170,7 @@ import type {
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
+  CampaignServiceDailyPerformance,
   CampaignServiceConversionPerformance,
   CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
@@ -1847,6 +1848,15 @@ export class CampaignService {
   public getCampaignSettings(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceSettingsReadback> {
     const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
     return this.http.get<CampaignServiceSettingsReadback>(`/api/campaigns/${encodeURIComponent(campaignId)}/settings`, { params });
+  }
+
+  /**
+   * One Meta campaign's results per day (#7965), over campaign-service's default 30 days. Every read reaches Meta, so the
+   * Optimize tab asks per row, only when the operator does.
+   */
+  public getCampaignDailyPerformance(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceDailyPerformance> {
+    const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    return this.http.get<CampaignServiceDailyPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/daily-performance`, { params });
   }
 
   /** A Meta campaign's ad sets and their delivery over `window`. */
