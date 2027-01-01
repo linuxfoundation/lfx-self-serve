@@ -553,8 +553,17 @@ export interface RedditManualBidInput {
   videoGoal: RedditVideoGoal | null;
   /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`), turning campaign budget optimization off. */
   adGroupBudgets: boolean;
+  /** Whether the tab offers per-ad-group budgets (`CampaignListResult.redditAdGroupBudgetsEnabled`), so a refusal can name them as the fix. */
+  adGroupBudgetsOffered: boolean;
   /** `CampaignListResult.redditManualCpmCpvEnabled`: `null` until a read has answered. */
   enabled: boolean | null;
+}
+
+/** One choice in the Reddit target cost or cost cap picker (`REDDIT_BID_STRATEGY_OPTIONS`). */
+export interface RedditBidStrategyOption {
+  value: RedditBidStrategy;
+  label: string;
+  description: string;
 }
 
 /** What `redditBidStrategyRefusal` and `redditBiddingWithStrategy` read: the strategy draft and what it depends on. */
@@ -2366,7 +2375,7 @@ export interface CampaignImplementationDraft {
   redditPlatforms?: RedditDevicePlatform[];
   redditExpandTargeting?: boolean;
   /**
-   * The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), carried only once one differs
+   * The Reddit comments, display URL and attribution window (#7477), carried only once one differs
    * from its default and kept whatever the capabilities say; only the request is gated on them.
    */
   redditPostOptions?: RedditPostOptionsDraft;
@@ -4428,8 +4437,8 @@ export interface RedditCampaignCreateRequest {
   attributionWindow?: RedditAttributionWindow;
   /**
    * The traffic objective's optimization goal (#7560, campaign-service #942), sent as the campaign's and the ad group's
-   * `optimization_goal`; omitted is `CLICKS`. Traffic only. Only while `CampaignListResult.redditTrafficGoalEnabled`: the
-   * create route refuses it otherwise, `CLICKS` included (`redditPostOptionsRefusal`).
+   * `optimization_goal`; omitted is `CLICKS`, the only value. Traffic only. The Implement tab never sends it, and the create
+   * route refuses it while `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL` is off (`redditPostOptionsRefusal`).
    */
   trafficGoal?: RedditTrafficGoal;
   /**
@@ -5453,7 +5462,7 @@ export interface RedditDraftState {
   /** The target countries once the operator edited them (#7423), else `null`: unedited countries stay the brief's, out of the draft. */
   editedGeoTargets: string[] | null;
   delivery: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say. */
+  /** The comments, display URL and attribution window (#7477), kept whatever the capabilities say. */
   postOptions: RedditPostOptionsDraft;
   /** The third-party trackers (D14), kept whatever the capability says. */
   eventTrackers: RedditEventTracker[];
@@ -5506,7 +5515,7 @@ export interface RedditDraftRestore {
   editedGeoTargets?: string[];
   /** The budget type, placements, devices and expansion; absent when the draft carries none of them. */
   delivery?: RedditDeliveryDraft;
-  /** The comments, display URL, attribution window (#7477) and traffic goal (#7560); absent when the draft carries none. */
+  /** The comments, display URL and attribution window (#7477); absent when the draft carries none. */
   postOptions?: RedditPostOptionsDraft;
   /** The third-party trackers (D14); absent when the draft carries none. */
   eventTrackers?: RedditEventTracker[];
@@ -5552,7 +5561,7 @@ export interface RedditBriefReset extends RedditBriefSeed {
   /** No target cost or cost cap (D11). */
   bidStrategy: RedditBidStrategyDraft;
   delivery: RedditDeliveryDraft;
-  /** Comments off, no display URL, Reddit's default attribution window (#7477) and traffic goal (#7560). */
+  /** Comments off, no display URL and Reddit's default attribution window (#7477). */
   postOptions: RedditPostOptionsDraft;
   /** No third-party trackers (D14). */
   eventTrackers: RedditEventTracker[];
@@ -5754,20 +5763,27 @@ export type RedditAttributionWindow = (typeof REDDIT_ATTRIBUTION_WINDOWS)[number
 /** A Reddit traffic objective's optimization goal (`REDDIT_TRAFFIC_GOALS`, #7560). */
 export type RedditTrafficGoal = (typeof REDDIT_TRAFFIC_GOALS)[number];
 
-/** The Reddit post options as the Implement tab holds them (#7477, #7560). Every value is campaign-service's default until changed. */
+/** The Reddit post options as the Implement tab holds them (#7477). Every value is campaign-service's default until changed. */
 export interface RedditPostOptionsDraft {
   allowComments: boolean;
   displayUrl: string;
   attributionWindow: RedditAttributionWindow;
-  trafficGoal: RedditTrafficGoal;
 }
 
-/** The capabilities the Reddit post options answer to (#7477, #7560); `null` is unanswered, read as no. */
+/** The capabilities the Reddit post options answer to (#7477); `null` is unanswered, read as no. */
 export interface RedditPostOptionsCapabilities {
   allowComments: boolean | null;
   displayUrl: boolean | null;
   attributionWindow: boolean | null;
-  trafficGoal: boolean | null;
+}
+
+/** The budget choices a Reddit spend cap depends on (`redditSpendCapDraftRefusal`), as the create sends them, and which the tab offers. */
+export interface RedditSpendCapBudget {
+  budgetType: RedditBudgetType;
+  /** Whether the create sends per-ad-group budgets (`redditAdGroupBudgetsField`). */
+  adGroupBudgets: boolean;
+  dailyOffered: boolean;
+  adGroupBudgetsOffered: boolean;
 }
 
 /** What the Reddit post options depend on elsewhere in the Reddit section (#7477): the existing post, and the objective. */
@@ -5776,16 +5792,15 @@ export interface RedditPostOptionsContext {
   objective: RedditObjective;
 }
 
-/** Which Reddit post options the Implement tab offers (#7477, #7560, `redditPostOptionsOffered`). */
+/** Which Reddit post options the Implement tab offers (#7477, `redditPostOptionsOffered`). */
 export interface RedditPostOptionsOffered {
   allowComments: boolean;
   displayUrl: boolean;
   attributionWindow: boolean;
-  trafficGoal: boolean;
 }
 
-/** The `redditConfig` keys a Reddit create carries for the post options (#7477, #7560); each omitted at its default. */
-export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow' | 'trafficGoal'>;
+/** The `redditConfig` keys a Reddit create carries for the post options (#7477); each omitted at its default. */
+export type RedditPostOptionsField = Pick<RedditCampaignCreateRequest, 'allowComments' | 'displayUrl' | 'attributionWindow'>;
 
 /** When a Reddit third-party tracker is called (`REDDIT_EVENT_TRACKER_TYPES`, D14): on a click, or on an impression. */
 export type RedditEventTrackerType = (typeof REDDIT_EVENT_TRACKER_TYPES)[number];
@@ -12210,12 +12225,6 @@ export interface CampaignListResult {
   redditAllowCommentsEnabled?: boolean;
   redditDisplayUrlEnabled?: boolean;
   redditAttributionWindowEnabled?: boolean;
-  /**
-   * Whether a Reddit traffic create may carry `redditConfig.trafficGoal` (#7560): the campaign-service create path AND
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TRAFFIC_GOAL`, which follows campaign-service's `REDDIT_TRAFFIC_GOAL_ENABLED`.
-   * Optional, so a BFF that predates it reads as unanswered.
-   */
-  redditTrafficGoalEnabled?: boolean;
   /**
    * Whether a Reddit create may carry `redditConfig.eventTrackers` (D14) and `excludedSubCountryGeoTargets` (D12): the
    * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_EVENT_TRACKERS` and

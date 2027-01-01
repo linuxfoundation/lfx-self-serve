@@ -688,7 +688,8 @@ export enum ServerFeatureFlag {
 
   /**
    * Reddit traffic goal (#7560, linuxfoundation/lfx-v2-campaign-service#942): accept `redditConfig.trafficGoal` (`CLICKS`
-   * or `LANDING_PAGE_VISIT`, a traffic campaign's optimization goal) on a traffic create.
+   * only, a traffic campaign's optimization goal) on a traffic create. The Implement tab does not send it (#7861): Reddit
+   * refuses `LANDING_PAGE_VISIT`, the only other goal, so the create route refuses that one whatever this flag says.
    *
    * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service DEPLOYED with `REDDIT_TRAFFIC_GOAL_ENABLED` on, since
    * campaign-service refuses the field with a 400 otherwise, and is only meaningful on the campaign-service create path
