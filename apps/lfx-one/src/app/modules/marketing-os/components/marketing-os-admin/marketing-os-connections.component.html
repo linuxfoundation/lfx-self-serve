@@ -16,9 +16,11 @@
     }
   </header>
 
-  @if (notice()) {
-    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-connections-notice">{{ notice() }}</lfx-ui-note>
-  }
+  <div role="status" [class.sr-only]="!notice()">
+    @if (notice()) {
+      <lfx-ui-note variant="success" data-testid="marketing-os-connections-notice">{{ notice() }}</lfx-ui-note>
+    }
+  </div>
 
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="connections() ? 'Out of date.' : 'Couldn’t load connections.'">

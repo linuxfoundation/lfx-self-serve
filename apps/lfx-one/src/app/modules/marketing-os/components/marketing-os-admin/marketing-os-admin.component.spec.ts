@@ -383,6 +383,9 @@ describe('Packet 02 Full Admin & Connections components', () => {
     });
     const fixture = TestBed.createComponent(MarketingOsAdminEmailComponent);
     fixture.detectChanges();
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement;
+    expect(status.textContent?.trim()).toBe('');
+    expect(status.classList.contains('sr-only')).toBe(true);
     (fixture.componentInstance as unknown as { smtpPort: { set: (v: string) => void }; save: () => void }).smtpPort.set('99999');
     (fixture.componentInstance as unknown as { save: () => void }).save();
     fixture.detectChanges();
@@ -398,6 +401,16 @@ describe('Packet 02 Full Admin & Connections components', () => {
     (fixture.componentInstance as unknown as { smtpPort: { set: (v: string) => void } }).smtpPort.set('587');
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(putSpy).toHaveBeenCalledWith('/admin/controls/email', expect.objectContaining({ enabled: true, notifyApprovals: false }));
+    fixture.detectChanges();
+    expect(status.textContent?.trim()).toBe('Email settings saved.');
+    expect(status.classList.contains('sr-only')).toBe(false);
+
+    (fixture.componentInstance as unknown as { smtpPort: { set: (v: string) => void } }).smtpPort.set('');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBe(status);
+    expect(status.textContent?.trim()).toBe('');
+    expect(status.classList.contains('sr-only')).toBe(true);
   });
 
   it('surfaces role catalog errors on People screen and disables Edit roles until loaded', () => {

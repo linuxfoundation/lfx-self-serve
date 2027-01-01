@@ -6,9 +6,11 @@
     <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Email</h1>
     <p class="copy-14 text-ui-neutral-600">Outgoing email for approval notices. Keep SMTP passwords in Credentials and reference their key ID here.</p>
   </header>
-  @if (notice()) {
-    <lfx-ui-note variant="success" role="status">{{ notice() }}</lfx-ui-note>
-  }
+  <div role="status" [class.sr-only]="!notice()">
+    @if (notice()) {
+      <lfx-ui-note variant="success">{{ notice() }}</lfx-ui-note>
+    }
+  </div>
   @if (failure(); as err) {
     <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
   }

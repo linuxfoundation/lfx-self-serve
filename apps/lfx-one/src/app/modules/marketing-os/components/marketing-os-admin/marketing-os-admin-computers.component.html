@@ -9,9 +9,11 @@
     </div>
     <lfx-ui-button icon="fa-light fa-plus" (click)="adding.set(!adding())">{{ adding() ? 'Close form' : 'Add computer' }}</lfx-ui-button>
   </header>
-  @if (probeNotice()) {
-    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-computer-probe-notice">{{ probeNotice() }}</lfx-ui-note>
-  }
+  <div role="status" [class.sr-only]="!probeNotice()">
+    @if (probeNotice()) {
+      <lfx-ui-note variant="success" data-testid="marketing-os-computer-probe-notice">{{ probeNotice() }}</lfx-ui-note>
+    }
+  </div>
   @if (failure(); as err) {
     <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
   }

@@ -58,9 +58,11 @@
     <lfx-ui-button type="submit" variant="secondary" [disabled]="loading()" data-testid="marketing-os-audit-apply">Filter</lfx-ui-button>
   </form>
 
-  @if (exportNotice()) {
-    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-audit-export-notice">{{ exportNotice() }}</lfx-ui-note>
-  }
+  <div role="status" [class.sr-only]="!exportNotice()">
+    @if (exportNotice()) {
+      <lfx-ui-note variant="success" data-testid="marketing-os-audit-export-notice">{{ exportNotice() }}</lfx-ui-note>
+    }
+  </div>
 
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="events() ? 'Out of date.' : 'Couldn’t load audit log.'" data-testid="marketing-os-audit-error">

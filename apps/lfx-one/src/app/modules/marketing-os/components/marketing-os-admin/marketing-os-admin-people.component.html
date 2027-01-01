@@ -44,9 +44,11 @@
     >
   </nav>
 
-  @if (notice()) {
-    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-people-notice">{{ notice() }}</lfx-ui-note>
-  }
+  <div role="status" [class.sr-only]="!notice()">
+    @if (notice()) {
+      <lfx-ui-note variant="success" data-testid="marketing-os-people-notice">{{ notice() }}</lfx-ui-note>
+    }
+  </div>
 
   <form class="flex flex-wrap items-center justify-between gap-[12px]" (submit)="$event.preventDefault(); load()" data-testid="marketing-os-people-filters">
     <div class="min-w-[260px] flex-1 max-w-[440px]">
