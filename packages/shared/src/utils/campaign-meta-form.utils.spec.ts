@@ -219,7 +219,7 @@ describe('pixel', () => {
 });
 
 describe('metaInstagramUserIdError', () => {
-  const REQUIRED = 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off Instagram Feed, Stories and Reels.';
+  const REQUIRED = 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off every Instagram placement.';
 
   it.each([
     // Off, or no Instagram placement: never required, whatever was typed.

@@ -932,6 +932,7 @@ import {
   metaPixelField,
   metaPixelValid,
   metaPlacementIsSelectable,
+  metaMorePlacementsUseInstagram,
   metaPlacementOverrides,
   metaPlacementsInForce,
   metaPreviewImageLabel,
@@ -5688,11 +5689,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacementsInForce()));
 
   /**
-   * Whether the ad set runs on Instagram — Instagram Feed, Stories or Reels, the three placements
-   * campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
+   * Whether the ad set runs on Instagram: Instagram Feed, Stories, Reels, or one of More placements on Instagram (#7990),
+   * the placements campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
    * account id sent, and only then does Meta need it to publish.
    */
-  protected readonly metaUsesInstagram = computed(() => metaUsesInstagram(this.metaPlacementsInForce()));
+  protected readonly metaUsesInstagram = computed(
+    () => metaUsesInstagram(this.metaPlacementsInForce()) || metaMorePlacementsUseInstagram(this.metaCreateControls().morePlacements)
+  );
 
   /** The targeted countries that make Meta require the EU DSA disclosures, in request order. */
   protected readonly metaDsaCountries = computed<string[]>(() =>

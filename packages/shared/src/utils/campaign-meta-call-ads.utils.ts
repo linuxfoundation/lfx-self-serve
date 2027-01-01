@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_CALL_PHONE_NUMBER_PATTERN } from '../constants/campaign.constants';
+import { META_CALL_PHONE_NUMBER_PATTERN, META_MORE_PLACEMENTS } from '../constants/campaign.constants';
 import type { MetaConfigRefusal, MetaCreateControlsDraft } from '../interfaces/campaign.interface';
 import { metaConfigRecord, metaConfigText, metaValueHeld as held } from './campaign-meta-ad-options.utils';
+import { metaMorePlacementsToSend } from './campaign-meta-more-placements.utils';
 
 /**
  * Meta ads whose button calls a phone number (#7984), as campaign-service's `NormalizeCallAd` has it
@@ -24,6 +25,12 @@ export function metaCallAdChosen(draft: Pick<MetaCreateControlsDraft, 'callPhone
 function targetsOtherDevices(meta: Record<string, unknown>): boolean {
   const devices = metaConfigRecord(meta['targeting'])?.['devicePlatforms'];
   return Array.isArray(devices) && devices.some((device) => metaConfigText(device).toLowerCase() !== 'mobile');
+}
+
+/** The first of the placements beyond the main ones that Meta doesn't show such ads in, by its label, or `null`. */
+function placementWithoutCalls(meta: Record<string, unknown>): string | null {
+  const other = metaMorePlacementsToSend(meta['morePlacements']).find((placement) => placement !== 'facebookMarketplace' && placement !== 'facebookVideoFeeds');
+  return META_MORE_PLACEMENTS.find((known) => known.value === other)?.label ?? null;
 }
 
 /**
@@ -50,6 +57,7 @@ export function metaCallPhoneNumberRefusal(value: unknown, meta: Record<string, 
   }
   const format = typeof meta['format'] === 'string' ? meta['format'].trim().toLowerCase() : '';
   const placements = metaConfigRecord(meta['placements']);
+  const otherPlacement = placementWithoutCalls(meta);
   const rules: readonly [boolean, string][] = [
     [format !== '' && format !== 'single', 'a carousel'],
     [held(meta['callToAction']), 'a call to action'],
@@ -63,6 +71,7 @@ export function metaCallPhoneNumberRefusal(value: unknown, meta: Record<string, 
     [metaConfigRecord(meta['bidding'])?.['strategy'] === 'manual', 'manual bidding'],
     [meta['advantagePlacements'] === true, 'Advantage+ placements'],
     [placements?.['audienceNetwork'] === true, 'the Audience Network placement'],
+    [otherPlacement !== null, `the ${otherPlacement} placement`],
     [targetsOtherDevices(meta), 'desktop devices'],
   ];
   const conflict = rules.find(([isHeld]) => isHeld);

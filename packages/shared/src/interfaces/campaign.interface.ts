@@ -4892,6 +4892,11 @@ export interface MetaCampaignCreateRequest {
    * budget, which it must be below. Meta may pay more for some results. Same gate, on `metaCostCapEnabled`.
    */
   costCap?: number;
+  /**
+   * Placements beyond `placements` (#7990; campaign-service #1145), each once. The create route turns them on in `placements`, where
+   * campaign-service reads them. Same gate, on `metaMorePlacementsEnabled`.
+   */
+  morePlacements?: MetaMorePlacement[];
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6199,7 +6204,29 @@ export type MetaCreateControlKey =
   | 'callPhoneNumber'
   | 'partnerPageId'
   | 'partnerInstagramUserId'
-  | 'costCap';
+  | 'costCap'
+  | 'morePlacements';
+/** A Meta placement offered beyond the main ones (#7990), as `metaConfig.placements` spells it. */
+export type MetaMorePlacement =
+  | 'facebookRightColumn'
+  | 'facebookMarketplace'
+  | 'facebookVideoFeeds'
+  | 'facebookSearch'
+  | 'facebookInstreamVideo'
+  | 'facebookReelsOverlay'
+  | 'facebookProfileFeed'
+  | 'facebookNotification'
+  | 'instagramExploreHome'
+  | 'instagramProfileFeed'
+  | 'instagramSearch'
+  | 'instagramProfileReels'
+  | 'threadsFeed';
+/** One of them as the Implement tab shows it. `needs` is the main placement Meta accepts it only with. */
+export interface MetaMorePlacementView {
+  value: MetaMorePlacement;
+  label: string;
+  needs?: 'facebookFeed' | 'instagramFeed';
+}
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6288,6 +6315,8 @@ export interface MetaCreateControlsDraft {
   partnerInstagramUserId: string;
   /** The cost per result goal as typed (#7989); blank is none. */
   costCap: string;
+  /** The placements picked beyond the main ones (#7990): none. */
+  morePlacements: string[];
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12628,6 +12657,8 @@ export interface CampaignListResult {
   metaCallAdsEnabled?: boolean;
   /** The same for `metaConfig.costCap` (#7989), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP`. */
   metaCostCapEnabled?: boolean;
+  /** The same for `metaConfig.morePlacements` (#7990), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS`. */
+  metaMorePlacementsEnabled?: boolean;
   /**
    * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.

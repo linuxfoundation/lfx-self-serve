@@ -3113,6 +3113,20 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(off.toResponse()['errors'][0].field).toBe('metaConfig.costCap');
     });
 
+    it('turns more placements on inside placements only on their own flag, creating nothing otherwise (#7990)', async () => {
+      const meta = { placements: { stories: true }, morePlacements: ['threadsFeed'] };
+      const sent = await sendWith(meta);
+      expect(sent).toMatchObject({ placements: { stories: true, threadsFeed: true } });
+      expect(sent).not.toHaveProperty('morePlacements');
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaMorePlacements);
+      createCampaigns.mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(await sendWith({ placements: { threadsFeed: true } })).toBeNull();
+      const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
+      expect(fields).toEqual(['metaConfig.morePlacements', 'metaConfig.placements.threadsFeed']);
+    });
+
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
       const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
       expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();

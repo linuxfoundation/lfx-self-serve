@@ -46,6 +46,12 @@ describe('metaCallPhoneNumberRefusal (#7984)', () => {
     ['manual bidding', NUMBER, { ...LEADS, bidding: { strategy: 'manual' } }, "can't use manual bidding"],
     ['Advantage+ placements', NUMBER, { ...LEADS, advantagePlacements: true }, "can't use Advantage+ placements"],
     ['Audience Network', NUMBER, { ...LEADS, placements: { audienceNetwork: true } }, "can't use the Audience Network placement"],
+    [
+      'a placement without such ads',
+      '+14155550100',
+      { ...LEADS, morePlacements: ['facebookMarketplace', 'threadsFeed'] },
+      "can't use the Threads feed placement",
+    ],
     ['desktop', NUMBER, { ...LEADS, targeting: { devicePlatforms: ['mobile', 'desktop'] } }, "can't use desktop devices"],
     ['another objective', NUMBER, { objective: 'traffic' }, 'need the Leads objective'],
     ['no objective, which runs as traffic', NUMBER, {}, 'need the Leads objective'],
