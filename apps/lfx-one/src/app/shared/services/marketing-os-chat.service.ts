@@ -65,6 +65,10 @@ export class MarketingOsChatService {
   public readonly botId = signal<string | null>(null);
   public readonly threadId = signal<string | null>(null);
   public readonly conversations = signal<MarketingOsConversation[]>([]);
+  public readonly historyCursor = signal<string | null>(null);
+  public readonly historyLoading = signal(false);
+  public readonly historyFailed = signal(false);
+  private historyRequest = 0;
   public readonly status = signal<MarketingOsRunStatus>('idle');
   public readonly failure = signal<MarketingOsFailure | null>(null);
   /** Whether messages go to an outside service. `null` until the service has said. The composer names the destination when ready to send. */
@@ -124,8 +128,14 @@ export class MarketingOsChatService {
     if (botId === this.botId()) return;
     this.botId.set(botId);
     this.newChat();
-    this.conversations.set([]);
+    this.clearHistory();
     void this.loadConversations();
+  }
+
+  public async loadMoreConversations(): Promise<void> {
+    const cursor = this.historyCursor();
+    if (this.historyLoading() || (!cursor && !this.historyFailed())) return;
+    await this.loadConversations(cursor);
   }
 
   /** Makes the Brand Manager the Bot the chat opens with. Without one, the person's first Bot answers. */
@@ -271,7 +281,7 @@ export class MarketingOsChatService {
     this.outside.set(null);
     this.bots.set(null);
     this.botId.set(null);
-    this.conversations.set([]);
+    this.clearHistory();
   }
 
   private activateBuild(brand: MarketingOsBot | undefined): void {
@@ -599,16 +609,38 @@ export class MarketingOsChatService {
     void this.loadApprovals();
   }
 
-  private async loadConversations(): Promise<void> {
+  private clearHistory(): void {
+    this.historyRequest++;
+    this.conversations.set([]);
+    this.historyCursor.set(null);
+    this.historyLoading.set(false);
+    this.historyFailed.set(false);
+  }
+
+  private async loadConversations(cursor: string | null = null): Promise<void> {
     const botId = this.botId();
     if (!botId) return;
     const generation = this.marketingOs.generation();
+    const request = ++this.historyRequest;
+    // A person can switch projects or leave and reopen the same Bot before a page returns.
+    const current = () => !this.isOver(generation) && botId === this.botId() && request === this.historyRequest;
+    this.historyLoading.set(true);
+    this.historyFailed.set(false);
     try {
-      const { conversations } = await firstValueFrom(this.marketingOs.get<MarketingOsConversationsResponse>('/chat/conversations', { botId }));
-      // Foundations share Bot IDs, so the same Bot does not mean the same project.
-      if (!this.isOver(generation) && botId === this.botId()) this.conversations.set(conversations.filter((item) => !item.group && item.botIds.length === 1));
+      const { conversations, nextCursor } = await firstValueFrom(
+        this.marketingOs.get<MarketingOsConversationsResponse>('/chat/conversations', { botId, ...(cursor && { cursor }) })
+      );
+      if (!current()) return;
+      const rows = new Map((cursor ? this.conversations() : []).map((item) => [item.threadId, item]));
+      for (const item of conversations) {
+        if (!item.group && item.botIds.length === 1 && item.botIds[0] === botId) rows.set(item.threadId, item);
+      }
+      this.conversations.set([...rows.values()]);
+      this.historyCursor.set(nextCursor && nextCursor !== cursor ? nextCursor : null);
     } catch {
-      // The list is a shortcut. The chat works without it.
+      if (current()) this.historyFailed.set(true);
+    } finally {
+      if (current()) this.historyLoading.set(false);
     }
   }
 

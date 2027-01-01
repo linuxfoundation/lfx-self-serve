@@ -11,11 +11,16 @@ import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.se
 import { Subject, takeUntil } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
+import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 import { MarketingOsSpacesHeaderComponent } from '../marketing-os-spaces/marketing-os-spaces-header.component';
 
 @Component({
   selector: 'lfx-marketing-os-campaign-setup',
-  imports: [MarketingOsSpacesHeaderComponent, UiButtonComponent],
+  imports: [MarketingOsSpacesHeaderComponent, UiButtonComponent, UiInputComponent, UiOptionComponent, UiSelectComponent, UiTextareaComponent],
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   templateUrl: './marketing-os-campaign-setup.component.html',
   styleUrl: './marketing-os-campaign-setup.component.scss',
 })
@@ -46,6 +51,14 @@ export class MarketingOsCampaignSetupComponent {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(() => this.load());
   }
 
+  public canLeave(): boolean {
+    return !this.submitting() || !!this.createdId();
+  }
+
+  protected beforeUnload(event: Event): void {
+    if (!this.canLeave()) event.preventDefault();
+  }
+
   protected load(): void {
     this.reset.next();
     this.loading.set(true);
@@ -71,7 +84,8 @@ export class MarketingOsCampaignSetupComponent {
       });
   }
 
-  protected changeTemplate(slug: string): void {
+  protected changeTemplate(slug: string | null): void {
+    if (!slug || !this.canLeave()) return;
     void this.router.navigate(['..', slug], { relativeTo: this.route, queryParamsHandling: 'preserve', replaceUrl: true });
   }
 
@@ -96,6 +110,7 @@ export class MarketingOsCampaignSetupComponent {
   }
 
   protected clearExtract(): void {
+    this.resetSource();
     this.setup.update((current) => current && { ...current, sourceExtract: null });
   }
 
@@ -133,8 +148,8 @@ export class MarketingOsCampaignSetupComponent {
     if (!intake.valid) {
       this.invalidField.set(intake.field);
       this.error.set(intake.message);
-      const control = form.elements.namedItem(intake.field);
-      if (control instanceof HTMLElement) control.focus();
+      const field = Array.from(form.querySelectorAll<HTMLElement>('[data-field]')).find((row) => row.dataset['field'] === intake.field);
+      field?.querySelector<HTMLElement>('input, textarea, [role="combobox"]')?.focus();
       return;
     }
     // A partially typed optional date or number may be exposed as an empty string.

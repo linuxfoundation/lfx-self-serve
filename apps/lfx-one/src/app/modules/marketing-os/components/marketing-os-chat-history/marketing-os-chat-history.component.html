@@ -1,7 +1,12 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<lfx-ui-drawer heading="Chat History" [subtitle]="'Your chats with ' + botName()" data-testid="marketing-os-history">
+<lfx-ui-drawer
+  heading="Chat History"
+  [subtitle]="'Your chats with ' + botName()"
+  data-dd-privacy="mask"
+  data-dd-action-name="Marketing OS chat history"
+  data-testid="marketing-os-history">
   <lfx-ui-search-input
     drawerToolbar
     class="w-full"
@@ -41,12 +46,22 @@
         </ul>
       </section>
     } @empty {
-      <lfx-ui-empty-state
-        size="small"
-        icon="fa-light fa-comments"
-        [heading]="query().trim() ? 'No chats found' : 'No chats yet'"
-        [description]="query().trim() ? 'Try a different word, or start a new chat.' : 'What you start here is just yours.'"
-        data-testid="marketing-os-history-empty" />
+      @if (!historyLoading() && !historyFailed()) {
+        <lfx-ui-empty-state
+          size="small"
+          icon="fa-light fa-comments"
+          [heading]="query().trim() ? 'No chats found' : 'No chats yet'"
+          [description]="historyCursor() ? 'Load more chats to search older conversations.' : emptyDescription()"
+          data-testid="marketing-os-history-empty" />
+      }
+    }
+    @if (historyFailed()) {
+      <p class="copy-13 text-ui-neutral-700" role="alert">Chat history couldn’t be loaded.</p>
+    }
+    @if (historyCursor() || historyLoading() || historyFailed()) {
+      <lfx-ui-button class="self-center" variant="secondary" [loading]="historyLoading()" (click)="loadMore()" data-testid="marketing-os-history-more">
+        {{ historyFailed() ? 'Try Again' : 'Load more chats' }}
+      </lfx-ui-button>
     }
   </div>
 

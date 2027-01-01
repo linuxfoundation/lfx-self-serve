@@ -1397,7 +1397,8 @@ export class SidebarNavService {
   /** The native Marketing OS section, dark-launched behind its own flag. The Inbox counts what waits while its session is open. */
   private marketingOsNavItems(lens: 'project' | 'foundation'): SidebarMenuItem[] {
     if (!this.isMarketingOsNativeEnabled()) return [];
-    const pending = this.marketingOs.pendingCount();
+    const uid = this.projectContextService.menuContext()?.uid;
+    const pending = uid && this.marketingOs.session()?.project.uid === uid ? this.marketingOs.pendingCount() : 0;
     const testId = `sidebar-${lens}-marketing-os`;
     const pageItem = ({ page, label, icon }: MarketingOsNavPage): SidebarMenuItem => ({
       label,
@@ -1426,6 +1427,7 @@ export class SidebarNavService {
             for (const run of rows.visible) {
               items.push({
                 label: run.title,
+                maskedActionName: 'Marketing OS open campaign',
                 icon: 'fa-light fa-hashtag',
                 routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
                 testId: `${testId}-run-${run.id}`,

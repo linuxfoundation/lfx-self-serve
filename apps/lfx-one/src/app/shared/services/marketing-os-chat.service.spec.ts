@@ -106,6 +106,49 @@ describe('MarketingOsChatService', () => {
     expect(chat.threadId()).toBeNull();
   });
 
+  it('appends older single-agent chats once, keeping the cursor available after an error', async () => {
+    const recent = { threadId: 'recent', botIds: ['writer'] };
+    get.mockReturnValueOnce(of({ conversations: [recent], nextCursor: 'older' }));
+    chat.selectBot('writer');
+    await vi.waitFor(() => expect(chat.historyCursor()).toBe('older'));
+    get.mockReturnValueOnce(throwError(() => new Error('offline')));
+    await chat.loadMoreConversations();
+    expect(chat.historyFailed()).toBe(true);
+    expect(chat.conversations()).toEqual([recent]);
+    const page = new Subject<unknown>();
+    get.mockReturnValueOnce(page);
+    const loading = chat.loadMoreConversations();
+    await chat.loadMoreConversations();
+    expect(chat.historyLoading()).toBe(true);
+    expect(get).toHaveBeenLastCalledWith('/chat/conversations', { botId: 'writer', cursor: 'older' });
+    const older = { threadId: 'old', botIds: ['writer'] };
+    page.next({
+      conversations: [recent, older, { threadId: 'group', botIds: ['writer'], group: true }, { threadId: 'other', botIds: ['cmo'] }],
+      nextCursor: null,
+    });
+    await loading;
+    expect(chat.conversations()).toEqual([recent, older]);
+    expect(chat.historyCursor()).toBeNull();
+    expect(chat.historyFailed()).toBe(false);
+    expect(chat.historyLoading()).toBe(false);
+  });
+
+  it('discards an old History page when returning to the same agent after switching', async () => {
+    get.mockReturnValueOnce(of({ conversations: [], nextCursor: 'older' }));
+    chat.selectBot('writer');
+    await vi.waitFor(() => expect(chat.historyCursor()).toBe('older'));
+    const page = new Subject<unknown>();
+    get.mockReturnValueOnce(page);
+    const loading = chat.loadMoreConversations();
+    chat.selectBot('cmo');
+    chat.selectBot('writer');
+    page.next({ conversations: [{ threadId: 'stale', botIds: ['writer'] }], nextCursor: 'stale' });
+    await loading;
+    expect(chat.conversations()).toEqual([]);
+    expect(chat.historyCursor()).toBeNull();
+    expect(chat.historyLoading()).toBe(false);
+  });
+
   it('opens with the CMO Agent, or with the Brand Manager when that was asked for', async () => {
     const agents = { writer: { name: 'Writer' }, 'brand-manager': { name: 'Brand Manager' }, 'general-assistant': { name: 'CMO' } };
     get.mockImplementation((path: string) => of(path === '/chat/info' ? { agents } : { outside, conversations: [] }));

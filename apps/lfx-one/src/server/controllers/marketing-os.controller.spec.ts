@@ -26,7 +26,12 @@ vi.mock('../services/microservice-proxy.service', () => ({
     public proxyRawRequest = proxyRawRequest;
   },
 }));
-vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => impersonating.value }));
+vi.mock('../utils/auth-helper', () => ({
+  isImpersonating: () => impersonating.value,
+  getEffectiveUsername: () => 'test-user',
+  getEffectiveName: () => 'Test User',
+  getEffectiveEmail: () => 'test@example.test',
+}));
 
 import type { BaseApiError } from '../errors';
 import { marketingOsReadRateLimiter, marketingOsWriteRateLimiter } from '../middleware/rate-limit.middleware';
@@ -240,7 +245,11 @@ describe('/api/marketing-os', () => {
     isFlagEnabled.mockResolvedValue(false);
     const response = await get('/session');
     expect(response.status).toBe(404);
-    expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), 'marketing-os-native', false);
+    expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), 'marketing-os-native', false, {
+      key: 'test-user',
+      name: 'Test User',
+      email: 'test@example.test',
+    });
     expect(proxyRawRequest).not.toHaveBeenCalled();
   });
 

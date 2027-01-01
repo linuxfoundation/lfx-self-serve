@@ -240,6 +240,12 @@ describe('MicroserviceProxyService.proxyRawRequest', () => {
   it('sends nothing without the person’s token', async () => {
     const anonymous = { ...req, bearerToken: undefined } as typeof req;
     await expect(service.proxyRawRequest(anonymous, 'LFX_V2_SERVICE', '/path', { method: 'GET' })).rejects.toMatchObject({ statusCode: 401 });
+    await expect(
+      service.proxyRawRequest(anonymous, 'LFX_V2_MARKETING_OS_SERVICE', '/projects/p/marketing-os/api/admin/org/people/test-id/remove', { method: 'POST' })
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      path: expect.stringMatching(/^\/projects\/p\/marketing-os\/api\/admin\/org\/people\/\[(?:person|redacted)\]\/remove$/),
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -251,10 +257,10 @@ describe('MicroserviceProxyService.proxyRawRequest', () => {
     timeout.mockRestore();
   });
 
-  it('uses the Marketing OS address when one is set', async () => {
-    vi.stubEnv('LFX_V2_MARKETING_OS_SERVICE', 'http://127.0.0.1:4715');
-    await service.proxyRawRequest(req, 'LFX_V2_MARKETING_OS_SERVICE', '/path', { method: 'GET' });
-    expect(String(fetchMock.mock.calls[0][0])).toBe('http://127.0.0.1:4715/path');
+  it.each(['', '/', '///'])('joins the configured Marketing OS address ending in "%s" with one slash', async (suffix) => {
+    vi.stubEnv('LFX_V2_MARKETING_OS_SERVICE', `http://127.0.0.1:4715/gateway${suffix}`);
+    await service.proxyRawRequest(req, 'LFX_V2_MARKETING_OS_SERVICE', '/projects/p/marketing-os/session', { method: 'GET' });
+    expect(String(fetchMock.mock.calls[0][0])).toBe('http://127.0.0.1:4715/gateway/projects/p/marketing-os/session');
   });
 
   it.each(['/projects/../admin', '/projects/%2e%2e/admin', '/path?x=1', '/path#x', '/a\\b'])('refuses the path %s before sending anything', async (path) => {

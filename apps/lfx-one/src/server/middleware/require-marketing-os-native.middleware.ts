@@ -2,13 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { MARKETING_OS_NATIVE_FLAG } from '@lfx-one/shared/constants';
+import type { ServerFlagUserContext } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError } from '../errors';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
-import { isImpersonating } from '../utils/auth-helper';
+import { getEffectiveEmail, getEffectiveName, getEffectiveUsername, isImpersonating } from '../utils/auth-helper';
+
+function marketingOsFlagContext(req: Request): ServerFlagUserContext | undefined {
+  const key = getEffectiveUsername(req);
+  if (!key) return undefined;
+  return { key, name: getEffectiveName(req) ?? '', email: getEffectiveEmail(req) ?? '' };
+}
 
 /**
  * The `marketing-os-native` gate of every Marketing OS route. Any evaluation failure reads as off, and off answers the
@@ -17,7 +24,9 @@ import { isImpersonating } from '../utils/auth-helper';
 export async function requireMarketingOsNative(req: Request, res: Response, next: NextFunction): Promise<void> {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const enabled = isMarketingOsLocalPreview() || (await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MARKETING_OS_NATIVE_FLAG, false));
+    const enabled =
+      isMarketingOsLocalPreview() ||
+      (await LaunchDarklyServerService.getInstance().isFlagEnabled(req, MARKETING_OS_NATIVE_FLAG, false, marketingOsFlagContext(req)));
     if (enabled) {
       next();
       return;

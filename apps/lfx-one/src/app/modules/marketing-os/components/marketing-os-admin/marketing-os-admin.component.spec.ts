@@ -184,7 +184,7 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(el.textContent).toContain('CMO Agent');
   });
 
-  it('renders People screen with v2 Edit Roles slide-over drawer and last Org Super Admin lock', () => {
+  it('opens the Edit roles drawer and preserves the last Org Super Admin lock', async () => {
     const service = mockMarketingOs();
     TestBed.configureTestingModule({
       imports: [MarketingOsAdminPeopleComponent],
@@ -196,12 +196,53 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(el.textContent).toContain('Jane Example');
     expect(el.textContent).toContain('last Org Super Admin');
     (el.querySelector('[data-testid="marketing-os-people-edit-jane-example"] button') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const drawer = el.querySelector('[data-testid="marketing-os-edit-roles-drawer"]');
+    await fixture.whenStable();
+    const drawer = document.querySelector('[data-testid="marketing-os-edit-roles-drawer"]');
     expect(drawer?.textContent).toContain('Org-wide roles');
     expect(drawer?.textContent).toContain('Site-scoped roles');
     expect(drawer?.textContent).toContain('Website Manager');
     expect(drawer?.textContent).toContain('Locked');
+  });
+
+  it.each([
+    ['marketing-os-people-edit-jane-example', 'marketing-os-edit-roles-drawer', 'Marketing OS edit roles'],
+    ['marketing-os-people-invite', 'marketing-os-invite-drawer', 'Marketing OS invite person'],
+  ])('traps focus in %s, masks private content and returns focus on Escape', async (trigger, panel, action) => {
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminPeopleComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: mockMarketingOs() }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
+    fixture.detectChanges();
+    const opener = fixture.nativeElement.querySelector(`[data-testid="${trigger}"] button`) as HTMLButtonElement;
+    opener.focus();
+    opener.click();
+    await fixture.whenStable();
+    const drawer = document.querySelector(`lfx-ui-drawer[data-testid="${panel}"]`);
+    const dialog = drawer?.closest('[role="dialog"]');
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+    expect(document.querySelectorAll('.cdk-focus-trap-anchor')).toHaveLength(2);
+    expect(drawer?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(drawer?.getAttribute('data-dd-action-name')).toBe(action);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(drawer?.isConnected).toBe(false));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('removes the portalled invitation immediately when access ends', async () => {
+    const ended$ = new Subject<void>();
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminPeopleComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: mockMarketingOs({ ended$ }) }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminPeopleComponent);
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('[data-testid="marketing-os-people-invite"] button').click();
+    await fixture.whenStable();
+    const field = document.querySelector('[data-testid="marketing-os-invite-lfid"] input');
+    expect(document.activeElement).toBe(field);
+    ended$.next();
+    expect(field?.isConnected).toBe(false);
   });
 
   it('renders Model Usage KPIs and preserves data on refresh error', () => {
@@ -291,7 +332,7 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(fixture.nativeElement.querySelector('lfx-ui-note[variant="warning"]')).toBeTruthy();
   });
 
-  it('rejects invalid SMTP ports instead of falling back to 587', () => {
+  it('rejects invalid SMTP ports and saves both shared email checkbox settings after correction', () => {
     const putSpy = vi.fn(() => of({}));
     const service = mockMarketingOs({
       get: vi.fn((path: string) =>
@@ -322,6 +363,16 @@ describe('Packet 02 Full Admin & Connections components', () => {
     fixture.detectChanges();
     expect(putSpy).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain('1 and 65535');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const checkboxes = form.querySelectorAll<HTMLInputElement>('lfx-ui-checkbox input[type="checkbox"]');
+    expect(checkboxes).toHaveLength(2);
+    expect(checkboxes[0].checked).toBe(false);
+    expect(checkboxes[1].checked).toBe(true);
+    checkboxes[0].click();
+    checkboxes[1].click();
+    (fixture.componentInstance as unknown as { smtpPort: { set: (v: string) => void } }).smtpPort.set('587');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(putSpy).toHaveBeenCalledWith('/admin/controls/email', expect.objectContaining({ enabled: true, notifyApprovals: false }));
   });
 
   it('surfaces role catalog errors on People screen and disables Edit roles until loaded', () => {
@@ -399,7 +450,7 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(fixture.nativeElement.textContent).not.toContain('stale.evt');
   });
 
-  it('sends site-scoped roles from the Invite person drawer and uses selected filters on CSV export after a failed initial audit load', () => {
+  it('sends site-scoped roles from the Invite person drawer and uses selected filters on CSV export after a failed initial audit load', async () => {
     const postSpy = vi.fn(() => of({}));
     const exportAuditCsv = vi.fn(() => of({ csv: 'id\n1\n', filename: 'audit.csv', truncatedCount: null }));
     const service = mockMarketingOs({
@@ -423,13 +474,14 @@ describe('Packet 02 Full Admin & Connections components', () => {
       submitInvite: () => void;
     };
     peopleCmp.openInvite();
-    peopleFix.detectChanges();
-    expect(peopleFix.nativeElement.textContent).toContain('Site-scoped roles');
+    await peopleFix.whenStable();
+    expect(document.querySelector('[data-testid="marketing-os-invite-drawer"]')?.textContent).toContain('Site-scoped roles');
     peopleCmp.inviteLfid.set('alex-example');
     peopleCmp.inviteName.set('Alex Example');
     peopleCmp.inviteEmail.set('alex@example.org');
     peopleCmp.toggleSpecificSite('invite', 'website_manager', 'site-example-main');
     peopleCmp.submitInvite();
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="marketing-os-invite-drawer"]')).toBeNull());
     expect(postSpy).toHaveBeenCalledWith(
       '/admin/org/invites',
       expect.objectContaining({

@@ -467,6 +467,8 @@ export interface MessageProps {
 export interface SidebarMenuItem {
   /** Display label for menu item */
   label: string;
+  /** For private route labels, mask replay and use this fixed action name instead of the label. */
+  maskedActionName?: string;
   /** Icon class or name (optional for section headers) */
   icon?: string;
   /** Router link path */

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (record(); as found) {
-  <div class="flex flex-col gap-[28px]" data-testid="marketing-os-details">
+  <div class="flex flex-col gap-[28px]" data-testid="marketing-os-details" data-dd-privacy="mask" data-dd-action-name="Marketing OS reply details">
     @if (found.steps.length) {
       <section class="flex flex-col" aria-label="Progress" data-testid="marketing-os-details-progress">
         <h3 class="heading-14 border-b border-ui-neutral-alpha-200 pb-[8px] text-ui-neutral-900">Progress</h3>

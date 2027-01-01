@@ -30,9 +30,19 @@ export class MarketingOsChatHistoryComponent {
   public readonly closed = output<void>();
 
   protected readonly openId = this.chat.threadId;
+  protected readonly historyCursor = this.chat.historyCursor;
+  protected readonly historyLoading = this.chat.historyLoading;
+  protected readonly historyFailed = this.chat.historyFailed;
   protected readonly query = signal('');
+  protected readonly emptyDescription = computed(() =>
+    this.query().trim() ? 'Try a different word, or start a new chat.' : 'What you start here is just yours.'
+  );
   protected readonly groups: Signal<MarketingOsConversationGroup[]> = computed(() => marketingOsConversationGroups(this.chat.conversations(), this.query()));
   protected readonly titleOf = marketingOsConversationTitle;
+
+  protected loadMore(): void {
+    void this.chat.loadMoreConversations();
+  }
 
   protected timeOf(item: MarketingOsConversation): string {
     return item.lastMessageAt ? formatRelativeTime(new Date(item.lastMessageAt)) : '';

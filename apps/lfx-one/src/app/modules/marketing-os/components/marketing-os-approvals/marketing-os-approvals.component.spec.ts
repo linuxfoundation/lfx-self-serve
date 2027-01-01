@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { MarketingOsApproval, MarketingOsApprovalLive, MarketingOsBot, MarketingOsConversation } from '@lfx-one/shared/interfaces';
@@ -28,9 +28,13 @@ describe('MarketingOsApprovalsComponent', () => {
 
   const approvals = signal<MarketingOsApproval[] | null>(null);
   const receipts = signal<MarketingOsApproval[]>([]);
+  const brandWaiting = signal<{ id: string; source: { title: string } }[]>([]);
   const marketingOs = {
     session: signal({ features: { approvals: true, brand: false } }),
-    getBrandBook: vi.fn(),
+    brandWaiting,
+    brandReviewed: signal<{ id: string; source: { title: string }; approvedAt: string }[]>([]),
+    brandReviewsFailed: signal(false),
+    pendingCount: computed(() => (approvals()?.length ?? 0) + brandWaiting().length),
     approvals,
     approvalsFailure: signal(null),
     receipts,
@@ -40,7 +44,7 @@ describe('MarketingOsApprovalsComponent', () => {
     decide: vi.fn(),
     failure: (_error: unknown, message: string) => ({ code: 'UNKNOWN', message, status: 0 }),
   };
-  const chat = { bots: signal<MarketingOsBot[] | null>(null), conversations: signal<MarketingOsConversation[]>([]), openThread: vi.fn() };
+  const chat = { bots: signal<MarketingOsBot[] | null>(null), conversations: signal<MarketingOsConversation[]>([]), selectBot: vi.fn(), openThread: vi.fn() };
   let fixture: ComponentFixture<MarketingOsApprovalsComponent>;
 
   // The drawer is attached to the CDK overlay, outside the fixture.
@@ -60,6 +64,8 @@ describe('MarketingOsApprovalsComponent', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     marketingOs.session.set({ features: { approvals: true, brand: false } });
+    brandWaiting.set([]);
+    marketingOs.brandReviewed.set([]);
     approvals.set([item(), item({ id: 'a2', title: 'Another request' })]);
     receipts.set([]);
     chat.bots.set(null);
@@ -88,27 +94,21 @@ describe('MarketingOsApprovalsComponent', () => {
     await fixture.whenStable();
   };
 
-  it('links editors directly to a pending Brand Book revision and keeps decisions under Reviewed', async () => {
-    expect(marketingOs.getBrandBook).not.toHaveBeenCalled();
-    fixture.destroy();
+  it('uses the shared Inbox count and links to current Brand Book reviews without fetching a second copy', async () => {
     marketingOs.session.set({ features: { approvals: true, brand: true } });
-    marketingOs.getBrandBook.mockReturnValue(
-      of({
-        canManage: true,
-        current: { id: 'live' },
-        revisions: [
-          { id: 'new', baseId: 'live', source: { title: 'New book' } },
-          { id: 'old', baseId: 'other', source: { title: 'Stale book' } },
-          { id: 'live', approvedAt: '2026-01-01', source: { title: 'Active book' } },
-        ],
-      })
-    );
-    fixture = TestBed.createComponent(MarketingOsApprovalsComponent);
+    approvals.set([]);
+    brandWaiting.set([{ id: 'new', source: { title: 'New book' } }]);
+    marketingOs.brandReviewed.set([{ id: 'live', approvedAt: '2026-01-01', source: { title: 'Active book' } }]);
     await fixture.whenStable();
+    expect(find('ui-tab-count-open')?.textContent?.trim()).toBe('1');
     expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
-    expect(fixture.nativeElement.textContent).not.toContain('Stale book');
+    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS review Brand Book draft');
+    brandWaiting.set([]);
+    await fixture.whenStable();
+    expect(find('marketing-os-inbox-brand')).toBeNull();
     await reviewed();
     expect(find('marketing-os-inbox-brand-reviewed')?.textContent).toContain('Approved');
+    expect(find('marketing-os-inbox-brand-reviewed')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS view Brand Book decision');
   });
 
   it('lists what waits for an answer with its count, and everything each request holds', async () => {
@@ -127,8 +127,12 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(heading.textContent).toBe('Inbox');
     expect(find('ui-tab-count-open')?.textContent?.trim()).toContain('2');
     expect(find('marketing-os-approvals-list')?.textContent).toContain('Another request');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-action-name')).toBe('Marketing OS open approval');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-privacy')).toBe('mask');
     expect(find('marketing-os-approval-details')).toBeNull();
     await open();
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-action-name')).toBe('Marketing OS approval details');
     expect(find('marketing-os-approval-status')?.textContent).toContain('Open');
     expect(find('marketing-os-approval-meta')?.textContent).toContain('Your agent');
     expect(find('marketing-os-approval-details')?.textContent).toContain('About us');
@@ -144,6 +148,8 @@ describe('MarketingOsApprovalsComponent', () => {
     await open();
     expect(find('marketing-os-approval-meta')?.textContent).toContain('CMO');
     find('marketing-os-approval-conversation')?.click();
+    expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('general-assistant');
+    expect(chat.selectBot).toHaveBeenCalledBefore(chat.openThread);
     expect(chat.openThread).toHaveBeenCalledExactlyOnceWith('t1');
   });
 

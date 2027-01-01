@@ -13,6 +13,10 @@ The project and foundation routes under `/marketing-os` open the CMO Agent (`/ch
 
 ## Requests
 
+The server evaluates the flag with the effective LFID, name and verified email from the session. It ignores targeting attributes supplied by the browser. Without a username the server flag evaluation defaults to off. Admin requests keep the person identifier in the upstream path and redact it in diagnostic paths.
+
+The workspace and its separate drawers mask private content in session replay and use fixed action names. New overlays mounted outside the workspace need their own protection.
+
 `/api/marketing-os/projects/:projectUid/…` maps to `/projects/{uid}/marketing-os/…` on the gateway, with the signed-in person's bearer token. The gateway checks access to the project on every request. No M2M token is used.
 
 - `GET …/session` returns the `MOS-Account` header, which names the person's current access. The page keeps it in memory and sends it on every later call.
@@ -83,11 +87,15 @@ When both features are available, the Inbox links to Brand Book revisions using 
 
 ## Conversation controls
 
+History searches the pages loaded for the selected agent. **Load more chats** fetches the next page and keeps the search active. Inbox opens a conversation only when its single agent is known and available. While Inbox is visible, Brand Book reviews refresh with the approval queue.
+
 The CMO Agent and Brand Manager use the MOS-105 expressions. The welcome repeats a gentle glance and nod. Hovering over a chat avatar triggers a wink. The header shows when the agent is working, and the latest reply reflects work, pending approvals and completion. Saved replies open at rest. The CMO Agent sidebar link uses a static SVG mask that inherits the link color. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
 
 The composer identifies OpenRouter next to Send when an external message is ready. Brand Book requests retain their model and source notice. The gateway can still reject a provider change before sending.
 
 ## Logos
+
+Approved materials refresh at UTC midnight and when the browser returns to the page. Reverse marks keep a dark background on screen and in the printed Brand Book.
 
 The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
 
@@ -115,7 +123,7 @@ My Day and Playbooks require the session to report `features.playbooks === true`
 
 The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/playbooks` routes. The gateway checks the manager grant and requires migration 0077. Concurrent overview requests share one read. The sidebar retains only campaign IDs and titles until the session ends. Switching projects or losing access clears those labels.
 
-URL extraction is optional. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
+URL extraction is optional. Clear cancels any pending fetch and removes the extract while keeping the answers already filled in. Extracted titles allow up to 300 characters and excerpts up to 4,000. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. While creation is pending, the form blocks navigation and asks the browser to warn before unloading. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
 
 ## Plans
 

@@ -160,36 +160,16 @@
   }
 </section>
 
-<!-- Edit Roles Right Slide-Over Drawer (matching v2 identically) -->
-@if (editingPerson(); as person) {
-  <div
-    class="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="edit-roles-title"
-    data-testid="marketing-os-edit-roles-drawer">
-    <div class="flex h-full w-full max-w-[440px] flex-col border-l border-ui-neutral-200 bg-white shadow-xl">
-      <div class="flex items-start justify-between border-b border-ui-neutral-200 px-[24px] py-[20px]">
-        <div class="min-w-0">
-          <h2 id="edit-roles-title" class="font-inter text-[18px] font-semibold text-ui-neutral-900">Edit roles</h2>
-          <p class="copy-13 mt-[2px] break-words text-ui-neutral-600">
-            {{ person.displayName }} · {{ person.id }}
-            @if (person.email) {
-              · {{ person.email }}
-            }
-          </p>
-        </div>
-        <button
-          type="button"
-          aria-label="Close"
-          class="rounded-[6px] p-[6px] text-ui-neutral-500 hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
-          (click)="closeEditRoles()"
-          data-testid="marketing-os-edit-roles-close">
-          <i class="ui-icon fa-light fa-xmark text-[16px]" aria-hidden="true"></i>
-        </button>
-      </div>
-
-      <div class="flex flex-1 flex-col gap-[20px] overflow-y-auto px-[24px] py-[20px]">
+<ng-template #editDrawer>
+  @if (editingPerson(); as person) {
+    <lfx-ui-drawer heading="Edit roles" data-dd-privacy="mask" data-dd-action-name="Marketing OS edit roles" data-testid="marketing-os-edit-roles-drawer">
+      <div class="flex flex-col gap-[20px]">
+        <p class="copy-13 break-words text-ui-neutral-600">
+          {{ person.displayName }} · {{ person.id }}
+          @if (person.email) {
+            · {{ person.email }}
+          }
+        </p>
         @if (drawerError()) {
           <lfx-ui-note variant="warning" data-testid="marketing-os-edit-roles-error">{{ drawerError() }}</lfx-ui-note>
         }
@@ -278,121 +258,104 @@
         </div>
       </div>
 
-      <div class="flex items-center justify-end gap-[8px] border-t border-ui-neutral-200 px-[24px] py-[14px]">
-        <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="closeEditRoles()" data-testid="marketing-os-edit-roles-cancel">Cancel</lfx-ui-button>
+      <ng-container drawerFooter>
+        <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="closeDrawer()" data-testid="marketing-os-edit-roles-cancel">Cancel</lfx-ui-button>
         <lfx-ui-button [disabled]="!draftDirty()" [loading]="saving()" (click)="saveRoles()" data-testid="marketing-os-edit-roles-save"
           >Save roles</lfx-ui-button
         >
-      </div>
-    </div>
-  </div>
-}
+      </ng-container>
+    </lfx-ui-drawer>
+  }
+</ng-template>
 
-<!-- Invite Person Right Slide-Over Drawer -->
-@if (inviteOpen()) {
-  <div
-    class="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px]"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="invite-person-title"
+<ng-template #inviteDrawer>
+  <lfx-ui-drawer
+    heading="Invite person"
+    subtitle="Invite a teammate by LFID and choose their initial roles."
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS invite person"
     data-testid="marketing-os-invite-drawer">
-    <div class="flex h-full w-full max-w-[440px] flex-col border-l border-ui-neutral-200 bg-white shadow-xl">
-      <div class="flex items-start justify-between border-b border-ui-neutral-200 px-[24px] py-[20px]">
-        <div>
-          <h2 id="invite-person-title" class="font-inter text-[18px] font-semibold text-ui-neutral-900">Invite person</h2>
-          <p class="copy-13 mt-[2px] text-ui-neutral-600">Invite a teammate by LFID and choose their initial roles.</p>
-        </div>
-        <button
-          type="button"
-          aria-label="Close"
-          class="rounded-[6px] p-[6px] text-ui-neutral-500 hover:bg-ui-neutral-100 hover:text-ui-neutral-900"
-          (click)="inviteOpen.set(false)">
-          <i class="ui-icon fa-light fa-xmark text-[16px]" aria-hidden="true"></i>
-        </button>
-      </div>
+    <div class="flex flex-col gap-[14px]">
+      @if (drawerError()) {
+        <lfx-ui-note variant="warning">{{ drawerError() }}</lfx-ui-note>
+      }
+      <lfx-ui-input
+        label="LFID username"
+        placeholder="jdoe"
+        [value]="inviteLfid()"
+        (valueChange)="inviteLfid.set($event)"
+        data-testid="marketing-os-invite-lfid" />
+      <lfx-ui-input
+        label="Full name"
+        placeholder="Jane Doe"
+        [value]="inviteName()"
+        (valueChange)="inviteName.set($event)"
+        data-testid="marketing-os-invite-name" />
+      <lfx-ui-input
+        label="Email"
+        placeholder="jdoe@example.org"
+        [value]="inviteEmail()"
+        (valueChange)="inviteEmail.set($event)"
+        data-testid="marketing-os-invite-email" />
 
-      <div class="flex flex-1 flex-col gap-[14px] overflow-y-auto px-[24px] py-[20px]">
-        @if (drawerError()) {
-          <lfx-ui-note variant="warning">{{ drawerError() }}</lfx-ui-note>
+      <div class="flex flex-col gap-[8px] pt-[6px]">
+        <h3 class="label-14 font-semibold text-ui-neutral-900">Initial roles</h3>
+        @for (role of orgRoles(); track role.id) {
+          <label class="flex cursor-pointer items-start gap-[10px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
+            <input
+              type="checkbox"
+              class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+              [checked]="hasOrgRole(inviteAssignments(), role.id)"
+              [disabled]="!role.assignable.allowed || saving()"
+              (change)="toggleOrgRole('invite', role)" />
+            <div class="min-w-0 flex-1">
+              <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
+              <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
+            </div>
+          </label>
         }
-        <lfx-ui-input
-          label="LFID username"
-          placeholder="jdoe"
-          [value]="inviteLfid()"
-          (valueChange)="inviteLfid.set($event)"
-          data-testid="marketing-os-invite-lfid" />
-        <lfx-ui-input
-          label="Full name"
-          placeholder="Jane Doe"
-          [value]="inviteName()"
-          (valueChange)="inviteName.set($event)"
-          data-testid="marketing-os-invite-name" />
-        <lfx-ui-input
-          label="Email"
-          placeholder="jdoe@example.org"
-          [value]="inviteEmail()"
-          (valueChange)="inviteEmail.set($event)"
-          data-testid="marketing-os-invite-email" />
 
-        <div class="flex flex-col gap-[8px] pt-[6px]">
-          <h3 class="label-14 font-semibold text-ui-neutral-900">Initial roles</h3>
-          @for (role of orgRoles(); track role.id) {
-            <label class="flex cursor-pointer items-start gap-[10px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
-              <input
-                type="checkbox"
-                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                [checked]="hasOrgRole(inviteAssignments(), role.id)"
-                [disabled]="!role.assignable.allowed || saving()"
-                (change)="toggleOrgRole('invite', role)" />
-              <div class="min-w-0 flex-1">
+        @if (siteRoles().length > 0) {
+          <h4 class="label-13 pt-[6px] font-semibold text-ui-neutral-900">Site-scoped roles</h4>
+          @for (role of siteRoles(); track role.id) {
+            <div class="flex flex-col gap-[8px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
+              <div>
                 <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
                 <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
               </div>
-            </label>
-          }
-
-          @if (siteRoles().length > 0) {
-            <h4 class="label-13 pt-[6px] font-semibold text-ui-neutral-900">Site-scoped roles</h4>
-            @for (role of siteRoles(); track role.id) {
-              <div class="flex flex-col gap-[8px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
-                <div>
-                  <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
-                  <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
+              <label class="flex cursor-pointer items-center gap-[8px]">
+                <input
+                  type="checkbox"
+                  class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+                  [checked]="hasAllSites(inviteAssignments(), role.id)"
+                  [disabled]="!role.assignable.allowed || saving()"
+                  (change)="toggleAllSites('invite', role.id)" />
+                <span class="copy-13 text-ui-neutral-800">All sites</span>
+              </label>
+              @if (sites().length > 0 && !hasAllSites(inviteAssignments(), role.id)) {
+                <div class="flex flex-col gap-[6px] pl-[24px]">
+                  @for (site of sites(); track site.id) {
+                    <label class="flex cursor-pointer items-center gap-[8px]">
+                      <input
+                        type="checkbox"
+                        class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+                        [checked]="hasSpecificSite(inviteAssignments(), role.id, site.id)"
+                        [disabled]="!role.assignable.allowed || saving()"
+                        (change)="toggleSpecificSite('invite', role.id, site.id)" />
+                      <span class="copy-13 text-ui-neutral-700">{{ site.name }}</span>
+                    </label>
+                  }
                 </div>
-                <label class="flex cursor-pointer items-center gap-[8px]">
-                  <input
-                    type="checkbox"
-                    class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                    [checked]="hasAllSites(inviteAssignments(), role.id)"
-                    [disabled]="!role.assignable.allowed || saving()"
-                    (change)="toggleAllSites('invite', role.id)" />
-                  <span class="copy-13 text-ui-neutral-800">All sites</span>
-                </label>
-                @if (sites().length > 0 && !hasAllSites(inviteAssignments(), role.id)) {
-                  <div class="flex flex-col gap-[6px] pl-[24px]">
-                    @for (site of sites(); track site.id) {
-                      <label class="flex cursor-pointer items-center gap-[8px]">
-                        <input
-                          type="checkbox"
-                          class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                          [checked]="hasSpecificSite(inviteAssignments(), role.id, site.id)"
-                          [disabled]="!role.assignable.allowed || saving()"
-                          (change)="toggleSpecificSite('invite', role.id, site.id)" />
-                        <span class="copy-13 text-ui-neutral-700">{{ site.name }}</span>
-                      </label>
-                    }
-                  </div>
-                }
-              </div>
-            }
+              }
+            </div>
           }
-        </div>
-      </div>
-
-      <div class="flex items-center justify-end gap-[8px] border-t border-ui-neutral-200 px-[24px] py-[14px]">
-        <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="inviteOpen.set(false)">Cancel</lfx-ui-button>
-        <lfx-ui-button [loading]="saving()" (click)="submitInvite()" data-testid="marketing-os-invite-submit">Send invite</lfx-ui-button>
+        }
       </div>
     </div>
-  </div>
-}
+
+    <ng-container drawerFooter>
+      <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="closeDrawer()">Cancel</lfx-ui-button>
+      <lfx-ui-button [loading]="saving()" (click)="submitInvite()" data-testid="marketing-os-invite-submit">Send invite</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
