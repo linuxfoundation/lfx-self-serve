@@ -83,5 +83,15 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     click();
     expect(getCampaignDailyPerformance).toHaveBeenCalledExactlyOnceWith('tlf', 'b-1', 'c-1', { startDate: '2026-11-01', endDate: '2026-11-07' });
     expect(el('optimization-meta-daily-empty-c-1')!.textContent).toBe('No delivery in 1 Nov – 7 Nov 2026.');
+
+    // Another campaign on the row: the boxes empty, and what is typed next is what is read.
+    fixture.componentRef.setInput('campaignId', 'c-2');
+    fixture.detectChanges();
+    expect(el('optimization-meta-daily-start-c-2')!.querySelector('input')!.value).toBe('');
+    type('optimization-meta-daily-start-c-2', '2026-12-01');
+    type('optimization-meta-daily-end-c-2', '2026-12-02');
+    el('optimization-meta-daily-load-c-2')!.click();
+    fixture.detectChanges();
+    expect(getCampaignDailyPerformance).toHaveBeenLastCalledWith('tlf', 'b-1', 'c-2', { startDate: '2026-12-01', endDate: '2026-12-02' });
   });
 });

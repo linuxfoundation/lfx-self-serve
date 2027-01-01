@@ -369,7 +369,8 @@ export class CampaignOptimizeController {
     }
     const { range, refusal } = dailyPerformanceRange(startDate, endDate, new Date());
     if (refusal !== '') {
-      next(fieldError('startDate', refusal, operation, req));
+      // Only the last day can be in the future on its own; the other refusals start at the first.
+      next(fieldError(refusal === DAILY_PERFORMANCE_RANGE_REFUSALS.future ? 'endDate' : 'startDate', refusal, operation, req));
       return;
     }
 

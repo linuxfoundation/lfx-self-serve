@@ -528,6 +528,9 @@ describe('CampaignOptimizeController.getDailyPerformance (#7965)', () => {
     vi.mocked(next).mockClear();
     await readDays({ startDate: ['2026-11-01'], endDate: '2026-11-30' });
     expectFieldError(next, 'startDate');
+    vi.mocked(next).mockClear();
+    await readDays({ startDate: '2026-11-01', endDate: '2999-01-01' });
+    expectFieldError(next, 'endDate');
     expect(getDailyPerformance).not.toHaveBeenCalled();
   });
 });
