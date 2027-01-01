@@ -9,6 +9,7 @@ import {
 } from '../constants/campaign.constants';
 import type { MetaConfigRefusal, MetaDynamicCreative } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 
 /**
@@ -28,8 +29,16 @@ function variantKeyVariant(variants: unknown): string | null {
   return null;
 }
 
+/** Why the variants' values cannot be read into the pool, or `null`: one that is not text, or a variant that is no object, would be left out without a word. */
+function variantValueProblem(variants: unknown): string | null {
+  if (Array.isArray(variants) && (variants as unknown[]).some((variant) => metaConfigRecord(variant) === undefined)) return 'Send each variant as an object.';
+  const key = VARIANT_KEYS.find((k) => variantRecords(variants).some((variant) => typeof (variant[k] ?? '') !== 'string'));
+  return key === undefined ? null : `Send each variant's ${key} as text.`;
+}
+
+/** `value` trimmed as campaign-service trims it, when it is text, else blank. */
 function trimmed(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+  return typeof value === 'string' ? goTrimSpace(value) : '';
 }
 
 /** The distinct non-blank values of `key` across the variants, trimmed, in order: campaign-service refuses a blank or repeated one. */
@@ -92,7 +101,7 @@ function dynamicCreativeAssetsRefusal(creative: MetaDynamicCreative): string | n
   return null;
 }
 
-/** Why `meta` cannot be sent as one dynamic creative, or `null`: a setting beside it, a variant key under another spelling, or what its variants hold. */
+/** Why `meta` cannot be sent as one dynamic creative, or `null`: a setting beside it, a variant key under another spelling, a variant value that is not text, or what its variants hold. */
 export function metaDynamicCreativeRefusal(meta: Record<string, unknown>): MetaConfigRefusal | null {
   const need = dynamicCreativeNeed(meta);
   if (need !== null) {
@@ -100,6 +109,8 @@ export function metaDynamicCreativeRefusal(meta: Record<string, unknown>): MetaC
   }
   const misspelled = variantKeyVariant(meta['variants']);
   if (misspelled !== null) return { field: 'metaConfig.variants', message: `Send each variant's ${misspelled} under exactly that name.` };
+  const unreadable = variantValueProblem(meta['variants']);
+  if (unreadable !== null) return { field: 'metaConfig.variants', message: unreadable };
   const message = dynamicCreativeAssetsRefusal(metaDynamicCreativeFromVariants(meta['variants']));
   return message === null ? null : { field: 'metaConfig.dynamicCreative', message };
 }
