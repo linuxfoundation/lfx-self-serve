@@ -168,10 +168,48 @@ describe('filterUserSearchCandidates', () => {
     expect(filterUserSearchCandidates([emailHit, ilona], 'ilona').map((c) => c.uid)).toEqual(['1', 'e']);
   });
 
+  it.each([
+    ['an accented name from plain letters', 'garcon'],
+    ['an accented name typed with its accents', 'garçon'],
+    ['a letter with no Unicode decomposition', 'soren'],
+  ])('matches %s', (_label, query) => {
+    const soren = user({ uid: 's', first_name: 'Søren', last_name: 'Garçon' });
+    expect(filterUserSearchCandidates([ilona, bob, soren], query).map((c) => c.uid)).toEqual(['s']);
+  });
+
+  it('matches a plain-letter name from an accented query', () => {
+    const jose = user({ uid: 'j', first_name: 'Jose', last_name: 'Nunez' });
+    expect(filterUserSearchCandidates([ilona, jose], 'josé núñez').map((c) => c.uid)).toEqual(['j']);
+  });
+
   it('does not mutate the input list', () => {
     const input = [ilona, bob];
     filterUserSearchCandidates(input, 'b');
     expect(input.map((c) => c.uid)).toEqual(['1', '2']);
+  });
+});
+
+describe('accent-insensitive ranking', () => {
+  const soren = user({ uid: 's', first_name: 'Søren', last_name: 'Núñez' });
+
+  it.each([
+    ['an exact last name', 'nunez', UserSearchRelevance.ExactName],
+    ['an exact full name', 'soren nunez', UserSearchRelevance.ExactName],
+    ['a name prefix', 'sor', UserSearchRelevance.NamePrefix],
+    ['the accented spelling', 'Søren', UserSearchRelevance.ExactName],
+  ])('scores %s as a name match', (_label, query, expected) => {
+    expect(scoreUserSearchResult(soren, query)).toBe(expected);
+  });
+
+  it('ranks an accented name ahead of an email-only match', () => {
+    const emailHit = user({ uid: 'e', first_name: 'Pat', last_name: 'Lee', email: 'nunez-fan@example.com' });
+    expect(rankUserSearchResults([emailHit, soren], 'nunez').map((r) => r.uid)).toEqual(['s', 'e']);
+  });
+
+  it('keeps upstream order between accented and plain spellings of one name', () => {
+    const plain = user({ uid: 'p', first_name: 'Soren', last_name: 'Nunez' });
+    expect(rankUserSearchResults([soren, plain], 'soren').map((r) => r.uid)).toEqual(['s', 'p']);
+    expect(rankUserSearchResults([plain, soren], 'søren').map((r) => r.uid)).toEqual(['p', 's']);
   });
 });
 
@@ -205,6 +243,33 @@ describe('matchesUserSearchQuery', () => {
     expect(matchesUserSearchQuery(user({ first_name: 'Jose' }), 'josé')).toBe(true);
   });
 
+  it.each([
+    ['ø', { first_name: 'Søren' }, 'soren', 'Søren'],
+    ['ł', { first_name: 'Łukasz' }, 'lukasz', 'łukasz'],
+    ['đ', { last_name: 'Đorđević' }, 'dordevic', 'Đorđević'],
+    ['ß', { last_name: 'Weiß' }, 'weiss', 'weiß'],
+    ['æ', { last_name: 'Kjær' }, 'kjaer', 'Kjær'],
+  ])('folds %s, which has no Unicode decomposition', (_letter, name, plain, accented) => {
+    expect(matchesUserSearchQuery(user(name), plain)).toBe(true);
+    expect(matchesUserSearchQuery(user(name), accented)).toBe(true);
+  });
+
+  it.each([
+    ['a curly apostrophe in the name', { last_name: 'O’Brien' }, "o'brien"],
+    ['a curly apostrophe in the query', { last_name: "O'Brien" }, 'o’brien'],
+    ['a typographic hyphen in the name', { first_name: 'Anne\u{2011}Marie' }, 'anne-marie'],
+    ['a typographic hyphen in the query', { first_name: 'Anne-Marie' }, 'anne\u{2010}marie'],
+    ['an open letter in the name', { first_name: 'Kɔfi' }, 'kofi'],
+    ['an open letter in the query', { first_name: 'Kofi' }, 'kɔfi'],
+    ['a capital hooked letter in the name', { first_name: 'Ɓala' }, 'bala'],
+  ])('matches %s against its plain spelling', (_label, name, query) => {
+    expect(matchesUserSearchQuery(user(name), query)).toBe(true);
+  });
+
+  it('finds a plain-letter name from a query typed with ø', () => {
+    expect(matchesUserSearchQuery(user({ first_name: 'Soren' }), 'Søren')).toBe(true);
+  });
+
   it('ignores blank fields', () => {
     expect(matchesUserSearchQuery(user({ first_name: 'Pat' }), 'pat')).toBe(true);
     expect(matchesUserSearchQuery(user({ first_name: 'Pat' }), 'lee')).toBe(false);
@@ -222,6 +287,12 @@ describe('dedupeUserSearchResults', () => {
     ];
 
     expect(dedupeUserSearchResults(rows).map((row) => row.uid)).toEqual(['a', 'c', 'e']);
+  });
+
+  it('keeps identities that differ only by an accent apart', () => {
+    const rows = [user({ uid: 'x', username: 'jose' }), user({ uid: 'y', username: 'josé' })];
+
+    expect(dedupeUserSearchResults(rows).map((row) => row.uid)).toEqual(['x', 'y']);
   });
 
   it('keeps rows that carry neither a username nor an email', () => {
