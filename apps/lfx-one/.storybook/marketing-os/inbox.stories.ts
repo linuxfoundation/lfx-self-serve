@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { provideLocationMocks } from '@angular/common/testing';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import type { MarketingOsApproval, MarketingOsApprovalDecisionRequest, MarketingOsFailure } from '@lfx-one/shared/interfaces';
 import { MarketingOsApprovalsComponent } from '@modules/marketing-os/components/marketing-os-approvals/marketing-os-approvals.component';
@@ -50,10 +50,14 @@ function inboxFixture(scene: Scene) {
   const approvalsFailure = signal<MarketingOsFailure | null>(null);
   const receipts = signal<MarketingOsApproval[]>([]);
   let firstLoad = true;
-  return {
+  const workspace = {
     session: signal({ features: { approvals: true, brand: false } }),
     approvals,
     approvalsFailure,
+    brandReviewsFailed: signal(false),
+    brandWaiting: signal([]),
+    brandReviewed: signal([]),
+    pendingCount: computed(() => approvals()?.length ?? 0),
     receipts,
     loadApprovals: () => {
       if (scene === 'loading') return;
@@ -75,9 +79,13 @@ function inboxFixture(scene: Scene) {
         decidedAt: new Date().toISOString(),
       };
       receipts.update((rows) => [saved, ...rows]);
+      approvals.update((rows) => rows?.filter((row) => row.id !== id) ?? null);
       return of(saved);
     },
   };
+  // The standalone story has no workspace shell to start the first request.
+  workspace.loadApprovals();
+  return workspace;
 }
 
 const meta: Meta<MarketingOsApprovalsComponent> = {

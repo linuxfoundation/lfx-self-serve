@@ -45,6 +45,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       { path: 'spaces/agntcon-event', pathMatch: 'full', children: [] },
       {
         path: 'spaces/playbooks/start/:slug',
+        data: { deferProjectSwitch: true },
         canDeactivate: [(component: MarketingOsCampaignSetupComponent | null) => component?.canLeave() ?? true],
         loadComponent: () =>
           import('./components/marketing-os-campaign-setup/marketing-os-campaign-setup.component').then((m) => m.MarketingOsCampaignSetupComponent),
