@@ -4836,6 +4836,11 @@ export interface MetaCampaignCreateRequest {
    * left out, so campaign-service declares the targeted ones. Same gate, on `metaSpecialAdCategoriesEnabled`.
    */
   specialAdCategories?: string[];
+  /**
+   * Aim for the highest purchase value rather than the most conversions (#7976; campaign-service #1187), with an optional minimum
+   * return on ad spend. The create route sends it as `optimizationGoal: "VALUE"` and `minRoas`. Same gate, on `metaValueBiddingEnabled`.
+   */
+  valueBidding?: MetaValueBidding;
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6120,7 +6125,8 @@ export type MetaCreateControlKey =
   | 'advantagePlacements'
   | 'campaignBudget'
   | 'advantagePlus'
-  | 'specialAdCategories';
+  | 'specialAdCategories'
+  | 'valueBidding';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6133,6 +6139,10 @@ export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
 export type MetaBrandSafetyLevel = 'RELAXED' | 'STANDARD' | 'STRICT';
 /** A Meta special ad category campaign-service takes. */
 export type MetaSpecialAdCategory = 'HOUSING' | 'EMPLOYMENT' | 'FINANCIAL_PRODUCTS_SERVICES';
+/** `metaConfig.valueBidding`: `minRoas` is a ratio, so 2 asks for two units of purchase value per unit spent. Absent is no minimum. */
+export interface MetaValueBidding {
+  minRoas?: number;
+}
 /** One brand-safety tier as the Implement tab shows it. */
 export interface MetaBrandSafetyTierView {
   tier: MetaBrandSafetyTier;
@@ -6146,8 +6156,10 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget or an Advantage+ campaign depends on. */
-export type MetaCreateControlsContext = Partial<Pick<MetaCampaignCreateRequest, 'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId'>>;
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category or value bidding depends on. */
+export type MetaCreateControlsContext = Partial<
+  Pick<MetaCampaignCreateRequest, 'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId' | 'conversionEvent' | 'bidding'>
+>;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */
@@ -6166,6 +6178,10 @@ export interface MetaCreateControlsDraft {
   advantagePlus: boolean;
   /** Special ad categories (#7975): none. */
   specialAdCategories: string[];
+  /** Value bidding (#7976): off, so the ad set aims for the most conversions, unless turned on. */
+  valueBidding: boolean;
+  /** The minimum ROAS as typed; read only while `valueBidding` is on. */
+  minRoas: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12447,6 +12463,8 @@ export interface CampaignListResult {
   metaAdvantagePlusEnabled?: boolean;
   /** The same for `metaConfig.specialAdCategories` (#7975), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES`. */
   metaSpecialAdCategoriesEnabled?: boolean;
+  /** The same for `metaConfig.valueBidding` (#7976), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING`. */
+  metaValueBiddingEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

@@ -3112,6 +3112,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ specialAdCategories: ['employment'] })).toMatchObject({ specialAdCategories: ['EMPLOYMENT'] });
     });
 
+    it('sends value bidding as campaign-service takes it, and refuses it beside another event, creating nothing (#7976)', async () => {
+      const value = { objective: 'conversions', pixelId: '111', valueBidding: { minRoas: 2 } };
+      expect(await sendWith({ ...value, conversionEvent: 'LEAD' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.valueBidding');
+
+      const sent = await sendWith(value);
+      expect(sent).toMatchObject({ optimizationGoal: 'VALUE', minRoas: 2 });
+      expect(sent).not.toHaveProperty('valueBidding');
+    });
+
     it('refuses an Advantage+ campaign whose other settings would not count, creating nothing (#7974)', async () => {
       expect(await sendWith({ advantagePlus: true, campaignBudget: true, advantagePlacements: true })).toBeNull();
       const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;

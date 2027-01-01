@@ -1274,6 +1274,10 @@ export function canSetMetaAdvantagePlus(): boolean {
 export function canSetMetaSpecialAdCategories(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpecialAdCategories);
 }
+/** The same for `metaConfig.valueBidding` (#7976). */
+export function canSetMetaValueBidding(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaValueBidding);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2077,6 +2081,7 @@ export class CampaignServiceClient {
         metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
         metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
         metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
+        metaValueBiddingEnabled: canSetMetaValueBidding(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2237,6 +2242,7 @@ export class CampaignServiceClient {
       metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
       metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
       metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
+      metaValueBiddingEnabled: canSetMetaValueBidding(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

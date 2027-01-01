@@ -1906,6 +1906,10 @@ export const META_SPECIAL_AD_CATEGORIES: readonly { value: MetaSpecialAdCategory
   { value: 'EMPLOYMENT', label: 'Employment' },
   { value: 'FINANCIAL_PRODUCTS_SERVICES', label: 'Financial products and services' },
 ];
+/** The minimum ROAS Meta takes, a ratio (campaign-service `CheckMinROAS`), in steps of 1 / `META_MIN_ROAS_STEPS_PER_UNIT`. */
+export const META_MIN_ROAS_LOWEST = 0.01;
+export const META_MIN_ROAS_HIGHEST = 1000;
+export const META_MIN_ROAS_STEPS_PER_UNIT = 10_000;
 /** At most this many Publisher Block List ids: a business owns at most 200 block lists (campaign-service `MaxExcludedPublisherLists`). */
 export const META_MAX_EXCLUDED_PUBLISHER_LISTS = 200;
 /** The keys of `metaConfig.brandSafety`, spelled exactly; any other key is refused. */
@@ -1937,6 +1941,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   campaignBudget: 'A Meta campaign budget is not available on this deployment. Turn it off to create the campaign.',
   advantagePlus: 'A Meta Advantage+ campaign is not available on this deployment. Turn it off to create the campaign.',
   specialAdCategories: 'Meta special ad categories are not available on this deployment. Create this campaign in Meta Ads Manager.',
+  valueBidding: 'Aiming for purchase value is not available for Meta on this deployment. Turn it off to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1947,6 +1952,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   campaignBudget: 'Checking whether a Meta campaign budget can be sent.',
   advantagePlus: 'Checking whether a Meta Advantage+ campaign can be created.',
   specialAdCategories: 'Checking whether a Meta special ad category can be sent.',
+  valueBidding: 'Checking whether Meta can aim for purchase value.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1957,6 +1963,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   campaignBudget: "A Meta campaign budget can't be checked until this brief is saved. Save the brief, or turn it off.",
   advantagePlus: "A Meta Advantage+ campaign can't be checked until this brief is saved. Save the brief, or turn it off.",
   specialAdCategories: "A Meta special ad category can't be checked until this brief is saved. Save the brief first.",
+  valueBidding: "Aiming for purchase value on Meta can't be checked until this brief is saved. Save the brief, or turn it off.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1967,6 +1974,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   campaignBudget: 'Could not confirm that a Meta campaign budget can be sent. Retry the check, or turn it off.',
   advantagePlus: 'Could not confirm that a Meta Advantage+ campaign can be created. Retry the check, or turn it off.',
   specialAdCategories: 'Could not confirm that a Meta special ad category can be sent. Retry the check.',
+  valueBidding: 'Could not confirm that Meta can aim for purchase value. Retry the check, or turn it off.',
 };
 
 /**

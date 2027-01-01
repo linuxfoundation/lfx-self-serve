@@ -35,6 +35,32 @@
       data-testid="meta-create-controls-spend-cap" />
   }
 
+  @if (shown().valueBidding) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-value-bidding">
+      <lfx-ui-toggle
+        label="Aim for the highest purchase value"
+        [checked]="controls().valueBidding"
+        (checkedChange)="onValueBidding($event)"
+        data-testid="meta-create-controls-value-bidding-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so Meta aims for the most conversions. On, it aims for the most purchase value your pixel reports. It needs the Conversions objective,
+        the Purchase conversion event and automatic bidding, and an ad account Meta lets optimize for value.
+      </p>
+      @if (controls().valueBidding) {
+        <lfx-ui-input
+          class="md:w-64"
+          label="Minimum ROAS (optional)"
+          size="small"
+          inputmode="decimal"
+          placeholder="e.g. 2"
+          hint="The lowest return on ad spend to accept: 2 means $2 of purchases for each $1 spent. Set too high, Meta may spend less than the budget."
+          [value]="controls().minRoas"
+          (valueChange)="onMinRoas($event)"
+          data-testid="meta-create-controls-min-roas" />
+      }
+    </div>
+  }
+
   @if (shown().brandSafety) {
     <fieldset class="flex flex-col gap-2" data-testid="meta-create-controls-brand-safety">
       <legend class="text-xs font-medium text-gray-700">Brand safety (optional)</legend>

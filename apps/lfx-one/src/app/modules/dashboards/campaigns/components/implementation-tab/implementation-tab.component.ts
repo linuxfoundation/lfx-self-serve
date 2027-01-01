@@ -2782,8 +2782,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
   /**
-   * The Meta spend cap, brand safety, Advantage+ switches and campaign budget as edited in `lfx-meta-create-controls` (#7418). Not kept in
-   * the draft: a reload starts them empty, which sends nothing.
+   * The Meta create controls (`MetaCreateControlKey`) as edited in `lfx-meta-create-controls` (#7418). Not kept in the draft: a reload starts them empty, which sends nothing.
    */
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
@@ -2795,6 +2794,8 @@ export class ImplementationTabComponent implements OnInit {
       objective: this.metaObjective(),
       ...this.metaDeliveryRequested(),
       ...this.metaTargetingField(),
+      conversionEvent: this.metaAdOptionsField().conversionEvent,
+      ...this.biddingField('meta-ads'),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
     })
   );
@@ -11044,7 +11045,7 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The spend cap, brand safety, special ad categories and switches this deployment sends (#7418, #7972–#7975); any other holds Create.
+              // The Meta create controls (`MetaCreateControlKey`) this deployment sends; any other holds Create.
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),

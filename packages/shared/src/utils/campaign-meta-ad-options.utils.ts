@@ -57,6 +57,8 @@ const META_CONFIG_EXACT_KEYS = [
   'campaignBudget',
   'advantagePlus',
   'specialAdCategories',
+  'valueBidding',
+  'minRoas',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */
 const META_PLACEMENT_KEYS = ['facebookFeed', 'instagramFeed', 'stories', 'reels', 'audienceNetwork', 'messengerInbox'] as const;
