@@ -32,6 +32,16 @@ export function metaConfigRecord(raw: unknown): Record<string, unknown> | undefi
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
 }
 
+/** `value` trimmed when it is text, else blank. `String()` would throw on a request body's `{ "toString": null }`. */
+export function metaConfigText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Whether a request field holds something: text that is not blank, or any other value but `null`, whose type its own rule refuses. */
+export function metaValueHeld(value: unknown): boolean {
+  return typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null;
+}
+
 /** The `metaConfig` keys the create route reads or rebuilds by their exact spelling. */
 const META_CONFIG_EXACT_KEYS = [
   'targeting',
@@ -62,6 +72,7 @@ const META_CONFIG_EXACT_KEYS = [
   'minRoas',
   'customConversionId',
   'dynamicCreative',
+  'boostPost',
 ] as const;
 /** The `metaConfig.placements` keys, which the device rules read by their exact spelling. */
 const META_PLACEMENT_KEYS = ['facebookFeed', 'instagramFeed', 'stories', 'reels', 'audienceNetwork', 'messengerInbox'] as const;

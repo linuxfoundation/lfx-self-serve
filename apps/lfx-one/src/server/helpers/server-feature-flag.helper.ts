@@ -1298,6 +1298,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaDynamicCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_DYNAMIC_CREATIVE',
 
   /**
+   * Offer promoting an existing Facebook Page post on the Implement tab (#7981), sent as `metaConfig.format: "boost"` with
+   * `boostPost`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1136) with its `META_BOOST_POST_ENABLED` on. Off (the default), the field is hidden and the create
+   * route refuses it.
+   */
+  CampaignServiceMetaBoostPost = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

@@ -6013,6 +6013,10 @@
               [urlAvailable]="metaCreativeAvailable()"
               (upload)="onMetaCarouselUpload($event)"
               data-testid="implementation-meta-carousel" />
+          } @else if (metaBoostPost()) {
+            <p class="text-xs text-gray-500" data-testid="implementation-meta-boost-note">
+              This campaign promotes the Facebook post above, so the brief's ad texts and image aren't used. Clear the post to create new ads.
+            </p>
           } @else {
             <!-- Ad image (one image on every variant). Offered only on an explicit yes from
                `metaCreativeAvailable()`: the legacy creator reads no Meta image. The upload, like

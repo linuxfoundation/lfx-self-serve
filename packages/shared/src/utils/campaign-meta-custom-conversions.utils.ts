@@ -11,7 +11,7 @@ import type {
   MetaCustomConversionPickerView,
   MetaCustomConversionsResult,
 } from '../interfaces/campaign.interface';
-import { metaAdOptionLabel, metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { metaAdOptionLabel, metaConfigRecord, metaValueHeld } from './campaign-meta-ad-options.utils';
 
 /**
  * campaign-service's custom conversion read (`GET /projects/{project_id}/meta-ads/custom-conversions`), camel-cased, or
@@ -61,10 +61,7 @@ export function metaCustomConversionRefusal(value: unknown, meta: Record<string,
   if (!takesCustomConversion(meta['objective'])) {
     return refuse('A custom conversion needs the Conversions or Leads objective. Change the objective, or clear the custom conversion.');
   }
-  const held = (key: string): boolean => {
-    const other = meta[key];
-    return other !== undefined && other !== null && String(other).trim() !== '';
-  };
+  const held = (key: string): boolean => metaValueHeld(meta[key]);
   const rules: readonly [boolean, string][] = [
     [held('pixelId'), 'a pixel'],
     [held('conversionEvent'), 'a conversion event'],

@@ -30,6 +30,18 @@
       data-testid="meta-create-controls-custom-conversion" />
   }
 
+  @if (shown().boostPost) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Promote an existing Facebook post (optional)"
+      size="small"
+      placeholder="e.g. 1234567890_9876543210"
+      hint="The post's id, not its link: the Page's id, an underscore and the post's id. The post must be on the connected Facebook Page. The campaign then has one ad, that post as it is, and needs the Awareness, Engagement or Traffic objective."
+      [value]="controls().boostPost"
+      (valueChange)="onBoostPost($event)"
+      data-testid="meta-create-controls-boost-post" />
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"

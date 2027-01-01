@@ -852,6 +852,7 @@ import {
   emptyMetaDeliveryDraft,
   emptyMetaCreateControlsDraft,
   metaCreateCapabilities,
+  metaBoostPostChosen,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
@@ -2789,6 +2790,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
   /** Whether a custom conversion takes the place of the pixel and its event, or of the lead form (#7979). */
   protected readonly metaCustomConversion = computed<boolean>(() => metaCustomConversionChosen(this.metaCreateControls(), this.metaObjective()));
+  /** Whether the campaign promotes an existing Page post (#7981), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
+  protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
   protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
@@ -2799,6 +2802,7 @@ export class ImplementationTabComponent implements OnInit {
       ...this.metaDeliveryRequested(),
       ...this.metaTargetingField(),
       conversionEvent: this.metaAdOptionsField().conversionEvent,
+      callToAction: this.metaAdOptionsField().callToAction,
       ...this.biddingField('meta-ads'),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
       ...this.metaCreativesField(),
@@ -4444,11 +4448,12 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
   /**
    * Whether the variants' video controls are shown (#6332): offered, or a video already chosen (or still uploading for this
-   * brief) so it can be taken off or cancelled; never on a carousel.
+   * brief) so it can be taken off or cancelled; never on a carousel or beside a promoted post (#7981).
    */
   protected readonly metaVideoShown = computed<boolean>(
     () =>
       !this.metaCarouselSelected() &&
+      !this.metaBoostPost() &&
       (this.metaVideoAvailable() ||
         // An upload for this brief still running when the capability is withdrawn keeps its Cancel and its Create hold.
         (this.metaVideoUploadStatus() === 'uploading' && this.metaVideoUploadForThisBrief()) ||
@@ -4456,9 +4461,10 @@ export class ImplementationTabComponent implements OnInit {
           .slice(0, this.metaVariants().length)
           .some((video) => video.assetId !== ''))
   );
-  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad, which hides its input. */
-  protected readonly metaImageWanted = computed<boolean>(() =>
-    metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
+  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad or a post is promoted (#7981), which hides its input. */
+  protected readonly metaImageWanted = computed<boolean>(
+    () =>
+      !this.metaBoostPost() && metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
   );
   /**
    * Whether the one Meta video upload (running, or its failure) belongs to the brief on screen (#6332). After a brief
@@ -5628,9 +5634,9 @@ export class ImplementationTabComponent implements OnInit {
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
-  /** Whether that seed decides now: it waits while a custom conversion is held (#7979), and decides again once it is cleared. */
+  /** Whether that seed decides now: it waits while a custom conversion (#7979) or a promoted post (#7981) is held, and decides again once it is cleared. */
   private readonly metaEventObjectiveSeedActive = computed<boolean>(
-    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === ''
+    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === '' && !this.metaBoostPost()
   );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
   private readonly metaEventObjectiveInput = computed(() => ({
@@ -6485,6 +6491,7 @@ export class ImplementationTabComponent implements OnInit {
           createControlsError: this.metaCreateControlsError(),
           dynamicCreative: this.metaCreateControls().dynamicCreative,
           imageHeld: this.metaImageAssetBlock() !== null,
+          boostPost: this.metaBoostPost(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
           carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
           // The variants' videos (#6332), checked on the variants and lead form the request would carry.
@@ -7846,8 +7853,8 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979), which belongs to the previous foundation's ad account.
-        this.metaCreateControls.update((controls) => ({ ...controls, customConversionId: '' }));
+        // And the custom conversion (#7979) and the promoted post (#7981), which belong to the previous foundation's ad account and Page.
+        this.metaCreateControls.update((controls) => ({ ...controls, customConversionId: '', boostPost: '' }));
         this.emitDraft();
       });
   }
@@ -11422,8 +11429,9 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), else the variants. */
+  /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), none beside a promoted post (#7981), else the variants. */
   private metaCreativesField(): { variants: MetaAdVariant[]; format?: MetaAdFormat } {
+    if (this.metaBoostPost()) return { variants: [] };
     if (!this.metaCarouselSelected()) return { variants: this.metaVariantsForCreate() };
     return {
       format: 'carousel',

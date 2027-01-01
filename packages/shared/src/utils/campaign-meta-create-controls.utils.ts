@@ -40,13 +40,15 @@ import type {
   MetaPublisherBlockListsResult,
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
+import { metaConfigText } from './campaign-meta-ad-options.utils';
+import { metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -112,6 +114,7 @@ export function metaCreateCapabilities(
     | 'metaValueBiddingEnabled'
     | 'metaCustomConversionEnabled'
     | 'metaDynamicCreativeEnabled'
+    | 'metaBoostPostEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -126,10 +129,11 @@ export function metaCreateCapabilities(
     valueBidding: result?.metaValueBiddingEnabled ?? null,
     customConversionId: result?.metaCustomConversionEnabled ?? null,
     dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
+    boostPost: result?.metaBoostPostEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -144,6 +148,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     minRoas: '',
     customConversionId: '',
     dynamicCreative: false,
+    boostPost: '',
   };
 }
 
@@ -237,7 +242,7 @@ function specialAdCategoriesRefusal(value: unknown, targeting: Record<string, un
   const rules: readonly [boolean, string][] = [
     [other('ageMin', META_AUDIENCE_MIN_AGE), `leave the minimum age at ${META_AUDIENCE_MIN_AGE}`],
     [other('ageMax', META_AUDIENCE_MAX_AGE), `leave the maximum age at ${META_AUDIENCE_MAX_AGE}`],
-    [new Set(list('genders').map((gender) => String(gender).trim().toLowerCase())).size === 1, 'reach every gender'],
+    [new Set(list('genders').map((gender) => metaConfigText(gender).toLowerCase())).size === 1, 'reach every gender'],
     [list('interests').length > 0, 'leave out interests'],
     [list('behaviors').length > 0, 'leave out behaviors'],
     [list('workPositions').length > 0, 'leave out job titles'],
@@ -307,6 +312,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(meta['targeting']));
     if (refusal !== null) return refusal;
   }
+  if (meta['boostPost'] !== undefined && meta['boostPost'] !== null) {
+    const refusal = metaBoostPostRefusal(meta['boostPost'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['customConversionId'] !== undefined && meta['customConversionId'] !== null) {
     const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
@@ -350,7 +359,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion trimmed, a blank one left out; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion and the promoted post trimmed, a blank one left out; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -372,17 +381,24 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
   const customConversionId = typeof meta['customConversionId'] === 'string' ? meta['customConversionId'].trim() : '';
   if (customConversionId !== '') out.customConversionId = customConversionId;
+  const boostPost = typeof meta['boostPost'] === 'string' ? meta['boostPost'].trim() : '';
+  if (boostPost !== '') out.boostPost = boostPost;
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
 
 /**
  * The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a
- * minimum ROAS, and dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`).
+ * minimum ROAS; dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`); and a
+ * promoted post, which also takes the `boost` format.
  */
 export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
   const { valueBidding, dynamicCreative: _fromVariants, ...rest } = controls;
-  return valueBidding === undefined ? rest : { ...rest, optimizationGoal: 'VALUE', ...valueBidding };
+  return {
+    ...rest,
+    ...(valueBidding === undefined ? {} : { optimizationGoal: 'VALUE', ...valueBidding }),
+    ...(rest.boostPost === undefined ? {} : { format: 'boost' }),
+  };
 }
 
 /** Whether `raw` names Publisher Block Lists of the shared ad account, which only `global_marketing_ops` may send (#848). */
@@ -417,6 +433,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.specialAdCategories.length > 0) out.specialAdCategories = [...draft.specialAdCategories];
   if (draft.valueBidding) out.valueBidding = draftValueBidding(draft.minRoas);
   if (draft.customConversionId.trim() !== '') out.customConversionId = draft.customConversionId.trim();
+  if (draft.boostPost.trim() !== '') out.boostPost = draft.boostPost.trim();
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -430,6 +447,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.specialAdCategories !== undefined && enabled.specialAdCategories === true) out.specialAdCategories = requested.specialAdCategories;
   if (requested.valueBidding !== undefined && enabled.valueBidding === true) out.valueBidding = requested.valueBidding;
   if (requested.customConversionId !== undefined && enabled.customConversionId === true) out.customConversionId = requested.customConversionId;
+  if (requested.boostPost !== undefined && enabled.boostPost === true) out.boostPost = requested.boostPost;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -469,6 +487,7 @@ export function metaCreateControlsDraftRefusal(
     valueBidding: enabled.valueBidding === true,
     customConversionId: enabled.customConversionId === true,
     dynamicCreative: enabled.dynamicCreative === true,
+    boostPost: enabled.boostPost === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -487,6 +506,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     valueBidding: enabled.valueBidding === true || requested.valueBidding !== undefined,
     customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
     dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
+    boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
   };
 }
 

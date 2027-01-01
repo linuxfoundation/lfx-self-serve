@@ -301,6 +301,7 @@ export * from './campaign-meta-video-form.utils';
 export * from './campaign-meta-lead-form.utils';
 export * from './campaign-meta-pixels.utils';
 export * from './campaign-meta-create-controls.utils';
+export * from './campaign-meta-boost.utils';
 export * from './campaign-meta-custom-conversions.utils';
 export * from './campaign-meta-dynamic-creative.utils';
 export * from './campaign-meta-form.utils';

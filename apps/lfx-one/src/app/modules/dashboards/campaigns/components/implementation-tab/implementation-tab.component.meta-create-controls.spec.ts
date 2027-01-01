@@ -38,6 +38,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     valueBidding: true,
     customConversionId: true,
     dynamicCreative: true,
+    boostPost: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -117,6 +118,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       valueBidding: null,
       customConversionId: null,
       dynamicCreative: null,
+      boostPost: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -223,19 +225,26 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(sent).not.toHaveProperty('conversionEvent');
   });
 
-  it('pauses the events objective seed while a custom conversion is held, so clearing it brings the clicks warning back (#7979)', STATE_ONLY, async () => {
-    const f = await mount(ALL_ON);
-    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
-    f.componentRef.setInput('briefData', { ...brief(), programType: 'events' });
-    TestBed.tick();
-    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
-    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11' });
-    expect(c(f)['metaPixelShown']()).toBe(false);
+  it(
+    'pauses the events objective seed while a custom conversion or a promoted post is held, so clearing it brings the clicks warning back (#7979, #7981)',
+    STATE_ONLY,
+    async () => {
+      const f = await mount(ALL_ON);
+      f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+      f.componentRef.setInput('briefData', { ...brief(), programType: 'events' });
+      TestBed.tick();
+      expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+      c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11' });
+      expect(c(f)['metaPixelShown']()).toBe(false);
+      c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), boostPost: '11_22' });
+      expect(c(f)['metaPixelShown']()).toBe(false);
+      expect(c(f)['metaEventClicksNote']()).toBeNull();
 
-    c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
-    expect(c(f)['metaPixelShown']()).toBe(true);
-    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
-  });
+      c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
+      expect(c(f)['metaPixelShown']()).toBe(true);
+      expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+    }
+  );
 
   it('takes a custom conversion in place of the lead form, and clears it on a foundation switch (#7979)', STATE_ONLY, async () => {
     const f = await mount(ALL_ON);
@@ -282,6 +291,26 @@ describe('ImplementationTabComponent meta create controls', () => {
       dynamicCreative: true,
       variants: [{ primaryText: 'Primary', headline: 'Headline', imageUrl: 'https://cdn.example/x.png' }],
     });
+  });
+
+  it('promotes an existing post in place of the brief ads and their image, which come back once it is cleared (#7981)', async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    c(f)['metaImageUrl'].set('https://cdn.example/x.png');
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), boostPost: '11_22' });
+    f.detectChanges();
+    const shown = (testId: string): boolean => f.nativeElement.querySelector(`[data-testid="${testId}"]`) !== null;
+    expect([shown('implementation-meta-boost-note'), shown('implementation-meta-variant-0'), shown('implementation-meta-image')]).toEqual([true, false, false]);
+    c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
+    f.detectChanges();
+    expect([shown('implementation-meta-boost-note'), shown('implementation-meta-variant-0'), shown('implementation-meta-image')]).toEqual([false, true, true]);
+
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), boostPost: '11_22' });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ boostPost: '11_22', variants: [] });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

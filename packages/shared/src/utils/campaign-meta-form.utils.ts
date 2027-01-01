@@ -269,6 +269,10 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
   if (input.carousel) {
     // A carousel's cards take the variants' place: already a whole message.
     if (input.carousel.refusal !== null) return input.carousel.refusal;
+  } else if (input.boostPost) {
+    // A promoted post (#7981) needs neither copy nor a video. Its rules come first: the pixel or lead form asked for below is
+    // one it cannot have.
+    if (input.createControlsError) return `Meta Ads: ${input.createControlsError}`;
   } else if (!input.dynamicCreative && !input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
     return 'Meta Ads: give at least one ad both primary text and a headline.';
   } else if (input.video) {
