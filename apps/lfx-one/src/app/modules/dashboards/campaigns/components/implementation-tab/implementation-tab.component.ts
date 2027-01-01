@@ -2798,7 +2798,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
-  protected readonly metaCreateControlsShown = computed(() => metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities()));
+  protected readonly metaCreateControlsShown = computed(() =>
+    metaCreateControlsShown(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaInstagramDsaAvailable())
+  );
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(() =>

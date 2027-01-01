@@ -440,6 +440,8 @@ describe('metaCreateControlsRefusal', () => {
       });
       expect(metaCreateControlsForCreate(held, { ...ALL_YES, boostInstagramMedia: null })).toEqual({});
       expect(metaCreateControlsShown(held, ALL_UNANSWERED).boostInstagramMedia).toBe(true);
+      // A held post stays, so it can be cleared; otherwise the field waits for the Instagram account ID's.
+      expect([held, draft({})].map((d) => metaCreateControlsShown(d, ALL_YES, false).boostInstagramMedia)).toEqual([true, false]);
       expect(compactMetaCreateControls({ boostInstagramMedia: ' ' })).toEqual({});
       expect(metaCreateCapabilities({ metaBoostInstagramEnabled: true }).boostInstagramMedia).toBe(true);
     });

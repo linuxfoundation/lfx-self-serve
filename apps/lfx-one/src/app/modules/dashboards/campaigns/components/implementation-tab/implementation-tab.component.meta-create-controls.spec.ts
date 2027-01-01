@@ -325,7 +325,9 @@ describe('ImplementationTabComponent meta create controls', () => {
 
   it('promotes an Instagram post in place of the ads once its account is there, and clears it on a foundation switch (#7988)', STATE_ONLY, async () => {
     const f = await mount(ALL_ON);
+    expect(c(f)['metaCreateControlsShown']().boostInstagramMedia).toBe(false);
     f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    expect(c(f)['metaCreateControlsShown']().boostInstagramMedia).toBe(true);
     c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
     c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), boostInstagramMedia: '33' });
     expect(c(f)['createBlockedReason']()).toContain('Instagram account ID');

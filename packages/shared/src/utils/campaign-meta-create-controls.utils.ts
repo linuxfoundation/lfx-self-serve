@@ -560,8 +560,15 @@ export function metaCreateControlsDraftRefusal(
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
 
-/** Whether the tab shows each #7418 control: on its explicit yes, or while the draft still holds a value for it, so it can be cleared. */
-export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): Record<MetaCreateControlKey, boolean> {
+/**
+ * Whether the tab shows each #7418 control: on its explicit yes, or while the draft still holds a value for it, so it can be cleared.
+ * An existing Instagram post also needs the campaign's Instagram account ID, so it waits for that field too (`instagramAccountShown`).
+ */
+export function metaCreateControlsShown(
+  draft: MetaCreateControlsDraft,
+  enabled: MetaCreateControlsEnabled,
+  instagramAccountShown = true
+): Record<MetaCreateControlKey, boolean> {
   const requested = metaCreateControlsRequested(draft);
   return {
     spendCap: enabled.spendCap === true || requested.spendCap !== undefined,
@@ -575,7 +582,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
     dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
     boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
-    boostInstagramMedia: enabled.boostInstagramMedia === true || requested.boostInstagramMedia !== undefined,
+    boostInstagramMedia: (enabled.boostInstagramMedia === true && instagramAccountShown) || requested.boostInstagramMedia !== undefined,
     messageApp: enabled.messageApp === true || requested.messageApp !== undefined,
     callPhoneNumber: enabled.callPhoneNumber === true || requested.callPhoneNumber !== undefined,
     partnerPageId: enabled.partnerPageId === true || requested.partnerPageId !== undefined,
