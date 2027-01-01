@@ -275,18 +275,22 @@ export class MeetingRsvpDetailsComponent {
             // future date doesn't overwrite the current occurrence's per-registrant
             // chip (LFXV2-2864). Skip attaching RSVPs when tracking is disabled (GH-1951).
             const allDatesOnly = inviteResponsesEnabled && !!meeting.recurrence && !occurrenceId;
-            return this.meetingService.getMeetingRegistrants(meeting.id, inviteResponsesEnabled, occurrenceId, false, undefined, false, allDatesOnly).pipe(
-              tap(() => this.loadedRosterKey.set(rosterKey)),
-              map((registrants) => ({
-                registrants,
-                rsvps: inviteResponsesEnabled ? registrants.map((r) => r.rsvp).filter((r): r is MeetingRsvp => r != null) : [],
-              })),
-              catchError((error) => {
-                console.error('Failed to fetch meeting registrants:', error);
-                this.rosterLoadFailed.set(true);
-                return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
-              })
-            );
+            // The list is a recurring meeting's only total, so a short or hidden one must fail, not read as a count (#7903).
+            const failOnPartial = this.usesDateRoster();
+            return this.meetingService
+              .getMeetingRegistrants(meeting.id, inviteResponsesEnabled, occurrenceId, failOnPartial, undefined, false, allDatesOnly)
+              .pipe(
+                tap(() => this.loadedRosterKey.set(rosterKey)),
+                map((registrants) => ({
+                  registrants,
+                  rsvps: inviteResponsesEnabled ? registrants.map((r) => r.rsvp).filter((r): r is MeetingRsvp => r != null) : [],
+                })),
+                catchError((error) => {
+                  console.error('Failed to fetch meeting registrants:', error);
+                  this.rosterLoadFailed.set(true);
+                  return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
+                })
+              );
           }
           if (!inviteResponsesEnabled) {
             return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });

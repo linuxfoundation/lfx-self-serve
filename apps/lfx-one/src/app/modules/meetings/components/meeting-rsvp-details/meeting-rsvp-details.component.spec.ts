@@ -424,7 +424,7 @@ describe('MeetingRsvpDetailsComponent', () => {
 
       expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 1, declined: 0, maybe: 0, total: 2 });
       expect(fixture.componentInstance.previewPeople().map((person) => person.key)).toEqual(['all-guest', 'scoped-guest']);
-      expect(getMeetingRegistrants).toHaveBeenCalledWith(MEETING_ID, true, undefined, false, undefined, false, true);
+      expect(getMeetingRegistrants).toHaveBeenCalledWith(MEETING_ID, true, undefined, true, undefined, false, true);
     }
   );
 
@@ -563,7 +563,7 @@ describe('MeetingRsvpDetailsComponent', () => {
     fixture.componentRef.setInput('currentOccurrence', secondDate);
     await fixture.whenStable();
 
-    expect(getMeetingRegistrants).toHaveBeenLastCalledWith(MEETING_ID, true, secondDate.occurrence_id, false, undefined, false, false);
+    expect(getMeetingRegistrants).toHaveBeenLastCalledWith(MEETING_ID, true, secondDate.occurrence_id, true, undefined, false, false);
     expect(fixture.componentInstance.rsvpCounts()).toEqual({ accepted: 1, declined: 0, maybe: 0, total: 1 });
   });
 
@@ -599,7 +599,8 @@ describe('MeetingRsvpDetailsComponent', () => {
       const fixture = await mount(recurring(overrides), { additionalRegistrantsCount: 3, confirmedCountAdjustment: 2 });
 
       expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
-      expect(getMeetingRegistrants.mock.calls.map((call) => call[2])).toEqual([FIRST.occurrence_id]);
+      // The fourth argument asks for the complete list, so a short one fails instead of reading as the total.
+      expect(getMeetingRegistrants.mock.calls.map((call) => [call[2], call[3]])).toEqual([[FIRST.occurrence_id, true]]);
       expect(getMeetingRsvps).not.toHaveBeenCalled();
     });
 
@@ -675,6 +676,12 @@ describe('MeetingRsvpDetailsComponent', () => {
       await fixture.whenStable();
       expect(query(fixture, 'rsvp-details-count-unavailable')).toBeNull();
       expect((fixture.nativeElement as HTMLElement).textContent).toContain('0 of 2 attending');
+    });
+
+    it('still accepts a partial list for a one-time meeting', async () => {
+      await mount(recurring({ recurrence: null }));
+
+      expect(getMeetingRegistrants.mock.calls.map((call) => call[3])).toEqual([false]);
     });
 
     it('still reads a one-time meeting’s own count, without a fetch when it does not collect RSVPs', async () => {
