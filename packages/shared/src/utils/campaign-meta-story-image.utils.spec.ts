@@ -45,7 +45,7 @@ describe('metaStoryImageRefusal (#7991)', () => {
       URL,
       { ...OK, placements: { stories: true, facebookFeed: false, instagramFeed: false }, morePlacements: ['facebookVideoFeeds'] },
     ],
-    ['an escaped path, a % in the query and an @ after the host', 'https://example.com/50%25/a@2x.png?w=50%&u=a@b', OK],
+    ['an escaped path, a % in the query and an @ after the host', 'https://example.com/50%25/a@2x/b.png?w=50%&u=a@b', OK],
     ['stored images beside a video ad', URL, { ...OK, variants: [STORED, VIDEO] }],
   ])('takes %s', (_name, value, meta) => {
     expect(metaStoryImageRefusal(value, meta)).toBeNull();
@@ -63,6 +63,7 @@ describe('metaStoryImageRefusal (#7991)', () => {
     ['a backslash in the host', 'https://exa\\mple.com/story.png', OK, 'full https address'],
     ['a second host after a backslash', 'https://example.com\\@example.org/story.png', OK, 'full https address'],
     ['a control character', 'https://example.com/st\u0000ory.png', OK, 'full https address'],
+    ['an escaped letter in the host', 'https://%65xample.com/story.png', OK, 'full https address'],
     ['a bare % in the path', 'https://example.com/50%-off.png', OK, 'written as %25'],
     ['a promoted Facebook post', URL, { ...OK, boostPost: '1_2' }, 'existing post'],
     ['a promoted Instagram post', URL, { ...OK, boostInstagramMedia: '1' }, 'existing post'],

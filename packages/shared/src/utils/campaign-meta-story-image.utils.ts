@@ -54,12 +54,12 @@ export function metaStoryImageVariantRefusal(variants: unknown): MetaConfigRefus
 
 /**
  * Whether `url` is an address campaign-service hands to Meta: https with a host, and no user name or password in it, not even an empty
- * one. Read from the text too, because Go's `url.Parse` refuses what a browser repairs: a backslash or control character, and outside
- * the query a `%` that starts no escape.
+ * one. Read from the text too, because Go's `url.Parse` refuses what a browser repairs: a backslash or control character, an
+ * escape in the host, and outside the query a `%` that starts no escape.
  */
 function isImageAddress(url: string): boolean {
   // eslint-disable-next-line no-control-regex -- matching control characters is the point.
-  if (/[\\\u0000-\u001f\u007f]/.test(url) || !/^https:\/\/[^\s/?#@]+([/?#]\S*)?$/i.test(url) || !isHttpsUrl(url)) return false;
+  if (/[\\\u0000-\u001f\u007f]/.test(url) || !/^https:\/\/[^\s/?#@%]+([/?#]\S*)?$/i.test(url) || !isHttpsUrl(url)) return false;
   const [address, ...fragment] = url.split('#');
   return !/%(?![0-9a-f]{2})/i.test([address.split('?')[0], ...fragment].join('#'));
 }
