@@ -1740,6 +1740,23 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
 
       expect([text('meta-campaign-cpc'), text('meta-campaign-cpm')]).toEqual(expected);
     });
+
+    it('adds cost per conversion once a campaign has measured conversions (#7970)', async () => {
+      await setup(allConnected);
+      const read = (conversionsMeasured: boolean) =>
+        of({ ...euroAccount, currency: 'EUR', campaigns: [{ ...euroAccount.campaigns[0], conversions: 4, conversionsMeasured }] });
+      service['getMetaMonitorData'].mockReturnValue(read(true));
+      select('meta');
+
+      expect(text('meta-campaign-cost-per-conversion')).toBe('€25.00');
+      expect(text('meta-campaign-table')).toContain('Cost / conv.');
+
+      service['getMetaMonitorData'].mockReturnValue(read(false));
+      select('linkedin');
+      select('meta');
+      expect(el('meta-campaign-cost-per-conversion')).toBeNull();
+      expect(text('meta-campaign-table')).not.toContain('Cost / conv.');
+    });
   });
 
   describe('Microsoft Ads (report-backed)', () => {

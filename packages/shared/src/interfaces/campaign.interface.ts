@@ -10257,6 +10257,15 @@ export interface CampaignMonitorCostRateCells {
   cpm: MonitorCellView;
 }
 
+/** The fields of a monitor row its cost per conversion is computed from (#7970). */
+export interface CampaignMonitorConversionCostRow {
+  spend: number;
+  conversions: number;
+  /** `false` when `conversions` is a placeholder, not a count. */
+  conversionsMeasured?: boolean;
+  fetchFailed?: boolean;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -10345,6 +10354,8 @@ export interface AccountMonitorCampaignRowView {
   cpc: CampaignMonitorCostRateCells['cpc'];
   cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
+  /** Meta only (#7970): spend over conversions, or a dash; absent when no row measured conversions, and on every other platform. */
+  costPerConversion?: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
   /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
@@ -10363,6 +10374,8 @@ export interface AccountMonitorPanelView {
   empty: boolean;
   /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
   emptyListNote: string | null;
+  /** Meta only (#7970): the rows carry `costPerConversion`, so the table shows its column. */
+  showCostPerConversion?: boolean;
   /** LinkedIn only (#7549): the engagement columns this table shows, empty when campaign-service sent none. Absent elsewhere. */
   engagementColumns?: LinkedInEngagementColumn[];
 }

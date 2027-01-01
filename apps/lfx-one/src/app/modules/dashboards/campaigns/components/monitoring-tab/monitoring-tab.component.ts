@@ -29,6 +29,7 @@ import {
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
   campaignMonitorBudgetText,
+  campaignMonitorCostPerConversion,
   campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
@@ -46,6 +47,7 @@ import {
   googleMonitorRoasText,
   googleMonitorTotalsRoas,
   googlePrimaryStatusBadge,
+  hasMeasuredMonitorConversions,
   linkedInCreativeReviewBadge,
   linkedInEngagementCells,
   linkedInEngagementColumns,
@@ -1329,11 +1331,15 @@ export class MonitoringTabComponent implements OnInit {
       // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
       const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
       // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+      // Cost per conversion (#7970) only once some campaign's conversions were counted: campaign-service leaves them out by default.
+      const showCostPerConversion = hasMeasuredMonitorConversions(data.campaigns);
+      const view = this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
         reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
         // Meta only (#7921): a 0 here is a budget campaign-service could not state. Microsoft's can be a real placeholder 0.
         budget: camp.fetchFailed ? '—' : campaignMonitorBudgetText(camp.totalBudget, camp.dailyBudget, currency),
+        ...(showCostPerConversion && { costPerConversion: campaignMonitorCostPerConversion(camp, rate) }),
       }));
+      return { ...view, showCostPerConversion };
     });
   }
 
