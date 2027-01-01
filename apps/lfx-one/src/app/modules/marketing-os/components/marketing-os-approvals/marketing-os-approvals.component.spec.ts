@@ -130,9 +130,11 @@ describe('MarketingOsApprovalsComponent', () => {
     fixture = TestBed.createComponent(MarketingOsApprovalsComponent);
     await fixture.whenStable();
     expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
+    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS review Brand Book draft');
     expect(fixture.nativeElement.textContent).not.toContain('Stale book');
     await reviewed();
     expect(find('marketing-os-inbox-brand-reviewed')?.textContent).toContain('Approved');
+    expect(find('marketing-os-inbox-brand-reviewed')?.querySelector('a')?.getAttribute('data-dd-action-name')).toBe('Marketing OS view Brand Book decision');
   });
 
   it('lists what waits for an answer with its count, and everything each request holds', async () => {
@@ -156,6 +158,7 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(find('marketing-os-approval-details')).toBeNull();
     await open();
     expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-action-name')).toBe('Marketing OS approval details');
     expect(find('marketing-os-approval-status')?.textContent).toContain('Open');
     expect(find('marketing-os-approval-meta')?.textContent).toContain('Your agent');
     expect(find('marketing-os-approval-details')?.textContent).toContain('About us');

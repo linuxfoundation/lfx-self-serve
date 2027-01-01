@@ -40,6 +40,7 @@
       @for (row of brandWaiting(); track row.id) {
         <article data-testid="marketing-os-inbox-brand">
           <a
+            data-dd-action-name="Marketing OS review Brand Book draft"
             class="flex items-center gap-[12px] rounded-ui-sm p-[12px] hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
             [routerLink]="['../spaces/brand-manager']"
             [queryParams]="{ review: row.id }"
@@ -76,6 +77,7 @@
         @for (row of brandReviewed(); track row.id) {
           <article data-testid="marketing-os-inbox-brand-reviewed">
             <a
+              data-dd-action-name="Marketing OS view Brand Book decision"
               class="flex items-center gap-[12px] rounded-ui-sm p-[12px] hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
               [routerLink]="['../spaces/brand-manager']"
               [queryParams]="{ review: row.id }"
