@@ -7,10 +7,12 @@ import {
   META_AD_REVIEW_ACTIONS,
   META_AD_REVIEW_MAX_REASONS,
   META_AD_ROW_MAX_REASONS,
+  META_AD_SET_LEARNING_PHASES,
 } from '../constants/campaign-meta-ad-review.constants';
 import type { CampaignAdReviewBadge, MetaAdReview } from '../interfaces/campaign.interface';
 import type {
   CampaignServiceMetaAd,
+  CampaignServiceMetaAdSet,
   CampaignServiceMetaDeliveryIssue,
   MetaAdListRow,
   MetaAdRankingTone,
@@ -18,6 +20,7 @@ import type {
   MetaAdRankingView,
   MetaAdReviewView,
   MetaAdSetCampaignEligibility,
+  MetaAdSetHealthView,
 } from '../interfaces/campaign-optimize.interface';
 import { adReviewAdsCount, adReviewReasonLabel } from './campaign-ad-review.utils';
 import { toMetaAdDisplayRow } from './meta-ad-set.utils';
@@ -136,6 +139,38 @@ function issueLine(issue: CampaignServiceMetaDeliveryIssue): string {
   return typeof issue.error_code === 'number' ? `Meta error ${issue.error_code}` : '';
 }
 
+/** Meta's delivery issues, a line each. A malformed entry (null, or not an object) is skipped rather than failing the whole list. */
+function deliveryIssueLines(issues: unknown): string[] {
+  return (Array.isArray(issues) ? issues : [])
+    .filter((issue): issue is CampaignServiceMetaDeliveryIssue => typeof issue === 'object' && issue !== null)
+    .map(issueLine)
+    .filter((l) => l !== '');
+}
+
+/** The first `META_AD_ROW_MAX_REASONS` lines, then how many more there are. */
+function cap(lines: string[]): string[] {
+  const shown = lines.slice(0, META_AD_ROW_MAX_REASONS);
+  return lines.length > shown.length ? [...shown, `and ${lines.length - shown.length} more`] : shown;
+}
+
+/**
+ * What Meta reports about an ad set's delivery (#7964): its learning phase (lfx-v2-campaign-service#993) and its
+ * delivery issues (#919). Nothing is shown for what Meta did not report, never "learning complete" or "no issues".
+ */
+export function metaAdSetHealth(adSet: Pick<CampaignServiceMetaAdSet, 'learning_phase' | 'issues'>): MetaAdSetHealthView {
+  const issues = cap(deliveryIssueLines(adSet.issues));
+  const status = adSet.learning_phase?.status;
+  if (typeof status !== 'string' || status === '') {
+    return { learning: null, issues };
+  }
+  const phase = Object.hasOwn(META_AD_SET_LEARNING_PHASES, status)
+    ? META_AD_SET_LEARNING_PHASES[status]
+    : { label: `Learning phase: ${adReviewReasonLabel(status)}`, severity: 'secondary' as const, detail: '' };
+  const conversions = status === 'SUCCESS' ? null : count(adSet.learning_phase?.conversions);
+  const counted = conversions === null ? '' : `${conversions} ${conversions === 1 ? 'conversion' : 'conversions'} since the last significant edit.`;
+  return { learning: { ...phase, detail: [phase.detail, counted].filter(Boolean).join(' ') }, issues };
+}
+
 /**
  * One Meta ad's review state for the Optimize ads list (#919): a badge from its effective status, the reasons (review
  * feedback for a disapproved ad, issues otherwise), and what to do. An ad with no review fields gets no badge.
@@ -148,15 +183,7 @@ export function metaAdReviewView(ad: Pick<CampaignServiceMetaAd, 'effective_stat
       const scope = typeof r.scope === 'string' && r.scope !== '' && r.scope !== 'global' ? ` (${adReviewReasonLabel(r.scope)})` : '';
       return `${r.key}${scope}${description ? `: ${description}` : ''}`;
     });
-  // A malformed entry (null, or not an object) is skipped rather than failing the whole ads list.
-  const issueLines = (Array.isArray(ad.issues) ? ad.issues : [])
-    .filter((issue): issue is CampaignServiceMetaDeliveryIssue => typeof issue === 'object' && issue !== null)
-    .map(issueLine)
-    .filter((l) => l !== '');
-  const cap = (lines: string[]): string[] => {
-    const shown = lines.slice(0, META_AD_ROW_MAX_REASONS);
-    return lines.length > shown.length ? [...shown, `and ${lines.length - shown.length} more`] : shown;
-  };
+  const issueLines = deliveryIssueLines(ad.issues);
   switch (ad.effective_status) {
     case 'DISAPPROVED':
       return {

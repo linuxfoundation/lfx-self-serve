@@ -2049,7 +2049,7 @@ export interface ProjectClaWizardProjectRow {
   claGroupName: string | null;
 }
 
-export type ProjectClaWizardBlockReason = 'project-in-cla-group' | 'no-active-projects';
+export type ProjectClaWizardBlockReason = 'project-in-cla-group' | 'projects-in-cla-groups' | 'no-active-projects';
 
 export interface ProjectClaWizardContext {
   projectUid: string;

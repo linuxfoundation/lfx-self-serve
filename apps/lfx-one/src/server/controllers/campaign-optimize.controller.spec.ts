@@ -16,6 +16,7 @@ const {
   resolvePlatformCampaign,
   getRedditAdsKeywords,
   getCampaignSettings,
+  getMetaAdPreview,
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
@@ -34,6 +35,7 @@ const {
   updateRedditEntityStatus,
   changeRedditAdCreative,
   listAdoptableBriefs,
+  listEventBriefs,
   isServerFeatureEnabled,
   logger,
 } = vi.hoisted(() => ({
@@ -42,6 +44,7 @@ const {
   resolvePlatformCampaign: vi.fn(),
   getRedditAdsKeywords: vi.fn(),
   getCampaignSettings: vi.fn(),
+  getMetaAdPreview: vi.fn(),
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
@@ -60,6 +63,7 @@ const {
   updateRedditEntityStatus: vi.fn(),
   changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
+  listEventBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -71,6 +75,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public resolvePlatformCampaign = resolvePlatformCampaign;
     public getRedditAdsKeywords = getRedditAdsKeywords;
     public getCampaignSettings = getCampaignSettings;
+    public getMetaAdPreview = getMetaAdPreview;
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
@@ -89,6 +94,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public updateRedditEntityStatus = updateRedditEntityStatus;
     public changeRedditAdCreative = changeRedditAdCreative;
     public listAdoptableBriefs = listAdoptableBriefs;
+    public listEventBriefs = listEventBriefs;
   },
 }));
 vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => {
@@ -165,6 +171,14 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
     expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'reddit-ads', undefined, ['placement', 'dma']);
   });
 
+  it("passes Meta's checked dimensions through (#7962)", async () => {
+    getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
+
+    await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions: ['country', 'region'] } }), res, next, 'meta-ads');
+
+    expect(getPlatformAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', 'meta-ads', undefined, ['country', 'region']);
+  });
+
   it('reads Reddit results by ad group and by ad only while the flag is on, and says which (#7494)', async () => {
     getPlatformAudience.mockResolvedValue({ window: 'last_30_days', buckets: [], bucket_count: 0 });
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf' } }), res, next, 'reddit-ads');
@@ -179,7 +193,8 @@ describe('CampaignOptimizeController.getPlatformAudience', () => {
 
   it.each([
     ['an unknown Reddit breakdown', 'reddit-ads', 'age'],
-    ['dimensions on a platform without them', 'meta-ads', 'placement'],
+    ['an unknown Meta breakdown', 'meta-ads', 'dma'],
+    ['dimensions on a platform without them', 'linkedin-ads', 'country'],
   ] as const)('refuses %s', async (_name, platform, dimensions) => {
     await controller.getPlatformAudience(buildReq({ query: { project: 'tlf', dimensions } }), res, next, platform);
 
@@ -441,6 +456,42 @@ describe('CampaignOptimizeController per-campaign reads', () => {
 
     await controller.listMetaAdSets(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF, window: 'forever' } }), res, next);
     expectFieldError(next, 'window');
+  });
+});
+
+describe('CampaignOptimizeController.getMetaAdPreview (#7966)', () => {
+  const params = { campaignId: CAMPAIGN, adSetId: '888', adId: '999' };
+  const query = { project: 'tlf', briefId: BRIEF, format: 'instagram_feed' };
+
+  it('reads one ad in one placement, uncached, and keeps the address out of the logs', async () => {
+    const data = { ad_id: '999', format: 'instagram_feed', preview_url: 'https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE' };
+    getMetaAdPreview.mockResolvedValue(data);
+    const setHeader = vi.fn();
+    const response = { json: vi.fn(), setHeader } as unknown as Response;
+
+    await controller.getMetaAdPreview(buildReq({ params, query }), response, next);
+
+    expect(getMetaAdPreview).toHaveBeenCalledWith(
+      expect.anything(),
+      { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN, adSetId: '888', adId: '999' },
+      'instagram_feed'
+    );
+    expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(response.json).toHaveBeenCalledWith(data);
+    expect(
+      JSON.stringify([logger.startOperation.mock.calls, logger.success.mock.calls].map((calls) => calls.map((call: unknown[]) => call.slice(1))))
+    ).not.toContain('preview_iframe');
+  });
+
+  it.each([
+    ['format', { params, query: { ...query, format: 'messenger' } }],
+    ['adId', { params: { ...params, adId: '0' }, query }],
+    ['adSetId', { params: { ...params, adSetId: 'x' }, query }],
+  ])('refuses a bad %s before any upstream call', async (field, request) => {
+    await controller.getMetaAdPreview(buildReq(request), res, next);
+
+    expect(getMetaAdPreview).not.toHaveBeenCalled();
+    expectFieldError(next, field);
   });
 });
 
@@ -832,6 +883,41 @@ describe('CampaignOptimizeController.listAdoptableBriefs', () => {
     await controller.listAdoptableBriefs(buildReq({ query: {} }), res, next);
     expectFieldError(next, 'project');
     expect(listAdoptableBriefs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CampaignOptimizeController.listEventBriefs', () => {
+  const query = { project: 'tlf', event_url: 'https://events.example.org/con/' };
+
+  it('answers 404 while campaign-service briefs are OFF', async () => {
+    await controller.listEventBriefs(buildReq({ query }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(listEventBriefs).not.toHaveBeenCalled();
+  });
+
+  it('lists the briefs of the page, defaulting to the paid brief', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+    listEventBriefs.mockResolvedValue([]);
+
+    await controller.listEventBriefs(buildReq({ query }), res, next);
+    expect(listEventBriefs).toHaveBeenCalledWith(expect.anything(), 'tlf', query.event_url, 'paid-marketing', '');
+    expect(res.json).toHaveBeenCalledWith({ briefs: [] });
+  });
+
+  it.each([
+    ['project', { project: '' }],
+    ['event_url', { event_url: 'not a url' }],
+    ['event_url', { event_url: [query.event_url, query.event_url] }],
+    ['delivery_type', { delivery_type: 'fax' }],
+    ['stage', { stage: 'Never' }],
+  ])('refuses a bad %s before the read', async (field, change) => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+
+    await controller.listEventBriefs(buildReq({ query: { ...query, ...change } }), res, next);
+
+    expectFieldError(next, field);
+    expect(listEventBriefs).not.toHaveBeenCalled();
   });
 });
 

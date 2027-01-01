@@ -7,10 +7,12 @@ import {
   CAMPAIGN_BIDDING_RULES,
   REDDIT_BID_STRATEGIES,
   REDDIT_BID_STRATEGY_OBJECTIVES,
+  REDDIT_BID_STRATEGY_OPTIONS,
   REDDIT_MANUAL_BID_KINDS,
   REDDIT_MANUAL_BID_LIMIT_TEXT,
   REDDIT_MANUAL_CPM_MAX_BID,
   REDDIT_MANUAL_CPM_MIN_BID,
+  REDDIT_OBJECTIVE_LABELS,
 } from '../constants/campaign.constants';
 import type {
   CampaignBiddingConfig,
@@ -19,10 +21,12 @@ import type {
   RedditBidStrategy,
   RedditBidStrategyDraft,
   RedditBidStrategyInput,
+  RedditBidStrategyOption,
   RedditBiddingConfig,
   RedditConfigRefusal,
   RedditManualBidInput,
   RedditManualBidType,
+  RedditObjective,
 } from '../interfaces/campaign.interface';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
@@ -31,8 +35,9 @@ import { goTrimSpace } from './campaign-linkedin.utils';
  * Reddit target cost and cost cap on create (D11): `redditConfig.bidding.strategy` `targetCost` (Reddit TARGET_CPX) or
  * `costCap` (MAXIMIZE_VOLUME) with `bidAmount`, held to campaign-service's rules (`redditCampaignBidPlan` in
  * `internal/dispatch/reddit_bid_strategy.go`, lfx-v2-campaign-service#883): an amount above zero, at most 1,000,000, in
- * whole micro-units and never rounded, with Awareness, Traffic or Conversions, and only while the deployment has the
- * capability. Either strategy sits on top of automatic bidding, so the Bidding control must say Automatic.
+ * whole micro-units and never rounded, with an objective Reddit takes the strategy on (`REDDIT_BID_STRATEGY_OBJECTIVES`),
+ * and only while the deployment has the capability. Either strategy sits on top of automatic bidding, so the Bidding
+ * control must say Automatic.
  */
 
 const BIDDING_FIELD = 'redditConfig.bidding';
@@ -47,13 +52,24 @@ export function redditBidStrategyHeld(draft: RedditBidStrategyDraft): boolean {
   return draft.strategy !== null;
 }
 
+/** The strategies to offer on `objective`, in picker order, plus a held one that does not fit, so it can be seen and cleared. */
+export function redditBidStrategyOptions(objective: RedditObjective, held: RedditBidStrategy | null): readonly RedditBidStrategyOption[] {
+  return REDDIT_BID_STRATEGY_OPTIONS.filter(({ value }) => value === held || REDDIT_BID_STRATEGY_OBJECTIVES[value].includes(objective));
+}
+
+/** The draft once the user changes the objective: cleared when Reddit does not take the held strategy on the new one. */
+export function redditBidStrategyForObjective(draft: RedditBidStrategyDraft, objective: RedditObjective): RedditBidStrategyDraft {
+  if (draft.strategy === null || REDDIT_BID_STRATEGY_OBJECTIVES[draft.strategy].includes(objective)) return draft;
+  return emptyRedditBidStrategyDraft();
+}
+
 /**
  * Whether the picker is shown: offered (an explicit yes from `CampaignListResult.redditBidStrategiesEnabled`, Automatic
  * bidding, and an objective that takes a strategy), or a strategy is held, so it can be cleared rather than hidden.
  */
 export function redditBidStrategyShown(input: RedditBidStrategyInput): boolean {
   if (redditBidStrategyHeld(input.draft)) return true;
-  return input.enabled === true && input.baseStrategy === 'automatic' && REDDIT_BID_STRATEGY_OBJECTIVES.includes(input.objective);
+  return input.enabled === true && input.baseStrategy === 'automatic' && redditBidStrategyOptions(input.objective, null).length > 0;
 }
 
 /** Why the amount cannot be sent with `strategy`, or `null`. The bid is never rounded, as campaign-service never rounds it. */
@@ -69,16 +85,18 @@ export function redditBidStrategyAmountError(strategy: RedditBidStrategy, amount
 
 /**
  * Why the held strategy holds Create, or `null` (none held, or one campaign-service would take). Held, never dropped: a
- * strategy the deployment has not confirmed, beside a manual bid, or with Video Views or Lead Generation blocks Create with
- * its fix.
+ * strategy the deployment has not confirmed, beside a manual bid, or on an objective Reddit does not take it on (a restored
+ * draft) blocks Create with its fix.
  */
 export function redditBidStrategyRefusal(input: RedditBidStrategyInput): string | null {
   const { strategy, amount } = input.draft;
   if (strategy === null) return null;
   if (input.enabled !== true) return 'Target cost and cost cap are not available on this deployment yet. Choose No target.';
   if (input.baseStrategy !== 'automatic') return 'Target cost and cost cap need Automatic bidding. Choose Automatic, or No target.';
-  if (!REDDIT_BID_STRATEGY_OBJECTIVES.includes(input.objective)) {
-    return 'Target cost and cost cap work with the Awareness, Traffic or Conversions objective. Choose one of those, or No target.';
+  const objectives = REDDIT_BID_STRATEGY_OBJECTIVES[strategy];
+  if (!objectives.includes(input.objective)) {
+    const names = objectives.map((objective) => REDDIT_OBJECTIVE_LABELS[objective]).join(' or ');
+    return `Reddit takes a ${strategy === 'costCap' ? 'cost cap' : 'target cost'} only with the ${names} objective. Choose one of those, or No target.`;
   }
   return redditBidStrategyAmountError(strategy, amount);
 }
@@ -121,16 +139,16 @@ export function redditBidStrategyFromDraft(value: unknown): RedditBidStrategyDra
 // === Manual CPM and CPV15 bids with per-ad-group budgets (#7562, lfx-v2-campaign-service#943) ===
 
 /**
- * The bid type a Reddit manual bid is in, or `null` when the create cannot carry one (`reddit.ManualBidSupported`): CPC
- * on Traffic whatever the budgets; with per-ad-group budgets (`adGroupBudgets`, campaign budget optimization off) also
- * CPM on Awareness and CPV15 on Video Views with the 15-second goal, since Reddit's MANUAL_BIDDING is an ad-group
- * strategy. Read as campaign-service reads it: no objective is Conversions, the objective is matched exactly, and the
- * video goal trimmed and upper-cased.
+ * The bid type a Reddit manual bid is in, or `null` when the create cannot carry one (`reddit.ManualBidSupported`). Every
+ * one needs per-ad-group budgets (`adGroupBudgets`, campaign budget optimization off), since Reddit's MANUAL_BIDDING is an
+ * ad-group strategy (cs#881): then CPC on Traffic, CPM on Awareness and CPV15 on Video Views with the 15-second goal.
+ * Read as campaign-service reads it: no objective is Conversions, the objective is matched exactly, and the video goal
+ * trimmed and upper-cased.
  */
 export function redditManualBidType(objective: string, videoGoal: string, adGroupBudgets: boolean): RedditManualBidType | null {
   const effective = objective === '' ? CAMPAIGN_BIDDING_RULES['reddit-ads'].defaultObjective : objective;
-  if (effective === 'traffic') return 'CPC';
   if (!adGroupBudgets) return null;
+  if (effective === 'traffic') return 'CPC';
   if (effective === 'awareness') return 'CPM';
   if (effective === 'video_views' && goTrimSpace(videoGoal).toUpperCase() === 'VIDEO_VIEW_15S') return 'CPV15';
   return null;
@@ -139,21 +157,26 @@ export function redditManualBidType(objective: string, videoGoal: string, adGrou
 /**
  * The Reddit Bidding control's context. While manual CPM and CPV bids are offered (an explicit yes from
  * `CampaignListResult.redditManualCpmCpvEnabled`), a CPM or CPV15 bid carries its kind, and a create that can carry no
- * manual bid says what it needs. Otherwise, and for a max CPC on Traffic, the objective alone, so the max CPC rule stands.
+ * manual bid says what it needs. Otherwise the objective alone, so the max CPC rule stands. A max CPC on Traffic without
+ * per-ad-group budgets is refused whether or not those bids are offered, and every manual bid is while the deployment does
+ * not offer those budgets.
  */
 export function redditManualBidContext(input: RedditManualBidInput): CampaignBiddingContext {
   const { objective } = input;
-  if (input.enabled !== true) return { objective };
+  if (!input.adGroupBudgetsOffered) {
+    return { objective, manualRefusal: 'A manual bid on Reddit needs per-ad-group budgets, which this deployment cannot send now. Choose Automatic.' };
+  }
+  if (input.enabled !== true && objective !== 'traffic') return { objective };
   const type = redditManualBidType(objective, input.videoGoal ?? '', input.adGroupBudgets);
   if (type === 'CPC') return { objective };
   if (type !== null) return { objective, manualBid: REDDIT_MANUAL_BID_KINDS[type] };
   return { objective, manualRefusal: redditManualBidUnavailable(input) };
 }
 
-/** Why the create takes no manual bid while CPM and CPV bids are offered, naming what is missing. */
+/** Why the create takes no manual bid, naming what is missing. */
 function redditManualBidUnavailable(input: RedditManualBidInput): string {
   const fifteenSecond = input.videoGoal === 'VIDEO_VIEW_15S';
-  if (input.objective === 'awareness' || (input.objective === 'video_views' && fifteenSecond)) {
+  if (input.objective === 'traffic' || input.objective === 'awareness' || (input.objective === 'video_views' && fifteenSecond)) {
     return 'A manual bid on this objective needs per-ad-group budgets. Turn them on, or choose Automatic.';
   }
   if (input.objective === 'video_views') {
@@ -161,7 +184,7 @@ function redditManualBidUnavailable(input: RedditManualBidInput): string {
       ? 'A manual bid on Video Views needs the 15-second view goal. Choose it, or choose Automatic.'
       : 'A manual bid on Video Views needs the 15-second view goal and per-ad-group budgets. Choose them, or choose Automatic.';
   }
-  return 'Manual bidding on Reddit needs the Traffic objective, or, with per-ad-group budgets, Awareness or Video Views with the 15-second goal. Choose one, or use Automatic.';
+  return 'Manual bidding on Reddit needs the Traffic or Awareness objective, or Video Views with the 15-second goal, with per-ad-group budgets. Choose one, or use Automatic.';
 }
 
 /** The Reddit Bidding control's view: a CPM or CPV15 bid's own wording, or, while those are offered, the wider limits line. */
@@ -215,9 +238,10 @@ function hasCaseVariant(record: Record<string, unknown>, names: readonly string[
 
 /**
  * The create route's check of a manual bid's bid type (`redditBidPlan`, cs#943), or `null`. Only a `manual` bid whose
- * amount passes campaign-service's own amount checks (those are its 400) and that is not a max CPC on Traffic: refused
- * while this deployment cannot send a CPM or CPV15 bid (`enabled`), with campaign-service's own CPC-only sentence; then
- * without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a CPM bid outside 3.50 to 100. `bidding`,
+ * amount passes campaign-service's own amount checks (those are its 400): a max CPC on Traffic without `adGroupBudgets`,
+ * whatever the flag (cs#881); any other bid while this deployment cannot send a CPM or CPV15 one (`enabled`), with
+ * campaign-service's own CPC-only sentence; then without `adGroupBudgets`, on VIDEO_VIEW_6S or any other objective; then a
+ * CPM bid outside 3.50 to 100. `bidding`,
  * `strategy` and `bidAmount` must be spelled exactly: campaign-service's `checkBiddingShape` refuses any other spelling
  * first, so such a request is left to it. The other fields are read as it decodes them: any letter case, the last
  * spelling in Go's key order.
@@ -232,19 +256,27 @@ export function redditManualBidConfigRefusal(raw: unknown, enabled: boolean): Re
   const { strategy, bidAmount } = bidding as Record<string, unknown>;
   if (strategy !== 'manual' || !sendableManualAmount(bidAmount)) return null;
   const objective = goStringField(config, 'objective');
-  if (redditManualBidType(objective, '', false) === 'CPC') return null;
+  const adGroupBudgets = goPointerSet(config, 'adGroupBudgets');
+  if (objective === 'traffic') {
+    if (adGroupBudgets) return null;
+    return {
+      field: BIDDING_FIELD,
+      message:
+        'a manual bid needs adGroupBudgets: Reddit takes it only on the ad groups, with campaign budget optimization off; set adGroupBudgets or use automatic bidding',
+    };
+  }
   if (!enabled) {
     return {
       field: BIDDING_FIELD,
-      message: 'manual bidding sets a cost-per-click bid, which needs objective "traffic"; use automatic bidding for this objective',
+      message: 'manual bidding sets a cost-per-click bid, which needs objective "traffic" and adGroupBudgets; use automatic bidding for this objective',
     };
   }
-  const type = redditManualBidType(objective, goStringField(config, 'videoGoal'), goPointerSet(config, 'adGroupBudgets'));
+  const type = redditManualBidType(objective, goStringField(config, 'videoGoal'), adGroupBudgets);
   if (type === null) {
     return {
       field: BIDDING_FIELD,
       message:
-        'manual bidding needs objective "traffic" (cost per click), or, with adGroupBudgets, objective "awareness" (cost per thousand impressions) or "video_views" with videoGoal VIDEO_VIEW_15S (cost per 15-second view); use automatic bidding for this objective',
+        'manual bidding needs adGroupBudgets, with objective "traffic" (cost per click), "awareness" (cost per thousand impressions) or "video_views" with videoGoal VIDEO_VIEW_15S (cost per 15-second view); use automatic bidding for this objective',
     };
   }
   if (type === 'CPM' && (bidAmount < REDDIT_MANUAL_CPM_MIN_BID || bidAmount > REDDIT_MANUAL_CPM_MAX_BID)) {

@@ -20,7 +20,12 @@ export interface PublicEvent {
   country?: string;
   venue_name?: string;
   venue_address?: string;
+  /** The event's banner on the events website. */
   cover_url?: string;
+  /** The events website's image for link previews. */
+  share_image_url?: string;
+  /** The event's slug on the events website, which the page names as its canonical address (#8000). */
+  preferred_slug?: string;
   /** Plain text, lines separated by newlines. */
   description?: string;
   host?: PublicEventHost;
@@ -29,6 +34,8 @@ export interface PublicEvent {
   currency?: string;
   registration_closes?: string;
   website_url?: string;
+  /** The event's Cvent registration page, sent only for an event LFX has no registration of its own for. */
+  registration_url?: string;
 }
 
 /** What the public event page shows while and after it loads an event. */
@@ -45,4 +52,36 @@ export interface PublicEventDateRow {
   day: string;
   /** The start and end times with the zone name, in the event's timezone. */
   time: string;
+}
+
+/** A company code that applies to the event shown. */
+export interface PublicEventOffer {
+  companyName: string;
+  /** "100% off", or the amount off. */
+  discountLabel: string;
+  /** The ticket's price before and after the code, as shown; only when the event service says the code applies to it. */
+  originalPrice?: string;
+  price?: string;
+  /** Carries the code: used for a full page load only, never put in the page or a log. */
+  registerPath: string;
+}
+
+/** The signed-in visitor's own registration for the event shown. */
+export interface PublicEventTicket {
+  ticketName?: string;
+  canCancel: boolean;
+  registerOthers: boolean;
+  /** Which wallets the pass read offers; neither when it does not answer. */
+  appleWallet: boolean;
+  googleWallet: boolean;
+  /** The pass is keyed by event ID, not slug: the page was opened on the event's ID. */
+  passByEventId?: boolean;
+}
+
+/** What the page adds for a signed-in visitor. Each part is there only when the read behind it answered. */
+export interface PublicEventViewer {
+  ticket: PublicEventTicket | null;
+  offer: PublicEventOffer | null;
+  /** The reads are still out, so Register does not yet know whether to carry a company code. */
+  pending?: boolean;
 }

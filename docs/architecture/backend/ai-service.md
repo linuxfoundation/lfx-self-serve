@@ -81,7 +81,7 @@ values through untouched:
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `meetingType`                     | Narrowed to the `MeetingType` enum, or **dropped**. It has a closed value set, so an unrecognized value carries no signal — `AiService.getMeetingTypeDescription` already falls back to a generic descriptor.                                                                         |
 | `title`, `context`, `projectName` | Trimmed; dropped when empty; **truncated** to `MEETING_AGENDA_PROMPT_MAX_LENGTH` (1000). Truncated rather than dropped so an over-budget title with no goal can still satisfy the title-or-context rule. Truncation is logged (field and lengths only — the values are user content). |
-| `maxCharacters`                   | Floored; anything non-finite or outside `1..MEETING_AGENDA_MAX_LENGTH` (2000) **falls back to the default** rather than being pinned to the nearest bound. The value reaches the model twice — as `maxLength` in the response schema and interpolated into the prompt.                |
+| `maxCharacters`                   | Floored; anything non-finite or outside `1..MEETING_AGENDA_MAX_LENGTH` (2000) **falls back to the default** rather than being pinned to the nearest bound. The value reaches the model twice — in the `agenda` description in the response schema and interpolated into the prompt.   |
 
 The route also carries a **per-user AI limiter** (`aiRateLimiter`, `middleware/rate-limit.middleware.ts`)
 on top of the global `/api` one: 10 generations per minute, keyed on the OIDC `sub` and falling back
@@ -110,6 +110,8 @@ The service also exposes `generateNewsletter(req, request: GenerateNewsletterReq
 ### JSON Schema Validation
 
 The service uses strict JSON schema validation to ensure reliable AI responses:
+
+Do not use constraint keywords such as `minimum`, `maxLength` or `maxItems`: the proxy rejects the whole request with a `400`. State the limit in `description` and enforce it after parsing. A spec in `ai.service.spec.ts` checks every schema.
 
 ```typescript
 response_format: {

@@ -6,9 +6,11 @@ import { DOCUMENT } from '@angular/common';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { QrCodeComponent } from '@components/qr-code/qr-code.component';
+import { RegistrationConfirmationComponent } from '@components/registration-confirmation/registration-confirmation.component';
 import { WALLET_GOOGLE_SAVE_URL } from '@lfx-one/shared/constants';
 import { MyPassResponse, WalletPassDrawerData } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
+import { UserService } from '@services/user.service';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
 import { switchMap, throwError } from 'rxjs';
 
@@ -21,7 +23,7 @@ type PassLoadState = 'loading' | 'ready' | 'unavailable';
  */
 @Component({
   selector: 'lfx-wallet-pass-drawer',
-  imports: [UiDrawerComponent, QrCodeComponent],
+  imports: [UiDrawerComponent, QrCodeComponent, RegistrationConfirmationComponent],
   templateUrl: './wallet-pass-drawer.component.html',
 })
 export class WalletPassDrawerComponent {
@@ -31,6 +33,7 @@ export class WalletPassDrawerComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly eventName = this.data.eventName;
+  protected readonly user = inject(UserService).user;
   /** Flips to false if the official Apple badge file is not deployed, so the button still shows as text. */
   protected readonly appleBadgeAvailable = signal(true);
   protected readonly pass = signal<MyPassResponse | null>(null);

@@ -117,18 +117,14 @@ describe('FormationInviteDialogComponent', () => {
     username: 'kim.park',
   };
 
-  it('says editing is unavailable, disables Send invite and writes nothing while viewing as someone else (#7869)', async () => {
+  it('sends the invite while viewing as someone else', async () => {
     impersonating.set(true);
     fill('Kim Park', 'kim.park@partner-corp.example');
 
     await submit();
 
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-testid="formation-people-invite-impersonating"]')?.textContent).toContain(
-      'Editing is not available while viewing as someone else'
-    );
-    expect(el.querySelector('[data-testid="formation-people-invite-submit"] button')?.hasAttribute('disabled')).toBe(true);
-    expect(addUserToProject).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('Editing is not available');
+    expect(addUserToProject).toHaveBeenCalledOnce();
   });
 
   it('defaults the role to view, and opens on the search path', () => {

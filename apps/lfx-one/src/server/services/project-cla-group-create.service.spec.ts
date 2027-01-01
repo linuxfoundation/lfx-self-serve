@@ -52,12 +52,17 @@ vi.mock('./project.service', () => ({
     public getProjectById = getProjectById;
   },
 }));
-vi.mock('./project-cla.service', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./project-cla.service')>()),
-  ProjectClaService: class {
-    public listClaGroupSummaries = listClaGroupSummaries;
-  },
-}));
+vi.mock('./project-cla.service', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./project-cla.service')>();
+  return {
+    ...original,
+    ProjectClaService: class {
+      public listClaGroupSummaries = listClaGroupSummaries;
+      /** The real read, so these tests answer `foundation-mapping` by its address and cover its failures end to end. */
+      public listClaGroupsFiledUnder = original.ProjectClaService.prototype.listClaGroupsFiledUnder;
+    },
+  };
+});
 vi.mock('./project-cla-access.service', () => ({
   ProjectClaAccessService: class {
     public canCreateClaGroups = canCreateClaGroups;
@@ -77,7 +82,7 @@ import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_C
 import type { Project, ProjectClaGroupCreate } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors';
-import type { EasyClaGroupSummary } from '../types/cla.types';
+import type { EasyClaGroupProjects, EasyClaGroupSummary } from '../types/cla.types';
 import { missingClaDocuments, ProjectClaGroupCreateService, toClaGroupCreateError } from './project-cla-group-create.service';
 
 const BASE = 'https://gw.example.org/cla-service';
@@ -96,6 +101,8 @@ const CHILD_C_UID = '00000000-0000-4000-8000-00000000000c';
 const ARCHIVED_UID = '00000000-0000-4000-8000-00000000000d';
 const TEMPLATE_ID = '00000000-0000-4000-8000-0000000000a1';
 const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+const OTHER_CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c2';
+const MAPPING_URL = `${BASE}/v4/foundation-mapping?foundationSFID=${PROJECT_SFID}`;
 const PDF = Buffer.from('%PDF-1.7 synthetic');
 
 const META_FIELDS = [
@@ -160,12 +167,14 @@ function upstreamError(status: number, message?: string): MicroserviceError {
   });
 }
 
-/** The world the wizard reads: v2 projects by uid, the page's children, EasyCLA's CLA Groups, and the known Salesforce ids. */
+/** The world the wizard reads: v2 projects by uid, the page's children, EasyCLA's CLA Groups and its own table of enrolled projects, and the known Salesforce ids. */
 function world(
   options: {
     projects?: Project[];
     children?: Project[];
     groups?: EasyClaGroupSummary[];
+    /** The CLA Groups filed under the page's project in EasyCLA's own table, which carries no names. */
+    filed?: EasyClaGroupProjects[];
     sfids?: Record<string, string>;
     /** Project uids whose Salesforce id lookup gets no answer at all. */
     noAnswer?: string[];
@@ -190,6 +199,8 @@ function world(
     const answer = options.upstream?.(url);
     if (answer instanceof Error) throw answer;
     if (answer !== undefined) return answer;
+    if (url === MAPPING_URL) return { list: options.filed ? [{ foundation_sfid: PROJECT_SFID, cla_groups: options.filed }] : [] };
+    if (url.startsWith(`${BASE}/v4/foundation-mapping?foundationSFID=`)) return { list: [] };
     if (url === `${BASE}/v4/template`) return TEMPLATES;
     if (url === `${BASE}/v4/cla-group/validate`) return { valid: true };
     if (url === `${BASE}/v4/cla-group`) return CREATED;
@@ -317,6 +328,37 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       expect(resolveV1MappingBatch.mock.calls[0][3].buildLookupKey(CHILD_A_UID)).toBe(`project.uid.${CHILD_A_UID}`);
     });
 
+    it("marks a project the CLA Group list leaves out as taken from EasyCLA's own table, with the name only where the list has it", async () => {
+      world({
+        children: [CHILD_A, CHILD_B],
+        groups: [{ cla_group_id: CLA_GROUP_ID, cla_group_name: 'Child B CLA', project_list: [{ project_sfid: CHILD_B_SFID }] }],
+        filed: [
+          { cla_group_id: OTHER_CLA_GROUP_ID, project_sfid_list: [CHILD_A_SFID] },
+          { cla_group_id: CLA_GROUP_ID, project_sfid_list: [CHILD_B_SFID] },
+        ],
+      });
+
+      const { rows } = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
+
+      expect(rows.map((row) => [row.name, row.state, row.claGroupName])).toEqual([
+        ['Synthetic Project', 'children-covered', null],
+        ['Child A', 'taken', null],
+        ['Child B', 'taken', 'Child B CLA'],
+      ]);
+    });
+
+    it("offers no Project Group level when only EasyCLA's own table has a CLA Group under the project", async () => {
+      world({ children: [CHILD_A, CHILD_B], filed: [{ cla_group_id: OTHER_CLA_GROUP_ID, project_sfid_list: [CHILD_A_SFID] }] });
+
+      const { rows } = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
+
+      expect(rows.map((row) => [row.name, row.state])).toEqual([
+        ['Synthetic Project', 'children-covered'],
+        ['Child A', 'taken'],
+        ['Child B', 'free'],
+      ]);
+    });
+
     it('keeps the project itself selectable below the top when a project under it has a CLA Group', async () => {
       world({
         projects: [project({ parent_uid: PARENT_UID }), PARENT],
@@ -434,6 +476,18 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       expect(failure).toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable, clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable });
     });
 
+    it.each([
+      ['cannot be read', upstreamError(503)],
+      ['is refused by EasyCLA', upstreamError(400, 'Failed to get salesforce project: RequestError')],
+      ['is malformed', { list: [{ cla_groups: 'none' }] }],
+    ])("answers unavailable, never a free project, when EasyCLA's own table %s", async (_label, answer) => {
+      world({ children: [CHILD_A], upstream: (url) => (url === MAPPING_URL ? answer : undefined) });
+
+      const failure = await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable, clientMessage: PROJECT_CLA_ERROR_MESSAGES.unavailable });
+    });
+
     it('answers unavailable when the children cannot be read', async () => {
       proxyRequest.mockRejectedValue(new Error('query service down'));
 
@@ -479,6 +533,7 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       await service.getWizardContext(req(), PROJECT_UID, PROJECT_SFID);
 
       expect(listClaGroupSummaries).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID, true);
+      expect(gatewayFetch).toHaveBeenCalledWith(expect.anything(), MAPPING_URL, expect.objectContaining({ bypassCache: true }));
     });
   });
 
@@ -697,6 +752,28 @@ describe('ProjectClaGroupCreateService (#6716)', () => {
       world(options);
 
       await expect(service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, { ...INPUT, projectUids })).rejects.toMatchObject({
+        statusCode: 409,
+        code: PROJECT_CLA_ERROR_CODES.rejected,
+        clientMessage: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid,
+      });
+      expect(createCall()).toBeUndefined();
+    });
+
+    it('answers "project taken" for a picked project that only EasyCLA\'s own table has, without asking EasyCLA', async () => {
+      world({ children: [CHILD_A], filed: [{ cla_group_id: OTHER_CLA_GROUP_ID, project_sfid_list: [CHILD_A_SFID] }] });
+
+      await expect(service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, { ...INPUT, projectUids: [CHILD_A_UID] })).rejects.toMatchObject({
+        statusCode: 409,
+        code: PROJECT_CLA_ERROR_CODES.claGroupProjectTaken,
+        clientMessage: PROJECT_CLA_WIZARD_ERRORS.projectTaken,
+      });
+      expect(createCall()).toBeUndefined();
+    });
+
+    it("refuses a Project Group level CLA Group over a project that only EasyCLA's own table has, without asking EasyCLA", async () => {
+      world({ children: [CHILD_A, CHILD_B], filed: [{ cla_group_id: OTHER_CLA_GROUP_ID, project_sfid_list: [CHILD_A_SFID] }] });
+
+      await expect(service.createClaGroup(req(), PROJECT_UID, PROJECT_SFID, INPUT)).rejects.toMatchObject({
         statusCode: 409,
         code: PROJECT_CLA_ERROR_CODES.rejected,
         clientMessage: PROJECT_CLA_WIZARD_ERRORS.selectionInvalid,

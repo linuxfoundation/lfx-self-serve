@@ -54,9 +54,20 @@ describe('EventServiceRegistrationService', () => {
   it('shows an accepted registration instead of the form', async () => {
     const { service } = make({
       '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
-      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit', ticket_name: 'Attendee' },
+      '/events/uid-1/registration': {
+        status: 'Accepted',
+        confirmation_number: 'ABC123',
+        event_name: 'Summit',
+        ticket_name: 'Attendee',
+        start_date: '2027-02-02T23:00:00.000Z',
+        end_date: '2027-02-03T03:00:00.000Z',
+        timezone: 'Eastern Standard Time',
+      },
     });
     expect(await service.getPageState(req, 'summit')).toEqual({
+      startDate: '2027-02-02T23:00:00.000Z',
+      endDate: '2027-02-03T03:00:00.000Z',
+      timezone: 'America/New_York',
       kind: 'registered',
       ticketName: 'Attendee',
       eventName: 'Summit',
@@ -147,6 +158,11 @@ describe('EventServiceRegistrationService', () => {
     expect(
       await make({}, undefined, { registrationUrl: 'http://cvent.example/r', eventUrl: 'javascript:alert(1)' } as never).service.eventSiteUrl(req, 's')
     ).toBeUndefined();
+  });
+
+  it('eventSiteUrl never searches the warehouse with a key that is not a page slug', async () => {
+    const { service } = make({}, undefined, { registrationUrl: 'https://cvent.example/r', eventUrl: null } as never);
+    await expect(service.eventSiteUrl(req, 'Scz_Bp3')).resolves.toBeUndefined();
   });
 
   it('eventSiteUrl is the registration page, else the event page, else undefined (also when the read fails)', async () => {

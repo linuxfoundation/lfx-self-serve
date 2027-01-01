@@ -315,6 +315,18 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     });
   });
 
+  it('GETs the Meta preview of one ad with the placement as a QUERY parameter (#7966)', async () => {
+    await new CampaignOptimizeService().getMetaAdPreview(req, { ...ref, adSetId: '888', adId: '999' }, 'facebook_reels');
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/tlf/briefs/b-1/campaigns/c-1/meta-ad-sets/888/ads/999/preview',
+      'GET',
+      { format: 'facebook_reels' }
+    );
+  });
+
   it("GETs one ad set's Meta ads under the encoded ad-set path, with the window as a QUERY parameter", async () => {
     const data = { ad_set_id: '888', ads: [], ad_count: 0, truncated: false };
     proxyRequest.mockResolvedValueOnce(data);
@@ -1024,6 +1036,28 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
   it('refuses an empty project without calling the Query Service', async () => {
     await expect(new CampaignOptimizeService().listAdoptableBriefs(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeService.listEventBriefs', () => {
+  it('reads every page of the index and returns the briefs planned from that event page', async () => {
+    const doc = (eventSlug: string, eventPageUrl: string) => ({
+      type: 'campaign_brief',
+      id: eventSlug,
+      data: { id: eventSlug, event_slug: eventSlug, status: 'approved', delivery_type: 'paid-marketing', stage: '', event_details: { eventPageUrl } },
+    });
+    proxyRequest
+      .mockResolvedValueOnce({ resources: [doc('day-2027', 'https://events.example.org/con/day/')], page_token: 'p2' })
+      .mockResolvedValueOnce({ resources: [doc('con-2027', 'https://events.example.org/con/'), doc('day-con-2027', 'https://events.example.org/con/day')] });
+
+    const briefs = await new CampaignOptimizeService().listEventBriefs(req, 'tlf', 'https://events.example.org/con/day/', 'paid-marketing', '');
+
+    expect(briefs.map((brief) => brief.eventSlug)).toEqual(['day-2027', 'day-con-2027']);
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'campaign_brief',
+      parent: 'project:tlf',
+      page_token: 'p2',
+    });
   });
 });
 

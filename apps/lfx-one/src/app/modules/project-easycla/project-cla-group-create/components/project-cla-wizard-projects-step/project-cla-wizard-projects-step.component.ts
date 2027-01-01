@@ -92,6 +92,7 @@ export class ProjectClaWizardProjectsStepComponent {
   /** The text next to a locked row. The Project Group note is longer and stands under the table. */
   private lockNote(row: ProjectClaWizardProjectRow, lock: ProjectClaWizardRowLock | null): string | null {
     if (!lock || lock === 'children-covered') return null;
-    return lock === 'taken' ? `${this.copy.rowLocks.taken} ${row.claGroupName ?? ''}`.trim() : this.copy.rowLocks[lock];
+    if (lock !== 'taken') return this.copy.rowLocks[lock];
+    return row.claGroupName ? `${this.copy.rowLocks.taken} ${row.claGroupName}` : this.copy.rowTakenNoName;
   }
 }

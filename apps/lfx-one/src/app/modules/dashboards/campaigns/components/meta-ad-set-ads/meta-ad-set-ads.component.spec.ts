@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { META_AD_UNLISTED_NOTE, META_ADS_READ_FAILED_MESSAGE, META_ADS_TRUNCATED_NOTE } from '@lfx-one/shared/constants';
+import { META_AD_PREVIEW_FAILED_MESSAGE, META_AD_UNLISTED_NOTE, META_ADS_READ_FAILED_MESSAGE, META_ADS_TRUNCATED_NOTE } from '@lfx-one/shared/constants';
 import type { CampaignServiceMetaAd, CampaignServiceMetaAds } from '@lfx-one/shared/interfaces';
 import { metaAdSetCampaignEligibility } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -16,6 +16,7 @@ import { MetaAdSetAdsComponent } from './meta-ad-set-ads.component';
 describe('MetaAdSetAdsComponent', () => {
   let fixture: ComponentFixture<MetaAdSetAdsComponent>;
   const listMetaAds = vi.fn();
+  const getMetaAdPreview = vi.fn();
 
   const ad = (over: Partial<CampaignServiceMetaAd> = {}): CampaignServiceMetaAd => ({
     id: '999',
@@ -47,9 +48,10 @@ describe('MetaAdSetAdsComponent', () => {
 
   beforeEach(async () => {
     listMetaAds.mockReset();
+    getMetaAdPreview.mockReset();
     await TestBed.configureTestingModule({
       imports: [MetaAdSetAdsComponent],
-      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listMetaAds } }],
+      providers: [provideNoopAnimations(), { provide: CampaignService, useValue: { listMetaAds, getMetaAdPreview } }],
     }).compileComponents();
   });
 
@@ -90,6 +92,59 @@ describe('MetaAdSetAdsComponent', () => {
     // ad set not created here says where to resume it.
     expect((q('meta-ad-toggle-999') as HTMLButtonElement).disabled).toBe(true);
     expect(q('meta-ad-no-action-998')).not.toBeNull();
+  });
+
+  it("links to Meta's preview of a listed ad in the placement picked, and only to Meta's own page (#7966)", () => {
+    listMetaAds.mockReturnValue(of(ads([ad(), ad({ id: '998', listed: false })])));
+    render();
+    const click = (testId: string): void => {
+      q(testId)!.click();
+      fixture.detectChanges();
+    };
+    click('meta-ad-preview-toggle-999');
+    expect(getMetaAdPreview).not.toHaveBeenCalled();
+
+    getMetaAdPreview.mockReturnValue(of({ preview_url: 'https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE' }));
+    click('meta-ad-preview-instagram_feed-999');
+    expect(getMetaAdPreview).toHaveBeenCalledWith('tlf', 'b-1', 'c-1', '111', '999', 'instagram_feed');
+    expect(q('meta-ad-preview-link-999')!.getAttribute('href')).toBe('https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE');
+    // The address may grant access, so Session Replay must not record it.
+    expect(q('meta-ad-preview-link-999')!.getAttribute('data-dd-privacy')).toBe('mask');
+
+    getMetaAdPreview.mockReturnValue(of({ preview_url: 'https://phish.example/x' }));
+    click('meta-ad-preview-facebook_feed-999');
+    expect(q('meta-ad-preview-link-999')).toBeNull();
+    expect(q('meta-ad-preview-error-999')).not.toBeNull();
+    expect(q('meta-ad-preview-toggle-998')).toBeNull();
+  });
+
+  it('states a failed preview read, and closing the control drops the address and any read still out (#7966)', () => {
+    listMetaAds.mockReturnValue(of(ads([ad()])));
+    render();
+    const click = (testId: string): void => {
+      q(testId)!.click();
+      fixture.detectChanges();
+    };
+
+    click('meta-ad-preview-toggle-999');
+    getMetaAdPreview.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    click('meta-ad-preview-instagram_feed-999');
+    expect(q('meta-ad-preview-error-999')!.textContent).toContain(META_AD_PREVIEW_FAILED_MESSAGE);
+
+    const slow = new Subject<{ preview_url: string }>();
+    getMetaAdPreview.mockReturnValue(slow);
+    click('meta-ad-preview-instagram_feed-999');
+    expect(slow.observed).toBe(true);
+    click('meta-ad-preview-toggle-999');
+    expect(slow.observed).toBe(false);
+
+    click('meta-ad-preview-toggle-999');
+    getMetaAdPreview.mockReturnValue(of({ preview_url: 'https://www.facebook.com/ads/api/preview_iframe.php?d=EXAMPLE' }));
+    click('meta-ad-preview-instagram_feed-999');
+    expect(q('meta-ad-preview-link-999')).not.toBeNull();
+    click('meta-ad-preview-toggle-999');
+    click('meta-ad-preview-toggle-999');
+    expect(q('meta-ad-preview-link-999')).toBeNull();
   });
 
   it("shows a disapproved ad's review badge, reasons and action, and each ad's rankings (#919)", () => {

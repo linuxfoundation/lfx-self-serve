@@ -297,6 +297,30 @@ describe('MarketingOsChatService', () => {
     expect(call(1).body.forwardedProps.outsideShown).toBe(true);
   });
 
+  it('returns a lost send when only an older message has the same text', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Offline'))
+      .mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'older', role: 'user', content: 'Hi' }] }));
+    await chat.send('Hi');
+    expect(chat.returnedText()).toBe('Hi');
+    expect(chat.failure()?.code).toBe('NOT_SENT');
+    expect(texts()).toEqual(['user: Hi']);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/chat/agent/cmo/run', '/chat/agent/cmo/connect']);
+  });
+
+  it('keeps a recovered send delivered even when a later message follows it', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Offline')).mockImplementationOnce(async () =>
+      stream({
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [call(0).body.messages[0], { id: 'later', role: 'user', content: 'Next' }],
+      })
+    );
+    await chat.send('Hi');
+    expect(texts()).toEqual(['user: Hi', 'user: Next']);
+    expect(chat.returnedText()).toBeNull();
+    expect(chat.failure()).toBeNull();
+  });
+
   it('follows a broken reply with connect and does not send the message again', async () => {
     fetchMock.mockResolvedValueOnce(stream(...reply('Hel').slice(0, 3))).mockResolvedValueOnce(
       stream(
@@ -448,6 +472,24 @@ describe('MarketingOsChatService', () => {
     expect(call(1).body.forwardedProps.page.id).toBe(id);
     expect(chat.returnedEventId()).toBeNull();
     expect(chat.returnedText()).toBeNull();
+  });
+
+  it('returns the event with a lost question when only an older identical question was saved', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    chat.selectBot('general-assistant');
+    chat.outside.set(false);
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Offline'))
+      .mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'older', role: 'user', content: 'Progress?' }] }));
+
+    await chat.send('Progress?', id);
+
+    expect(call(0).body.forwardedProps.page.id).toBe(id);
+    expect(chat.failure()?.code).toBe('NOT_SENT');
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('discards a returned event when leaving its conversation', () => {

@@ -1,17 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { booleanAttribute, ChangeDetectionStrategy, Component, computed, input, model, signal, Signal } from '@angular/core';
+import { _IdGenerator } from '@angular/cdk/a11y';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, model, signal, Signal } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+
+import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 
 /**
  * 16px checkbox for independent options applied on save. A native checkbox sits under the visual, so Space,
  * focus and form behaviour are the browser's. Use `[(checked)]` or a reactive-forms control (`formControlName`, `[formControl]`).
  * Clicking an indeterminate checkbox clears `indeterminate` and toggles `checked`. Only the user and `[(indeterminate)]` change `indeterminate`;
  * a form control writing a value leaves it alone, so a select-all parent keeps its mixed state.
+ *
+ * A disabled checkbox takes no focus. With a `disabledReason` it stays focusable instead: the native input carries `aria-disabled="true"`,
+ * refuses to toggle, and shows the reason in a tooltip on hover of the box and on keyboard focus, also read as its description.
  */
 @Component({
   selector: 'lfx-ui-checkbox',
+  imports: [UiTooltipDirective],
   templateUrl: './checkbox.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: UiCheckboxComponent, multi: true }],
@@ -29,6 +36,10 @@ export class UiCheckboxComponent implements ControlValueAccessor {
   public readonly name = input<string>('');
   /** Disables the checkbox. With reactive forms, disable the control instead (Angular warns when `[disabled]` sits next to `formControl`). */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Why the checkbox is disabled. Applies only while it is disabled: it keeps the box focusable, and shows the text in a tooltip and as its description. */
+  public readonly disabledReason = input<string>('');
+  /** Shows the reason in the checkbox's own tooltip. Set false when an enclosing element, such as a multi-select row, shows it; the reason stays the description. */
+  public readonly reasonTooltip = input<boolean, unknown>(true, { transform: booleanAttribute });
   /** Whether the box is checked. Supports two-way binding with `[(checked)]`. */
   public readonly checked = model<boolean>(false);
   /** Shows the mixed dash, for a parent whose children are partly selected. Wins over `checked` visually. Supports `[(indeterminate)]`. */
@@ -36,6 +47,8 @@ export class UiCheckboxComponent implements ControlValueAccessor {
 
   protected readonly formDisabled = signal(false);
   protected readonly isDisabled: Signal<boolean> = this.initIsDisabled();
+  protected readonly isExplained: Signal<boolean> = computed(() => this.isDisabled() && this.disabledReason().trim() !== '');
+  protected readonly reasonId = inject(_IdGenerator).getId('lfx-ui-checkbox-reason-');
   protected readonly isOn: Signal<boolean> = this.initIsOn();
   protected readonly boxClasses: Signal<string> = this.initBoxClasses();
   protected readonly labelClasses: Signal<string> = this.initLabelClasses();
@@ -57,6 +70,10 @@ export class UiCheckboxComponent implements ControlValueAccessor {
 
   public setDisabledState(isDisabled: boolean): void {
     this.formDisabled.set(isDisabled);
+  }
+
+  protected onClick(event: Event): void {
+    if (this.isExplained()) event.preventDefault();
   }
 
   protected onChange(event: Event): void {

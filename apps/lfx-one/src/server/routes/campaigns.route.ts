@@ -36,6 +36,7 @@ import {
   requireMetaLeadFormsAccess,
   requireMetaPixelsAccess,
   requireMetaPublisherBlockListsAccess,
+  requireMetaSpendingLimitAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -100,6 +101,10 @@ router.get('/monitor', requireGoogleMonitorAccess, (req, res, next) => campaignC
 // its slug BEFORE the guard runs: the guard and the brief index both key a project by slug, and the same
 // project must get the same authorization and the same briefs whichever identifier names it (#4507).
 router.get('/briefs', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listAdoptableBriefs(req, res, next));
+
+// The saved briefs planned from one event page, for the Plan tab's offer (Query Service, #7859). Same flag, same order and
+// same reason as the list above.
+router.get('/briefs/by-event', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listEventBriefs(req, res, next));
 
 // The enabled conversion actions on the Google Ads account a create uses, for the Implement tab's
 // picker (#4991). The account is shared, so the list names every foundation's actions: answered only
@@ -174,6 +179,9 @@ router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaign
 router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
   campaignController.getMetaPublisherBlockLists(req, res, next)
 );
+// That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
+// on `global_marketing_ops` like the two above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on
@@ -427,6 +435,7 @@ router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCa
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
+router.get('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/preview', (req, res, next) => optimizeController.getMetaAdPreview(req, res, next));
 // If-Match from the body's etag. A 503 that may have reached Meta answers code META_AD_SET_STATUS_UNCONFIRMED.
 // Refused while impersonating (#7508), as is the per-ad lever below.
 router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonation, (req, res, next) =>

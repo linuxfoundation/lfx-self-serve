@@ -529,23 +529,16 @@ describe('StaffEditDialogComponent', () => {
     expect(permissions.updateProjectStaff).not.toHaveBeenCalled();
   });
 
-  describe('while viewing as someone else (#7869)', () => {
-    it('says editing is unavailable, disables Save and Remove, and writes nothing', async () => {
+  describe('while viewing as someone else', () => {
+    it('keeps Save and Remove enabled', async () => {
       TestBed.resetTestingModule();
       create(CURRENT_ED, true);
       await settle();
 
-      fixture.componentInstance.onSubmit();
-      fixture.componentInstance.onClear();
-
       const el: HTMLElement = fixture.nativeElement;
-      expect(el.querySelector('[data-testid="staff-edit-dialog-impersonating"]')?.textContent).toContain(
-        'Editing is not available while viewing as someone else'
-      );
-      expect(submitButton().disabled).toBe(true);
-      expect(el.querySelector<HTMLButtonElement>('[data-testid="staff-edit-dialog-clear"] button')?.disabled).toBe(true);
-      expect(confirmation).toBeUndefined();
-      expect(permissions.updateProjectStaff).not.toHaveBeenCalled();
+      expect(el.textContent).not.toContain('Editing is not available');
+      expect(submitButton().disabled).toBe(false);
+      expect(el.querySelector<HTMLButtonElement>('[data-testid="staff-edit-dialog-clear"] button')?.disabled).toBe(false);
     });
   });
 });

@@ -155,6 +155,7 @@ import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
 import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
+import { metaSpendingLimitFromPayload } from '@lfx-one/shared/utils/campaign-meta-spending-limit.utils';
 import {
   compactMetaCreateControls,
   metaCreateControlsNameBlockLists,
@@ -529,6 +530,7 @@ import {
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
   META_PIXELS_ACCESS_ERRORS,
+  META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
@@ -6188,6 +6190,39 @@ export class CampaignController {
         });
       }
       logger.success(req, operation, startTime, { count: result.pixelCount });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The spending limit of the Meta ad account a create for this project uses, for Monitor's Meta panel (#7967). Its
+   * figures cover every foundation on the shared account, so it is answered on `global_marketing_ops` like
+   * {@link getMetaPixels}. 404 while the campaign-service monitor is off. campaign-service's own 4xx and 503 pass
+   * through; an unreadable answer is a 502, never "no limit".
+   */
+  public async getMetaSpendingLimit(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_spending_limit';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitor)) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta spending limit read', META_SPENDING_LIMIT_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result = metaSpendingLimitFromPayload(await this.campaignServiceClient.getMetaSpendingLimit(req, projectSlug));
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Meta spending limit.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { hasLimit: result.limit !== null });
       res.json(result);
     } catch (error) {
       next(error);

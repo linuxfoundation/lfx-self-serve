@@ -5,7 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING, WEEKLY_BRIEF_IMPERSONATION_NOTE } from '@lfx-one/shared/constants';
+import { WEEKLY_BRIEF_EMAIL_CONFIRM_HEADING } from '@lfx-one/shared/constants';
 import { BriefActionItemsCardComponent } from '@components/brief-action-items-card/brief-action-items-card.component';
 import { BriefSummaryCardComponent } from '@components/brief-summary-card/brief-summary-card.component';
 import { GroupWeeklyBriefShareRequest, GroupWeeklyBriefStatus } from '@lfx-one/shared/interfaces';
@@ -287,7 +287,6 @@ export class GroupWeeklyBriefComponent extends WeeklyBriefCardComponent {
 
   private initEmailHint(): Signal<string> {
     return computed(() => {
-      if (this.impersonating()) return WEEKLY_BRIEF_IMPERSONATION_NOTE;
       if (!this.committee().has_mailing_list) return 'No mailing list configured for this committee';
       if (this.shareAccessDenied()) return 'Only project writers can email the brief to group members. Ask a project administrator.';
       return '';

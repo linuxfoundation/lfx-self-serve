@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { ApiRequestOptions } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { assertCommitteeAccess } from './committee-access.internal.helper';
@@ -30,7 +31,9 @@ import { assertCommitteeAccess } from './committee-access.internal.helper';
  * Must run before any proxy call so an ungranted caller's request never reaches upstream.
  * (Mechanics — forbidden/unavailable construction, checkSingleAccessStrict handling — live in the
  * shared `assertCommitteeAccess`; this function only owns the relation choice above.)
+ *
+ * `options.bearerToken` checks the grant of that token's owner instead of the session's, for this call only.
  */
-export async function assertCommitteeWrite(req: Request, committeeUid: string, operation: string): Promise<void> {
-  return assertCommitteeAccess(req, committeeUid, operation, 'writer', 'write');
+export async function assertCommitteeWrite(req: Request, committeeUid: string, operation: string, options?: ApiRequestOptions): Promise<void> {
+  return assertCommitteeAccess(req, committeeUid, operation, 'writer', 'write', options);
 }

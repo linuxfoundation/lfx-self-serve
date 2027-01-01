@@ -3,15 +3,16 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { REDDIT_AUDIENCE_DIMENSIONS } from '../constants/campaign-optimize.constants';
+import { platformAudienceBreakdownDimensions } from './campaign-audience.utils';
 import {
-  redditAudienceBreakdownDimensions,
+  audienceDimensionsFromQuery,
   redditAudienceBreakdownOptions,
-  redditAudienceDimensionsFromQuery,
   redditAudienceReadsAdResults,
   redditAudienceValueLabel,
 } from './campaign-reddit-audience.utils';
 
-describe('redditAudienceDimensionsFromQuery', () => {
+describe('audienceDimensionsFromQuery, with what Reddit allows', () => {
   it.each([
     ['nothing sent', undefined, undefined],
     ['one dimension', 'date', ['date']],
@@ -24,11 +25,11 @@ describe('redditAudienceDimensionsFromQuery', () => {
     ['a non-string', [{ date: 1 }], null],
     ['ad group and ad', ['ad_group', 'ad'], ['ad_group', 'ad']],
   ])('reads %s', (_name, raw, expected) => {
-    expect(redditAudienceDimensionsFromQuery(raw)).toEqual(expected);
+    expect(audienceDimensionsFromQuery(raw, REDDIT_AUDIENCE_DIMENSIONS)).toEqual(expected);
   });
 });
 
-describe('redditAudienceBreakdownDimensions', () => {
+describe('platformAudienceBreakdownDimensions, on Reddit', () => {
   it.each([
     ['audience', []],
     ['location', ['placement', 'region', 'dma']],
@@ -36,7 +37,7 @@ describe('redditAudienceBreakdownDimensions', () => {
     ['trend', ['date']],
     ['ads', ['ad_group', 'ad']],
   ] as const)('reads %s', (value, expected) => {
-    expect(redditAudienceBreakdownDimensions(value)).toEqual(expected);
+    expect(platformAudienceBreakdownDimensions('reddit-ads', value)).toEqual(expected);
   });
 });
 

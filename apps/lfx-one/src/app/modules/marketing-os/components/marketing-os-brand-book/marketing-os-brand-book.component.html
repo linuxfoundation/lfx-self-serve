@@ -13,7 +13,12 @@
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex min-w-0 flex-wrap items-center gap-6">
           @if (publishedLogo(); as image) {
-            <img class="block h-[42px] w-[112px] sm:h-[64px] sm:w-[146px] object-contain" [src]="image" alt="" data-testid="marketing-os-brand-logo" />
+            <img
+              class="block h-[42px] w-[112px] sm:h-[64px] sm:w-[146px] object-contain"
+              [class]="image.endsWith('-white.svg') ? 'bg-ui-neutral-900 p-1' : ''"
+              [src]="image"
+              alt=""
+              data-testid="marketing-os-brand-logo" />
           } @else {
             <lfx-ui-avatar
               class="hidden sm:flex"

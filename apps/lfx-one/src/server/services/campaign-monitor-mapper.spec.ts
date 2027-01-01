@@ -470,6 +470,12 @@ describe('toGoogleMonitorResponse', () => {
     expect(result.amountsInAccountCurrency).toBe(true);
   });
 
+  it('shows a campaign total budget as it is, not the 0 daily budget over the window (#7951)', () => {
+    const [campaign] = toGoogleMonitorResponse(googlePayload({ campaigns: [googleRow({ budget_day: 0, total_budget: 5900 })] }), PULLED_AT).campaigns;
+
+    expect([campaign.budgetDay, campaign.totalBudget]).toEqual([0, 5900]);
+  });
+
   it('carries Google status, conversion value and Search impression share when sent, and leaves them absent otherwise (#7398)', () => {
     const result = toGoogleMonitorResponse(
       googlePayload({

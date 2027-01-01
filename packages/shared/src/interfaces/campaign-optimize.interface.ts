@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MetaAudienceDimension } from './campaign-meta-audience.interface';
 import type { LINKEDIN_AUDIENCE_WINDOWS, TWITTER_AUDIENCE_WINDOWS } from '../constants/campaign-optimize.constants';
 import type {
   CampaignAdReviewBadge,
@@ -38,11 +39,13 @@ export type RedditAudienceWindow = MicrosoftKeywordsWindow;
 
 /** One Meta audience bucket (`meta-ads-audience-bucket`). Age/gender fields and placement fields are exclusive by `dimension`. */
 export interface CampaignServiceMetaAdsAudienceBucket {
-  dimension: 'age_gender' | 'placement';
+  dimension: MetaAudienceDimension;
   age?: string;
   gender?: string;
   publisher_platform?: string;
   platform_position?: string;
+  /** Country, region, device and hour buckets only, as Meta sent it. An hour is in the ad account's time zone. */
+  value?: string;
   impressions: number;
   clicks: number;
   /** Micro-units of `account_currency`; no FX conversion anywhere. */
@@ -50,7 +53,7 @@ export interface CampaignServiceMetaAdsAudienceBucket {
   ctr: number;
 }
 
-/** `meta-ads-audience`: both breakdowns, or a 503 — never one without the other. */
+/** `meta-ads-audience`: every breakdown asked for, or a 503 — never some without the others. */
 export interface CampaignServiceMetaAdsAudience {
   window: CampaignMetricsWindow;
   buckets: CampaignServiceMetaAdsAudienceBucket[];
@@ -252,6 +255,16 @@ export interface CampaignServiceMetaAdSet {
   deliberately_paused: boolean;
   /** lfx-v2-campaign-service#919: what Meta says keeps the ad set from delivering. ABSENT when none, or from an older campaign-service. */
   issues?: CampaignServiceMetaDeliveryIssue[];
+  /** lfx-v2-campaign-service#993. ABSENT when Meta reported none: only ACTIVE ad sets have one, and not on every ad account. */
+  learning_phase?: CampaignServiceMetaLearningPhase;
+}
+
+/** A Meta ad set's learning phase (`meta-learning-phase`, #993). */
+export interface CampaignServiceMetaLearningPhase {
+  /** LEARNING, SUCCESS (left the phase) or FAIL (too few results to leave it), as Meta sent it. */
+  status: string;
+  /** Conversions since the last significant edit, which restarts the phase. ABSENT when Meta sent none, and on SUCCESS. */
+  conversions?: number;
 }
 
 /** One `issues_info` entry of a Meta ad or ad set (`meta-delivery-issue`, #919). Texts are Meta's, bounded. */
@@ -974,11 +987,18 @@ export interface MetaAdRankingView {
 /** A Meta ranking's tone (#919): `none` for an absent or unknown token. */
 export type MetaAdRankingTone = 'above' | 'average' | 'below' | 'none';
 
+/** What Meta reports about an ad set's delivery (`metaAdSetHealth`, #7964). `null` and `[]` when it reports nothing. */
+export interface MetaAdSetHealthView {
+  learning: { label: string; severity: TagSeverity; detail: string } | null;
+  issues: string[];
+}
+
 /**
- * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's Ads section is expanded.
+ * A display row as the ad-set panel binds it: what Meta reports about the ad set's delivery (`health`), the ids each
+ * action's `aria-describedby` points at, or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
+  health: MetaAdSetHealthView;
   actionDescribedBy: string | null;
   recordActionDescribedBy: string | null;
   adsExpanded: boolean;
@@ -1053,6 +1073,8 @@ export interface CampaignServiceBriefIndexDoc {
   status?: string;
   version?: number;
   platforms?: string[];
+  /** The stored event details as saved; nothing in it is validated by the index. */
+  event_details?: Record<string, unknown> | null;
 }
 
 /** One brief a campaign can be adopted into: approved and paid-marketing. */

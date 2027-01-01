@@ -4,7 +4,7 @@ description: What the Overview and About tabs show on a group's page, including 
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, overview, about, charter, chairs, calendar]
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 intercom_collection: Committees
 ---
 
@@ -40,9 +40,9 @@ Above the text, a line read from the brief by AI gives a one-line headline. For 
 
 When the brief has follow-ups, group managers also see an **Action items** card below it that lists them in two columns, **Linux Foundation** and **Community members**, by the suggested owner's role. They are suggestions: review them before assigning anything.
 
-Managers can generate or regenerate the brief (within a weekly limit), edit it, copy it, email it, share it to Slack where that's set up, and rate it. While you are viewing as someone else, generating, emailing, Slack sharing and rating are turned off.
+Managers can generate or regenerate the brief (within a weekly limit), edit it, copy it, email it, share it to Slack where that's set up, and rate it. While you are viewing as someone else, generating and emailing are done as you, and Slack sharing and rating are turned off. The buttons follow the access of the person you are viewing as, and generating or emailing also needs that access on your own account.
 
-Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. While you are viewing as someone else, **Email Group Members**, **Generate** and **Regenerate** are disabled. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
+Managers can select **Email Group Members** to email the current brief to all members of the group. The email goes to the group's members, not the mailing list's subscribers, and it doesn't appear in the mailing list's history. The button is available only when the group has a mailing list configured, and only project writers can use it. While you are viewing as someone else, the email is sent as you and replies come to you. Managers who aren't project writers see it disabled with a note to ask a project administrator. If the group's project can't be identified, sharing stays disabled with the same note to ask a project administrator, without a **Retry** action. If the access lookup fails, the button stays disabled with an error message and a **Retry** action.
 
 ### Recent Activity
 

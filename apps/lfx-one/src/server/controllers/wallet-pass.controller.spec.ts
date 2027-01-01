@@ -197,6 +197,12 @@ describe('WalletPassController', () => {
       expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
     });
 
+    it("carries the event's time zone when the registration has one", async () => {
+      const { controller } = build({ registrations: { [JANE]: { ...registration, timezone: 'Europe/Paris' } } });
+      const { res } = await run(controller.getMyPass.bind(controller), {});
+      expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0].timezone).toBe('Europe/Paris');
+    });
+
     it('omits a platform whose signing is not configured', async () => {
       const { controller, passes } = build();
       (passes.isAppleConfigured as ReturnType<typeof vi.fn>).mockReturnValue(false);

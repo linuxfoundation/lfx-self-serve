@@ -377,6 +377,25 @@ describe('OrgAuditLogComponent', () => {
     expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
   });
 
+  it('drops a search still being typed when Reset filters is used', async () => {
+    render({ performedBy: 'lf_staff' });
+    answer(page(0));
+    const search = byTestId('org-audit-log-toolbar-search')?.querySelector('input') as HTMLInputElement;
+    search.value = 'board';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    byTestId('org-audit-log-no-results')?.querySelector<HTMLElement>('[data-testid="empty-state-reset-filters"] button')?.click();
+    expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+    queryParamMap.next(convertToParamMap({}));
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    fixture.detectChanges();
+
+    expect(search.value).toBe('');
+    expect(lastNavigation()).toEqual({ page: null, from: null, to: null, performedBy: null, types: null, highImpact: null, search: null });
+  });
+
   it('shows skeletons, not an empty state, while clearing filters reloads after an empty result', () => {
     render({ performedBy: 'lf_staff' });
     answer(page(0));
@@ -394,6 +413,40 @@ describe('OrgAuditLogComponent', () => {
     answer(page(0));
 
     expect(byTestId('org-audit-log-empty')).not.toBeNull();
+    expect(byTestId('org-audit-log-no-results')).toBeNull();
+  });
+
+  it('puts the filter toolbar in the log card, showing the filters the URL carries', () => {
+    render({ performedBy: 'lf_staff', highImpact: 'true' });
+    answer(page(12));
+
+    const toolbar = byTestId('org-audit-log-toolbar-slot')?.querySelector('[data-testid="org-audit-log-toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-performed-by"] [data-testid="ui-select-value"]')?.textContent?.trim()).toBe('LF staff');
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-high-impact"]')).not.toBeNull();
+    expect(toolbar?.querySelector('[data-testid="org-audit-log-toolbar-clear"]')).not.toBeNull();
+  });
+
+  it('writes a toolbar change to the URL and goes back to the first page', () => {
+    render({ highImpact: 'true', page: '2' });
+    answer(page(60, 10, { page: 2 }));
+
+    byTestId('org-audit-log-toolbar-high-impact')?.querySelector<HTMLElement>('[data-testid="ui-chip-dismiss"]')?.click();
+    fixture.detectChanges();
+
+    expect(lastNavigation()).toEqual({ page: null, highImpact: null });
+  });
+
+  it('keeps the toolbar on screen while a filter change reloads after an empty result', () => {
+    render({ performedBy: 'lf_staff' });
+    answer(page(0));
+    const toolbar = byTestId('org-audit-log-toolbar');
+
+    queryParamMap.next(convertToParamMap({ performedBy: 'automated' }));
+    fixture.detectChanges();
+
+    expect(byTestId('org-audit-log-toolbar')).toBe(toolbar);
+    expect(byTestId('org-audit-log-card')?.querySelector('[data-testid="org-audit-log-loading"]')).not.toBeNull();
     expect(byTestId('org-audit-log-no-results')).toBeNull();
   });
 });

@@ -142,6 +142,7 @@ import type {
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
   CampaignServiceMetaPixels,
+  CampaignServiceMetaSpendingLimit,
   CampaignServiceMetaPublisherBlockLists,
   CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
@@ -1970,7 +1971,6 @@ export class CampaignServiceClient {
         redditAllowCommentsEnabled: canSetRedditAllowComments(),
         redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
         redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
-        redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
         redditEventTrackersEnabled: canSetRedditEventTrackers(),
         redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
         redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
@@ -2125,7 +2125,6 @@ export class CampaignServiceClient {
       redditAllowCommentsEnabled: canSetRedditAllowComments(),
       redditDisplayUrlEnabled: canSetRedditDisplayUrl(),
       redditAttributionWindowEnabled: canSetRedditAttributionWindow(),
-      redditTrafficGoalEnabled: canSetRedditTrafficGoal(),
       redditEventTrackersEnabled: canSetRedditEventTrackers(),
       redditExcludedSubCountryGeoEnabled: canSetRedditSubCountryExclusions(),
       redditNegativeKeywordsAtCreateEnabled: canSetRedditNegativeKeywordsAtCreate(),
@@ -5402,6 +5401,26 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The spending limit of the Meta ad account a create for this project uses (`get-meta-account-spending-limit`,
+   * lfx-v2-campaign-service#1036), for Monitor's Meta panel (#7967). Upstream answers it on `global_marketing_ops` of the
+   * path project, the relation the BFF checks first. Failures are left to the caller.
+   */
+  public async getMetaSpendingLimit(req: Request, projectSlug: string): Promise<CampaignServiceMetaSpendingLimit> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A spending limit read requires the project it belongs to.', {
+        operation: 'get_meta_spending_limit',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaSpendingLimit>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/spending-limit`,
       'GET'
     );
   }

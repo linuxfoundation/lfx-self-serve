@@ -101,6 +101,7 @@ describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
       '',
       '',
       '',
+      '',
       'Created outside LFX',
     ]);
     expect(buildGoogleMonitorCampaignCsvRows([], true)[0]).toContain('Spend (ad account currency)');
@@ -118,6 +119,18 @@ describe('buildGoogleMonitorCampaignCsvRows (#7382)', () => {
     // A rate with no denominator: CTR with no impressions, CPC with no clicks.
     const [, noImpressions] = buildGoogleMonitorCampaignCsvRows([campaign({ impressions: 0, clicks: 0, ctr: 0, avgCpc: 0 })], false);
     expect(noImpressions.slice(10, 12)).toEqual(['', '']);
+  });
+
+  it.each([
+    { what: 'a daily budget', overrides: {}, expected: [50, 1500, ''] },
+    { what: 'a total budget', overrides: { budgetDay: 0, totalBudget: 5900 }, expected: ['', '', 5900] },
+    { what: 'no budget reported', overrides: { budgetDay: 0, totalBudget: 0 }, expected: [0, 0, ''] },
+    { what: 'an unread total budget', overrides: { budgetDay: 0, totalBudget: 5900, fetchFailed: true }, expected: ['', '', ''] },
+  ])('writes $what under its own heading (#7951)', ({ overrides, expected }) => {
+    const [header, row] = buildGoogleMonitorCampaignCsvRows([campaign(overrides)], false);
+
+    const budgets = ['Daily budget (USD)', 'Daily budget × window days (USD)', 'Campaign total budget (USD)'];
+    expect(budgets.map((name) => row[header.indexOf(name)])).toEqual(expected);
   });
 
   it('writes conversions unrounded, so fractional credit below 0.01 survives', () => {

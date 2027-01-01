@@ -159,27 +159,54 @@ describe('parseMinutesDate', () => {
     ['Exhibit A - 18 Oct. 2023 - Fund Board Minutes.pdf', '2023-10-18'],
     ['Vendor & Co Board Minutes 11-05-2026.pdf', '2026-11-05'],
     ['Board minutes 25.03.2026.docx', '2026-03-25'],
+    ['Exhibit A - 2026 September 16  - Acme Governing Board Meeting Minutes.pdf', '2026-09-16'],
+    ['Exhibit A - 2026 May 1st - [Amended] Acme Board Minutes.pdf', '2026-05-01'],
+    ['https://lists.acme.example/g/board/files/Acme%20Board%20Minutes%2008.24.2026.pdf', '2026-08-24'],
+    ['https://lists.acme.example/g/board/files/Acme%20Board%20Minutes%20-%2020260316.pdf', '2026-03-16'],
+    ['https://lists.acme.example/g/board/files/100%-Acme%20Board%20Minutes%202026%20September%2016.pdf', '2026-09-16'],
+    ['https://lists.acme.example/g/board/files/Board%20Minutes%202026%C2%A0September%C2%A016.pdf', '2026-09-16'],
+    ['https://lists.acme.example/g/board/files/Board%E0Minutes%202026%20September%2016.pdf', '2026-09-16'],
   ])('reads the meeting date from %s', (name, date) => {
     expect(parseMinutesDate(name)).toBe(date);
+  });
+
+  it("goes by a link's file name before the folder it is in", () => {
+    const folder = 'https://lists.acme.example/g/board/files/2025-03-05';
+    expect(parseMinutesDate(`${folder}/Board%20Minutes%20-%208%20January%202025.pdf`)).toBe('2025-01-08');
+    expect(parseMinutesDate(`${folder}/Board%20Minutes.pdf`)).toBe('2025-03-05');
   });
 
   it('reads a date the name gives twice', () => {
     expect(parseMinutesDate('Board Minutes 2026-11-18 (18 November 2026).pdf')).toBe('2026-11-18');
   });
 
-  it.each(['Board Minutes November 18, 2026 revised 2026-12-16.pdf', 'Board Minutes 2026-11-18 and 2026-12-16.pdf'])(
-    'does not choose between the dates in %s',
-    (name) => {
-      expect(parseMinutesDate(name)).toBeNull();
-    }
-  );
+  it.each([
+    'Board Minutes November 18, 2026 revised 2026-12-16.pdf',
+    'Board Minutes 2026-11-18 and 2026-12-16.pdf',
+    'Board Minutes 2026 September 16 2025.pdf',
+    'https://lists.acme.example/board-minutes/2026-09-16/Board-Deck-2026-10-01.pdf',
+  ])('does not choose between the dates in %s', (name) => {
+    expect(parseMinutesDate(name)).toBeNull();
+  });
 
-  it.each(['Board Deck 2026-11-18.pdf', 'Board Minutes.pdf', 'Board Minutes February 2026.pdf', 'Board Minutes 2026-02-30.pdf'])(
-    'finds no date in %s',
-    (name) => {
-      expect(parseMinutesDate(name)).toBeNull();
-    }
-  );
+  it.each([
+    'Board Deck 2026-11-18.pdf',
+    'Board Minutes.pdf',
+    'Board Minutes February 2026.pdf',
+    'Board Minutes 2026-02-30.pdf',
+    'Board Minutes 2026 October 1-2.pdf',
+    'Board Minutes 2026 October 1st-2nd.pdf',
+    'Board Minutes 2026 October 1—2.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%932.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%942.pdf',
+    'https://lists.acme.example/g/board/files/100%-Board%20Minutes%202026%20October%201%E2%80%932.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%E2%80%932.pdf?ref=%E0',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%202026%20October%201%2D2.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Minutes%2010.01-02.2026.pdf',
+    'https://lists.acme.example/g/board/files/Board%20Deck%2008.24.2026.pdf',
+  ])('finds no date in %s', (name) => {
+    expect(parseMinutesDate(name)).toBeNull();
+  });
 });
 
 describe('toMeetingDate', () => {

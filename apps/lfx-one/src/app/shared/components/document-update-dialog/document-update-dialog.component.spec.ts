@@ -68,53 +68,16 @@ describe('DocumentUpdateDialogComponent', () => {
     updateArtifact.mockReset().mockReturnValue(of({ artifact_id: 'art-1', name: 'Bylaws' }));
   });
 
-  it('sends nothing for a project document while viewing as someone else (#7869)', () => {
-    const cmp = create({ entityType: 'project', entityId: 'p-1' }, true);
+  it.each([
+    ['project', { entityType: 'project', entityId: 'p-1' }, () => updateProjectDocument],
+    ['mailing list', { entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file' }, () => updateArtifact],
+    ['group', {}, () => updateCommitteeDocument],
+  ] as const)('saves a %s document while viewing as someone else', (_label, data, save) => {
+    const cmp = create(data, true);
     cmp.form.controls.name.setValue('Bylaws');
     cmp.onSubmit();
 
-    expect(cmp.blocked).toBe(true);
-    expect(updateProjectDocument).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing for a mailing list document while viewing as someone else (#7869)', () => {
-    const cmp = create({ entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file' }, true);
-    cmp.form.controls.name.setValue('Bylaws');
-    cmp.onSubmit();
-
-    expect(cmp.blocked).toBe(true);
-    expect(updateArtifact).not.toHaveBeenCalled();
-  });
-
-  it('still saves a group document while viewing as someone else', () => {
-    const cmp = create({}, true);
-    cmp.form.controls.name.setValue('Bylaws');
-    cmp.onSubmit();
-
-    expect(cmp.blocked).toBe(false);
-    expect(updateCommitteeDocument).toHaveBeenCalled();
-  });
-
-  it('shows the note and disables the save button for a project document (#7869)', () => {
-    TestBed.configureTestingModule({
-      imports: [DocumentUpdateDialogComponent],
-      providers: [
-        provideNoopAnimations(),
-        { provide: DynamicDialogConfig, useValue: { data: { ...baseData, entityType: 'project' } } },
-        { provide: DynamicDialogRef, useValue: { close } },
-        { provide: CommitteeService, useValue: {} },
-        { provide: ProjectService, useValue: {} },
-        { provide: MailingListService, useValue: {} },
-        { provide: UserService, useValue: { impersonating: signal(true) } },
-      ],
-    });
-    const fixture = TestBed.createComponent(DocumentUpdateDialogComponent);
-    fixture.componentInstance.form.controls.name.setValue('Bylaws');
-    fixture.detectChanges();
-
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('[data-testid="document-update-impersonating"]')?.textContent).toContain('Editing is not available while viewing as someone else');
-    expect(el.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(save()).toHaveBeenCalled();
   });
 
   it('has nothing to save until the name differs', () => {
