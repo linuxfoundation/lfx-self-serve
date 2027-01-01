@@ -23,7 +23,7 @@
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="connections() ? 'Out of date.' : 'Couldn’t load connections.'">
       {{ err.message }}
-      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
     </lfx-ui-note>
   }
 

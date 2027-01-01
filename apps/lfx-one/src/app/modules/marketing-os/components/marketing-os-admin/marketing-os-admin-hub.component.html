@@ -55,7 +55,7 @@
     @if (failure(); as err) {
       <lfx-ui-note variant="warning" [label]="summary() ? 'Out of date.' : 'Couldn’t load Bot activity.'" data-testid="marketing-os-admin-summary-error">
         {{ err.message }}
-        <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="loadSummary()">Try again</lfx-ui-button>
+        <lfx-ui-button note-action variant="secondary" size="small" (click)="loadSummary()">Try again</lfx-ui-button>
       </lfx-ui-note>
     }
 

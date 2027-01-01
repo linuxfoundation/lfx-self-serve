@@ -152,7 +152,12 @@ describe('UiNoteComponent', () => {
     await hostFixture.whenStable();
     const el = hostFixture.nativeElement as HTMLElement;
 
-    expect(el.querySelector('[data-testid="ui-note-content"]')?.textContent).toContain('Membership renews in 14 days.');
+    const message = el.querySelector('[data-testid="ui-note-content"]');
+    const iconBox = el.querySelector('[data-testid="ui-note-icon"]');
+    expect(message?.textContent).toContain('Membership renews in 14 days.');
+    expect(iconBox?.parentElement).toBe(message?.parentElement);
+    expect(message?.parentElement?.parentElement).toBe(el.querySelector('lfx-ui-note'));
+    expect(message?.parentElement?.querySelector('[note-action]')).toBeNull();
     expect(el.querySelector('[data-testid="ui-note-label"]')?.textContent).toBe('Heads up:');
     expect(el.querySelector('lfx-ui-note > [data-testid="host-action"]')).not.toBeNull();
   });

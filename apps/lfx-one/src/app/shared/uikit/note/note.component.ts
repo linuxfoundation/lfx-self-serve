@@ -77,10 +77,10 @@ export class UiNoteComponent {
   }
 
   private initIconWrapperClasses(): Signal<string> {
-    // Exact px, not rem. The icon box is one line tall (1lh), so the icon centres on the first line at every size.
+    // The icon follows the first line of the message. The host centres that pair beside the action.
     return computed(() => {
       const sizes = { default: 'text-[16px]', small: 'text-[12px]', tiny: 'text-[12px]' };
-      return `inline-flex h-[1lh] items-center self-start ${sizes[this.size()]}`;
+      return `inline-flex h-[1lh] shrink-0 items-center ${sizes[this.size()]}`;
     });
   }
 }

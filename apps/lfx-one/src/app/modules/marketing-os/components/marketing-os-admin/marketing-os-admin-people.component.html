@@ -84,14 +84,14 @@
   @if (rolesFailure(); as err) {
     <lfx-ui-note variant="warning" label="Role catalog unavailable." data-testid="marketing-os-people-roles-error">
       {{ err.message }}
-      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="loadRolesAndSites()">Retry</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="loadRolesAndSites()">Retry</lfx-ui-button>
     </lfx-ui-note>
   }
 
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="people() ? 'Out of date.' : 'Couldn’t load people.'" data-testid="marketing-os-people-error">
       {{ err.message }}
-      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
     </lfx-ui-note>
   }
 

@@ -65,7 +65,7 @@
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="events() ? 'Out of date.' : 'Couldn’t load audit log.'" data-testid="marketing-os-audit-error">
       {{ err.message }}
-      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
     </lfx-ui-note>
   }
 

@@ -63,7 +63,7 @@
   @if (failure(); as err) {
     <lfx-ui-note variant="warning" [label]="usage() ? 'Out of date.' : 'Couldn’t load usage.'" data-testid="marketing-os-usage-error">
       {{ err.message }}
-      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
     </lfx-ui-note>
   }
 
