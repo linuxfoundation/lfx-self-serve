@@ -31,6 +31,12 @@ describe('metaDynamicCreativeFromVariants (#7980)', () => {
 });
 
 describe('metaDynamicCreativeRefusal (#7980)', () => {
+  it.each(['Description', 'HEADLINE', 'imageURL'])('refuses a variant key spelled %s, which the pool would drop', (key) => {
+    const refusal = metaDynamicCreativeRefusal({ objective: 'conversions', variants: [variant(1), variant(2, { [key]: 'x' })] });
+    expect(refusal?.field).toBe('metaConfig.variants');
+    expect(refusal?.message).toContain('under exactly that name');
+  });
+
   const META = { objective: 'conversions', variants: many(5) };
   const LEADS = { ...META, objective: ' Leads ', customConversionId: '11' };
 

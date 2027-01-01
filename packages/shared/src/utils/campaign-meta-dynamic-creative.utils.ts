@@ -8,12 +8,25 @@ import {
   META_DYNAMIC_CREATIVE_MAX_TEXTS,
 } from '../constants/campaign.constants';
 import type { MetaConfigRefusal, MetaDynamicCreative } from '../interfaces/campaign.interface';
+import { foldKey } from './campaign-linkedin-config.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 
 /**
  * Meta dynamic creative (#7980): one ad that Meta mixes from the images and texts of the variants. The rules are
  * campaign-service's `NormalizeDynamicCreative` (lfx-v2-campaign-service#1154).
  */
+
+/** The variant keys read here. The pool is built from their exact spelling, so another one would be dropped without a word. */
+const VARIANT_KEYS = ['imageAssetId', 'imageUrl', 'videoAssetId', 'primaryText', 'headline', 'description'];
+
+/** The first of {@link VARIANT_KEYS} a variant sends under another spelling, or `null`. */
+function variantKeyVariant(variants: unknown): string | null {
+  for (const key of variantRecords(variants).flatMap((variant) => Object.keys(variant))) {
+    const known = VARIANT_KEYS.find((k) => k !== key && foldKey(k) === foldKey(key));
+    if (known) return known;
+  }
+  return null;
+}
 
 function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -79,12 +92,14 @@ function dynamicCreativeAssetsRefusal(creative: MetaDynamicCreative): string | n
   return null;
 }
 
-/** Why `meta` cannot be sent as one dynamic creative, or `null`: a setting beside it, or what its variants hold. */
+/** Why `meta` cannot be sent as one dynamic creative, or `null`: a setting beside it, a variant key under another spelling, or what its variants hold. */
 export function metaDynamicCreativeRefusal(meta: Record<string, unknown>): MetaConfigRefusal | null {
   const need = dynamicCreativeNeed(meta);
   if (need !== null) {
     return { field: 'metaConfig.dynamicCreative', message: `Dynamic creative needs ${need}. Change that, or turn dynamic creative off.` };
   }
+  const misspelled = variantKeyVariant(meta['variants']);
+  if (misspelled !== null) return { field: 'metaConfig.variants', message: `Send each variant's ${misspelled} under exactly that name.` };
   const message = dynamicCreativeAssetsRefusal(metaDynamicCreativeFromVariants(meta['variants']));
   return message === null ? null : { field: 'metaConfig.dynamicCreative', message };
 }
