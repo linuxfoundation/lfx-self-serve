@@ -103,6 +103,11 @@ export function metaAdSetsAudienceUnconfirmed(drafts: readonly MetaAdSetDraft[],
   return drafts.some(({ audience }) => audience !== undefined && audienceBlock(audience, offer)?.kind === 'failed');
 }
 
+/** Whether every ad set has its own audience: the tab's is then sent to none ({@link metaWithAdSets}), so nothing in it may hold Create. */
+export function metaAdSetsAllOwnAudience(drafts: readonly MetaAdSetDraft[]): boolean {
+  return drafts.length > 0 && drafts.every(({ audience }) => audience !== undefined);
+}
+
 /** The ad sets the drafts ask for, an own audience as their `targeting` even when it is empty, a budget that is no amount as `NaN`, which the rule refuses; `undefined` for none. */
 export function metaAdSetsRequested(drafts: readonly MetaAdSetDraft[], campaignBudget: boolean): MetaAdSet[] | undefined {
   if (drafts.length === 0) return undefined;

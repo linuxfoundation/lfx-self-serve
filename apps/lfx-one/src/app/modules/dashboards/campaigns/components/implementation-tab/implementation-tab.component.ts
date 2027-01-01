@@ -859,6 +859,7 @@ import {
   metaCallAdChosen,
   metaAdSetBudgets,
   metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAllOwnAudience,
   metaAdSetsAudienceUnconfirmed,
   metaAdSetsCountries,
   metaAdSetsDraftProblem,
@@ -2856,6 +2857,16 @@ export class ImplementationTabComponent implements OnInit {
   }));
   /** Retry beside the ad sets only where it can help: an own audience waits on a check that failed. */
   protected readonly metaAdSetsRetry = computed<boolean>(() => metaAdSetsAudienceUnconfirmed(this.metaCreateControls().adSets, this.metaAdSetAudienceOffer()));
+  /** What in the tab's audience holds Create: nothing while every ad set has its own, as then no ad set gets it. */
+  private readonly metaTabAudienceHolds = computed(() => {
+    const unused = metaAdSetsAllOwnAudience(this.metaCreateControls().adSets);
+    return {
+      audienceTargetingBlock: unused ? null : (this.metaAudienceTargetingBlock()?.message ?? null),
+      audienceTargetingError: unused ? null : this.metaAudienceTargetingError(),
+      detailedTargetingBlock: unused ? null : (this.metaDetailedTargetingBlock()?.message ?? null),
+      detailedTargetingError: unused ? null : this.metaDetailedTargetingError(),
+    };
+  });
   private readonly metaAudienceEditor = viewChild(MetaAudienceTargetingComponent);
   /** The tab's custom audience list, which the ad sets' own audiences share. */
   protected readonly metaAudiencePicker = computed(() => this.metaAudienceEditor()?.picker() ?? null);
@@ -6557,10 +6568,7 @@ export class ImplementationTabComponent implements OnInit {
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
           instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
-          audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
-          audienceTargetingError: this.metaAudienceTargetingError(),
-          detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
-          detailedTargetingError: this.metaDetailedTargetingError(),
+          ...this.metaTabAudienceHolds(),
           deliveryBlock: this.metaDeliveryBlock()?.message ?? null,
           deliveryError: this.metaDeliveryError(),
           deviceOsBlock: this.metaDeviceOsBlock()?.message ?? null,

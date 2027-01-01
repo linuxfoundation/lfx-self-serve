@@ -574,6 +574,12 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig'].adSets).toMatchObject([{ targeting: { ageMin: 25 } }, { targeting: { ageMin: 40 } }]);
+
+    // An audience no ad set gets holds nothing.
+    c(f)['onMetaAudienceTargetingChange']({ ...c(f)['metaAudienceTargeting'](), ageMin: 40, ageMax: 30 });
+    expect(c(f)['createBlockedReason']()).not.toBeNull();
+    c(f)['onMetaAdSetsChange'](own({}).map((adSet) => ({ audience, ...adSet })));
+    expect(c(f)['createBlockedReason']()).toBeNull();
   });
 
   it('offers Retry only for an unanswered control, never beside a value error', STATE_ONLY, async () => {

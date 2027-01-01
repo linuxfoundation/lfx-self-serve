@@ -11,6 +11,7 @@ import {
   metaAdSetBudgets,
   metaAdSetsCountries,
   metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAllOwnAudience,
   metaAdSetsAudienceUnconfirmed,
   metaAdSetsDraftProblem,
   metaAdSetsRequested,
@@ -146,6 +147,17 @@ describe('an audience of its own (#8034)', () => {
     const own = { ageMin: 30, customAudiences: ['123'], interests: ['6003'], locales: [6] };
     expect(sent({ targeting, adSets })).toEqual([targeting, { devicePlatforms: ['mobile'], ...own }, { devicePlatforms: ['mobile'] }]);
     expect(sent({ adSets })).toEqual([undefined, own, undefined]);
+  });
+
+  it("leaves the tab's unused only when every ad set has one", () => {
+    expect(
+      metaAdSetsAllOwnAudience([
+        { ...US, audience: OWN },
+        { ...EU, audience: NOTHING },
+      ])
+    ).toBe(true);
+    expect(metaAdSetsAllOwnAudience([US, { ...EU, audience: OWN }])).toBe(false);
+    expect(metaAdSetsAllOwnAudience([])).toBe(false);
   });
 
   it('loses its custom audiences on a foundation switch, and keeps its picks', () => {
