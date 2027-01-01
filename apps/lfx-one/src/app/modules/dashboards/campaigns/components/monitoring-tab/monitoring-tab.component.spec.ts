@@ -1765,6 +1765,14 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(text('microsoft-totals-note')).toBe('Totals may understate: 1 of 1 campaigns could not be fully read.');
     });
 
+    it('shows a zero budget that was read as 0.00, not a dash (#7921)', async () => {
+      await setup(allConnected);
+      service['getMicrosoftMonitorData'].mockReturnValue(of(reportBacked({ campaigns: [{ ...reportBacked().campaigns[0], totalBudget: 0, dailyBudget: 0 }] })));
+      select('microsoft');
+
+      expect(text('microsoft-campaign-budget')).toBe('0.00');
+    });
+
     it("shows a dash, not 0.00, for a failed row's unreadable budget", async () => {
       await setup(allConnected);
       const unread = reportBacked().campaigns.map((c) => ({ ...c, fetchFailed: true, pacingLabel: undefined, spend: 0, totalBudget: 0, dailyBudget: 0 }));
