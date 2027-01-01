@@ -15,15 +15,15 @@ import {
 } from '@lfx-one/shared/utils';
 
 /**
- * The inline end-date editor for one LinkedIn, Reddit or Google Ads row on the Optimize tab (#7462, #7515, #7548).
+ * The inline end-date editor for one LinkedIn, Reddit, Google Ads or Meta row on the Optimize tab (#7462, #7515, #7548, #7952).
  *
  * The bid editor's sibling, split the same way: this component owns the field only, and the parent owns the request,
  * the row's ETag and every outcome. The date is checked with the rules campaign-service applies before it reads the
  * campaign (`campaignScheduleEndDateRefusal`); the rest come back from campaign-service and show as the outcome.
  *
- * `platform` picks the wording and the earliest date (`campaignScheduleUpdateCopy`): LinkedIn runs the campaign through
- * its end date, so today (UTC) is the earliest; Reddit stops it at 00:00 UTC of its end date, so tomorrow (UTC) is. The
- * date picked is the date sent and recorded on both. Named for LinkedIn, where it began; LinkedIn rows keep their DOM ids.
+ * `platform` picks the wording and the earliest date (`campaignScheduleUpdateCopy`): LinkedIn and Meta run the campaign
+ * through its end date, so today (UTC) is the earliest; Reddit stops it at 00:00 UTC of its end date, so tomorrow (UTC)
+ * is. The date picked is the date sent. Named for LinkedIn, where it began; LinkedIn rows keep their DOM ids.
  *
  * Google Ads (#7548) adds an optional start date (`copy().startFieldLabel`): empty keeps the start, and campaign-service
  * refuses a new one once the campaign has started (the row does not record its start, so that is campaign-service's call).

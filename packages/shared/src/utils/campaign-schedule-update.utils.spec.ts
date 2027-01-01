@@ -26,6 +26,12 @@ import {
   GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_UNPROVISIONED_REASON,
 } from '../constants/campaign-google-schedule.constants';
+import {
+  META_SCHEDULE_UPDATE_ADOPTED_REASON,
+  META_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
+  META_SCHEDULE_UPDATE_PAST_MESSAGE,
+  META_SCHEDULE_UPDATE_VERIFY_ADVICE,
+} from '../constants/campaign-meta-schedule.constants';
 import type { CampaignSchedulePlatform, CampaignScheduleUpdateFlags } from '../interfaces/campaign-schedule-update.interface';
 import {
   campaignScheduleEarliestEndDate,
@@ -42,17 +48,20 @@ const TODAY = '2026-12-18';
 const LI: CampaignSchedulePlatform = 'linkedin-ads';
 const RD: CampaignSchedulePlatform = 'reddit-ads';
 const GG: CampaignSchedulePlatform = 'google-ads';
+const MT: CampaignSchedulePlatform = 'meta-ads';
 
 describe('campaignScheduleUpdatePlatform', () => {
   it.each<[string, unknown, CampaignScheduleUpdateFlags, CampaignSchedulePlatform | null]>([
-    ['LinkedIn, its flag on', 'linkedin-ads', { linkedIn: true, reddit: false, google: false }, LI],
-    ['LinkedIn, only the Reddit flag on', 'linkedin-ads', { linkedIn: false, reddit: true, google: false }, null],
-    ['Reddit, its flag on', 'reddit-ads', { linkedIn: false, reddit: true, google: false }, RD],
-    ['Reddit, only the LinkedIn flag on', 'reddit-ads', { linkedIn: true, reddit: false, google: false }, null],
-    ['another platform, both flags on', 'meta-ads', { linkedIn: true, reddit: true, google: false }, null],
-    ['Google Ads, its flag on', 'google-ads', { linkedIn: false, reddit: false, google: true }, GG],
-    ['Google Ads, only the other flags on', 'google-ads', { linkedIn: true, reddit: true, google: false }, null],
-    ['no platform', undefined, { linkedIn: true, reddit: true, google: false }, null],
+    ['LinkedIn, its flag on', 'linkedin-ads', { linkedIn: true, reddit: false, google: false, meta: false }, LI],
+    ['LinkedIn, only the Reddit flag on', 'linkedin-ads', { linkedIn: false, reddit: true, google: false, meta: false }, null],
+    ['Reddit, its flag on', 'reddit-ads', { linkedIn: false, reddit: true, google: false, meta: false }, RD],
+    ['Reddit, only the LinkedIn flag on', 'reddit-ads', { linkedIn: true, reddit: false, google: false, meta: false }, null],
+    ['Meta, its flag on', 'meta-ads', { linkedIn: false, reddit: false, google: false, meta: true }, MT],
+    ['Meta, only the other flags on', 'meta-ads', { linkedIn: true, reddit: true, google: true, meta: false }, null],
+    ['another platform, every flag on', 'microsoft-ads', { linkedIn: true, reddit: true, google: true, meta: true }, null],
+    ['Google Ads, its flag on', 'google-ads', { linkedIn: false, reddit: false, google: true, meta: false }, GG],
+    ['Google Ads, only the other flags on', 'google-ads', { linkedIn: true, reddit: true, google: false, meta: false }, null],
+    ['no platform', undefined, { linkedIn: true, reddit: true, google: false, meta: false }, null],
   ])('%s', (_label, platform, flags, expected) => {
     expect(campaignScheduleUpdatePlatform(platform, flags)).toBe(expected);
   });
@@ -63,7 +72,9 @@ describe('isCampaignSchedulePlatform', () => {
     ['linkedin-ads', true],
     ['reddit-ads', true],
     ['google-ads', true],
-    ['meta-ads', false],
+    ['meta-ads', true],
+    ['microsoft-ads', false],
+    ['toString', false],
     [undefined, false],
   ])('%s', (value, expected) => {
     expect(isCampaignSchedulePlatform(value)).toBe(expected);
@@ -73,6 +84,7 @@ describe('isCampaignSchedulePlatform', () => {
 describe('campaignScheduleEarliestEndDate', () => {
   it.each<[string, CampaignSchedulePlatform, string, string]>([
     ['LinkedIn runs through the end date, so today', LI, TODAY, TODAY],
+    ['Meta runs through the end date in UTC, so today', MT, TODAY, TODAY],
     ['Reddit stops at 00:00 UTC of it, so tomorrow', RD, TODAY, '2026-12-19'],
     ['Reddit across a month end', RD, '2027-01-31', '2027-02-01'],
     ['Reddit across a year end', RD, '2026-12-31', '2027-01-01'],
@@ -87,6 +99,8 @@ describe('campaignScheduleEndDateRefusal', () => {
   it.each<[string, CampaignSchedulePlatform, unknown, string | null, string | null]>([
     ['LinkedIn: today', LI, TODAY, null, null],
     ['LinkedIn: yesterday', LI, '2026-12-17', null, LINKEDIN_SCHEDULE_UPDATE_PAST_MESSAGE],
+    ['Meta: today', MT, TODAY, null, null],
+    ['Meta: yesterday', MT, '2026-12-17', null, META_SCHEDULE_UPDATE_PAST_MESSAGE],
     ['Reddit: tomorrow', RD, '2026-12-19', null, null],
     ['Reddit: today has already started in UTC', RD, TODAY, null, REDDIT_SCHEDULE_UPDATE_PAST_MESSAGE],
     ['Reddit: yesterday', RD, '2026-12-17', null, REDDIT_SCHEDULE_UPDATE_PAST_MESSAGE],
@@ -105,6 +119,7 @@ describe('campaignScheduleUpdateUnavailableReason', () => {
     ['Reddit, not on Reddit yet', RD, {}, 'active', REDDIT_SCHEDULE_UPDATE_UNPROVISIONED_REASON],
     ['Reddit, adopted', RD, { platform_campaign_id: 't3_abc', adopted: true }, 'active', REDDIT_SCHEDULE_UPDATE_ADOPTED_REASON],
     ['Reddit, removed', RD, { platform_campaign_id: 't3_abc' }, 'deleted', CAMPAIGN_UNAVAILABLE_REASONS['deleted']],
+    ['Meta, adopted', MT, { platform_campaign_id: '120', adopted: true }, 'active', META_SCHEDULE_UPDATE_ADOPTED_REASON],
     ['Google Ads, adopted: its dates can still change', GG, { platform_campaign_id: '777', adopted: true }, 'active', ''],
     ['Google Ads, adopted and removed', GG, { platform_campaign_id: '777', adopted: true }, 'deleted', CAMPAIGN_UNAVAILABLE_REASONS['deleted']],
     ['Google Ads, not on Google Ads yet', GG, {}, 'active', GOOGLE_SCHEDULE_UPDATE_UNPROVISIONED_REASON],
@@ -147,6 +162,12 @@ describe('campaignScheduleUpdateReadableMessage', () => {
       GOOGLE_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
     ],
     [
+      "Meta's gate off",
+      MT,
+      'the requested dates are not accepted: Meta end-date updates are disabled on this deployment (META_SCHEDULE_UPDATE_ENABLED is not "true"); ask an operator to set it',
+      META_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE,
+    ],
+    [
       "campaign-service's newer 409 lead-in, dropped (#925)",
       GG,
       "this campaign's dates cannot be changed here: the campaign has already started, so Google Ads does not allow its start date to change; send only the end date",
@@ -173,6 +194,7 @@ describe('campaignScheduleUpdateWithVerifyAdvice', () => {
   it.each<[CampaignSchedulePlatform, string, string]>([
     [RD, 'Internal server error.', `Internal server error. ${REDDIT_SCHEDULE_UPDATE_VERIFY_ADVICE}`],
     [LI, 'Internal server error.', `Internal server error. ${LINKEDIN_SCHEDULE_UPDATE_VERIFY_ADVICE}`],
+    [MT, 'Internal server error.', `Internal server error. ${META_SCHEDULE_UPDATE_VERIFY_ADVICE}`],
     [RD, 'Verify it first.', 'Verify it first.'],
   ])('%s: %s', (platform, message, expected) => {
     expect(campaignScheduleUpdateWithVerifyAdvice(platform, message)).toBe(expected);

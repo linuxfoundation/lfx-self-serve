@@ -11328,11 +11328,11 @@ export interface CampaignRow {
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
   /**
-   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`): LinkedIn (#7462) or Reddit
-   * (#7515) campaigns, each while the deployment turns it on; `null` when the row shows none.
+   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`), each platform
+   * while the deployment turns it on; `null` when the row shows none.
    */
   schedulePlatform: CampaignSchedulePlatform | null;
-  /** The short key in the end-date control's DOM ids and `data-testid`s (`li` for LinkedIn, `rd` for Reddit), or `''`. */
+  /** The short key in the end-date control's DOM ids and `data-testid`s (`domKey` of `CAMPAIGN_SCHEDULE_UPDATE_COPY`), or `''`. */
   scheduleDomKey: string;
   /** Why that control is disabled (`campaignScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
   scheduleUnavailableReason: string;
@@ -11993,6 +11993,13 @@ export interface CampaignListResult {
    * it reads as off.
    */
   googleScheduleUpdateEnabled?: boolean;
+  /**
+   * Whether Meta rows on the Optimize tab offer **Change end date** (#7952):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  metaScheduleUpdateEnabled?: boolean;
   /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own

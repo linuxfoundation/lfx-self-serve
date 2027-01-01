@@ -419,7 +419,7 @@
                       >{{ reason }}</span
                     >
                   }
-                  <!-- Why a LinkedIn or Reddit row's end date cannot be changed (not on the platform yet, adopted, or removed). -->
+                  <!-- Why a row's end date cannot be changed (not on the platform yet, adopted, or removed). -->
                   @if (row.schedulePlatform !== null && row.scheduleUnavailableReason) {
                     <span
                       class="text-xs text-gray-500"
@@ -535,7 +535,7 @@
                     </button>
                   }
                   <!--
-                    LinkedIn (#7462) and Reddit (#7515) rows: move the campaign's end date. Like the budget disclosure,
+                    Rows whose platform offers it (#7462): move the campaign's end date. Like the budget disclosure,
                     `aria-disabled` (not `disabled`) for an unavailable row, so a panel left open when a refresh
                     makes the row unavailable can hand focus back here on Cancel.
                   -->

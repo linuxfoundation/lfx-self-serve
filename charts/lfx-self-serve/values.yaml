@@ -1323,6 +1323,19 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE:
     value:
 
+  # Meta end-date change on Optimize (#7952): the same `PATCH /api/campaigns/:campaignId/schedule` for a Meta campaign,
+  # proxied to the Meta arm of campaign-service's `update-campaign-schedule`
+  # (linuxfoundation/lfx-v2-campaign-service#979), and the **Change end date** control on Meta rows of the Optimize tab.
+  # Every ad set campaign-service created for the campaign runs through 23:59:59 UTC of the end date.
+  #
+  # REQUIRES a campaign-service release carrying #979 DEPLOYED with `META_SCHEDULE_UPDATE_ENABLED` on: otherwise every
+  # Meta change is answered with campaign-service's 400 naming that flag. Off (the default), the route answers 404 for a
+  # Meta change and Meta rows hide the control; other platforms follow their own flags. A write lever only, so turning it
+  # off strands nothing. Order: set campaign-service's flag and pass its paused probe, THEN this. Same accepted values as
+  # the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE:
+    value:
+
   # Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a Reddit
   # campaign (`platform: reddit-ads`), proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
   # `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on

@@ -1258,7 +1258,7 @@ export class CampaignService {
   }
 
   /**
-   * Change a live LinkedIn (#7462) or Reddit (#7515) campaign's end date. The bid change's sibling on the same row and validator: the
+   * Change a live campaign's end date (#7462), on the platform `platform` names. The bid change's sibling on the same row and validator: the
    * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
    * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
    */
