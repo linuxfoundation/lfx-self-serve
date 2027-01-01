@@ -37,15 +37,23 @@ import {
   metaPublisherBlockListsFromPayload,
 } from './campaign-meta-create-controls.utils';
 
-const ON = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true };
-const OFF = { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false };
-const ALL_YES: MetaCreateControlsEnabled = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true };
+const ON = { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true, advantagePlus: true };
+const OFF = { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false, advantagePlus: false };
+const ALL_YES: MetaCreateControlsEnabled = {
+  spendCap: true,
+  brandSafety: true,
+  advantageCreative: true,
+  advantagePlacements: true,
+  campaignBudget: true,
+  advantagePlus: true,
+};
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
   brandSafety: null,
   advantageCreative: null,
   advantagePlacements: null,
   campaignBudget: null,
+  advantagePlus: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -168,6 +176,33 @@ describe('metaCreateControlsRefusal', () => {
     expect(metaCreateControlsRefusal(raw, enabled)).toEqual(expected);
   });
 
+  describe('Advantage+ sales or leads (#7974)', () => {
+    const counts = { advantagePlus: true, objective: 'conversions', campaignBudget: true, advantagePlacements: true, targeting: { advantageAudience: true } };
+
+    it.each<[string, Record<string, unknown>, string | null]>([
+      ['every setting Meta asks for', {}, null],
+      ['leads with a lead form', { objective: 'LEADS', leadFormId: '123' }, null],
+      ['empty device lists', { targeting: { advantageAudience: true, devicePlatforms: [], userOs: [] } }, null],
+      ['off, whatever the rest', { advantagePlus: false, objective: 'traffic' }, null],
+      ['another objective', { objective: 'traffic' }, 'the Conversions or Leads objective'],
+      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form for Leads'],
+      ['the budget on the ad set', { campaignBudget: false }, 'the budget on the campaign'],
+      ['chosen placements', { advantagePlacements: undefined }, 'Advantage+ placements'],
+      ['a device', { targeting: { advantageAudience: true, devicePlatforms: ['mobile'] } }, 'every device and operating system, so none can be chosen'],
+      ['an operating system', { targeting: { advantageAudience: true, userOs: ['iOS'] } }, 'every device and operating system, so none can be chosen'],
+      ['no Advantage+ audience', { targeting: undefined }, 'Advantage+ audience'],
+    ])('%s', (_name, changes, need) => {
+      const message =
+        need === null ? null : `An Advantage+ sales or leads campaign needs ${need}. Change that, or turn off the Advantage+ sales or leads switch.`;
+      expect(metaCreateControlsRefusal({ ...counts, ...changes }, ON)?.message ?? null).toBe(message);
+    });
+
+    it('is refused as text and while its flag is off', () => {
+      expect(metaCreateControlsRefusal({ ...counts, advantagePlus: 'yes' }, ON)?.field).toBe('metaConfig.advantagePlus');
+      expect(metaCreateControlsRefusal({ ...counts }, { ...ON, advantagePlus: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.advantagePlus);
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -219,7 +254,7 @@ describe('the Implement tab draft', () => {
     [
       'only the control answered yes',
       full,
-      { spendCap: true, brandSafety: false, advantageCreative: null, advantagePlacements: null, campaignBudget: null },
+      { spendCap: true, brandSafety: false, advantageCreative: null, advantagePlacements: null, campaignBudget: null, advantagePlus: null },
       { spendCap: 500 },
     ],
   ])('%s', (_name, d, enabled, expected) => {
@@ -281,19 +316,19 @@ describe('the Implement tab draft', () => {
       'nothing answered, nothing held',
       emptyMetaCreateControlsDraft(),
       ALL_UNANSWERED,
-      { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false },
+      { spendCap: false, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false, advantagePlus: false },
     ],
     [
       'each on its yes',
       emptyMetaCreateControlsDraft(),
       ALL_YES,
-      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true },
+      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true, advantagePlus: true },
     ],
     [
       'a held value stays shown so it can be cleared',
       full,
       ALL_UNANSWERED,
-      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: false, campaignBudget: false },
+      { spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: false, campaignBudget: false, advantagePlus: false },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
     expect(metaCreateControlsShown(d, enabled)).toEqual(expected);
@@ -307,6 +342,7 @@ describe('the Implement tab draft', () => {
       advantageCreative: null,
       advantagePlacements: null,
       campaignBudget: null,
+      advantagePlus: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -315,6 +351,7 @@ describe('the Implement tab draft', () => {
       advantageCreative: null,
       advantagePlacements: null,
       campaignBudget: null,
+      advantagePlus: null,
     });
   });
 });

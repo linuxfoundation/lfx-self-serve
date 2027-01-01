@@ -24,8 +24,8 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
- * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972) and the campaign budget (#7973)
- * on the Implement tab. Each shows only where the parent
+ * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973)
+ * and Advantage+ sales or leads (#7974) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -78,6 +78,10 @@ export class MetaCreateControlsComponent {
 
   protected onCampaignBudget(on: boolean): void {
     this.update({ campaignBudget: on });
+  }
+
+  protected onAdvantagePlus(on: boolean): void {
+    this.update({ advantagePlus: on });
   }
 
   /** The ad account's block lists, read while brand safety shows and whenever the project changes. A failure says why. */

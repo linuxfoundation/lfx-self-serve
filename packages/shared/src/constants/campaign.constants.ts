@@ -1928,6 +1928,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   advantageCreative: 'Meta Advantage+ creative is not available on this deployment. Turn it off to create the campaign.',
   advantagePlacements: 'Meta Advantage+ placements are not available on this deployment. Turn them off to create the campaign.',
   campaignBudget: 'A Meta campaign budget is not available on this deployment. Turn it off to create the campaign.',
+  advantagePlus: 'A Meta Advantage+ campaign is not available on this deployment. Turn it off to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1936,6 +1937,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   advantageCreative: 'Checking whether Meta Advantage+ creative can be sent.',
   advantagePlacements: 'Checking whether Meta Advantage+ placements can be sent.',
   campaignBudget: 'Checking whether a Meta campaign budget can be sent.',
+  advantagePlus: 'Checking whether a Meta Advantage+ campaign can be created.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1944,6 +1946,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   advantageCreative: "Meta Advantage+ creative can't be checked until this brief is saved. Save the brief, or turn it off.",
   advantagePlacements: "Meta Advantage+ placements can't be checked until this brief is saved. Save the brief, or turn them off.",
   campaignBudget: "A Meta campaign budget can't be checked until this brief is saved. Save the brief, or turn it off.",
+  advantagePlus: "A Meta Advantage+ campaign can't be checked until this brief is saved. Save the brief, or turn it off.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1952,6 +1955,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   advantageCreative: 'Could not confirm that Meta Advantage+ creative can be sent. Retry the check, or turn it off.',
   advantagePlacements: 'Could not confirm that Meta Advantage+ placements can be sent. Retry the check, or turn them off.',
   campaignBudget: 'Could not confirm that a Meta campaign budget can be sent. Retry the check, or turn it off.',
+  advantagePlus: 'Could not confirm that a Meta Advantage+ campaign can be created. Retry the check, or turn it off.',
 };
 
 /**

@@ -3105,6 +3105,12 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ campaignBudget: true })).toMatchObject({ campaignBudget: true });
     });
 
+    it('refuses an Advantage+ campaign whose other settings would not count, creating nothing (#7974)', async () => {
+      expect(await sendWith({ advantagePlus: true, campaignBudget: true, advantagePlacements: true })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.advantagePlus');
+    });
+
     it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
       expect(
         await sendWith({ spendCap: 500, advantageCreative: false, advantagePlacements: true, brandSafety: { contentFilterLevels: ['feed_strict'] } })

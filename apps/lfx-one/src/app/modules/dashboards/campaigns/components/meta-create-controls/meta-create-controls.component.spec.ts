@@ -26,7 +26,14 @@ describe('MetaCreateControlsComponent', () => {
     fixture.detectChanges();
   };
 
-  function render(shown: { spendCap: boolean; brandSafety: boolean; advantageCreative: boolean; advantagePlacements: boolean; campaignBudget: boolean }): void {
+  function render(shown: {
+    spendCap: boolean;
+    brandSafety: boolean;
+    advantageCreative: boolean;
+    advantagePlacements: boolean;
+    campaignBudget: boolean;
+    advantagePlus: boolean;
+  }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
     fixture.componentRef.setInput('controls', emptyMetaCreateControlsDraft());
@@ -43,7 +50,7 @@ describe('MetaCreateControlsComponent', () => {
   });
 
   it('puts the spend cap, a level, a block list and Advantage+ on the model', () => {
-    render({ spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true });
+    render({ spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true, campaignBudget: true, advantagePlus: true });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
     emit('meta-create-controls-spend-cap', 'valueChange', '500');
@@ -52,6 +59,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-advantage-toggle', 'checkedChange', true);
     emit('meta-create-controls-advantage-placements-toggle', 'checkedChange', true);
     emit('meta-create-controls-campaign-budget-toggle', 'checkedChange', true);
+    emit('meta-create-controls-advantage-plus-toggle', 'checkedChange', true);
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -59,13 +67,14 @@ describe('MetaCreateControlsComponent', () => {
       advantageCreative: true,
       advantagePlacements: true,
       campaignBudget: true,
+      advantagePlus: true,
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
   });
 
   it('reads no block lists and shows only the spend cap while brand safety is hidden', () => {
-    render({ spendCap: true, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false });
+    render({ spendCap: true, brandSafety: false, advantageCreative: false, advantagePlacements: false, campaignBudget: false, advantagePlus: false });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
     expect(query('meta-create-controls-spend-cap')).not.toBeNull();
@@ -73,5 +82,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-advantage')).toBeNull();
     expect(query('meta-create-controls-advantage-placements')).toBeNull();
     expect(query('meta-create-controls-campaign-budget')).toBeNull();
+    expect(query('meta-create-controls-advantage-plus')).toBeNull();
   });
 });
