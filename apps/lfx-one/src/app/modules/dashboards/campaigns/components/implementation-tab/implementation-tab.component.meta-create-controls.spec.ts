@@ -549,6 +549,31 @@ describe('ImplementationTabComponent meta create controls', () => {
     });
   });
 
+  it("sends an ad set's own audience in place of the tab's, and drops its custom audiences on a foundation switch (#8034)", async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAudienceTargetingEnabled', true);
+    f.detectChanges();
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaAudienceTargetingChange']({ ...c(f)['metaAudienceTargeting'](), ageMin: 25 });
+    const audience = { ...c(f)['metaTabAudience'](), targeting: { ...c(f)['metaAudienceTargeting'](), ageMin: 40 } };
+    const own = (targeting: object) => [
+      { name: 'US', budget: '20', countries: 'US' },
+      { name: 'Japan', budget: '10', countries: 'JP', audience: { ...audience, targeting: { ...audience.targeting, ...targeting } } },
+    ];
+    c(f)['onMetaAdSetsChange'](own({ customAudiences: ['123'] }));
+    expect(c(f)['createBlockedReason']()).toContain('Ad set 2: ');
+    TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaCreateControls']().adSets[1]?.audience.targeting.customAudiences).toEqual([]);
+
+    c(f)['onMetaAudienceTargetingChange']({ ...c(f)['metaAudienceTargeting'](), ageMin: 25 });
+    c(f)['onMetaAdSetsChange'](own({}));
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig'].adSets).toMatchObject([{ targeting: { ageMin: 25 } }, { targeting: { ageMin: 40 } }]);
+  });
+
   it('offers Retry only for an unanswered control, never beside a value error', STATE_ONLY, async () => {
     const f = await mount(ALL_ON);
     c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '50' });

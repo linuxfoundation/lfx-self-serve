@@ -5428,6 +5428,9 @@
               [campaignBudget]="metaCreateControls().campaignBudget"
               [budgetUsd]="metaBudgetUsd()"
               [countries]="metaEffectiveGeoTargets()"
+              [projectSlug]="activeFoundationSlug()"
+              [audienceOffer]="metaAdSetAudienceOffer()"
+              [tabAudience]="metaTabAudience()"
               [error]="metaAdSetsError()"
               (adSetsChange)="onMetaAdSetsChange($event)"
               data-testid="implementation-meta-ad-sets" />

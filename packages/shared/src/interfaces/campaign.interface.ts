@@ -6305,6 +6305,21 @@ export interface MetaAdSetDraft {
   name: string;
   budget: string;
   countries: string;
+  /** An audience of its own (#8034), in place of the tab's; absent for the tab's. */
+  audience?: MetaAdSetAudienceDraft;
+}
+/** One ad set's own audience as edited (#8034). Region and city picks are never in it: each ad set names its countries. */
+export interface MetaAdSetAudienceDraft {
+  targeting: MetaAudienceTargetingDraft;
+  picks: MetaDetailedTargetingPicks;
+}
+/** Which parts of an own audience (#8034) this deployment, and for custom audiences this caller, may send: each only on an explicit yes. */
+export interface MetaAdSetAudienceOffer {
+  audience: boolean;
+  customAudiences: boolean;
+  interest: boolean;
+  behavior: boolean;
+  locale: boolean;
 }
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
