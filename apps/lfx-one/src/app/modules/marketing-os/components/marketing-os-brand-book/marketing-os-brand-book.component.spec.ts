@@ -363,6 +363,16 @@ describe('MarketingOsBrandBookComponent', () => {
       expect(marketingOs.getLogo).not.toHaveBeenCalled();
     });
 
+    it.each(['lf-stacked-white', 'lf-horizontal-white', 'lf-stacked-color'])('uses a dark header background only for reverse marks (%s)', async (name) => {
+      marketingOs.session.set({ features: { brand: true }, foundation: { id: 'tlf' } });
+      const state = withLogos({ canManage: false });
+      state.current.guidance.kit = { logos: [logo('unavailable'), { label: 'Main', url: `https://www.linuxfoundation.org/hubfs/${name}.svg` }] };
+      await show(state);
+      const image = find('marketing-os-brand-logo');
+      expect(image?.getAttribute('src')).toBe(`/images/brands/${name}.svg`);
+      expect(image?.classList.contains('bg-ui-neutral-900')).toBe(name.endsWith('-white'));
+    });
+
     it('never loads remote logos directly', async () => {
       await show(withLogos({}));
       expect(marketingOs.getLogo).not.toHaveBeenCalled();

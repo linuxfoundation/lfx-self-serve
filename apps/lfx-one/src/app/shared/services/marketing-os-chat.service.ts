@@ -222,7 +222,7 @@ export class MarketingOsChatService {
 
     if (!this.transcriptState().settled) await this.rejoin(signal);
     if (signal.aborted) return;
-    if (this.status() === 'idle' && result === 'lost' && !this.hasUserMessage(content)) {
+    if (this.status() === 'idle' && result === 'lost' && !this.hasUserMessage(messageId)) {
       this.returnedText.set(content);
       this.failure.set({ code: 'NOT_SENT', message: 'Your message wasn’t sent. Check your connection and send it again.', status: 0 });
     }
@@ -642,11 +642,8 @@ export class MarketingOsChatService {
     }, 0);
   }
 
-  private hasUserMessage(text: string): boolean {
-    const last = this.transcriptState()
-      .entries.filter((entry) => entry.kind === 'message' && entry.role === 'user')
-      .at(-1);
-    return last?.kind === 'message' && last.text.trim() === text;
+  private hasUserMessage(messageId: string): boolean {
+    return this.transcriptState().entries.some((entry) => entry.kind === 'message' && entry.role === 'user' && entry.id === messageId);
   }
 
   private wait(ms: number, signal: AbortSignal): Promise<void> {
