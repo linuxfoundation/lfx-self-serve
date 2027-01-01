@@ -234,6 +234,9 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
   }
 }
 
+// The segment immediately after this prefix is an LFID. Keep in sync with the standalone otel.mjs bootstrap.
+const MARKETING_OS_PERSON_PREFIX = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\/+org\/+people\/+(?=[^/])/i;
+
 /**
  * Routes whose query carries a private upload filename or text the user typed. People
  * search takes a name or email. The campaign targeting and list searches take a place, interest,
@@ -242,6 +245,7 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
  */
 const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
   { path: /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i, params: ['name'] },
+  { path: /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\//i, params: ['search'] },
   { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
@@ -256,23 +260,31 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/company\/(?:[^/]+\/)?audit-log\/?$/i, params: ['search'] },
 ];
 
-/** Strip filenames and typed search text from telemetry without changing the actual request. */
+/** Strip LFIDs, filenames and typed search text from telemetry without changing the actual request. */
 function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(routedPath(parsed.pathname)))?.params ?? [];
+    const path = routedPath(parsed.pathname);
+    const personPrefix = MARKETING_OS_PERSON_PREFIX.exec(path)?.[0];
+    if (personPrefix) {
+      // Match decoded segments, but preserve the original encoding of every other segment.
+      const segments = parsed.pathname.split('/');
+      segments[personPrefix.split('/').length - 1] = CREDENTIAL_REDACTION_MARKER;
+      parsed.pathname = segments.join('/');
+    }
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(path))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
       if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
       }
-      if (isNestedUrlWithQuery(value)) {
+      if (isNestedUrlWithQuery(value) || (key === RETURN_TO_QUERY_PARAM && value)) {
         return changedOrNull(value, (nested) =>
           depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
         );
       }
       return null;
     });
-    if (!redacted) {
+    if (!redacted && !personPrefix) {
       return url;
     }
     return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();

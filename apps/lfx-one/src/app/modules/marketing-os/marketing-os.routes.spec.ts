@@ -44,7 +44,7 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
-  it.each(['plans', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
+  it.each(['plans', 'spaces/brand-manager', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
     'defers project switches on %s until the page allows leaving',
     (path) => {
       const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);

@@ -36,6 +36,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       { path: 'inbox', pathMatch: 'full', redirectTo: 'approvals' },
       {
         path: 'spaces/brand-manager',
+        data: { deferProjectSwitch: true },
         loadComponent: () => import('./components/marketing-os-brand-book/marketing-os-brand-book.component').then((m) => m.MarketingOsBrandBookComponent),
         // Asks before unsaved text is lost. There is no component while the session opens, or when it was refused.
         canDeactivate: [(component: MarketingOsBrandBookComponent | null) => component?.canLeave() ?? true],

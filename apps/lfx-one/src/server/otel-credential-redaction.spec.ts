@@ -16,6 +16,7 @@ const {
   redactCredentialUrl,
   isUpstreamPeopleSearch,
   isUpstreamMarketingOsUpload,
+  isUpstreamMarketingOsAdminPii,
   isUpstreamIclaSignatureSearch,
   isUpstreamCclaSignatureSearch,
   isUpstreamClaEventsSearch,
@@ -151,6 +152,28 @@ describe('otel.mjs invite-token redaction', () => {
     expect(isUpstreamMarketingOsUpload(new URL(files))).toBe(false);
     expect(isUpstreamMarketingOsUpload(new URL(files + '/file-id?name=keep'))).toBe(false);
     expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamMarketingOsUpload\(url\)/);
+  });
+
+  it('redacts Marketing OS admin LFIDs and repeated searches from inbound traces', () => {
+    const admin = '/api/marketing-os/projects/project-a/%61dmin';
+    expect(redactCredentialUrl(admin + '/org/people/example.user/remove')).toBe(admin + '/org/people/redacted/remove');
+    expect(redactCredentialUrl(admin + '/audit-events/export?search=Example&keep=1&se%61rch=test%40example.org')).toBe(
+      admin + '/audit-events/export?search=redacted&keep=1&search=redacted'
+    );
+    expect(redactCredentialUrl('/api/other/admin/people?search=keep')).toBe('/api/other/admin/people?search=keep');
+  });
+
+  it('skips gateway person and admin search spans while retaining ordinary list requests', () => {
+    const admin = 'https://gateway.example/v2/projects/project-a/marketing-os/api/admin';
+    for (const action of ['assignments', 'remove', 'reactivate']) {
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + '/org/people/example.user/' + action))).toBe(true);
+    }
+    for (const route of ['/org/people', '/people', '/audit-events', '/audit-events/export', '/org/access-log']) {
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + route + '?se%61rch=private'))).toBe(true);
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + route + '?cursor=abc'))).toBe(false);
+    }
+    expect(isUpstreamMarketingOsAdminPii(new URL('https://gateway.example/admin/org/people/test/remove'))).toBe(false);
+    expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamMarketingOsAdminPii\(url\)/);
   });
 
   it('suppresses only query-service people searches carrying a name or a personal tag', () => {

@@ -160,6 +160,19 @@ describe('redactRumEvent', () => {
     expect(event.error.resource.url).toBe(`${path}?name=redacted`);
   });
 
+  it.each(['assignments', 'remove', 'reactivate'])('scrubs Marketing OS admin identities in resource and error URLs for %s', (action) => {
+    const admin = '/api/marketing-os/projects/project-a/admin';
+    const event = {
+      resource: { url: ORIGIN + admin + '/org/people/example.user/' + action },
+      error: { resource: { url: admin + '/org/people?search=test%40example.org&cursor=abc&search=Example' } },
+    };
+
+    redactRumEvent(event, ORIGIN);
+
+    expect(event.resource.url).toBe(ORIGIN + admin + '/org/people/redacted/' + action);
+    expect(event.error.resource.url).toBe(admin + '/org/people?search=redacted&cursor=abc&search=redacted');
+  });
+
   it('scrubs people-search addresses and names from resource and error resource URLs', () => {
     const event = {
       resource: { url: `${ORIGIN}/api/search/users?type=committee_member&tags=email%3Aada%2Btest%40example.com` },

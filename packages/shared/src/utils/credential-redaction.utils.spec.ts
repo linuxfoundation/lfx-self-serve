@@ -415,6 +415,25 @@ describe('redactWalletPassToken', () => {
 });
 
 describe('redactLoggedUrl', () => {
+  it('redacts Marketing OS LFIDs even in a nested path with no query and preserves encoded route segments', () => {
+    const people = '/api/marketing-os/projects/project-a/%61dmin/org/people;tab=1/';
+    const url = nested(people + 'example%2Euser/assignments', 2);
+    expect(unwrap(redactLoggedUrl(url, 'http://localhost'), 2)).toBe(people + 'redacted/assignments');
+    expect(redactLoggedUrl(people + '?cursor=abc', 'http://localhost')).toBe(people + '?cursor=abc');
+  });
+
+  it('redacts all Marketing OS admin searches without changing unrelated queries', () => {
+    const root = '/api/marketing-os/projects/project-a/';
+    for (const route of ['people', 'org/people', 'audit-events', 'audit-events/export', 'org/access-log']) {
+      const path = root + 'admin/' + route;
+      expect(redactLoggedUrl(path + '?search=Example&keep=1&se%61rch=test%40example.org', 'http://localhost')).toBe(
+        path + '?search=redacted&keep=1&search=redacted'
+      );
+    }
+    const other = root + 'conversations?search=keep';
+    expect(redactLoggedUrl(other, 'http://localhost')).toBe(other);
+  });
+
   it('redacts each Marketing OS upload name in nested URLs and leaves other routes alone', () => {
     const path = '/api/marketing-os/projects/project-a/files';
     const url = nested(`${path}/?name=first.pdf&keep=1&na%6De=second.pdf`, 1);

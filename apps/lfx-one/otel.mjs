@@ -46,6 +46,15 @@ export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
 // The upload name is private on both sides of the Marketing OS relay.
 const MARKETING_OS_FILES_PATH = /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i;
+const MARKETING_OS_ADMIN_PATH = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\//i;
+const MARKETING_OS_PERSON_PREFIX = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\/+org\/+people\/+(?=[^/])/i;
+
+// Suppress the whole Undici span, including the URL in exceptions recorded on 5xx.
+export function isUpstreamMarketingOsAdminPii(url) {
+  const path = routedPath(url.pathname);
+  return /\/projects\/[^/]+\/marketing-os\/api\/admin\//i.test(path) &&
+    (url.searchParams.has('search') || /\/admin\/org\/people\/[^/]+/i.test(path));
+}
 
 export function isUpstreamMarketingOsUpload(url) {
   return /\/projects\/[^/]+\/marketing-os\/api\/files\/?$/i.test(url.pathname) && url.searchParams.has('name');
@@ -130,13 +139,20 @@ function redactCredentialUrlAt(rawUrl, depth) {
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
     const normalizedPath = routedPath(url.pathname);
     const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
-    let redacted = false;
+    const personPrefix = MARKETING_OS_PERSON_PREFIX.exec(normalizedPath)?.[0];
+    if (personPrefix) {
+      const segments = url.pathname.split('/');
+      segments[personPrefix.split('/').length - 1] = 'redacted';
+      url.pathname = segments.join('/');
+    }
+    let redacted = !!personPrefix;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
         (MARKETING_OS_FILES_PATH.test(normalizedPath) && key === 'name') ||
+        (MARKETING_OS_ADMIN_PATH.test(normalizedPath) && key === 'search') ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
@@ -297,12 +313,14 @@ if (!otlpEndpoint) {
           const url = req.url || '';
           return url === '/livez' || url === '/readyz' || url.startsWith('/.well-known');
         },
-        // Server spans record the query string in url.query (the only HTTP semconv emitted since
-        // 0.221), which can carry credentials or people-search terms.
+        // The path can carry a Marketing OS LFID, and the query can carry credentials or typed searches.
         requestHook: (span, request) => {
           if (typeof request.url !== 'string') return;
           const redacted = redactCredentialUrl(request.url);
           if (redacted === request.url) return;
+          if (MARKETING_OS_PERSON_PREFIX.test(routedPath(redacted.split('?')[0]))) {
+            span.setAttribute('url.path', redacted.split('?')[0]);
+          }
           span.setAttribute('url.query', redacted.split('?')[1] ?? '');
         },
         applyCustomAttributesOnSpan: (span, request, response) => {
@@ -384,6 +402,7 @@ if (!otlpEndpoint) {
               // The query-service request URL carries the same search term as the inbound people search.
               isUpstreamPeopleSearch(url) ||
               isUpstreamMarketingOsUpload(url) ||
+              isUpstreamMarketingOsAdminPii(url) ||
               isUpstreamIclaSignatureSearch(url) ||
               isUpstreamCclaSignatureSearch(url) ||
               isUpstreamClaEventsSearch(url)

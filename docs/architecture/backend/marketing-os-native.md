@@ -15,7 +15,9 @@ The walkthroughs under `marketing-os-preview/` are internal notes for Dev tester
 
 ## Requests
 
-The server evaluates the flag with the effective LFID, name and verified email from the session. It ignores targeting attributes supplied by the browser. Without a username the server flag evaluation defaults to off. Admin requests keep the person identifier in the upstream path and redact it in diagnostic paths.
+The server evaluates the flag with the effective LFID, name and verified email from the session. It ignores targeting attributes supplied by the browser. Without a username the server flag evaluation defaults to off.
+
+Admin requests keep the LFID and search terms in the actual request. Request logs, incoming HTTP traces and Datadog resource and error URLs mask the LFID in person operations and the `search` parameter on admin routes. The relay skips outbound gateway spans for these operations and searches because the span or its error can include the request URL.
 
 The workspace and its separate drawers mask private content in session replay and use fixed action names. New overlays mounted outside the workspace need their own protection.
 
