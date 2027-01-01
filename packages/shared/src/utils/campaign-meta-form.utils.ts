@@ -270,18 +270,20 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     // A carousel's cards take the variants' place: already a whole message.
     if (input.carousel.refusal !== null) return input.carousel.refusal;
   } else if (input.boostPost) {
-    // A promoted post (#7981) needs neither copy nor a video. Its rules come first: the pixel or lead form asked for below is
-    // one it cannot have.
-    if (input.createControlsError) return `Meta Ads: ${input.createControlsError}`;
+    // A promoted post (#7981) needs neither copy nor a video.
   } else if (!input.dynamicCreative && !input.variants.some((v) => v.primaryText.trim() && v.headline.trim())) {
     return 'Meta Ads: give at least one ad both primary text and a headline.';
   } else if (input.video) {
     // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
     return input.video;
   }
-  // Dynamic creative (#7980) asks for an image below, which would hide the notice saying why the chosen one is not sent.
-  if (input.dynamicCreative && input.imageHeld) return 'Meta Ads: resolve the image notice.';
+  // Dynamic creative (#7980) and an Instagram chat (#7982) ask for an image below, which would hide the notice saying why the
+  // chosen one is not sent.
+  if ((input.dynamicCreative || input.instagramChat) && input.imageHeld) return 'Meta Ads: resolve the image notice.';
   if (!input.hasPlacement) return 'Meta Ads: choose at least one placement.';
+  // The create controls come before the fields an objective asks for: one can need another objective, which would make the
+  // pixel or lead form asked for below one it cannot have (#7982).
+  if (input.createControlsError) return `Meta Ads: ${input.createControlsError}`;
   if (!input.pixelValid) return 'Meta Ads: fix the pixel.';
   if (input.instagramDsaInvalid) return 'Meta Ads: fix the Instagram account or the EU disclosure fields.';
   const message =
@@ -297,7 +299,6 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     input.adOptionsBlock ??
     input.adOptionsError ??
     input.leadFormError ??
-    input.createControlsError ??
     null;
   return message === null ? null : `Meta Ads: ${message}`;
 }

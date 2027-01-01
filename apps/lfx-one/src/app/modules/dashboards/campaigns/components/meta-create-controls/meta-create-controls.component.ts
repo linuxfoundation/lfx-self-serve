@@ -13,7 +13,7 @@ import type {
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
 } from '@lfx-one/shared/interfaces';
-import { metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
+import { metaMessageAppChoices, metaMessageAppToSend, metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
@@ -28,7 +28,7 @@ import { MetaCustomConversionPickerComponent } from '../meta-custom-conversion-p
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
  * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
  * Advantage+ sales or leads (#7974), special ad categories (#7975), value bidding (#7976),
- * a custom conversion (#7979), dynamic creative (#7980) and a promoted Page post (#7981) on the Implement tab. Each shows only where the parent
+ * a custom conversion (#7979), dynamic creative (#7980), a promoted Page post (#7981) and ads that open a chat (#7982) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -42,6 +42,8 @@ export class MetaCreateControlsComponent {
 
   public readonly projectSlug = input.required<string>();
   public readonly shown = input.required<Record<MetaCreateControlKey, boolean>>();
+  /** Whether the tab shows the Instagram account ID field, which an Instagram chat needs. */
+  public readonly instagramAccountShown = input(false);
   /** Why the draft cannot be sent, or `null`: the parent's rule, shown under the controls. */
   public readonly error = input<string | null>(null);
 
@@ -55,6 +57,14 @@ export class MetaCreateControlsComponent {
   private readonly blockListPicker: Signal<MetaPublisherBlockListPickerState> = this.initBlockListPicker();
   protected readonly blockListView = computed<MetaPublisherBlockListPickerView>(() =>
     metaPublisherBlockListPickerView(this.blockListPicker(), this.controls().excludedPublisherListIds)
+  );
+
+  protected readonly messageApps = computed(() => metaMessageAppChoices(this.controls().messageApp, this.instagramAccountShown()));
+
+  protected readonly messageAppHint = computed(
+    () =>
+      "The ads' button opens a chat instead of the registration page, so sign-ups from it aren't tracked. It needs the Engagement objective." +
+      (this.instagramAccountShown() ? ' Instagram also needs the Instagram account ID, a placement on Instagram, and an image or a video in every ad.' : '')
   );
 
   protected onSpendCap(value: string): void {
@@ -90,6 +100,10 @@ export class MetaCreateControlsComponent {
 
   protected onBoostPost(value: string): void {
     this.update({ boostPost: value });
+  }
+
+  protected onMessageApp(value: string | null): void {
+    this.update({ messageApp: metaMessageAppToSend(value) ?? '' });
   }
 
   protected onDynamicCreative(on: boolean): void {

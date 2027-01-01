@@ -649,6 +649,7 @@ import {
   canSetMetaBoostPost,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
+  canSetMetaMessageApp,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -12640,6 +12641,7 @@ export class CampaignController {
     delete rest.customConversionId;
     delete rest.dynamicCreative;
     delete rest.boostPost;
+    delete rest.messageApp;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
     return {
@@ -12737,12 +12739,14 @@ export class CampaignController {
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
-   * `customConversionId` (#7979), `dynamicCreative` (#7980) and `boostPost` (#7981) a create sends:
+   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981) and
+   * `messageApp` (#7982) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
-   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`,
+   *   `canSetMetaMessageApp`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists or a custom conversion from a caller without `global_marketing_ops` on the project: 403; a check
    *   that cannot be made: 503. Both belong to the ad account every foundation shares, and campaign-service checks the same
@@ -12766,6 +12770,7 @@ export class CampaignController {
       customConversionId: canSetMetaCustomConversion(),
       dynamicCreative: canSetMetaDynamicCreative(),
       boostPost: canSetMetaBoostPost(),
+      messageApp: canSetMetaMessageApp(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

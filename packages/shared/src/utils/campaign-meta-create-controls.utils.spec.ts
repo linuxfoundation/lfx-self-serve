@@ -51,6 +51,7 @@ const ON = {
   customConversionId: true,
   dynamicCreative: true,
   boostPost: true,
+  messageApp: true,
 };
 const OFF = {
   spendCap: false,
@@ -64,6 +65,7 @@ const OFF = {
   customConversionId: false,
   dynamicCreative: false,
   boostPost: false,
+  messageApp: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -77,6 +79,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   customConversionId: true,
   dynamicCreative: true,
   boostPost: true,
+  messageApp: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -90,6 +93,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   customConversionId: null,
   dynamicCreative: null,
   boostPost: null,
+  messageApp: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -402,6 +406,28 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  describe('ads that open a chat (#7982)', () => {
+    const meta = { objective: 'engagement', messageApp: 'Messenger' };
+
+    it('are refused while the flag is off and by their own rules, before what another control asks of the objective', () => {
+      expect(metaCreateControlsRefusal(meta, { ...ON, messageApp: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.messageApp);
+      expect(metaCreateControlsRefusal(meta, ON)).toBeNull();
+      expect(metaCreateControlsRefusal({ ...meta, customConversionId: '11' }, ON)?.field).toBe('metaConfig.messageApp');
+      expect(metaCreateControlsRefusal({ ...meta, boostPost: '11_22' }, ON)?.field).toBe('metaConfig.messageApp');
+      expect(metaConfigKeyVariant({ MessageApp: 'messenger' })).toBe('metaConfig.messageApp');
+      expect(metaConfigKeyVariant({ InstagramUserId: '1' })).toBe('metaConfig.instagramUserId');
+    });
+
+    it('go from the draft to campaign-service only on their explicit yes', () => {
+      const held = draft({ messageApp: 'instagram' });
+      expect(metaCreateControlsForCreate(held, ALL_YES)).toEqual({ messageApp: 'instagram' });
+      expect(metaCreateControlsForCreate(held, { ...ALL_YES, messageApp: null })).toEqual({});
+      expect(metaCreateControlsShown(held, ALL_UNANSWERED).messageApp).toBe(true);
+      expect(metaCreateControlsToSend(compactMetaCreateControls(meta))).toEqual({ messageApp: 'messenger' });
+      expect(compactMetaCreateControls({ messageApp: ' ' })).toEqual({});
+    });
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -465,6 +491,7 @@ describe('the Implement tab draft', () => {
         customConversionId: null,
         dynamicCreative: null,
         boostPost: null,
+        messageApp: null,
       },
       { spendCap: 500 },
     ],
@@ -539,6 +566,7 @@ describe('the Implement tab draft', () => {
         customConversionId: false,
         dynamicCreative: false,
         boostPost: false,
+        messageApp: false,
       },
     ],
     [
@@ -557,6 +585,7 @@ describe('the Implement tab draft', () => {
         customConversionId: true,
         dynamicCreative: true,
         boostPost: true,
+        messageApp: true,
       },
     ],
     [
@@ -575,6 +604,7 @@ describe('the Implement tab draft', () => {
         customConversionId: false,
         dynamicCreative: false,
         boostPost: false,
+        messageApp: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -595,6 +625,7 @@ describe('the Implement tab draft', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      messageApp: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -609,6 +640,7 @@ describe('the Implement tab draft', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      messageApp: null,
     });
   });
 });

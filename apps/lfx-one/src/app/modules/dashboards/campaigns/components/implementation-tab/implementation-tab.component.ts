@@ -2806,6 +2806,8 @@ export class ImplementationTabComponent implements OnInit {
       ...this.biddingField('meta-ads'),
       ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
       ...this.metaCreativesField(),
+      placements: this.metaPlacementOverrides(),
+      instagramUserId: this.metaInstagramDsaFields().instagramUserId,
     })
   );
   /**
@@ -5634,9 +5636,13 @@ export class ImplementationTabComponent implements OnInit {
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
-  /** Whether that seed decides now: it waits while a custom conversion (#7979) or a promoted post (#7981) is held, and decides again once it is cleared. */
+  /** Whether that seed decides now: it waits while a custom conversion (#7979), a promoted post (#7981) or a chat app (#7982) is held, and decides again once it is cleared. */
   private readonly metaEventObjectiveSeedActive = computed<boolean>(
-    () => this.metaEventObjectiveSeedPending() && this.metaCreateControls().customConversionId === '' && !this.metaBoostPost()
+    () =>
+      this.metaEventObjectiveSeedPending() &&
+      this.metaCreateControls().customConversionId === '' &&
+      this.metaCreateControls().messageApp === '' &&
+      !this.metaBoostPost()
   );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
   private readonly metaEventObjectiveInput = computed(() => ({
@@ -6490,6 +6496,7 @@ export class ImplementationTabComponent implements OnInit {
           leadFormError: this.metaLeadFormError(),
           createControlsError: this.metaCreateControlsError(),
           dynamicCreative: this.metaCreateControls().dynamicCreative,
+          instagramChat: this.metaCreateControls().messageApp === 'instagram',
           imageHeld: this.metaImageAssetBlock() !== null,
           boostPost: this.metaBoostPost(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.

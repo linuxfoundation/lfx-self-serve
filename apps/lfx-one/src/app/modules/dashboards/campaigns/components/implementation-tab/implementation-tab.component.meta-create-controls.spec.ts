@@ -39,6 +39,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     customConversionId: true,
     dynamicCreative: true,
     boostPost: true,
+    messageApp: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -119,6 +120,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       customConversionId: null,
       dynamicCreative: null,
       boostPost: null,
+      messageApp: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -311,6 +313,25 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ boostPost: '11_22', variants: [] });
+  });
+
+  it('holds Create for an Instagram chat until the account, a placement and an image are there, then sends it (#7982)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'engagement' } });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), messageApp: 'instagram' });
+    expect(c(f)['createBlockedReason']()).toContain('Instagram account ID');
+    c(f)['metaInstagramDsaForm'].patchValue({ instagramUserId: '17841400000000000' });
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), instagramFeed: false });
+    expect(c(f)['createBlockedReason']()).toContain('a placement on Instagram');
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), instagramFeed: true });
+    expect(c(f)['createBlockedReason']()).toContain('an image or a video in every ad');
+    c(f)['metaImageUrl'].set('https://cdn.example/x.png');
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ messageApp: 'instagram', instagramUserId: '17841400000000000' });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

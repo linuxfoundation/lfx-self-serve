@@ -1306,6 +1306,15 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaBoostPost = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BOOST_POST',
 
   /**
+   * Offer Meta ads whose button opens a Messenger or Instagram chat on the Implement tab (#7982), `metaConfig.messageApp`. A
+   * capability flag like the ones above: REQUIRES a campaign-service release after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1228)
+   * with its `META_MESSAGE_ADS_ENABLED` on. The Instagram choice also needs `CampaignServiceMetaInstagramDsa` on, which shows the
+   * account ID it requires; without it only Messenger can be created. Off (the default), the list is hidden and the create route
+   * refuses the field.
+   */
+  CampaignServiceMetaMessageAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MESSAGE_ADS',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:
