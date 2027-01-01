@@ -70,8 +70,8 @@ export function metaAdSetsRequested(drafts: readonly MetaAdSetDraft[], campaignB
 }
 
 /**
- * Why the drafts cannot be sent, or `null`: a budget as typed, the create route's rules, then a country Meta does not take, which campaign-service
- * would leave out. `hasLocationPicks` is whether the tab sends region or city picks: they would go to every ad set.
+ * Why the drafts cannot be sent, or `null`: a budget as typed, then the create route's rules. `hasLocationPicks` is whether the tab
+ * sends region or city picks: they would go to every ad set.
  */
 export function metaAdSetsDraftProblem(drafts: readonly MetaAdSetDraft[], campaignBudget: boolean, hasLocationPicks: boolean): string | null {
   const adSets = metaAdSetsRequested(drafts, campaignBudget);
@@ -84,11 +84,6 @@ export function metaAdSetsDraftProblem(drafts: readonly MetaAdSetDraft[], campai
   }
   const refusal = metaAdSetsRefusal(adSets, { adSets, campaignBudget });
   if (refusal !== null) return refusal.message;
-  for (const [index, { geoTargets = [] }] of adSets.entries()) {
-    const accepted = metaAcceptedGeos(geoTargets);
-    const refused = geoTargets.find((code) => !accepted.includes(code));
-    if (refused !== undefined) return `Ad set ${index + 1}: Meta can't target ${refused}. Remove it, or correct the code.`;
-  }
   return hasLocationPicks ? 'Several ad sets each target their own countries. Remove the region and city picks, or go back to one ad set.' : null;
 }
 

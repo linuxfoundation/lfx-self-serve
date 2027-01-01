@@ -6,13 +6,14 @@ import type { MetaAdSet, MetaAudienceTargeting, MetaConfigRefusal, MetaTargeting
 import { META_TARGETING_KEYS, metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { compactMetaAudienceTargeting, metaAudienceTargetingRefusal } from './campaign-meta-audience-targeting.utils';
 import { compactMetaDetailedTargeting, metaDetailedTargetingRefusal, metaDeviceOsRefusal } from './campaign-meta-detailed-targeting.utils';
+import { metaAcceptedGeos } from './campaign-meta-form.utils';
 
 /**
  * Several ad sets in one Meta campaign (#7996), `metaConfig.adSets`, as campaign-service's `NormalizeAdSets` has them
  * (lfx-v2-campaign-service#1161): each with its own name, budget, countries and audience, all running the same ads. Three rules
  * are this application's own: every ad set names a location, since campaign-service shows one without any in the United States;
- * a country is a two-letter code; and a targeting field this application does not send is refused, since dropping it could widen
- * the audience.
+ * a country is a two-letter code Meta takes, since campaign-service leaves out any other; and a targeting field this application
+ * does not send is refused, since dropping it could widen the audience.
  */
 
 const ENTRY_KEYS: readonly (keyof MetaAdSet)[] = ['name', 'budgetUsd', 'geoTargets', 'targeting'];
@@ -96,6 +97,10 @@ function locationProblem(entry: Record<string, unknown>): string | null {
   if (isSet(countries) && !(Array.isArray(countries) && countries.every((code) => typeof code === 'string' && COUNTRY_CODE_PATTERN.test(code.trim())))) {
     return 'Countries must be a list of two-letter codes.';
   }
+  const codes = ((countries ?? []) as string[]).map((code) => code.trim().toUpperCase());
+  const accepted = metaAcceptedGeos(codes);
+  const refused = codes.find((code) => !accepted.includes(code));
+  if (refused !== undefined) return `Meta can't target ${refused}. Remove it, or correct the code.`;
   const targeting = metaConfigRecord(entry['targeting']);
   const places = [countries, targeting?.['regions'], targeting?.['cities']];
   return places.some((list) => Array.isArray(list) && list.length > 0) ? null : 'Add a country, region or city.';

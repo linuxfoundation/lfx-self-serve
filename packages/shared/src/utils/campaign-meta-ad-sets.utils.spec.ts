@@ -51,6 +51,8 @@ describe('metaAdSetsRefusal', () => {
     ['no budget', { ...EU, budgetUsd: undefined }, '.budgetUsd', 'above 0'],
     ['a budget that is not a number', { ...EU, budgetUsd: Number.NaN }, '.budgetUsd', 'above 0'],
     ['a country that is not a code', { ...EU, geoTargets: ['Germany'] }, '.geoTargets', 'two-letter codes'],
+    ['a code that is no country', { ...EU, geoTargets: ['DE', ' zz '] }, '.geoTargets', "Meta can't target ZZ"],
+    ['a country Meta does not take', { ...EU, geoTargets: ['KP'] }, '.geoTargets', "Meta can't target KP"],
     ['no location', { ...EU, geoTargets: [] }, '.geoTargets', 'Add a country, region or city'],
     ['no location beside an audience', { ...EU, geoTargets: undefined, targeting: { ageMin: 25 } }, '.geoTargets', 'Add a country, region or city'],
     ['an unknown field', { ...EU, budget: 5 }, '', 'spelled exactly'],
