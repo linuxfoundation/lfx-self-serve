@@ -5649,7 +5649,7 @@ export class ImplementationTabComponent implements OnInit {
       this.metaEventObjectiveSeedPending() &&
       this.metaCreateControls().customConversionId === '' &&
       this.metaCreateControls().messageApp === '' &&
-      this.metaCreateControls().callPhoneNumber === '' &&
+      this.metaCreateControls().callPhoneNumber.trim() === '' &&
       !this.metaBoostPost()
   );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
