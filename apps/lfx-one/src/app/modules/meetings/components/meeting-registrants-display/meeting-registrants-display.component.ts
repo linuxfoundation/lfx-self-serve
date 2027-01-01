@@ -1039,9 +1039,12 @@ export class MeetingRegistrantsDisplayComponent {
               return registrantsObservable.pipe(
                 tap(() => {
                   this.loadedListKey.set(this.visible() ? listKey : null);
-                  this.shownDateLoaded.set(listKey === this.selfFocusContextKey());
+                  const forShownDate = listKey === this.selfFocusContextKey();
+                  this.shownDateLoaded.set(forShownDate);
+                  // The closed panel's card moved to another date, so this list cannot be shared: pass the save on by itself.
+                  if (!forShownDate) this.emitUnlistedGuestChanges();
                   // The panel closed after the save, so the card still needs this list.
-                  if (this.unsharedSave && !this.visible()) this.savedWhileClosed.set(true);
+                  else if (this.unsharedSave && !this.visible()) this.savedWhileClosed.set(true);
                   this.unsharedSave = false;
                 }),
                 catchError(() => {

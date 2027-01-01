@@ -1005,6 +1005,19 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         expect(panel.unlisted).toEqual([]);
       });
 
+      it('hands over a guest saved without a list when the card moves to another date before the reload finishes', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.setInput('occurrence', NEXT_DATE);
+        expect(panel.unlisted).toEqual([]);
+
+        await panel.answer(GUESTS);
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+      });
+
       it('loads and shares the next date’s guests when the meeting lists no occurrences', async () => {
         const undated = { ...RECURRING_MEETING, occurrences: [], next_occurrence_start_time: OCCURRENCE.start_time } as Meeting;
         const { requests, shared, setInput, answer } = await open();
