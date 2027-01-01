@@ -258,6 +258,21 @@
       data-testid="meta-create-controls-story-image" />
   }
 
+  @if (shown().storyImageAssetId && storyImage(); as picker) {
+    <lfx-ui-select
+      class="md:w-96"
+      label="Stories image from this brief (optional)"
+      size="small"
+      [value]="controls().storyImageAssetId"
+      (valueChange)="onStoryImageAsset($event)"
+      [hint]="picker.note ?? 'One of the images stored for this brief, in place of the Stories image URL. The same rules apply.'"
+      data-testid="meta-create-controls-story-image-asset">
+      @for (option of picker.options; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  }
+
   @if (shown().advantagePlacements) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
       <lfx-ui-toggle

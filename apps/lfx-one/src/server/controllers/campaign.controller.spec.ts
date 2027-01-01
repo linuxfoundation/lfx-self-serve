@@ -3134,13 +3134,24 @@ describe('CampaignController.createCampaign cutover', () => {
       const sent = await sendWith(meta);
       expect(sent).toMatchObject({ variants: [{ ...own, storyImageUrl }] });
       expect(sent).not.toHaveProperty('storyImageUrl');
+      const storyImageAssetId = '33333333-3333-4333-8333-333333333333';
+      createCampaigns.mockClear();
+      const stored = await sendWith({ ...meta, storyImageUrl: undefined, storyImageAssetId });
+      expect(stored).toMatchObject({ variants: [{ ...own, storyImageAssetId }] });
+      expect(stored).not.toHaveProperty('storyImageAssetId');
 
       isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaStoryImage);
       createCampaigns.mockClear();
       expect(await sendWith(meta)).toBeNull();
       expect(await sendWith({ variants: [{ ...own, storyImageUrl }] })).toBeNull();
+      const byId = { ...meta, storyImageUrl: undefined, storyImageAssetId };
+      expect(await sendWith(byId)).toBeNull();
+      // Stored Meta images off: the address still goes, the stored image doesn't.
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAssets);
+      expect(await sendWith(byId)).toBeNull();
+      expect(await sendWith(meta)).not.toBeNull();
       const fields = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError).toResponse()['errors'][0].field);
-      expect(fields).toEqual(['metaConfig.storyImageUrl', 'metaConfig.variants[0]']);
+      expect(fields).toEqual(['metaConfig.storyImageUrl', 'metaConfig.variants[0]', 'metaConfig.storyImageAssetId', 'metaConfig.storyImageAssetId']);
     });
 
     it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {

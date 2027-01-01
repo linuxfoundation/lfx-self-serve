@@ -4902,6 +4902,8 @@ export interface MetaCampaignCreateRequest {
    * route sets it on the variants, where campaign-service reads it. Same gate, on `metaStoryImageEnabled`.
    */
   storyImageUrl?: string;
+  /** The same second image as one stored for the brief (#7992), in place of `storyImageUrl`: one or the other. Same gate, and `metaAssetUploadEnabled`. */
+  storyImageAssetId?: string;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6211,7 +6213,8 @@ export type MetaCreateControlKey =
   | 'partnerInstagramUserId'
   | 'costCap'
   | 'morePlacements'
-  | 'storyImageUrl';
+  | 'storyImageUrl'
+  | 'storyImageAssetId';
 /** A Meta placement offered beyond the main ones (#7990), as `metaConfig.placements` spells it. */
 export type MetaMorePlacement =
   | 'facebookRightColumn'
@@ -6325,6 +6328,8 @@ export interface MetaCreateControlsDraft {
   morePlacements: string[];
   /** The Stories image's address as typed (#7991); blank is none. */
   storyImageUrl: string;
+  /** The Stories image picked from the brief's stored ones (#7992); blank is none. */
+  storyImageAssetId: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -7454,7 +7459,7 @@ export interface GoogleCreativeCropUpload {
  */
 export type GoogleCreativeCropPlan = { kind: 'fits' } | { kind: 'crop'; options: GoogleCreativeCropOption[] } | { kind: 'tooSmall'; message: string };
 
-/** The Implement tab's read of the brief's creative-asset library, for the Google image slots. */
+/** The Implement tab's read of the brief's creative-asset library, for every picker of a stored image, PDF or video. */
 export interface CreativeAssetLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   assets: StoredCreativeAsset[];
@@ -12667,7 +12672,7 @@ export interface CampaignListResult {
   metaCostCapEnabled?: boolean;
   /** The same for `metaConfig.morePlacements` (#7990), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_PLACEMENTS`. */
   metaMorePlacementsEnabled?: boolean;
-  /** The same for `metaConfig.storyImageUrl` (#7991), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE`. */
+  /** The same for `metaConfig.storyImageUrl` (#7991) and `storyImageAssetId` (#7992), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE`. */
   metaStoryImageEnabled?: boolean;
   /**
    * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on

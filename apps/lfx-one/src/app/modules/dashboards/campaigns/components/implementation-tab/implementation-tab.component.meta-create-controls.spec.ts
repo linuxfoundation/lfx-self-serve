@@ -47,6 +47,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     costCap: true,
     morePlacements: true,
     storyImageUrl: true,
+    storyImageAssetId: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -96,6 +97,7 @@ describe('ImplementationTabComponent meta create controls', () => {
             getLinkedInAccounts: () => of([]),
             getLinkedInTargetingProfiles: () => of([]),
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
+            listCreativeAssets: () => of({ assets: [{ id: '33333333-3333-4333-8333-333333333333', checksum: 'abcdef0123456789' }], documents: [], videos: [] }),
             getMetaPixels: () => of({ accountId: 'act_1', pixels: [{ id: '111', name: 'Events site' }], pixelCount: 1 }),
             getMetaPublisherBlockLists: () => of({ accountId: 'act_1', blockLists: [], blockListCount: 0 }),
             getMetaCustomConversions: () => of({ accountId: 'act_1', customConversions: [] }),
@@ -135,6 +137,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       costCap: null,
       morePlacements: null,
       storyImageUrl: null,
+      storyImageAssetId: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -450,6 +453,25 @@ describe('ImplementationTabComponent meta create controls', () => {
       storyImageUrl: 'https://example.com/story.png',
       placements: { stories: true },
     });
+  });
+
+  it('offers the stored images for Stories, and holds one that is no longer stored (#7992)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    f.componentRef.setInput('metaAssetUploadEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), stories: true });
+    c(f)['metaImageUrl'].set('https://example.com/own.png');
+    f.detectChanges();
+    await f.whenStable();
+    expect(c(f)['metaStoredImages']().assets).toHaveLength(1);
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), storyImageAssetId: '44444444-4444-4444-8444-444444444444' });
+    expect(c(f)['createBlockedReason']()).toContain('no longer in');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), storyImageAssetId: '33333333-3333-4333-8333-333333333333' });
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ storyImageAssetId: '33333333-3333-4333-8333-333333333333' });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

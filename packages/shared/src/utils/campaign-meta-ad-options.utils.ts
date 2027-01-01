@@ -88,6 +88,7 @@ const META_CONFIG_EXACT_KEYS = [
   'costCap',
   'morePlacements',
   'storyImageUrl',
+  'storyImageAssetId',
   'geoTargets',
   'instagramUserId',
 ] as const;

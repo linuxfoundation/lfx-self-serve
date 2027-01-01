@@ -1319,6 +1319,10 @@ export function canSetMetaMorePlacements(): boolean {
 export function canSetMetaStoryImage(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaStoryImage);
 }
+/** The same for `metaConfig.storyImageAssetId` (#7992): a stored image, so stored Meta images must be on too. */
+export function canSetMetaStoredStoryImage(): boolean {
+  return canUseMetaCreativeAssets() && canSetMetaStoryImage();
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
