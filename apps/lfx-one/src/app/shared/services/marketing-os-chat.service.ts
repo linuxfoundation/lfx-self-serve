@@ -88,6 +88,8 @@ export class MarketingOsChatService {
 
   /** The stream being read. Replaced when the chat moves on, which makes the old one stop changing anything. */
   private active: AbortController | null = null;
+  /** A lost request may still have arrived. Keep it in this chat until a saved snapshot settles delivery. */
+  private pendingSend: { messageId: string; content: string; eventId?: string } | null = null;
   /** A thread issued ahead of the first message, so the page can say where that message goes before it is sent. */
   private spareThread: Promise<string | null> | null = null;
   /** Asked for before the Bots were known. */
@@ -237,13 +239,9 @@ export class MarketingOsChatService {
       return;
     }
 
+    if (result === 'lost') this.pendingSend = { messageId, content, eventId };
     if (!this.transcriptState().settled) await this.rejoin(signal);
-    if (signal.aborted) return;
-    if (this.status() === 'idle' && result === 'lost' && !this.hasUserMessage(messageId)) {
-      this.returnMessage(content, eventId);
-      this.failure.set({ code: 'NOT_SENT', message: 'Your message wasn’t sent. Check your connection and send it again.', status: 0 });
-    }
-    void this.loadConversations();
+    if (!signal.aborted) void this.loadConversations();
   }
 
   /** Asks the service to stop the reply. The open stream then says how it ended. */
@@ -442,6 +440,7 @@ export class MarketingOsChatService {
   private leaveThread(): void {
     this.active?.abort();
     this.active = null;
+    this.pendingSend = null;
     this.build.set(null);
     this.buildProgress.set('');
     this.draftSaved.set(false);
@@ -522,7 +521,10 @@ export class MarketingOsChatService {
       await this.wait(MARKETING_OS_RECONNECT_DELAYS_MS[Math.max(0, failed - 1)], signal);
     }
     if (signal.aborted) return;
-    this.failure.set({ code: 'DISCONNECTED', message: 'The connection to your reply was lost. The reply is still saved.', status: 0 });
+    const message = this.pendingSend
+      ? 'Connection lost. Reconnect to check whether your message was sent.'
+      : 'The connection to your reply was lost. The reply is still saved.';
+    this.failure.set({ code: 'DISCONNECTED', message, status: 0 });
     this.status.set('disconnected');
     await this.loadHistory(threadId, botId, signal);
   }
@@ -569,6 +571,7 @@ export class MarketingOsChatService {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let sawSnapshot = false;
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -581,6 +584,7 @@ export class MarketingOsChatService {
             this.marketingOs.accessRefused(generation, 403, event.code);
             return 'streamed';
           }
+          if (event.type === MARKETING_OS_AG_UI_EVENTS.messagesSnapshot && Array.isArray(event.messages)) sawSnapshot = true;
           this.apply(event);
         }
         if (done) break;
@@ -591,6 +595,8 @@ export class MarketingOsChatService {
       void reader.cancel().catch(() => undefined);
     }
     if (signal.aborted) return 'streamed';
+    // Neither an optimistic row nor the offline history fallback proves what happened to a lost send.
+    if (this.pendingSend && !sawSnapshot) this.transcriptState.update((state) => ({ ...state, settled: false }));
     if (this.transcriptState().settled) this.finish();
     this.marketingOs.checkAccess();
     return 'streamed';
@@ -604,6 +610,12 @@ export class MarketingOsChatService {
   }
 
   private finish(): void {
+    const pending = this.pendingSend;
+    this.pendingSend = null;
+    if (pending && !this.hasUserMessage(pending.messageId)) {
+      this.returnMessage(pending.content, pending.eventId);
+      this.failure.set({ code: 'NOT_SENT', message: 'Your message wasn’t sent. Check your connection and send it again.', status: 0 });
+    }
     this.status.set('idle');
     this.stopping.set(false);
     void this.loadApprovals();

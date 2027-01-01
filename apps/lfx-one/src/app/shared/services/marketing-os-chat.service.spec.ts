@@ -395,6 +395,7 @@ describe('MarketingOsChatService', () => {
     await vi.runAllTimersAsync();
     await opened;
     expect(chat.status()).toBe('disconnected');
+    expect(chat.failure()?.message).toContain('The reply is still saved.');
     expect(get).toHaveBeenCalledWith('/chat/threads/thread-9/messages', { agentId: 'cmo' });
     expect(texts()).toEqual(['assistant: Saved reply']);
   });
@@ -539,6 +540,94 @@ describe('MarketingOsChatService', () => {
     expect(chat.returnedText()).toBe('Progress?');
     expect(chat.returnedEventId()).toBe(id);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('manual recovery after a lost send', () => {
+    const eventId = '00e33680-64b5-4d00-9842-adec74197e91';
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+      chat.selectBot('general-assistant');
+      chat.outside.set(false);
+      fetchMock.mockRejectedValue(new TypeError('offline'));
+      const sending = chat.send('Progress?', eventId);
+      await vi.runAllTimersAsync();
+      await sending;
+      expect(chat.status()).toBe('disconnected');
+      expect(chat.failure()?.message).toContain('Reconnect to check whether your message was sent.');
+      expect(chat.returnedText()).toBeNull();
+      expect(chat.returnedEventId()).toBeNull();
+      expect(call(0).body.forwardedProps.page.id).toBe(eventId);
+    });
+
+    afterEach(() => {
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/run'))).toHaveLength(1);
+    });
+
+    it('keeps the question through another failed reconnect and returns it once when its ID is missing', async () => {
+      const reconnecting = chat.reconnect();
+      await vi.runAllTimersAsync();
+      await reconnecting;
+      expect(chat.status()).toBe('disconnected');
+      expect(chat.returnedText()).toBeNull();
+      expect(chat.returnedEventId()).toBeNull();
+
+      fetchMock.mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'older', role: 'user', content: 'Progress?' }] }));
+      await chat.reconnect();
+      expect(chat.status()).toBe('idle');
+      expect(chat.failure()?.code).toBe('NOT_SENT');
+      expect(chat.returnedText()).toBe('Progress?');
+      expect(chat.returnedEventId()).toBe(eventId);
+      expect(texts()).toEqual(['user: Progress?']);
+    });
+
+    it('waits for saved history when a reconnect ends without a snapshot', async () => {
+      fetchMock.mockResolvedValueOnce(stream({ type: 'RUN_ERROR', code: 'UNAVAILABLE', message: 'Try again' }));
+      const reconnecting = chat.reconnect();
+      await vi.runAllTimersAsync();
+      await reconnecting;
+      expect(chat.status()).toBe('disconnected');
+      expect(chat.returnedText()).toBeNull();
+      fetchMock.mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [] }));
+      await chat.reconnect();
+      expect(chat.returnedText()).toBe('Progress?');
+      expect(chat.returnedEventId()).toBe(eventId);
+    });
+
+    it('leaves a delivered question in history when the original ID is present before a later turn', async () => {
+      fetchMock.mockResolvedValueOnce(
+        stream({ type: 'MESSAGES_SNAPSHOT', messages: [call(0).body.messages[0], { id: 'next', role: 'user', content: 'Next' }] })
+      );
+      await chat.reconnect();
+      expect(chat.status()).toBe('idle');
+      expect(chat.failure()).toBeNull();
+      expect(chat.returnedText()).toBeNull();
+      expect(chat.returnedEventId()).toBeNull();
+      expect(texts()).toEqual(['user: Progress?', 'user: Next']);
+    });
+
+    it('rechecks event access before returning the question', async () => {
+      session.set({ features: { journeys: false } });
+      fetchMock.mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [] }));
+      await chat.reconnect();
+      expect(chat.returnedText()).toBe('Progress?');
+      expect(chat.returnedEventId()).toBeNull();
+    });
+
+    it.each(['thread', 'session'])('forgets the pending question on a %s change', async (change) => {
+      if (change === 'session') {
+        ended$.next();
+        await chat.loadBots();
+        chat.selectBot('general-assistant');
+      }
+      fetchMock.mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [] }));
+      await chat.openThread(change === 'session' ? 'thread-1' : 'thread-2');
+      expect(chat.status()).toBe('idle');
+      expect(chat.failure()).toBeNull();
+      expect(chat.returnedText()).toBeNull();
+      expect(chat.returnedEventId()).toBeNull();
+    });
   });
 
   it('discards a returned event when leaving its conversation', () => {
