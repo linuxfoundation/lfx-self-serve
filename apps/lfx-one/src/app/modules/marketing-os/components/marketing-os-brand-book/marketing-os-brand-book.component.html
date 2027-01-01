@@ -172,7 +172,7 @@
   }
 </ng-template>
 <ng-template #editorSheet>
-  <lfx-ui-drawer [heading]="sectionTitle()" [subtitle]="sectionHelp()">
+  <lfx-ui-drawer [heading]="sectionTitle()" [subtitle]="sectionHelp()" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand editor">
     <ng-container [ngTemplateOutlet]="errors" />
     @if (seed(); as start) {
       <lfx-marketing-os-brand-book-editor
@@ -190,7 +190,10 @@
 </ng-template>
 
 <ng-template #historySheet>
-  <lfx-ui-drawer [heading]="canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'">
+  <lfx-ui-drawer
+    [heading]="canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS brand history">
     @if (book(); as state) {
       @if (canManage() && !readerPreview()) {
         <lfx-marketing-os-brand-book-website
@@ -232,7 +235,7 @@
 </ng-template>
 
 <ng-template #accessSheet>
-  <lfx-ui-drawer [heading]="request() ? 'Edit access request' : 'Request edit access'">
+  <lfx-ui-drawer [heading]="request() ? 'Edit access request' : 'Request edit access'" data-dd-privacy="mask" data-dd-action-name="Marketing OS edit access">
     <ng-container [ngTemplateOutlet]="errors" />
     @if (request(); as item) {
       <p class="copy-14 break-words">{{ item.requesterId }} · {{ item.reason }}</p>
@@ -253,7 +256,7 @@
 </ng-template>
 
 <ng-template #versionMenu>
-  <lfx-ui-menu ariaLabel="Versions" data-testid="marketing-os-brand-version-menu">
+  <lfx-ui-menu ariaLabel="Versions" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand versions" data-testid="marketing-os-brand-version-menu">
     @for (item of versions(); track item.id) {
       <lfx-ui-menu-item
         (triggered)="item.status === 'draft' ? openCompare(compareDraft) : choose(item.id)"
@@ -265,7 +268,7 @@
 </ng-template>
 
 <ng-template #moreMenu>
-  <lfx-ui-menu ariaLabel="More actions" data-testid="marketing-os-brand-more-menu">
+  <lfx-ui-menu ariaLabel="More actions" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand actions" data-testid="marketing-os-brand-more-menu">
     <lfx-ui-menu-item icon="fa-light fa-clock-rotate-left" (triggered)="startFromSource()" data-testid="marketing-os-brand-source">{{
       canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'
     }}</lfx-ui-menu-item>
@@ -285,6 +288,8 @@
 
 <ng-template #compareDraft>
   <lfx-ui-drawer
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS draft comparison"
     splitFooter
     heading="Compare your private draft"
     subtitle="Request review to share this exact draft with brand editors. The current book stays active until approval."
@@ -325,7 +330,12 @@
 </ng-template>
 
 <ng-template #compareVersion>
-  <lfx-ui-drawer [heading]="decisionHeading()" [subtitle]="decisionHelp()" data-testid="marketing-os-compare-version">
+  <lfx-ui-drawer
+    [heading]="decisionHeading()"
+    [subtitle]="decisionHelp()"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS version comparison"
+    data-testid="marketing-os-compare-version">
     <ng-container [ngTemplateOutlet]="errors" />
     @if (revision(); as row) {
       <div class="flex flex-col gap-4">
@@ -424,7 +434,7 @@
 </ng-template>
 
 <ng-template #discardDialog>
-  <lfx-ui-modal heading="Discard private draft?" subtitle="This can’t be undone.">
+  <lfx-ui-modal heading="Discard private draft?" subtitle="This can’t be undone." data-dd-privacy="mask" data-dd-action-name="Marketing OS discard draft">
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Keep draft</lfx-ui-button>
       <lfx-ui-button variant="danger" (click)="closeDialog(true)" data-testid="marketing-os-confirm-discard">Discard private draft</lfx-ui-button>
@@ -433,7 +443,11 @@
 </ng-template>
 
 <ng-template #leaveDialog>
-  <lfx-ui-modal heading="Discard changes?" subtitle="The text you haven’t saved will be lost.">
+  <lfx-ui-modal
+    heading="Discard changes?"
+    subtitle="The text you haven’t saved will be lost."
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS discard changes">
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Keep editing</lfx-ui-button>
       <lfx-ui-button variant="danger" (click)="closeDialog(true)" data-testid="marketing-os-confirm-leave">Discard changes</lfx-ui-button>

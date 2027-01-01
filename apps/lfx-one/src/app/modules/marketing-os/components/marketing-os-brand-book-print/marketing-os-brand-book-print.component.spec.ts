@@ -109,6 +109,15 @@ describe('MarketingOsBrandBookPrintComponent', () => {
     expect(document.title).toBe('Marketing OS');
   });
 
+  it.each(['white', 'color'])('keeps a dark print background only for the reverse mark (%s)', async (variant) => {
+    fixture.componentRef.setInput('logos', { [url]: '/images/brands/lf-stacked-' + variant + '.svg' });
+    fixture.detectChanges();
+    const view = await start();
+    const image = view.document.querySelector('[data-testid="marketing-os-logo"]');
+    expect(image?.classList.contains('bg-ui-neutral-900')).toBe(variant === 'white');
+    expect(view.document.head.textContent).toContain('print-color-adjust: exact');
+  });
+
   it('prints a logo only from the image already read, never from its website', async () => {
     const view = await start();
     expect(view.document.querySelector('img')).toBeNull();

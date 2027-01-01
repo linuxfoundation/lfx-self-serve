@@ -91,6 +91,7 @@ export class MarketingOsBrandStudioComponent {
   private readonly magazine = viewChild.required<TemplateRef<unknown>>('magazine');
   private overlay: DialogRef | null = null;
 
+  protected readonly today = signal(new Date().toISOString().slice(0, 10));
   protected readonly editable = computed(() => this.canEdit() && !this.readerPreview());
   protected readonly mode = linkedSignal({
     source: () => this.readerPreview(),
@@ -181,7 +182,7 @@ export class MarketingOsBrandStudioComponent {
     (this.kit().colors ?? []).map(({ name, value }) => ({ name, value, swatch: marketingOsSwatch(name, value) }))
   );
   protected readonly logoCards: Signal<{ label: string; url: string; image: string | null; href: string | null; downloadable: boolean }[]> = computed(() => {
-    const allowed = new Set(approvedMaterials(this.draft(), new Date().toISOString().slice(0, 10)).logos.map((l) => l.url));
+    const allowed = new Set(approvedMaterials(this.draft(), this.today()).logos.map((l) => l.url));
     return (this.kit().logos ?? []).map(({ label, url }) => ({
       label,
       url,
@@ -228,7 +229,31 @@ export class MarketingOsBrandStudioComponent {
   protected readonly templates = computed(() => this.kit().links?.filter((l) => /\btemplates?\b/i.test(l.label) && marketingOsSafeUrl(l.url)) ?? []);
 
   public constructor() {
-    inject(DestroyRef).onDestroy(() => this.overlay?.overlayRef.dispose());
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => this.overlay?.overlayRef.dispose());
+    if (!this.isBrowser) return;
+
+    // Timers can be suspended while the tab is hidden or in the back/forward cache.
+    let rollover: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      const now = new Date();
+      this.today.set(now.toISOString().slice(0, 10));
+      const next = new Date(now);
+      next.setUTCHours(24, 0, 0, 0);
+      clearTimeout(rollover);
+      rollover = setTimeout(refresh, next.getTime() - now.getTime());
+    };
+    refresh();
+    const view = this.document.defaultView;
+    this.document.addEventListener('visibilitychange', refresh);
+    view?.addEventListener('pageshow', refresh);
+    view?.addEventListener('focus', refresh);
+    destroyRef.onDestroy(() => {
+      clearTimeout(rollover);
+      this.document.removeEventListener('visibilitychange', refresh);
+      view?.removeEventListener('pageshow', refresh);
+      view?.removeEventListener('focus', refresh);
+    });
   }
 
   public showMagazine(): void {

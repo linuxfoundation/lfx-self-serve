@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MarketingOsFailure, MarketingOsOrgAssignment, MarketingOsOrgPerson, MarketingOsOrgRole, MarketingOsOrgSite } from '@lfx-one/shared/interfaces';
@@ -10,6 +11,8 @@ import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
+import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
 import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
 import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
@@ -26,6 +29,7 @@ const ALL_SITES = '*';
     RouterLink,
     UiBadgeComponent,
     UiButtonComponent,
+    UiDrawerComponent,
     UiEmptyStateComponent,
     UiInputComponent,
     UiNoteComponent,
@@ -38,6 +42,10 @@ const ALL_SITES = '*';
 export class MarketingOsAdminPeopleComponent {
   private readonly marketingOs = inject(MarketingOsService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly drawers = inject(UiDrawerService);
+  private readonly editDrawer = viewChild.required<TemplateRef<unknown>>('editDrawer');
+  private readonly inviteDrawer = viewChild.required<TemplateRef<unknown>>('inviteDrawer');
+  private drawer: DialogRef | null = null;
 
   protected readonly search = signal('');
   protected readonly statusFilter = signal<'all' | 'active' | 'none' | 'removed'>('all');
@@ -68,7 +76,6 @@ export class MarketingOsAdminPeopleComponent {
   protected readonly draftAssignments = signal<MarketingOsOrgAssignment[]>([]);
 
   // Invite Person drawer state
-  protected readonly inviteOpen = signal(false);
   protected readonly inviteLfid = signal('');
   protected readonly inviteName = signal('');
   protected readonly inviteEmail = signal('');
@@ -88,10 +95,11 @@ export class MarketingOsAdminPeopleComponent {
   });
 
   public constructor() {
+    this.destroyRef.onDestroy(() => this.drawer?.overlayRef.dispose());
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.allPeople.set(null);
-      this.editingPerson.set(null);
-      this.inviteOpen.set(false);
+      // A portalled drawer must disappear immediately when access ends, even during a save.
+      this.drawer?.overlayRef.dispose();
     });
     this.loadRolesAndSites();
     this.load();
@@ -122,14 +130,14 @@ export class MarketingOsAdminPeopleComponent {
   }
 
   protected openEditRoles(person: MarketingOsOrgPerson): void {
+    if (this.drawer) return;
     this.editingPerson.set(person);
     this.draftAssignments.set(person.assignments.map((a) => ({ roleId: a.roleId, scope: { ...a.scope } })));
-    this.drawerError.set('');
+    this.openDrawer(this.editDrawer());
   }
 
-  protected closeEditRoles(): void {
-    this.editingPerson.set(null);
-    this.drawerError.set('');
+  protected closeDrawer(): void {
+    if (!this.saving()) this.drawer?.close();
   }
 
   protected hasOrgRole(list: readonly MarketingOsOrgAssignment[], roleId: MarketingOsOrgRole['id']): boolean {
@@ -197,7 +205,7 @@ export class MarketingOsAdminPeopleComponent {
         next: () => {
           this.saving.set(false);
           this.notice.set(`Saved roles for ${person.displayName}.`);
-          this.editingPerson.set(null);
+          this.closeDrawer();
           this.load();
         },
         error: (error: unknown) => {
@@ -248,12 +256,12 @@ export class MarketingOsAdminPeopleComponent {
   }
 
   protected openInvite(): void {
+    if (this.drawer) return;
     this.inviteLfid.set('');
     this.inviteName.set('');
     this.inviteEmail.set('');
     this.inviteAssignments.set([{ roleId: 'viewer', scope: { type: 'org' } }]);
-    this.drawerError.set('');
-    this.inviteOpen.set(true);
+    this.openDrawer(this.inviteDrawer(), '[data-testid="marketing-os-invite-lfid"] input');
   }
 
   protected submitInvite(): void {
@@ -273,7 +281,7 @@ export class MarketingOsAdminPeopleComponent {
       .subscribe({
         next: () => {
           this.saving.set(false);
-          this.inviteOpen.set(false);
+          this.closeDrawer();
           this.notice.set(`Invitation created for ${displayName} (${lfid}). View it under Pending invites.`);
         },
         error: (error: unknown) => {
@@ -326,6 +334,19 @@ export class MarketingOsAdminPeopleComponent {
           this.rolesFailure.set(this.marketingOs.failure(error, 'Role definitions couldn’t be loaded.'));
         },
       });
+  }
+
+  private openDrawer(template: TemplateRef<unknown>, autoFocus = 'first-tabbable'): void {
+    this.drawerError.set('');
+    this.drawer = this.drawers.open(template, { width: 440, autoFocus, canClose: () => !this.saving() });
+    this.drawer.closed.subscribe(() => {
+      this.drawer = null;
+      this.editingPerson.set(null);
+      this.inviteLfid.set('');
+      this.inviteName.set('');
+      this.inviteEmail.set('');
+      this.drawerError.set('');
+    });
   }
 
   private assignmentKey(a: MarketingOsOrgAssignment): string {

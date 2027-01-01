@@ -145,6 +145,8 @@ describe('MarketingOsShellComponent', () => {
     ready({ approvals: true });
     const { harness, find } = await show('approvals');
     expect(find('page-content')).not.toBeNull();
+    expect(find('page-content')?.closest('[data-dd-privacy="mask"]')).toBe(find('marketing-os'));
+    expect(find('page-content')?.closest('[data-dd-action-name]')?.getAttribute('data-dd-action-name')).toBe('Marketing OS workspace');
     expect(harness.routeNativeElement?.querySelector('[role="tab"], h1, header')).toBeNull();
   });
 

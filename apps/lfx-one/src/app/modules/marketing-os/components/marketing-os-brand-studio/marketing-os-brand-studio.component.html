@@ -47,7 +47,7 @@
   }
   <ng-content />
   @if (mode() === 'Use' && approved()) {
-    <lfx-marketing-os-brand-materials [approved]="draft()" [logos]="logos()" [version]="versionNumber() ?? undefined" />
+    <lfx-marketing-os-brand-materials [approved]="draft()" [today]="today()" [logos]="logos()" [version]="versionNumber() ?? undefined" />
   } @else if (mode() === 'Manage' && editable()) {
     <lfx-marketing-os-brand-panel heading="Manage brand book">
       <div class="flex flex-wrap gap-[8px]">
@@ -664,7 +664,7 @@
   </div>
 </ng-template>
 <ng-template #copyMenu>
-  <lfx-ui-menu ariaLabel="Copy for campaign">
+  <lfx-ui-menu ariaLabel="Copy for campaign" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand copy">
     @for (item of copyOptions(); track item.label) {
       <lfx-ui-menu-item (triggered)="copy(item.text || '')">{{ item.label }}</lfx-ui-menu-item>
     }
@@ -683,7 +683,7 @@
   </div>
 </ng-template>
 <ng-template #details>
-  <lfx-ui-drawer [heading]="sectionName()">
+  <lfx-ui-drawer [heading]="sectionName()" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand section">
     <div class="flex min-w-0 flex-col gap-[20px] [overflow-wrap:anywhere]">
       <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ $implicit: section(), print: false }" />
     </div>
@@ -826,7 +826,12 @@
   }
 </ng-template>
 <ng-template #magazine>
-  <div class="magazine" (keydown.arrowLeft)="turn($event, -1)" (keydown.arrowRight)="turn($event, 1)">
+  <div
+    class="magazine"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS magazine"
+    (keydown.arrowLeft)="turn($event, -1)"
+    (keydown.arrowRight)="turn($event, 1)">
     <div class="flex flex-wrap items-center gap-[12px] border-b border-ui-neutral-alpha-200 p-[12px]">
       <h2 class="heading-16 min-w-[min(160px,100%)] flex-1 [overflow-wrap:anywhere]">
         {{ kit().name || foundationName() }} · Brand Book v{{ versionNumber() }}

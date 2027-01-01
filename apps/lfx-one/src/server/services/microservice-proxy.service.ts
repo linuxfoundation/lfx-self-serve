@@ -6,6 +6,7 @@ import { ApiRequestOptions, ApiResponse, MicroserviceUrls, RawProxyRequestOption
 import { Request } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 import { ApiClientService } from './api-client.service';
 
 export class MicroserviceProxyService {
@@ -167,7 +168,7 @@ export class MicroserviceProxyService {
   public async proxyRawRequest(req: Request, service: keyof MicroserviceUrls, path: string, options: RawProxyRequestOptions): Promise<Response> {
     const url = new URL(this.buildEndpoint(this.resolveBaseUrl(service), path));
     if (!req.bearerToken) {
-      throw new AuthenticationError('Authentication required', { operation: 'proxy_raw_request', service, path });
+      throw new AuthenticationError('Authentication required', { operation: 'proxy_raw_request', service, path: redactPersonPath(path) });
     }
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(options.headers ?? {})) headers[name.trim().toLowerCase()] = value;

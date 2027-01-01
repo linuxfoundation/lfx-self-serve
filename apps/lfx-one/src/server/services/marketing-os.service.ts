@@ -54,6 +54,7 @@ import type { Request } from 'express';
 
 import { isBaseApiError, MicroserviceError } from '../errors';
 import { getCodeForStatus, getDefaultMessageForStatus } from '../helpers/http-status.helper';
+import { redactPersonPath } from '../utils/redact-person-path.util';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
@@ -399,7 +400,7 @@ export class MarketingOsService {
       throw new MicroserviceError('Marketing OS grant required', 403, 'ACCOUNT_CHANGED', { operation: 'marketing_os_request', service: SERVICE });
     }
     const path = `/projects/${request.projectUid}${MARKETING_OS_GATEWAY_PREFIX}${request.path}`;
-    logger.debug(req, 'marketing_os_request', 'Calling Marketing OS', { method: request.method, path: request.path, has_account: !!account });
+    logger.debug(req, 'marketing_os_request', 'Calling Marketing OS', { method: request.method, path: redactPersonPath(request.path), has_account: !!account });
 
     const response = await this.proxy.proxyRawRequest(req, SERVICE, path, {
       method: request.method,
@@ -426,7 +427,7 @@ export class MarketingOsService {
       return new MicroserviceError(getDefaultMessageForStatus(response.status), response.status, code, {
         operation: 'marketing_os_request',
         service: SERVICE,
-        path: request.path,
+        path: redactPersonPath(request.path),
         clientMessage: MARKETING_OS_ERROR_MESSAGES[code],
       });
     }
@@ -435,7 +436,7 @@ export class MarketingOsService {
     return new MicroserviceError(getDefaultMessageForStatus(response.status), response.status, code, {
       operation: 'marketing_os_request',
       service: SERVICE,
-      path: request.path,
+      path: redactPersonPath(request.path),
       clientMessage: MARKETING_OS_ERROR_MESSAGES[code] ?? words?.slice(0, 500),
       retryAfter: response.headers.get('retry-after'),
     });
@@ -447,12 +448,14 @@ export class MarketingOsService {
     return new MicroserviceError('Marketing OS sent an unexpected response', 502, 'BAD_GATEWAY', {
       operation: 'marketing_os_request',
       service: SERVICE,
-      path: request.path,
+      path: redactPersonPath(request.path),
     });
   }
 
   private transportError(error: unknown, request: MarketingOsUpstreamRequest): unknown {
-    if (isBaseApiError(error) || (!request.path.startsWith('/api/model-settings') && error instanceof Error && 'statusCode' in error)) return error;
+    const path = redactPersonPath(request.path);
+    const sensitive = path !== request.path || request.path.startsWith('/api/model-settings');
+    if (isBaseApiError(error) || (!sensitive && error instanceof Error && 'statusCode' in error)) return error;
     // Ended by the relay itself, which knows why.
     if (request.signal?.aborted) return error;
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
@@ -463,9 +466,9 @@ export class MarketingOsService {
       {
         operation: 'marketing_os_request',
         service: SERVICE,
-        path: request.path,
-        // A JSON parser or transport error can quote the raw contents of a credential-bearing request.
-        originalError: !request.path.startsWith('/api/model-settings') && error instanceof Error ? error : undefined,
+        path,
+        // A parser or transport error can quote a private URL or credential-bearing request.
+        originalError: !sensitive && error instanceof Error ? error : undefined,
         transportFailure: true,
       }
     );
