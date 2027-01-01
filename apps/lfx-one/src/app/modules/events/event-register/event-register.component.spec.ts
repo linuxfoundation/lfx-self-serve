@@ -874,6 +874,27 @@ describe('EventRegisterComponent', () => {
       expect(page.canCancel()).toBe(true);
     });
 
+    it('takes a confirmation number the status never carried from the setup read', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+      vi.useFakeTimers();
+      // The status keeps saying confirmed without a number until the five-minute schedule runs out.
+      for (let elapsed = 0; elapsed <= 310_000; elapsed += 2000) {
+        await vi.advanceTimersByTimeAsync(2000);
+        for (const poll of http.match('/api/events/summit/register/status/reg-1')) {
+          poll.flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none' });
+        }
+      }
+      await submit;
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'CONF-9', canCancel: false });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(page.view()).toBe('confirmed');
+      expect(page.confirmationNumber()).toBe('CONF-9');
+    });
+
     it('keeps the confirmation as it is when the service does not offer cancelling', async () => {
       const page = await open(baseForm());
       const submit = page.submit();

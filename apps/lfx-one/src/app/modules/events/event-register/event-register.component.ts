@@ -1020,6 +1020,8 @@ export class EventRegisterComponent {
         this.applyState(state);
       } else {
         this.details.set(state);
+        // A poll that ran out saw no number: this read has it, and the check-in QR needs it.
+        this.confirmationNumber.update((number) => number ?? state.confirmationNumber);
       }
     } catch {
       // The registration is confirmed either way; cancelling is offered on the next visit.
