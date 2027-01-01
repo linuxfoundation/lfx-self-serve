@@ -628,6 +628,18 @@ export function resolveShownOccurrenceId(meeting: Meeting, occurrence?: MeetingO
 }
 
 /**
+ * Occurrence id whose guests an upcoming card lists and counts.
+ * @description The one {@link resolveRsvpOccurrenceId} picks. When the list payload's `occurrences` are not usable
+ * (LFXV2-2054) the card still shows `next_occurrence_start_time`, so that date's id is used instead of none, which would
+ * list the whole series (#7903). Undefined for a one-time meeting, and for a recurring one with neither.
+ */
+export function resolveGuestListOccurrenceId(meeting: Meeting, occurrence?: MeetingOccurrence | null): string | undefined {
+  const resolved = resolveRsvpOccurrenceId(meeting, { occurrence });
+  if (resolved || !meeting.recurrence || !meeting.next_occurrence_start_time) return resolved;
+  return resolveShownOccurrenceId(meeting) ?? undefined;
+}
+
+/**
  * Duration (minutes) for the start {@link getUpcomingMeetingStartTime} resolves.
  *
  * An explicit occurrence's duration wins. Otherwise the occurrence whose start instant matches

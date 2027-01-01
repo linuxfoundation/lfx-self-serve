@@ -604,6 +604,29 @@ describe('MeetingRsvpDetailsComponent', () => {
       expect(getMeetingRsvps).not.toHaveBeenCalled();
     });
 
+    it('asks for the next date’s guests when the meeting lists no occurrences', async () => {
+      getMeetingRegistrants.mockReturnValue(of(guests(2)));
+      const fixture = await mount(recurring({ occurrences: [], next_occurrence_start_time: FIRST.start_time }), { currentOccurrence: null });
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(2);
+
+      fixture.componentRef.setInput('meeting', recurring({ occurrences: [], next_occurrence_start_time: SECOND.start_time }));
+      await fixture.whenStable();
+      expect(getMeetingRegistrants.mock.calls.map((call) => call[2])).toEqual(
+        [FIRST, SECOND].map((occurrence) => String(Date.parse(occurrence.start_time) / 1000))
+      );
+    });
+
+    it('loads the list again on request, and keeps a saved guest it does not have yet', async () => {
+      getMeetingRegistrants.mockReturnValue(of(guests(2)));
+      const fixture = await mount(recurring());
+      fixture.componentRef.setInput('confirmedRegistrants', [buildRegistrant({ uid: 'saved', email: 'saved@example.com' })]);
+      fixture.componentRef.setInput('reloadRequest', 1);
+      await fixture.whenStable();
+
+      expect(getMeetingRegistrants).toHaveBeenCalledTimes(2);
+      expect(fixture.componentInstance.meetingRegistrantCount()).toBe(3);
+    });
+
     it('loads until the new date’s list arrives and ignores a late answer for the old one', async () => {
       const lists: Record<string, Subject<MeetingRegistrant[]>> = { [FIRST.occurrence_id]: new Subject(), [SECOND.occurrence_id]: new Subject() };
       getMeetingRegistrants.mockImplementation((_id: string, _includeRsvp: boolean, occurrenceId: string) => lists[occurrenceId]);

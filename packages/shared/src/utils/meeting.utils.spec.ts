@@ -89,6 +89,7 @@ import {
   resolveMeetingOwner,
   resolveMeetingCalendarColors,
   resolveOccurrenceRecurrence,
+  resolveGuestListOccurrenceId,
   resolveRsvpOccurrenceId,
   resolveShownOccurrenceId,
   resolveSurveyCalendarColors,
@@ -307,6 +308,25 @@ describe('resolveRsvpOccurrenceId', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('resolveGuestListOccurrenceId (#7903)', () => {
+  const NEXT_START = '2030-03-07T15:00:00Z';
+  const NEXT_ID = String(Date.parse(NEXT_START) / 1000);
+  const LISTED = { occurrence_id: '1900000000', start_time: new Date(1900000000000).toISOString(), duration: 60 } as MeetingOccurrence;
+  const recurrence = { type: 2, repeat_interval: 1 } as unknown as Meeting['recurrence'];
+
+  it.each([
+    ['a given occurrence', { recurrence, next_occurrence_start_time: NEXT_START }, LISTED, LISTED.occurrence_id],
+    ['the next listed occurrence', { recurrence, occurrences: [LISTED] }, null, LISTED.occurrence_id],
+    ['the shown next date when no occurrences are listed', { recurrence, occurrences: [], next_occurrence_start_time: NEXT_START }, null, NEXT_ID],
+    ['nothing when a series has no known date', { recurrence, occurrences: [] }, null, undefined],
+    ['nothing when the next date cannot be read', { recurrence, next_occurrence_start_time: 'not-a-date' }, null, undefined],
+    ['nothing for a one-time meeting', { next_occurrence_start_time: NEXT_START }, null, undefined],
+  ])('resolves %s', (_label, overrides, occurrence, expected) => {
+    const meeting = { id: 'm-1', start_time: '2029-01-04T15:00:00Z', ...overrides } as Meeting;
+    expect(resolveGuestListOccurrenceId(meeting, occurrence)).toBe(expected);
   });
 });
 

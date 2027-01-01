@@ -74,6 +74,19 @@ describe('MeetingInviteeAttendeesComponent', () => {
     expect(current['registrants']().map((row: MeetingRegistrant) => row.rsvp)).toEqual([scopedOnly, scoped]);
   });
 
+  it('asks for the shown next date’s guests when the meeting lists no occurrences (#7903)', async () => {
+    const next = '2099-01-02T10:00:00Z';
+    fixture.componentRef.setInput('meeting', { ...meeting, recurrence: { type: 2, repeat_interval: 1 }, occurrences: [], next_occurrence_start_time: next });
+    await fixture.whenStable();
+    component()['drawerVisible'].set(true);
+    await fixture.whenStable();
+
+    expect(getMyMeetingRegistrants.mock.calls.map((call) => [call[2], call[3]])).toEqual([
+      [String(Date.parse(next) / 1000), true],
+      [String(Date.parse(next) / 1000), false],
+    ]);
+  });
+
   it('fetches the full roster once, on the first drawer open', async () => {
     await fixture.whenStable();
 

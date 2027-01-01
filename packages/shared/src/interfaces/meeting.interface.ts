@@ -812,6 +812,12 @@ export interface MeetingSelfRegistrationRemovalEvent {
   remaining_registrant_ids: string[];
 }
 
+/** Guest changes the drawer saved while it had no loaded list to share, for the card to apply to its own (#7903). */
+export interface MeetingUnlistedGuestChanges {
+  added: MeetingRegistrant[];
+  removed_registrant_ids: string[];
+}
+
 /**
  * Registrants matched by the signed-in user's other verified emails.
  */

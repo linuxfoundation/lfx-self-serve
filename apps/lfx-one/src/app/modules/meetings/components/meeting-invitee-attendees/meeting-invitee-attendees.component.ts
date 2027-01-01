@@ -6,7 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MeetingAttendeePreviewComponent } from '@app/modules/meetings/components/meeting-attendee-preview/meeting-attendee-preview.component';
 import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/components/meeting-registrants-display/meeting-registrants-display.component';
 import { Meeting, MeetingAttendeePreviewPerson, MeetingOccurrence, MeetingRegistrant } from '@lfx-one/shared/interfaces';
-import { buildAttendeePreviewFromRegistrants, isMeetingInviteResponsesEnabled, resolveRsvpOccurrenceId } from '@lfx-one/shared/utils';
+import { buildAttendeePreviewFromRegistrants, isMeetingInviteResponsesEnabled, resolveGuestListOccurrenceId } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { DrawerModule } from 'primeng/drawer';
 import { DrawerOverlayDirective } from '@shared/directives/drawer-overlay.directive';
@@ -75,7 +75,7 @@ export class MeetingInviteeAttendeesComponent {
     preview: boolean,
     onError: () => MeetingRegistrant[]
   ): Observable<MeetingRegistrant[]> {
-    const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence });
+    const occurrenceId = resolveGuestListOccurrenceId(meeting, occurrence);
     const includeRsvp = isMeetingInviteResponsesEnabled(meeting);
     const allDatesOnly = includeRsvp && !!meeting.recurrence && !occurrenceId;
     return this.meetingService.getMyMeetingRegistrants(meeting.id, includeRsvp, occurrenceId, preview, allDatesOnly).pipe(

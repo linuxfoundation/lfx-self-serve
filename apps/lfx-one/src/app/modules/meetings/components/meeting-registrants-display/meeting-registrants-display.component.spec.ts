@@ -780,6 +780,10 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
       const shared: string[][] = [];
       fixture.componentInstance.registrantsChange.subscribe((rows) => shared.push(rows.map((row) => row.email).sort()));
+      const unlisted: { added: string[]; removed: string[] }[] = [];
+      fixture.componentInstance.unlistedGuestChanges.subscribe((changes) =>
+        unlisted.push({ added: changes.added.map((row) => row.email), removed: changes.removed_registrant_ids })
+      );
       const settle = async (): Promise<void> => {
         fixture.detectChanges();
         await fixture.whenStable();
@@ -795,7 +799,11 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         await settle();
       };
       await setInput('visible', true);
-      return { fixture, requests, counts, shared, settle, setInput, answer };
+      const fail = async (): Promise<void> => {
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+      };
+      return { fixture, requests, counts, shared, unlisted, settle, setInput, answer, fail };
     }
 
     it('is unknown until the list loads, then counts its rows rather than the series', async () => {
@@ -900,6 +908,18 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     describe('list shared with the card (#7903)', () => {
       const [A, B] = GUESTS.map((guest) => guest.email);
       const last = (shared: string[][]): string[] | undefined => shared[shared.length - 1];
+      const SAVED = { ...listed('saved@vendor-corp.example'), uid: 'saved-guest' };
+
+      /** Saves a guest through the add form, which stays available when the list failed to load. */
+      async function addSaved({ fixture, settle }: Awaited<ReturnType<typeof open>>): Promise<void> {
+        addMeetingRegistrants.mockReturnValueOnce(of({ ...SUCCESS, successes: [SAVED] }));
+        const form = fixture.componentInstance.addRegistrantForm;
+        form.addControl('email', new FormControl(SAVED.email));
+        form.addControl('first_name', new FormControl('Saved'));
+        form.addControl('last_name', new FormControl('Guest'));
+        fixture.componentInstance.onAddRegistrant();
+        await settle();
+      }
 
       it('is shared once loaded, then after an add and a removal while each reload is still pending', async () => {
         const { fixture, shared, settle, answer } = await open();
@@ -946,6 +966,58 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         await settle();
         expect(shared).toHaveLength(before);
         expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+      });
+
+      it('hands a saved guest to the card when neither the first load nor the reload worked', async () => {
+        const panel = await open();
+        await panel.fail();
+        expect(panel.unlisted).toEqual([]);
+
+        await addSaved(panel);
+        expect(panel.unlisted).toEqual([]);
+        await panel.fail();
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+
+        // A later reload that works shares the list as usual, and hands nothing over again.
+        panel.fixture.componentInstance.refresh();
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toHaveLength(1);
+      });
+
+      it('hands nothing over when the list was already shared with the saved guest', async () => {
+        const panel = await open();
+        await panel.answer(GUESTS);
+        await addSaved(panel);
+        await panel.fail();
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('shares a reload that finishes after the panel closed on a guest saved without a list', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('loads and shares the next date’s guests when the meeting lists no occurrences', async () => {
+        const undated = { ...RECURRING_MEETING, occurrences: [], next_occurrence_start_time: OCCURRENCE.start_time } as Meeting;
+        const { requests, shared, setInput, answer } = await open();
+        await setInput('meeting', undated);
+        await setInput('occurrence', null);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        const before = requests.length;
+        await setInput('meeting', { ...undated, next_occurrence_start_time: '2030-01-08T10:00:00.000Z' });
+        expect(requests).toHaveLength(before + 1);
+        await answer([GUESTS[0]]);
+        expect(last(shared)).toEqual([A]);
       });
 
       describe('when the panel closes before a save finishes', () => {

@@ -29,7 +29,7 @@ import {
   isMeetingInviteResponsesEnabled,
   isMeetingMessageGuestOfOccurrence,
   occurrenceIdToSeconds,
-  resolveRsvpOccurrenceId,
+  resolveGuestListOccurrenceId,
   selectApplicableRsvp,
   selectMeetingRsvp,
 } from '@lfx-one/shared/utils';
@@ -66,6 +66,8 @@ export class MeetingRsvpDetailsComponent {
   public readonly confirmedRegistrants = input<MeetingRegistrant[]>([]);
   public readonly confirmedRemovedRegistrantIds = input<string[]>([]);
   public readonly confirmedCountAdjustment = input(0);
+  /** Changing this loads a recurring meeting's guest list again, for a save the parent has no list for (#7903). */
+  public readonly reloadRequest = input(0);
   public readonly addClicked = output<void>();
   public readonly viewAllClicked = output<void>();
   public readonly disabled: InputSignal<boolean> = input<boolean>(false);
@@ -99,9 +101,7 @@ export class MeetingRsvpDetailsComponent {
   public readonly guestCountUnavailable: Signal<boolean> = computed(
     () => this.usesDateRoster() && !this.externallyManaged() && !this.deferred() && !this.loading() && this.rosterLoadFailed()
   );
-  private readonly resolvedOccurrenceId: Signal<string | undefined> = computed(() =>
-    resolveRsvpOccurrenceId(this.meeting(), { occurrence: this.currentOccurrence() })
-  );
+  private readonly resolvedOccurrenceId: Signal<string | undefined> = computed(() => resolveGuestListOccurrenceId(this.meeting(), this.currentOccurrence()));
   private readonly rosterKey: Signal<string> = computed(() => JSON.stringify([this.meeting().id, occurrenceIdToSeconds(this.resolvedOccurrenceId())]));
   // Private source: one observable, two derived signals. One call loads the guests with their RSVPs.
   // Only a one-time meeting that carries split guest counts loads RSVPs alone, and the server no longer
@@ -251,6 +251,7 @@ export class MeetingRsvpDetailsComponent {
       deferred: this.deferred(),
       rosterKey: this.rosterKey(),
       parentRoster: this.usesDateRoster() && this.externallyManaged(),
+      reload: this.usesDateRoster() ? this.reloadRequest() : 0,
     }));
     return toSignal(
       toObservable(source).pipe(

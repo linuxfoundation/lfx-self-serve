@@ -1900,6 +1900,34 @@ describe('MeetingCardComponent — add myself', () => {
         }
       });
 
+      it('follows the next date a meeting without listed occurrences shows', async () => {
+        const undated = { ...RECURRING, occurrences: [], next_occurrence_start_time: DATE.start_time } as Meeting;
+        const component = await mount(undated);
+        component.drawerRegistrants.set([guest('a')]);
+        component.meeting.set({ ...undated });
+        expect(component.drawerRegistrants()).toEqual([guest('a')]);
+
+        component.meeting.set({ ...undated, next_occurrence_start_time: NEXT_DATE.start_time });
+        expect(component.drawerRegistrants()).toBeNull();
+      });
+
+      it('has the summary load its own list for guests the panel saved but could not list, until the panel lists them', async () => {
+        const component = await mount(RECURRING);
+        component.drawerRegistrants.set([guest('a')]);
+        component.confirmedSelfRegistrants.set([guest('b')]);
+
+        component.onUnlistedGuestChanges({ added: [guest('b'), guest('c')], removed_registrant_ids: ['guest-a'] });
+        expect(component.drawerRegistrants()).toBeNull();
+        expect(component.summaryReloadRequest()).toBe(1);
+        expect(component.overviewConfirmedRegistrants()).toEqual([guest('b'), guest('c')]);
+        expect(component.overviewRemovedRegistrantIds()).toEqual(['guest-a']);
+
+        component.onDrawerRegistrantsChange([guest('b')]);
+        expect(component.drawerRegistrants()).toEqual([guest('b')]);
+        expect(component.overviewConfirmedRegistrants()).toEqual([guest('b')]);
+        expect(component.overviewRemovedRegistrantIds()).toEqual([]);
+      });
+
       it('shows the date’s total, then the next date’s, with the panel closed', async () => {
         const fixture = await render(RECURRING);
         for (const block of await fixture.getDeferBlocks()) {

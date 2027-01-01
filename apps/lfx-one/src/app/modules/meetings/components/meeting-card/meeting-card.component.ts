@@ -67,6 +67,7 @@ import {
   MeetingRegistrant,
   MeetingRsvp,
   MeetingSelfRegistrationRemovalEvent,
+  MeetingUnlistedGuestChanges,
   MeetingRecurrence,
   RecurringMeetingEditScopeResult,
   MEETING_TYPE_CONFIGS,
@@ -97,7 +98,7 @@ import {
   isPastMeetingSummaryReadOnly,
   isSameOccurrenceId,
   occurrenceIdToSeconds,
-  resolveRsvpOccurrenceId,
+  resolveGuestListOccurrenceId,
   retainConfirmedRsvp,
 } from '@lfx-one/shared/utils';
 import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
@@ -234,7 +235,9 @@ export class MeetingCardComponent implements OnInit {
   public readonly selfIdentityPending = signal(false);
   /** The date whose guests a recurring card shows. Its own computed, so a refreshed copy of the same meeting does not count as a change. */
   private readonly drawerRosterKey: Signal<string> = computed(() =>
-    !this.pastMeeting() && this.meeting().recurrence ? JSON.stringify([this.meeting().id, occurrenceIdToSeconds(this.occurrence()?.occurrence_id)]) : ''
+    !this.pastMeeting() && this.meeting().recurrence
+      ? JSON.stringify([this.meeting().id, occurrenceIdToSeconds(resolveGuestListOccurrenceId(this.meeting(), this.occurrence()))])
+      : ''
   );
   /**
    * Reuse the drawer's reconciled roster after it has loaded, rather than counting its writes twice.
@@ -244,6 +247,17 @@ export class MeetingCardComponent implements OnInit {
     source: this.drawerRosterKey,
     computation: () => null,
   });
+  /** Guests the drawer saved but could not list. The summary loads its own list and applies these until that list has them (#7903). */
+  private readonly unlistedGuestChanges = signal<MeetingUnlistedGuestChanges | null>(null);
+  public readonly summaryReloadRequest = signal(0);
+  public readonly overviewConfirmedRegistrants: Signal<MeetingRegistrant[]> = computed(() => {
+    const own = this.confirmedSelfRegistrants();
+    const ownIds = new Set(own.map((row) => row.uid));
+    return [...own, ...(this.unlistedGuestChanges()?.added ?? []).filter((row) => !ownIds.has(row.uid))];
+  });
+  public readonly overviewRemovedRegistrantIds: Signal<string[]> = computed(() => [
+    ...new Set([...this.confirmedRemovedRegistrantIds(), ...(this.unlistedGuestChanges()?.removed_registrant_ids ?? [])]),
+  ]);
   public readonly confirmedRsvps = signal<MeetingRsvp[]>([]);
   /**
    * What the registrants drawer counted, or `null` while it has not counted yet.
@@ -526,9 +540,22 @@ export class MeetingCardComponent implements OnInit {
         this.confirmedRemovedRegistrantIds.set([]);
         this.selfIdentityPending.set(false);
         this.drawerRegistrants.set(null);
+        this.unlistedGuestChanges.set(null);
         this.additionalRegistrantsCount.set(0);
         this.drawerGuestCount.set(null);
       });
+  }
+
+  /** The drawer's own list already holds its saved guests, so it replaces any changes it could not list before. */
+  public onDrawerRegistrantsChange(registrants: MeetingRegistrant[]): void {
+    this.drawerRegistrants.set(registrants);
+    this.unlistedGuestChanges.set(null);
+  }
+
+  public onUnlistedGuestChanges(changes: MeetingUnlistedGuestChanges): void {
+    this.drawerRegistrants.set(null);
+    this.unlistedGuestChanges.set(changes);
+    this.summaryReloadRequest.update((request) => request + 1);
   }
 
   public onRsvpChanged(rsvp: MeetingRsvp): void {
@@ -1411,7 +1438,7 @@ export class MeetingCardComponent implements OnInit {
       const listed = !this.pastMeeting() && meeting.recurrence ? this.drawerRegistrants() : null;
       if (!listed) return responses;
       // An all-dates answer from someone invited to another date must not add them to this date's list (#7903).
-      const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.occurrence() });
+      const occurrenceId = resolveGuestListOccurrenceId(meeting, this.occurrence());
       const saved = this.confirmedSelfRegistrants().filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId));
       const guestIds = new Set([...listed, ...saved].map((row) => row.uid));
       return responses.filter((rsvp) => guestIds.has(rsvp.registrant_id));
