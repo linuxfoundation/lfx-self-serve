@@ -2441,8 +2441,8 @@ export class ImplementationTabComponent implements OnInit {
    * form or a custom conversion would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
-    // Not while a carousel is chosen: a carousel carries no lead form (#6331).
-    metaObjectiveChoices(this.metaLeadFormsAvailable() && !this.metaCarouselSelected())
+    // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
+    metaObjectiveChoices(this.metaLeadFormsAvailable(), this.metaCarouselSelected(), metaCustomConversionChosen(this.metaCreateControls(), 'leads'))
   );
   /**
    * True when the restored objective is one the picker no longer offers — today only `leads`.

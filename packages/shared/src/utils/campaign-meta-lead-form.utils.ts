@@ -80,13 +80,13 @@ export function metaLeadFormRefusal(raw: unknown, manualBidding: boolean): MetaC
 /**
  * The objectives the Implement tab offers, in `META_OBJECTIVE_LABELS` order: the always-selectable ones, plus
  * `leads` only when this caller may send a lead form. Without a form `leads` would run as a traffic campaign,
- * which is why it stays hidden otherwise.
+ * which is why it stays hidden otherwise. A carousel carries no lead form (#6331), so it takes `leads` only with a
+ * custom conversion in the form's place (#7979).
  */
-export function metaObjectiveChoices(leadFormsEnabled: boolean): MetaObjective[] {
+export function metaObjectiveChoices(leadFormsEnabled: boolean, carousel = false, customConversion = false): MetaObjective[] {
+  const leads = leadFormsEnabled && (!carousel || customConversion);
   const selectable = META_SELECTABLE_OBJECTIVES as readonly MetaObjective[];
-  return (Object.keys(META_OBJECTIVE_LABELS) as MetaObjective[]).filter(
-    (objective) => selectable.includes(objective) || (leadFormsEnabled && objective === 'leads')
-  );
+  return (Object.keys(META_OBJECTIVE_LABELS) as MetaObjective[]).filter((objective) => selectable.includes(objective) || (leads && objective === 'leads'));
 }
 
 /** The picker rows for the Page's forms, in the read's (name) order: a form that is not ACTIVE, or whose id campaign-service would refuse, shows its status and cannot be picked. */

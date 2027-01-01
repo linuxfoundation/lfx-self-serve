@@ -243,6 +243,13 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11', spendCap: '500' });
     expect(c(f)['metaLeadFormRequested']()).toBe(false);
     expect(c(f)['createBlockedReason']()).toBeNull();
+    // A carousel keeps Leads on offer then, since there is no lead form for it to lack.
+    f.componentRef.setInput('metaCarouselEnabled', true);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    c(f)['metaFormat'].set('carousel');
+    expect(c(f)['metaCarouselSelected']()).toBe(true);
+    expect(c(f)['metaObjectiveIsUnavailable']()).toBe(false);
+    c(f)['metaFormat'].set('single');
 
     TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
     TestBed.tick();
