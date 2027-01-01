@@ -168,6 +168,12 @@ describe('Marketing OS figures in a reply', () => {
       });
     }
   });
+  it('shows the first confirmed count without inventing a comparison', () => {
+    expect(marketingOsEventFigure([step([last])])).toMatchObject({
+      status: 'ready',
+      data: { kind: 'headline', value: last.confirmed, goal: 400, previous: null, period: { start: last.on, end: last.on } },
+    });
+  });
   it('preserves decreases and compares irregular dates without inventing a weekly series', () => {
     expect(marketingOsEventFigure([step([{ ...first, confirmed: 102 }, { on: '2026-11-08', confirmed: 99 }, last])])).toMatchObject({
       data: { kind: 'checkpoints', values: [102, 99, 90], coverage: 'complete' },
@@ -182,6 +188,8 @@ describe('Marketing OS figures in a reply', () => {
     for (const bad of [
       [],
       null,
+      [{ ...last, confirmed: 89 }],
+      [{ ...last, on: first.on }],
       [first, first, last],
       [last, first, last],
       [{ ...first, on: '2026-10-32' }, last],

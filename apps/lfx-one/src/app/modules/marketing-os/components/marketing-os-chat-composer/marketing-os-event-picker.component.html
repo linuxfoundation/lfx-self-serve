@@ -6,13 +6,16 @@
     @if (events.length) {
       <lfx-ui-select
         class="min-w-0 flex-1"
+        data-dd-privacy="mask"
+        data-dd-action-name="Marketing OS event picker"
         ariaLabel="Event for this message"
         placeholder="Choose an event"
         prefixIcon="fa-light fa-calendar-days"
         [(value)]="id"
         data-testid="marketing-os-event-select">
         @for (event of events; track event.id) {
-          <lfx-ui-option [value]="event.id" [label]="event.date + ' · ' + event.title" />
+          <!-- The popup renders outside the picker, so each option needs its own replay boundary. -->
+          <lfx-ui-option data-dd-privacy="mask" data-dd-action-name="Marketing OS event option" [value]="event.id" [label]="event.date + ' · ' + event.title" />
         }
       </lfx-ui-select>
     } @else {

@@ -616,8 +616,14 @@ describe('MarketingOsChatComponent', () => {
     await click(find('marketing-os-event-load'));
     expect(get).toHaveBeenCalledWith('/journeys');
     expect(find('marketing-os-outside-note')).toBeNull();
+    const select = find('marketing-os-event-select');
+    expect(select?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(select?.getAttribute('data-dd-action-name')).toBe('Marketing OS event picker');
     await click(find('ui-select-trigger'));
-    await click(find('ui-option'));
+    const option = find('ui-option');
+    expect(option?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(option?.getAttribute('data-dd-action-name')).toBe('Marketing OS event option');
+    await click(option);
     expect(find('marketing-os-outside-note')?.textContent).toContain('OpenRouter and its model provider');
     expect(find('marketing-os-outside-note')?.textContent).toContain('names and invitation dates of overlapping events');
     expect(chat.send).not.toHaveBeenCalled();

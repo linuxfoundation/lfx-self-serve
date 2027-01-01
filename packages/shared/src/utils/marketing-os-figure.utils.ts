@@ -126,8 +126,9 @@ function checkpointSeries(input: unknown, on: Day, confirmed: number) {
     return { on: day(row['on']), value };
   });
   const latest = points.at(-1);
+  if (!latest || latest.on !== on || latest.value !== confirmed) return refuse();
   const prior = points.at(-2);
-  if (!prior || latest?.on !== on || latest.value !== confirmed) return refuse();
+  if (!prior) return null;
   if (points.some((point, i) => i > 0 && point.on <= points[i - 1]!.on)) return refuse();
   const previous = { start: prior.on, end: prior.on, value: prior.value };
   const window = points.filter((point) => time(on) - time(point.on) <= (limits.weeks - 1) * 7 * DAY);
