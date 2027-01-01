@@ -331,6 +331,48 @@ describe('PublicEventPageComponent', () => {
     });
   });
 
+  describe('images finished before the page was listening (#8044)', () => {
+    let reject: (() => void)[];
+
+    const alreadyFinished = () => {
+      reject = [];
+      vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+      HTMLImageElement.prototype.decode = () => new Promise<void>((_resolve, fail) => reject.push(() => fail(new Error('decode'))));
+    };
+    const settle = async () => {
+      await new Promise((done) => setTimeout(done));
+      await fixture.whenStable();
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
+    });
+
+    it('drops a cover that had already failed', async () => {
+      alreadyFinished();
+      await setup();
+      reject.forEach((fail) => fail());
+      await settle();
+
+      expect(find('public-event-cover')).toBeNull();
+      expect(find('public-event-cover-fallback')).not.toBeNull();
+    });
+
+    it("keeps the next event's cover when the read of the one before is cut short", async () => {
+      alreadyFinished();
+      await setup();
+      const first = [...reject];
+      getPublicEvent.mockReturnValue(of({ ...full, slug: 'other-summit', cover_url: 'https://example.com/other.png' }));
+      paramMap.next(convertToParamMap({ slug: 'other-summit' }));
+      await fixture.whenStable();
+      first.forEach((fail) => fail());
+      await settle();
+
+      expect(find('public-event-cover')?.getAttribute('src')).toBe('https://example.com/other.png');
+    });
+  });
+
   describe('Open in Maps (#8044)', () => {
     const query = encodeURIComponent('Test Hall, 1 Main St, Oslo, Oslo, Norway');
     const mapLink = () => find('public-event-maps') as HTMLAnchorElement | null;

@@ -30,16 +30,25 @@
       </div>
     } @else if (event(); as event) {
       @if (coverUrl(); as coverUrl) {
-        <div class="relative w-full overflow-hidden rounded-2xl bg-gray-900">
-          <img #cover [src]="coverUrl" alt="" [class]="coverClass()" (load)="measureCover(cover)" (error)="dropCover(cover)" data-testid="public-event-cover" />
+        <!-- The cover and its text share one grid cell, so a box too short for the text grows instead of clipping it. -->
+        <div class="grid w-full grid-cols-1 overflow-hidden rounded-2xl bg-gray-900">
+          <img
+            #cover
+            [src]="coverUrl"
+            alt=""
+            class="[grid-area:1/1]"
+            [class]="coverClass()"
+            (load)="measureCover(cover)"
+            (error)="dropCover(cover)"
+            data-testid="public-event-cover" />
           @if (banner()) {
             <!-- Dark enough for white on any picture: the large title from the lightest part up, the small lines at the darker foot. -->
             <div
-              class="absolute inset-0 flex flex-col justify-end gap-2 bg-gradient-to-t from-black/80 via-black/60 to-black/50 p-4 text-white md:p-8"
+              class="relative flex flex-col justify-end gap-2 [grid-area:1/1] bg-gradient-to-t from-black/80 via-black/60 to-black/50 p-4 text-white md:p-6 lg:p-8"
               data-testid="public-event-banner">
               <h1 class="text-balance break-words text-2xl font-bold md:text-4xl" data-testid="public-event-title">
                 @if (logoUrl(); as logoUrl) {
-                  <img #logo [src]="logoUrl" [alt]="event.name" class="h-24 w-48 object-contain object-left-bottom md:h-32 md:w-64" (error)="dropLogo(logo)" />
+                  <img #logo [src]="logoUrl" [alt]="event.name" class="h-24 w-48 object-contain object-left-bottom lg:h-32 lg:w-64" (error)="dropLogo(logo)" />
                 } @else {
                   {{ event.name }}
                 }

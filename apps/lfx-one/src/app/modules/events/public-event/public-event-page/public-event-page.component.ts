@@ -119,7 +119,7 @@ export class PublicEventPageComponent {
   protected readonly banner = computed(() => !!this.coverUrl() && this.coverUrl() !== this.narrowCover());
   // 220px is the phone banner's height. From `md` the cover keeps its own ratio; until it loads, the website banners' 16:5 holds its place.
   protected readonly coverClass = computed(() =>
-    this.banner() ? 'h-[220px] w-full object-cover object-center md:h-auto md:[aspect-ratio:auto_16/5]' : 'h-auto w-full'
+    this.banner() ? 'h-[220px] w-full self-center object-cover object-center md:h-auto md:[aspect-ratio:auto_16/5]' : 'h-auto w-full'
   );
   protected readonly logoUrl = computed(() => {
     const url = this.event()?.logo_url;
@@ -152,11 +152,10 @@ export class PublicEventPageComponent {
       const cover = this.cover()?.nativeElement;
       if (cover?.complete) {
         this.measureCover(cover);
-        cover.decode?.().catch(() => this.dropCover(cover));
+        this.dropIfBroken(cover, () => this.dropCover(cover));
       }
       const logo = this.logo()?.nativeElement;
-      // `decode` rather than a size: an SVG can load with none.
-      if (logo?.complete) logo.decode?.().catch(() => this.dropLogo(logo));
+      if (logo?.complete) this.dropIfBroken(logo, () => this.dropLogo(logo));
     });
     combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap])
       .pipe(takeUntilDestroyed())
@@ -235,6 +234,14 @@ export class PublicEventPageComponent {
   private canonicalUrl(): string {
     const preferred = this.event()?.preferred_slug;
     return `${environment.urls.home}${preferred ? `/events/${encodeURIComponent(preferred)}` : this.eventPagePath()}`;
+  }
+
+  /** `decode` rather than a size: an SVG can load with none. A new address also rejects it, which says nothing about the new image. */
+  private dropIfBroken(image: HTMLImageElement, drop: () => void): void {
+    const url = image.getAttribute('src');
+    image.decode?.().catch(() => {
+      if (image.isConnected && image.getAttribute('src') === url) drop();
+    });
   }
 
   private navigate(path: string): void {
