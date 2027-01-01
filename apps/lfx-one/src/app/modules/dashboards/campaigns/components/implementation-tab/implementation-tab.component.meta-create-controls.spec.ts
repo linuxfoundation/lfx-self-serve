@@ -4,6 +4,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { META_CREATE_CONTROL_OFF_MESSAGES } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, MetaCreateCapabilities, ProjectContext } from '@lfx-one/shared/interfaces';
@@ -516,6 +517,36 @@ describe('ImplementationTabComponent meta create controls', () => {
     f.detectChanges();
     await f.whenStable();
     expect(c(f)['metaCreateControls']()).toEqual(emptyMetaCreateControlsDraft());
+  });
+
+  it('sends several ad sets in place of the one budget and its countries, and holds Create while one is unfinished (#7998)', async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaPixelIdChange']('111');
+    const editor = f.debugElement.query(By.css('[data-testid="implementation-meta-ad-sets"]'));
+    editor.triggerEventHandler('adSetsChange', [
+      { name: 'US', budget: '20', countries: 'US' },
+      { name: 'Japan', budget: '10', countries: '' },
+    ]);
+    f.detectChanges();
+    expect(c(f)['createBlockedReason']()).toContain('Ad set 2: Add a country');
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-budget"]')).toBeNull();
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-geo-add"]')).toBeNull();
+    editor.triggerEventHandler('adSetsChange', [
+      { name: 'US', budget: '20', countries: 'US' },
+      { name: 'Japan', budget: '10', countries: 'JP' },
+    ]);
+    f.detectChanges();
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({
+      budgetUsd: 0,
+      geoTargets: [],
+      adSets: [
+        { name: 'US', budgetUsd: 20, geoTargets: ['US'] },
+        { name: 'Japan', budgetUsd: 10, geoTargets: ['JP'] },
+      ],
+    });
   });
 
   it('offers Retry only for an unanswered control, never beside a value error', STATE_ONLY, async () => {

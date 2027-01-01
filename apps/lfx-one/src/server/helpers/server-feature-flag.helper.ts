@@ -1362,9 +1362,9 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaStoryImage = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE',
 
   /**
-   * Accept several ad sets in one Meta campaign (#7996), `metaConfig.adSets`. A capability flag like the ones above: REQUIRES
+   * Offer several ad sets in one Meta campaign on the Implement tab (#7998), `metaConfig.adSets` (#7996). A capability flag like the ones above: REQUIRES
    * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1161) with its `META_AD_SETS_ENABLED` on. Off (the
-   * default), the create route refuses the field.
+   * default), the split is hidden and the create route refuses the field.
    */
   CampaignServiceMetaAdSets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SETS',
 

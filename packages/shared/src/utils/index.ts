@@ -294,6 +294,7 @@ export * from './campaign-meta-ad-options.utils';
 export * from './campaign-meta-ad-add.utils';
 export * from './campaign-meta-ad-add-form.utils';
 export * from './campaign-meta-ad-sets.utils';
+export * from './campaign-meta-ad-sets-form.utils';
 export * from './campaign-meta-event-objective.utils';
 export * from './campaign-meta-ad-option-views.utils';
 export * from './campaign-meta-carousel.utils';

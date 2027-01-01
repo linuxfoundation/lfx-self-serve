@@ -6300,6 +6300,12 @@ export type MetaCreateControlsContext = Partial<
     | 'budgetUsd'
   >
 >;
+/** One of several Meta ad sets as typed on the Implement tab (#7998): the budget as text, the countries as codes with commas or spaces between. */
+export interface MetaAdSetDraft {
+  name: string;
+  budget: string;
+  countries: string;
+}
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */
@@ -6345,6 +6351,8 @@ export interface MetaCreateControlsDraft {
   storyImageUrl: string;
   /** The Stories image picked from the brief's stored ones (#7992); blank is none. */
   storyImageAssetId: string;
+  /** The campaign's several ad sets (#7998): none, so it has the one the rest of the form describes. */
+  adSets: MetaAdSetDraft[];
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */

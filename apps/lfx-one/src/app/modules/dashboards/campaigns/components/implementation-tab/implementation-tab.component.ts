@@ -510,6 +510,7 @@ import type {
   MetaDeliveryDraft,
   MetaCreateCapabilities,
   MetaCreateControlsCheck,
+  MetaAdSetDraft,
   MetaCreateControlsDraft,
   MetaDeviceOsDraft,
   MetaAdOptionKey,
@@ -854,6 +855,9 @@ import {
   metaCreateCapabilities,
   metaBoostPostChosen,
   metaCallAdChosen,
+  metaAdSetBudgets,
+  metaAdSetsCountries,
+  metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
@@ -907,6 +911,8 @@ import {
   metaEffectiveGeoTargets,
   metaFoundationChange,
   metaGeoIsIneligible,
+  metaTotalBudget,
+  metaWithAdSets,
   metaHasPlacement,
   metaLocationPickCountries,
   metaLocationPicksSent,
@@ -1082,6 +1088,7 @@ import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-deli
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaAdSetsEditorComponent } from '../meta-ad-sets-editor/meta-ad-sets-editor.component';
 import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
 import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
@@ -1212,6 +1219,7 @@ let linkedInVariantKeySequence = 0;
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaAdSetsEditorComponent,
     MetaCreateControlsComponent,
     MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
@@ -2807,6 +2815,7 @@ export class ImplementationTabComponent implements OnInit {
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(
     () =>
+      this.metaAdSetsError() ??
       metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
         objective: this.metaObjective(),
         ...this.metaDeliveryRequested(),
@@ -2821,7 +2830,20 @@ export class ImplementationTabComponent implements OnInit {
         budgetUsd: this.metaBudgetUsd(),
         // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
         geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
-      }) ?? metaStoryImageStoredProblem(this.googleCreativeLibrary(), this.metaCreateControls().storyImageAssetId)
+      }) ??
+      metaStoryImageStoredProblem(this.googleCreativeLibrary(), this.metaCreateControls().storyImageAssetId)
+  );
+  /** Why the several ad sets (#7998) cannot be sent, or `null`; shown by their editor. */
+  protected readonly metaAdSetsError = computed<string | null>(() =>
+    metaAdSetsDraftProblem(this.metaCreateControls().adSets, this.metaCreateControls().campaignBudget, this.metaLocationPicksSent().length > 0)
+  );
+  /** Whether the campaign has several ad sets, whose countries then take the place of the campaign's. */
+  protected readonly metaHasAdSets = computed<boolean>(() => this.metaCreateControls().adSets.length > 0);
+  /** Whether those hold the budget too: not while the campaign does. */
+  protected readonly metaBudgetOnAdSets = computed<boolean>(() => this.metaHasAdSets() && !this.metaCreateControls().campaignBudget);
+  /** What the Meta campaign spends in all: the ad sets' own budgets together, or the one Meta budget. */
+  protected readonly metaTotalBudget = computed<number>(() =>
+    metaTotalBudget(this.metaCreateControls().adSets, this.metaCreateControls().campaignBudget, this.metaBudgetUsd())
   );
   /** The brief's stored images for the Stories image (#7992), or `null` while it is not offered. */
   protected readonly metaStoredImages = computed<CreativeAssetLibraryState | null>(() =>
@@ -4773,9 +4795,14 @@ export class ImplementationTabComponent implements OnInit {
    * was supplied, and `canSubmit` blocks on it rather than letting the server pick a country on the
    * operator's behalf. With region or city picks sent it means those picks are the whole targeting:
    * they replace the `countryCode` fallback, and Create goes ahead (#5904).
+   *
+   * With several ad sets (#7998) it is every country they name, for what reads the campaign's countries. The create then sends
+   * each ad set its own list and none on the campaign (`metaWithAdSets`), and region or city picks hold Create.
    */
   protected readonly metaEffectiveGeoTargets = computed<string[]>(() =>
-    metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue(), this.metaLocationPicksSent().length > 0)
+    this.metaHasAdSets()
+      ? metaAdSetsCountries(this.metaCreateControls().adSets)
+      : metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue(), this.metaLocationPicksSent().length > 0)
   );
 
   /** The region and city picks the create sends (#5904): with any, they replace the `countryCode` fallback. */
@@ -6414,7 +6441,7 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRefusal !== null) return linkedInRefusal;
     // Budget, then no usable geo at all (which would let the server default to US). Reddit's budget
     // and geo come next, before the rest of the Meta form, so the Meta checks are split in two.
-    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaBudgetUsd(), this.metaEffectiveGeoTargets(), this.metaLocationPicksSent().length > 0) : null;
+    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaTotalBudget(), this.metaEffectiveGeoTargets(), this.metaLocationPicksSent().length > 0) : null;
     if (metaBasics !== null) return metaBasics;
     // Reddit's client rejects a non-positive budget at dispatch (client.go: "invalid budget:
     // must be a positive number"), and because creation is async that surfaces as a dead job
@@ -6739,7 +6766,7 @@ export class ImplementationTabComponent implements OnInit {
   /** What the Meta budget comes to over the flight on screen (#6879); the flight dates are the form's, shared with Google. */
   protected readonly metaBudgetFlight: Signal<MetaBudgetFlight | null> = computed(() => {
     const { start, end } = this.googleBudgetInputs();
-    return metaBudgetFlight(this.metaBudgetUsd(), this.metaLifetimeBudget(), start, end);
+    return metaBudgetFlight(this.metaTotalBudget(), this.metaLifetimeBudget(), start, end);
   });
   /**
    * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
@@ -9302,6 +9329,10 @@ export class ImplementationTabComponent implements OnInit {
     this.metaCreateControls.set(controls);
   }
 
+  protected onMetaAdSetsChange(adSets: MetaAdSetDraft[]): void {
+    this.onMetaCreateControlsChange({ ...this.metaCreateControls(), adSets });
+  }
+
   protected removeMetaGeoTarget(index: number): void {
     this.metaGeoTargets.update((targets) => targets.filter((_, i) => i !== index));
     this.emitDraft();
@@ -11075,7 +11106,8 @@ export class ImplementationTabComponent implements OnInit {
         : {}),
       ...(platforms.includes('meta-ads')
         ? {
-            metaConfig: {
+            // Several ad sets (#7998) take the budget, the countries and the audience off the campaign.
+            metaConfig: metaWithAdSets({
               eventName: form.eventName,
               eventSlug: slug,
               registrationUrl: form.registrationUrl,
@@ -11084,7 +11116,7 @@ export class ImplementationTabComponent implements OnInit {
               lifetimeBudget: this.metaLifetimeBudget(),
               startDate: form.startDate,
               endDate: form.endDate,
-              // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
+              // The SAME value the preview renders — see `metaEffectiveGeoTargets`. `metaWithAdSets` drops it for several ad sets.
               geoTargets: this.metaEffectiveGeoTargets(),
               // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
               ...this.metaCreativesField(),
@@ -11108,7 +11140,7 @@ export class ImplementationTabComponent implements OnInit {
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
-            },
+            }),
           }
         : {}),
       ...(platforms.includes('microsoft-ads')
@@ -15065,7 +15097,7 @@ export class ImplementationTabComponent implements OnInit {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
       }
       if (this.showMetaSection())
-        channels.push({ platform: 'meta-ads', amount: this.metaBudgetUsd(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
+        channels.push({ platform: 'meta-ads', amount: this.metaTotalBudget(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
       if (this.showMicrosoftSection()) {
         channels.push({ platform: 'microsoft-ads', amount: this.microsoftBudgetUsd(), period: 'daily', openEnded: !this.microsoftScheduleAvailable() });
       }
@@ -19331,15 +19363,21 @@ export class ImplementationTabComponent implements OnInit {
     }
   }
 
+  /** The smallest budget one Meta ad set has, which a manual bid is held to. */
+  private metaSmallestBudget(): number {
+    const { adSets, campaignBudget } = this.metaCreateControls();
+    return Math.min(...metaAdSetBudgets(adSets, campaignBudget, this.metaBudgetUsd()));
+  }
+
   /**
-   * The rest of a platform's config its bidding rules read: Meta's objective and DAILY budget (a
+   * The rest of a platform's config its bidding rules read: Meta's objective and DAILY budget (the smallest of several ad sets', #7998; a
    * lifetime budget has no 5× rule), Reddit's objective. The same signals `submit` sends, so the
    * check and the request cannot disagree.
    */
   private biddingContext(platform: CampaignBiddingPlatform): CampaignBiddingContext {
     switch (platform) {
       case 'meta-ads':
-        return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
+        return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaSmallestBudget() };
       // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise a max CPC on Traffic, which needs them too.
       case 'reddit-ads':
         return redditManualBidContext({

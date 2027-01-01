@@ -147,6 +147,7 @@ describe('MetaCreateControlsComponent', () => {
       morePlacements: ['threadsFeed'],
       storyImageUrl: 'https://example.com/story.png',
       storyImageAssetId: '33333333-3333-4333-8333-333333333333',
+      adSets: [],
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});

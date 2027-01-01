@@ -5375,33 +5375,39 @@
 
           <!-- Meta Budget -->
           <div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div class="flex flex-col gap-1">
-              <label class="text-xs font-medium text-gray-700">Meta Budget (USD)</label>
-              <input
-                type="number"
-                [value]="metaBudgetUsd()"
-                (input)="onMetaBudgetInput($event)"
-                min="1"
-                aria-describedby="implementation-meta-budget-hint"
-                class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                data-testid="implementation-meta-budget" />
-              <span id="implementation-meta-budget-hint" class="text-xs text-gray-500" data-testid="implementation-meta-budget-hint">
-                @if (metaBudgetFlight(); as flight) {
-                  @if (metaLifetimeBudget()) {
-                    About {{ flight.perDay | number: '1.0-2' }} a day over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days
-                    included.
+            @if (metaBudgetOnAdSets()) {
+              <p class="text-xs text-gray-500" data-testid="implementation-meta-budget-total">
+                Each ad set below has its own budget: {{ metaTotalBudget() | number: '1.0-2' }} USD in all{{ metaLifetimeBudget() ? '' : ' a day' }}.
+              </p>
+            } @else {
+              <div class="flex flex-col gap-1">
+                <label class="text-xs font-medium text-gray-700">Meta Budget (USD)</label>
+                <input
+                  type="number"
+                  [value]="metaBudgetUsd()"
+                  (input)="onMetaBudgetInput($event)"
+                  min="1"
+                  aria-describedby="implementation-meta-budget-hint"
+                  class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  data-testid="implementation-meta-budget" />
+                <span id="implementation-meta-budget-hint" class="text-xs text-gray-500" data-testid="implementation-meta-budget-hint">
+                  @if (metaBudgetFlight(); as flight) {
+                    @if (metaLifetimeBudget()) {
+                      About {{ flight.perDay | number: '1.0-2' }} a day over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days
+                      included.
+                    } @else {
+                      About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                    }
                   } @else {
-                    About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
+                    {{ metaLifetimeBudget() ? 'The total for the whole flight.' : 'A daily amount.' }}
                   }
-                } @else {
-                  {{ metaLifetimeBudget() ? 'The total for the whole flight.' : 'A daily amount.' }}
+                </span>
+                <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+                @if (metaBudgetSeedNote(); as seedNote) {
+                  <span class="text-xs text-gray-500" data-testid="implementation-meta-budget-seed-note">{{ seedNote }}</span>
                 }
-              </span>
-              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
-              @if (metaBudgetSeedNote(); as seedNote) {
-                <span class="text-xs text-gray-500" data-testid="implementation-meta-budget-seed-note">{{ seedNote }}</span>
-              }
-            </div>
+              </div>
+            }
             <div class="flex items-end gap-2 pb-1">
               <label class="flex items-center gap-2 text-sm text-gray-700">
                 <input
@@ -5413,6 +5419,19 @@
               </label>
             </div>
           </div>
+
+          <!-- Several ad sets (#7998), on an explicit yes or while there are some, so they can be cleared. -->
+          @if (metaCreateControlsShown().adSets) {
+            <lfx-meta-ad-sets-editor
+              class="mb-4 block"
+              [adSets]="metaCreateControls().adSets"
+              [campaignBudget]="metaCreateControls().campaignBudget"
+              [budgetUsd]="metaBudgetUsd()"
+              [countries]="metaEffectiveGeoTargets()"
+              [error]="metaAdSetsError()"
+              (adSetsChange)="onMetaAdSetsChange($event)"
+              data-testid="implementation-meta-ad-sets" />
+          }
 
           <!-- Objective -->
           <div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -5536,24 +5555,25 @@
             }
           </fieldset>
 
-          <!-- Geo Targets -->
-          <div class="mb-4">
-            <label class="mb-2 block text-xs font-medium text-gray-700" for="meta-geo-add">Geo Targets (AI-recommended)</label>
-            <div class="flex flex-wrap items-center gap-2">
-              @for (geo of metaGeoTargets(); track geo; let i = $index) {
-                <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-                  {{ geo }}
-                  <button
-                    type="button"
-                    (click)="removeMetaGeoTarget(i)"
-                    class="ml-0.5 text-blue-600 hover:text-blue-800"
-                    [attr.aria-label]="'Remove ' + geo"
-                    [attr.data-testid]="'implementation-meta-geo-remove-' + geo">
-                    <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
-                  </button>
-                </span>
-              }
-              <!--
+          <!-- Geo Targets: the ad sets' own countries take their place (#7998). -->
+          @if (!metaHasAdSets()) {
+            <div class="mb-4">
+              <label class="mb-2 block text-xs font-medium text-gray-700" for="meta-geo-add">Geo Targets (AI-recommended)</label>
+              <div class="flex flex-wrap items-center gap-2">
+                @for (geo of metaGeoTargets(); track geo; let i = $index) {
+                  <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                    {{ geo }}
+                    <button
+                      type="button"
+                      (click)="removeMetaGeoTarget(i)"
+                      class="ml-0.5 text-blue-600 hover:text-blue-800"
+                      [attr.aria-label]="'Remove ' + geo"
+                      [attr.data-testid]="'implementation-meta-geo-remove-' + geo">
+                      <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+                <!--
                 A free-text box rather than LinkedIn's dropdown, because the two platforms take
                 different data. LinkedIn geos are URNs drawn from a fixed resolve map, so a select
                 can enumerate them; Meta takes ISO-2 country codes, and the eligible set is decided
@@ -5564,33 +5584,34 @@
                 of 2 would clip padded input (" jp " to " j") into something the ISO-2 pattern then
                 rejects. The pattern decides what is valid here, not the markup.
               -->
-              <input
-                id="meta-geo-add"
-                type="text"
-                placeholder="+ ISO code"
-                (change)="onMetaGeoTargetAdd($event)"
-                (keydown.enter)="onMetaGeoTargetAdd($event); $event.preventDefault()"
-                class="w-24 rounded-md border border-dashed border-blue-300 bg-white px-2 py-1 text-xs uppercase text-blue-600 placeholder:normal-case placeholder:text-blue-400"
-                data-testid="implementation-meta-geo-add" />
-              <!--
+                <input
+                  id="meta-geo-add"
+                  type="text"
+                  placeholder="+ ISO code"
+                  (change)="onMetaGeoTargetAdd($event)"
+                  (keydown.enter)="onMetaGeoTargetAdd($event); $event.preventDefault()"
+                  class="w-24 rounded-md border border-dashed border-blue-300 bg-white px-2 py-1 text-xs uppercase text-blue-600 placeholder:normal-case placeholder:text-blue-400"
+                  data-testid="implementation-meta-geo-add" />
+                <!--
                 Reads the SAME computed `submit()` sends, so the line cannot name one country while
                 the request buys another. The empty arm is a real state — nothing usable was
                 supplied — and `canSubmit` blocks there rather than letting the server default.
                 Region and city picks the create sends replace the country fallback (#5904).
               -->
-              @if (metaGeoTargets().length === 0) {
-                @if (metaLocationPicksSent().length > 0) {
-                  <span class="text-xs text-gray-400" data-testid="implementation-meta-geo-locations"
-                    >No geo targets selected — targeting the picked regions and cities</span
-                  >
-                } @else if (metaEffectiveGeoTargets().length > 0) {
-                  <span class="text-xs text-gray-400">No geo targets selected — defaults to {{ metaEffectiveGeoTargets().join(', ') }}</span>
-                } @else {
-                  <span class="text-xs text-red-500" data-testid="implementation-meta-geo-none">Add at least one geo target — no usable country is set.</span>
+                @if (metaGeoTargets().length === 0) {
+                  @if (metaLocationPicksSent().length > 0) {
+                    <span class="text-xs text-gray-400" data-testid="implementation-meta-geo-locations"
+                      >No geo targets selected — targeting the picked regions and cities</span
+                    >
+                  } @else if (metaEffectiveGeoTargets().length > 0) {
+                    <span class="text-xs text-gray-400">No geo targets selected — defaults to {{ metaEffectiveGeoTargets().join(', ') }}</span>
+                  } @else {
+                    <span class="text-xs text-red-500" data-testid="implementation-meta-geo-none">Add at least one geo target — no usable country is set.</span>
+                  }
                 }
-              }
+              </div>
             </div>
-          </div>
+          }
 
           <!--
             Instagram identity and EU DSA disclosures, offered only on an explicit yes
@@ -5958,7 +5979,7 @@
               [projectSlug]="activeFoundationSlug()"
               [shown]="metaCreateControlsShown()"
               [instagramAccountShown]="metaInstagramDsaAvailable()"
-              [error]="metaCreateControlsError()"
+              [error]="metaAdSetsError() ? null : metaCreateControlsError()"
               [storedImages]="metaStoredImages()"
               [controls]="metaCreateControls()"
               (controlsChange)="onMetaCreateControlsChange($event)"
