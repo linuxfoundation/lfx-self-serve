@@ -17,7 +17,9 @@
 - **Status.** 404 when the flag is off for the caller, the slug is not served, or the event service has no such endpoint. 503 when the event cannot be read, without the upstream message. The page sends the same status on the server render.
 - **Caching.** The BFF response is `private, no-store` with `Vary: Cookie`, because the flag makes it depend on the caller.
 - **Fields.** The BFF copies only the fields of the `PublicEvent` interface and keeps only https URLs. An absent field renders nothing.
-- **Images.** `cover_url` (the page banner) and `share_image_url` come from the events website, matched by the event service. The BFF keeps them only on `events.linuxfoundation.org`; the browser loads them from there, unproxied. The app sets no Content-Security-Policy.
+- **Images.** `cover_url` (the page banner), `logo_url` (the event's white logo) and `share_image_url` come from the events website, matched by the event service. The BFF keeps them only on `events.linuxfoundation.org`; the browser loads them from there, unproxied. The app sets no Content-Security-Policy.
+- **Banner.** A cover at least 2.5 times as wide as it is tall (`PUBLIC_EVENT_BANNER_MIN_RATIO`) carries the page's heading (the logo, or the name), the days and the city; it is uncropped from `md` up and 220px high and centred below. A narrower cover, whose artwork often has text drawn in, is shown whole with the heading under it. An event without a cover, or whose cover does not load, shows its name on the brand colour.
+- **Maps.** The Location card links to a Google Maps search for the venue, or to Apple Maps in Safari on an Apple device, chosen in the browser. Nothing is loaded from either until the link is followed.
 - **Rate limit.** `publicApiRateLimiter` skips this read only over loopback, where the server render calls it. Callers from outside keep the limit.
 
 ## Website slug

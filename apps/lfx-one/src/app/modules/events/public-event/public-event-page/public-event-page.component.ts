@@ -106,15 +106,21 @@ export class PublicEventPageComponent {
   private readonly logo = viewChild<ElementRef<HTMLImageElement>>('logo');
   // Kept by address, so one event's answer is not carried to the next.
   private readonly narrowCover = signal<string | null>(null);
+  private readonly failedCover = signal<string | null>(null);
   private readonly failedLogo = signal<string | null>(null);
   /** False on the server, so its link and the browser's first render match. */
   private readonly appleMaps = signal(false);
-  /** A cover takes the banner's text until it loads and proves too narrow for it. */
-  protected readonly banner = computed(() => {
+  /** A cover that does not load leaves the page as it is for an event without one. */
+  protected readonly coverUrl = computed(() => {
     const url = this.event()?.cover_url;
-    return !!url && url !== this.narrowCover();
+    return url === this.failedCover() ? undefined : url;
   });
-  protected readonly coverClass = computed(() => (this.banner() ? 'h-[220px] w-full object-cover object-center md:h-auto' : 'h-auto w-full'));
+  /** A cover takes the banner's text until it loads and proves too narrow for it. */
+  protected readonly banner = computed(() => !!this.coverUrl() && this.coverUrl() !== this.narrowCover());
+  // 220px is the phone banner's height. From `md` the cover keeps its own ratio; until it loads, the website banners' 16:5 holds its place.
+  protected readonly coverClass = computed(() =>
+    this.banner() ? 'h-[220px] w-full object-cover object-center md:h-auto md:[aspect-ratio:auto_16/5]' : 'h-auto w-full'
+  );
   protected readonly logoUrl = computed(() => {
     const url = this.event()?.logo_url;
     return url === this.failedLogo() ? undefined : url;
@@ -144,7 +150,10 @@ export class PublicEventPageComponent {
       if (!this.isBrowser) return;
       this.appleMaps.set(isAppleSafari(this.document.defaultView?.navigator.userAgent ?? ''));
       const cover = this.cover()?.nativeElement;
-      if (cover?.complete) this.measureCover(cover);
+      if (cover?.complete) {
+        this.measureCover(cover);
+        cover.decode?.().catch(() => this.dropCover(cover));
+      }
       const logo = this.logo()?.nativeElement;
       // `decode` rather than a size: an SVG can load with none.
       if (logo?.complete) logo.decode?.().catch(() => this.dropLogo(logo));
@@ -188,6 +197,10 @@ export class PublicEventPageComponent {
   protected measureCover(image: HTMLImageElement): void {
     const url = image.getAttribute('src');
     if (image.naturalHeight && image.naturalWidth / image.naturalHeight < PUBLIC_EVENT_BANNER_MIN_RATIO) this.narrowCover.set(url);
+  }
+
+  protected dropCover(image: HTMLImageElement): void {
+    this.failedCover.set(image.getAttribute('src'));
   }
 
   protected dropLogo(image: HTMLImageElement): void {

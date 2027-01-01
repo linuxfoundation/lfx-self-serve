@@ -292,6 +292,18 @@ describe('PublicEventPageComponent', () => {
       expect(headings()[0].textContent?.trim()).toBe('Test Summit');
     });
 
+    it('goes back to the page without a cover when it does not load', async () => {
+      await setup({ response: of({ ...full, logo_url: logo }) });
+      find('public-event-cover')!.dispatchEvent(new Event('error'));
+      await fixture.whenStable();
+
+      expect(find('public-event-cover')).toBeNull();
+      expect(banner()).toBeNull();
+      expect(find('public-event-cover-fallback')).not.toBeNull();
+      expect(headings()).toHaveLength(1);
+      expect(headings()[0].textContent?.trim()).toBe('Test Summit');
+    });
+
     it('keeps the banner on a wide cover', async () => {
       await setup();
       await loadCover(2400, 750);
