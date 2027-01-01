@@ -947,6 +947,89 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         expect(shared).toHaveLength(before);
         expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
       });
+
+      describe('when the panel closes before a save finishes', () => {
+        const ADDED = { ...listed('added@vendor-corp.example'), uid: 'saved-added' };
+
+        /** Starts adding another guest and closes the panel; the returned function completes the save. */
+        async function addThenClose({ fixture, setInput, settle }: Awaited<ReturnType<typeof open>>, row = ADDED): Promise<() => Promise<void>> {
+          const save = new Subject<unknown>();
+          addMeetingRegistrants.mockReturnValueOnce(save);
+          const form = fixture.componentInstance.addRegistrantForm;
+          form.addControl('email', new FormControl(row.email));
+          form.addControl('first_name', new FormControl('Added'));
+          form.addControl('last_name', new FormControl('Guest'));
+          fixture.componentInstance.onAddRegistrant();
+          await setInput('visible', false);
+          return async () => {
+            save.next({ ...SUCCESS, successes: [row] });
+            save.complete();
+            await settle();
+          };
+        }
+
+        it('shares an added guest at once, and keeps them while the reload lags', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel);
+          expect(last(panel.shared)).toEqual([A, B]);
+
+          await finish();
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          // The panel header's own count stays unknown while it is closed.
+          expect(panel.counts[panel.counts.length - 1]).toBeNull();
+        });
+
+        it('shares a removal', async () => {
+          const { fixture, shared, settle, setInput, answer } = await open();
+          await answer(GUESTS);
+          const removal = new Subject<unknown>();
+          vi.mocked(TestBed.inject(MeetingService).deleteMeetingRegistrants).mockReturnValueOnce(removal as never);
+          const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+          fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+          confirm.mock.calls[0][0].accept?.();
+          await setInput('visible', false);
+          expect(last(shared)).toEqual([A, B]);
+
+          removal.next(SUCCESS);
+          removal.complete();
+          await settle();
+          expect(last(shared)).toEqual([B]);
+        });
+
+        it('waits for the list when the panel closed before its first load', async () => {
+          const panel = await open();
+          const finish = await addThenClose(panel);
+          await finish();
+          expect(panel.shared).toEqual([]);
+
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+        });
+
+        it('shares only the new date’s list when the card has moved on, without a guest of the old date', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel, { ...ADDED, occurrence_id: OCCURRENCE.occurrence_id });
+          await panel.setInput('occurrence', NEXT_DATE);
+          const before = panel.shared.length;
+          await finish();
+          expect(panel.shared).toHaveLength(before);
+
+          await panel.answer([GUESTS[0]]);
+          expect(panel.shared.length).toBeGreaterThan(before);
+          expect(panel.shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+        });
+
+        it('shares nothing from a closed panel when no guest was saved', async () => {
+          const { shared, setInput, answer } = await open();
+          await setInput('visible', false);
+          await answer(GUESTS);
+          expect(shared).toEqual([]);
+        });
+      });
     });
   });
 

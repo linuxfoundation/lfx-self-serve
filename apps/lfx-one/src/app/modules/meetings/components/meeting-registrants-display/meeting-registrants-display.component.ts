@@ -173,6 +173,13 @@ export class MeetingRegistrantsDisplayComponent {
   private readonly internalLoadFailed: WritableSignal<boolean> = signal(false);
   // The meeting and date the fetched list belongs to (a `selfFocusContextKey`), or null when none is loaded.
   private readonly loadedListKey = signal<string | null>(null);
+  // Whether the fetched list is the shown date's. Unlike `loadedListKey` it survives a close, for a save that finishes afterwards.
+  private readonly shownDateLoaded = linkedSignal<string, boolean>({ source: () => this.selfFocusContextKey(), computation: () => false });
+  // A guest was added or removed after the panel closed, so the card still needs the new list (#7903). Reopening starts over.
+  private readonly savedWhileClosed = linkedSignal<string, boolean>({
+    source: () => JSON.stringify([this.registrantContextKey(), this.visible()]),
+    computation: () => false,
+  });
   private readonly refresh$: BehaviorSubject<boolean> = new BehaviorSubject<boolean>(false);
   private readonly optimisticRegistrants: WritableSignal<MeetingRegistrant[]> = signal<MeetingRegistrant[]>([]);
   private readonly acknowledgedConfirmedRegistrants = signal<MeetingRegistrant[]>([]);
@@ -422,7 +429,13 @@ export class MeetingRegistrantsDisplayComponent {
       });
 
     // A recurring meeting has a list per date, so it is shared only while it belongs to the shown one (#7903).
-    toObservable(computed(() => (this.meeting().recurrence && this.listedGuestCount() !== null ? this.registrants() : null)))
+    toObservable(
+      computed(() => {
+        if (!this.meeting().recurrence || this.pastMeeting() || this.externallyManaged()) return null;
+        const shareable = this.listedGuestCount() !== null || (this.savedWhileClosed() && this.shownDateLoaded());
+        return shareable ? this.registrants() : null;
+      })
+    )
       .pipe(
         filter((registrants) => registrants !== null),
         takeUntilDestroyed(this.destroyRef)
@@ -870,6 +883,7 @@ export class MeetingRegistrantsDisplayComponent {
               this.additionalRegistrantsCount.set(nextAdditionalCount);
               this.registrantsCountChange.emit(nextAdditionalCount);
               this.totalCountChange.emit(baseCount + nextAdditionalCount);
+              if (!this.visible()) this.savedWhileClosed.set(true);
               this.refresh$.next(true);
             }
             if (addsSelf) this.selfAdded.emit(optimistic);
@@ -950,6 +964,7 @@ export class MeetingRegistrantsDisplayComponent {
               this.additionalRegistrantsCount.set(nextAdditionalCount);
               this.registrantsCountChange.emit(nextAdditionalCount);
               this.totalCountChange.emit(Math.max(0, currentTotal - response.summary.successful));
+              if (!this.visible()) this.savedWhileClosed.set(true);
               this.refresh$.next(true);
             }
           } else {
@@ -994,9 +1009,13 @@ export class MeetingRegistrantsDisplayComponent {
                 : this.meetingService.getMeetingRegistrants(meeting.id, includeRsvp, occurrenceId, this.showAddRegistrant(), undefined, true, allDatesOnly);
 
               return registrantsObservable.pipe(
-                tap(() => this.loadedListKey.set(this.visible() ? listKey : null)),
+                tap(() => {
+                  this.loadedListKey.set(this.visible() ? listKey : null);
+                  this.shownDateLoaded.set(listKey === this.selfFocusContextKey());
+                }),
                 catchError(() => {
                   this.internalLoadFailed.set(true);
+                  this.shownDateLoaded.set(false);
                   this.loadedListKey.set(null);
                   return of([]);
                 }),
