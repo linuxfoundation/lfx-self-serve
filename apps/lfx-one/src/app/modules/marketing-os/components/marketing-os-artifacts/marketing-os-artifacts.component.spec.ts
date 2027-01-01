@@ -86,6 +86,15 @@ describe('Marketing OS artifacts', () => {
   });
   afterEach(() => http.verify());
 
+  it('shows empty collections when both reads succeed without results', async () => {
+    await start('/artifacts');
+    http.expectOne(base + '/artifacts').flush({ artifacts: [], nextCursor: null });
+    http.expectOne(base + '/creative-work').flush({ work: [], more: false, unavailable: [] });
+    harness.detectChanges();
+    expect(root().textContent).toContain('Your saved documents will appear here.');
+    expect(root().textContent).toContain('No presentations in your recent work.');
+  });
+
   it('keeps documents available when presentations fail and ignores unrelated work', async () => {
     await start('/artifacts');
     http.expectOne(base + '/artifacts').flush({ artifacts: [artifact], nextCursor: null });
@@ -109,6 +118,8 @@ describe('Marketing OS artifacts', () => {
 
   it('renders restricted Markdown and respects the document permission', async () => {
     await openDocument(false);
+    const masked = root().querySelector('strong')?.closest('[data-dd-privacy="mask"]');
+    expect(masked?.getAttribute('data-dd-action-name')).toBe('Marketing OS documents and presentations');
     expect(root().querySelector('strong')?.textContent).toBe('Text');
     expect(root().querySelector('iframe, img')).toBeNull();
     expect(find('artifact-edit')).toBeNull();

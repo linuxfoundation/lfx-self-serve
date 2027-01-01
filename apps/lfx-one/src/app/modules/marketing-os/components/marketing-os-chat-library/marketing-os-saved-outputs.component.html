@@ -2,7 +2,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 @if (documents().length || attachments().length || loading() || failed() || more()) {
-  <section aria-label="Saved in this chat" class="flex min-w-0 flex-col gap-[8px] pb-[20px]" data-testid="mos-saved-outputs">
+  <section
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS saved chat outputs"
+    aria-label="Saved in this chat"
+    class="flex min-w-0 flex-col gap-[8px] pb-[20px]"
+    data-testid="mos-saved-outputs">
     <h3 class="heading-14 text-ui-neutral-900">Saved in this chat</h3>
     @for (document of documents(); track document.id) {
       <a

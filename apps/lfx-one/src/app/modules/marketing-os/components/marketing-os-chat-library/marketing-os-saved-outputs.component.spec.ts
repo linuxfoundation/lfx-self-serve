@@ -79,6 +79,9 @@ describe('MarketingOsSavedOutputsComponent', () => {
     expect(root.querySelector('a')?.getAttribute('target')).toBe('_blank');
     expect(root.querySelector('a')?.getAttribute('href')).toContain('/artifacts/abcdefghijklmnopqrstu1');
     expect(root.textContent).toContain('Programme.pdf');
+    const masked = root.querySelector('a')?.closest('[data-dd-privacy="mask"]');
+    expect(masked?.getAttribute('data-dd-action-name')).toBe('Marketing OS saved chat outputs');
+    expect(masked?.querySelector('lfx-marketing-os-file-row')).toBeTruthy();
     expect(root.textContent).not.toContain('Bad document');
     expect(root.querySelector('a[href*="example.org"]')).toBeNull();
     expect(root.querySelector('[data-testid="mos-file-read"]')).toBeNull();

@@ -91,6 +91,8 @@ describe('MarketingOsFilesComponent', () => {
     expect(get).toHaveBeenCalledWith(`/files/${sample.id}/text`);
     expect(find('mos-file-text')?.querySelector('a')).toBeNull();
     expect(find('mos-file-text')?.textContent).toContain('do not open');
+    const masked = find('mos-file-text')?.closest('[data-dd-privacy="mask"]');
+    expect(masked?.getAttribute('data-dd-action-name')).toBe('Marketing OS files');
     expect(find('mos-file-text')?.textContent).toContain('Download the file to read the rest');
     downloadFile.mockReturnValueOnce(throwError(() => ({ status: 403 })));
     await press('mos-file-download');

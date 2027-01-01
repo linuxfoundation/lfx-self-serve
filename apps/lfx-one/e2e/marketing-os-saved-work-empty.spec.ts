@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MARKETING_OS_NATIVE_FLAG, MKTG_OS_AGENTS_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import type { MarketingOsPresentationList } from '@lfx-one/shared/interfaces';
 import { expect, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
@@ -21,7 +22,7 @@ test('a project with no saved work or events offers ordinary chat', async ({ pag
     },
     '/files': { files: [], canUpload: false },
     '/artifacts': { artifacts: [], nextCursor: null },
-    '/creative-work': { work: [], more: false },
+    '/creative-work': { work: [], more: false, unavailable: [] } satisfies MarketingOsPresentationList,
     '/chat/info': { agents: { 'general-assistant': { name: 'CMO Agent' } } },
     '/chat/threads': { threadId: 'empty-check' },
     '/chat/conversations': { conversations: [] },
