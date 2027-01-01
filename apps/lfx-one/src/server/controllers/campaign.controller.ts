@@ -155,6 +155,7 @@ import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-meta-dynamic-creative.utils';
 import { metaPlacementsWithMore } from '@lfx-one/shared/utils/campaign-meta-more-placements.utils';
+import { metaVariantsWithStoryImage } from '@lfx-one/shared/utils/campaign-meta-story-image.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
 import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
 import { metaSpendingLimitFromPayload } from '@lfx-one/shared/utils/campaign-meta-spending-limit.utils';
@@ -659,6 +660,7 @@ import {
   canSetMetaPartner,
   canSetMetaCostCap,
   canSetMetaMorePlacements,
+  canSetMetaStoryImage,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -12639,7 +12641,8 @@ export class CampaignController {
    * `metaCreateControlsToForward` checked and compacted (#7418), with value bidding sent as `optimizationGoal` `VALUE` and
    * `minRoas` (`metaCreateControlsToSend`, #7976), and dynamic creative as the object built from the variants, which it replaces
    * (`metaDynamicCreativeFromVariants`, #7980), and a promoted Page post (#7981) or Instagram post (#7988) with the
-   * `boost` format and no variants, and more placements turned on in `placements` (`metaPlacementsWithMore`, #7990).
+   * `boost` format and no variants, and more placements turned on in `placements` (`metaPlacementsWithMore`, #7990),
+   * and a Stories image on each image variant (`metaVariantsWithStoryImage`, #7991).
    */
   private buildMetaConfig(
     body: CampaignCreateRequest,
@@ -12676,8 +12679,9 @@ export class CampaignController {
     delete rest.partnerInstagramUserId;
     delete rest.costCap;
     delete rest.morePlacements;
+    delete rest.storyImageUrl;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
-    const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
+    const variants = metaVariantsWithStoryImage(metaVariantsToSend(requestedVariants, canSetMetaVideo()), createControls.storyImageUrl);
     const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
     return {
       ...rest,
@@ -12776,13 +12780,14 @@ export class CampaignController {
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
    * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981), `boostInstagramMedia` (#7988),
-   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985), `costCap` (#7989) and `morePlacements` (#7990) a create sends:
+   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985), `costCap` (#7989),
+   * `morePlacements` (#7990) and `storyImageUrl` (#7991) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
-   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`, `canSetMetaMorePlacements`, `canSetMetaStoryImage`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists, a custom conversion, an Instagram post or a partner from a caller without `global_marketing_ops` on the
    *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
@@ -12816,6 +12821,7 @@ export class CampaignController {
       partnerInstagramUserId: canSetMetaPartner(),
       costCap: canSetMetaCostCap(),
       morePlacements: canSetMetaMorePlacements(),
+      storyImageUrl: canSetMetaStoryImage(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

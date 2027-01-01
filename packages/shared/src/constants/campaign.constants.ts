@@ -90,6 +90,7 @@ import type {
   MetaFrequencyCap,
   MetaObjective,
   MetaObjectiveParams,
+  MetaMorePlacement,
   MetaMorePlacementView,
   MetaPlacement,
   MetaTargetingBox,
@@ -2021,6 +2022,15 @@ export const META_MORE_PLACEMENTS: readonly MetaMorePlacementView[] = [
 /** The placement Meta removed that campaign-service still reads in `metaConfig.placements`: never offered, and refused when sent (#7990). */
 export const META_REMOVED_PLACEMENT = 'instagramExplore';
 
+/** The more placements Meta can't give an image of their own (#7991), so none runs beside a separate Stories image: campaign-service's `storyRulePositions` lacks them. */
+export const META_PLACEMENTS_WITHOUT_OWN_IMAGE: readonly MetaMorePlacement[] = [
+  'facebookInstreamVideo',
+  'facebookReelsOverlay',
+  'facebookProfileFeed',
+  'instagramProfileReels',
+  'threadsFeed',
+];
+
 /** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
 export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
 export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
@@ -2051,6 +2061,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   partnerInstagramUserId: 'Naming a partner on Meta ads is not available to you on this deployment. Clear the partner to create the campaign.',
   costCap: 'A Meta cost per result goal is not available on this deployment. Clear it to create the campaign.',
   morePlacements: 'More Meta placements are not available on this deployment. Clear them to create the campaign.',
+  storyImageUrl: 'A separate Stories image is not available for Meta on this deployment. Clear it to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2072,6 +2083,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   partnerInstagramUserId: 'Checking whether Meta ads can name a partner.',
   costCap: 'Checking whether a Meta cost per result goal can be sent.',
   morePlacements: 'Checking whether more Meta placements can be sent.',
+  storyImageUrl: 'Checking whether a separate Meta Stories image can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2093,6 +2105,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   partnerInstagramUserId: "A partner on Meta ads can't be checked until this brief is saved. Save the brief, or clear the partner.",
   costCap: "A Meta cost per result goal can't be checked until this brief is saved. Save the brief, or clear it.",
   morePlacements: "More Meta placements can't be checked until this brief is saved. Save the brief, or clear them.",
+  storyImageUrl: "A separate Meta Stories image can't be checked until this brief is saved. Save the brief, or clear it.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -2114,6 +2127,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   partnerInstagramUserId: 'Could not confirm that Meta ads can name a partner. Retry the check, or clear the partner.',
   costCap: 'Could not confirm that a Meta cost per result goal can be sent. Retry the check, or clear it.',
   morePlacements: 'Could not confirm that more Meta placements can be sent. Retry the check, or clear them.',
+  storyImageUrl: 'Could not confirm that a separate Meta Stories image can be sent. Retry the check, or clear it.',
 };
 
 /**

@@ -46,6 +46,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     partnerInstagramUserId: true,
     costCap: true,
     morePlacements: true,
+    storyImageUrl: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -133,6 +134,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       partnerInstagramUserId: null,
       costCap: null,
       morePlacements: null,
+      storyImageUrl: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -430,6 +432,24 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ morePlacements: ['instagramSearch'], instagramUserId: '444' });
+  });
+
+  it('holds Create until a Stories image has Stories on and an image to stand beside, then sends it (#7991)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), storyImageUrl: 'https://example.com/story.png' });
+    expect(c(f)['createBlockedReason']()).toContain('needs the Stories placement');
+    c(f)['metaPlacements'].set({ ...c(f)['metaPlacements'](), stories: true });
+    expect(c(f)['createBlockedReason']()).toContain('an image of their own');
+    c(f)['metaImageUrl'].set('https://example.com/own.png');
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({
+      storyImageUrl: 'https://example.com/story.png',
+      placements: { stories: true },
+    });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

@@ -46,6 +46,7 @@ describe('MetaCreateControlsComponent', () => {
     partnerInstagramUserId: boolean;
     costCap: boolean;
     morePlacements: boolean;
+    storyImageUrl: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -83,6 +84,7 @@ describe('MetaCreateControlsComponent', () => {
       partnerInstagramUserId: true,
       costCap: true,
       morePlacements: true,
+      storyImageUrl: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -113,6 +115,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-partner-instagram', 'valueChange', '222');
     emit('meta-create-controls-cost-cap', 'valueChange', '25');
     emit('meta-create-controls-more-placements-select', 'valuesChange', ['threadsFeed']);
+    emit('meta-create-controls-story-image', 'valueChange', 'https://example.com/story.png');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -134,6 +137,7 @@ describe('MetaCreateControlsComponent', () => {
       partnerInstagramUserId: '222',
       costCap: '25',
       morePlacements: ['threadsFeed'],
+      storyImageUrl: 'https://example.com/story.png',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -159,6 +163,7 @@ describe('MetaCreateControlsComponent', () => {
       partnerInstagramUserId: false,
       costCap: false,
       morePlacements: false,
+      storyImageUrl: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -179,5 +184,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-partner')).toBeNull();
     expect(query('meta-create-controls-cost-cap')).toBeNull();
     expect(query('meta-create-controls-more-placements')).toBeNull();
+    expect(query('meta-create-controls-story-image')).toBeNull();
   });
 });
