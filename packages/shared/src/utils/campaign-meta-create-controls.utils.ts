@@ -43,6 +43,7 @@ import type {
 import { metaConfigText } from './campaign-meta-ad-options.utils';
 import { metaBoostInstagramRefusal, metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
+import { metaCostCapFromText, metaCostCapRefusal } from './campaign-meta-cost-cap.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
@@ -51,7 +52,7 @@ import { metaPartnerRefusal } from './campaign-meta-partner.utils';
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981) or Instagram post (#7988); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985); a cost per result goal (#7989). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -131,6 +132,7 @@ export function metaCreateCapabilities(
     | 'metaMessageAppEnabled'
     | 'metaCallAdsEnabled'
     | 'metaPartnerAdsEnabled'
+    | 'metaCostCapEnabled'
     | 'metaLeadFormsEnabled'
   > | null
 ): MetaCreateCapabilities {
@@ -152,10 +154,11 @@ export function metaCreateCapabilities(
     callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
     partnerPageId: result?.metaPartnerAdsEnabled ?? null,
     partnerInstagramUserId: result?.metaPartnerAdsEnabled ?? null,
+    costCap: result?.metaCostCapEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, no cost per result goal, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -176,6 +179,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     callPhoneNumber: '',
     partnerPageId: '',
     partnerInstagramUserId: '',
+    costCap: '',
   };
 }
 
@@ -361,6 +365,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
   }
+  if (meta['costCap'] !== undefined && meta['costCap'] !== null) {
+    const refusal = metaCostCapRefusal(meta['costCap'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['valueBidding'] !== undefined && meta['valueBidding'] !== null) {
     const refusal = valueBiddingRefusal(meta['valueBidding'], meta);
     if (refusal !== null) return refusal;
@@ -397,7 +405,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
 }
 
 /**
- * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
+ * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap and the cost per result goal as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
  * ROAS only when it is a number; the custom conversion, the promoted post, the phone number and the partner's ids trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
@@ -407,6 +415,7 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (!meta) return {};
   const out: MetaCreateControls = {};
   if (typeof meta['spendCap'] === 'number') out.spendCap = meta['spendCap'];
+  if (typeof meta['costCap'] === 'number') out.costCap = meta['costCap'];
   const block = plainRecord(meta['brandSafety']);
   if (block) {
     const brandSafety: MetaBrandSafety = {};
@@ -490,6 +499,8 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.callPhoneNumber.trim() !== '') out.callPhoneNumber = draft.callPhoneNumber.trim();
   if (draft.partnerPageId.trim() !== '') out.partnerPageId = draft.partnerPageId.trim();
   if (draft.partnerInstagramUserId.trim() !== '') out.partnerInstagramUserId = draft.partnerInstagramUserId.trim();
+  const costCap = metaCostCapFromText(draft.costCap);
+  if (costCap !== undefined) out.costCap = costCap;
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -511,6 +522,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.partnerInstagramUserId !== undefined && enabled.partnerInstagramUserId === true) {
     out.partnerInstagramUserId = requested.partnerInstagramUserId;
   }
+  if (requested.costCap !== undefined && enabled.costCap === true) out.costCap = requested.costCap;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -556,6 +568,7 @@ export function metaCreateControlsDraftRefusal(
     callPhoneNumber: enabled.callPhoneNumber === true,
     partnerPageId: enabled.partnerPageId === true,
     partnerInstagramUserId: enabled.partnerInstagramUserId === true,
+    costCap: enabled.costCap === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -587,6 +600,7 @@ export function metaCreateControlsShown(
     callPhoneNumber: enabled.callPhoneNumber === true || requested.callPhoneNumber !== undefined,
     partnerPageId: enabled.partnerPageId === true || requested.partnerPageId !== undefined,
     partnerInstagramUserId: enabled.partnerInstagramUserId === true || requested.partnerInstagramUserId !== undefined,
+    costCap: enabled.costCap === true || requested.costCap !== undefined,
   };
 }
 

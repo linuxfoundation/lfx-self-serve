@@ -56,6 +56,7 @@ const ON = {
   callPhoneNumber: true,
   partnerPageId: true,
   partnerInstagramUserId: true,
+  costCap: true,
 };
 const OFF = {
   spendCap: false,
@@ -74,6 +75,7 @@ const OFF = {
   callPhoneNumber: false,
   partnerPageId: false,
   partnerInstagramUserId: false,
+  costCap: false,
 };
 const ALL_YES: MetaCreateControlsEnabled = {
   spendCap: true,
@@ -92,6 +94,7 @@ const ALL_YES: MetaCreateControlsEnabled = {
   callPhoneNumber: true,
   partnerPageId: true,
   partnerInstagramUserId: true,
+  costCap: true,
 };
 const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   spendCap: null,
@@ -110,6 +113,7 @@ const ALL_UNANSWERED: MetaCreateControlsEnabled = {
   callPhoneNumber: null,
   partnerPageId: null,
   partnerInstagramUserId: null,
+  costCap: null,
 };
 
 function draft(patch: Partial<MetaCreateControlsDraft>): MetaCreateControlsDraft {
@@ -523,6 +527,18 @@ describe('metaCreateControlsRefusal', () => {
     });
   });
 
+  it('sends a cost per result goal on its explicit yes, and holds it to the budget (#7989)', () => {
+    const held = draft({ costCap: ' 25.5 ' });
+    expect(metaCreateControlsRefusal({ costCap: 25.5 }, { ...ON, costCap: false })?.message).toBe(META_CREATE_CONTROL_OFF_MESSAGES.costCap);
+    expect(metaConfigKeyVariant({ costcap: 25.5 })).toBe('metaConfig.costCap');
+    expect(metaCreateControlsDraftRefusal(held, ALL_YES, 'pending', { budgetUsd: 25 })).toContain('must be below the budget');
+    expect(metaCreateControlsDraftRefusal(draft({ costCap: '5k' }), ALL_YES)).toContain('above 0');
+    expect(metaCreateControlsToSend(compactMetaCreateControls(metaCreateControlsForCreate(held, ALL_YES)))).toEqual({ costCap: 25.5 });
+    expect(metaCreateControlsForCreate(held, { ...ALL_YES, costCap: null })).toEqual({});
+    expect(metaCreateControlsShown(held, ALL_UNANSWERED).costCap).toBe(true);
+    expect(metaCreateCapabilities({ metaCostCapEnabled: true }).costCap).toBe(true);
+  });
+
   it('refuses a differently cased top-level key before any of these rules', () => {
     expect(metaConfigKeyVariant({ SpendCap: 500 })).toBe('metaConfig.spendCap');
     expect(metaConfigKeyVariant({ brandsafety: {} })).toBe('metaConfig.brandSafety');
@@ -591,6 +607,7 @@ describe('the Implement tab draft', () => {
         callPhoneNumber: null,
         partnerPageId: null,
         partnerInstagramUserId: null,
+        costCap: null,
       },
       { spendCap: 500 },
     ],
@@ -670,6 +687,7 @@ describe('the Implement tab draft', () => {
         callPhoneNumber: false,
         partnerPageId: false,
         partnerInstagramUserId: false,
+        costCap: false,
       },
     ],
     [
@@ -693,6 +711,7 @@ describe('the Implement tab draft', () => {
         callPhoneNumber: true,
         partnerPageId: true,
         partnerInstagramUserId: true,
+        costCap: true,
       },
     ],
     [
@@ -716,6 +735,7 @@ describe('the Implement tab draft', () => {
         callPhoneNumber: false,
         partnerPageId: false,
         partnerInstagramUserId: false,
+        costCap: false,
       },
     ],
   ])('shows %s', (_name, d, enabled, expected) => {
@@ -741,6 +761,7 @@ describe('the Implement tab draft', () => {
       callPhoneNumber: null,
       partnerPageId: null,
       partnerInstagramUserId: null,
+      costCap: null,
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
@@ -760,6 +781,7 @@ describe('the Implement tab draft', () => {
       callPhoneNumber: null,
       partnerPageId: null,
       partnerInstagramUserId: null,
+      costCap: null,
     });
   });
 });

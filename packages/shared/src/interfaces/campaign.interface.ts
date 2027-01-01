@@ -4887,6 +4887,11 @@ export interface MetaCampaignCreateRequest {
   partnerPageId?: string;
   /** The same partner's Instagram account, never `instagramUserId`. Either id may be sent alone. */
   partnerInstagramUserId?: string;
+  /**
+   * The average cost per result to aim for (#7989; campaign-service #1038), in whole units of the ad account's currency like the
+   * budget, which it must be below. Meta may pay more for some results. Same gate, on `metaCostCapEnabled`.
+   */
+  costCap?: number;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6193,7 +6198,8 @@ export type MetaCreateControlKey =
   | 'messageApp'
   | 'callPhoneNumber'
   | 'partnerPageId'
-  | 'partnerInstagramUserId';
+  | 'partnerInstagramUserId'
+  | 'costCap';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6223,7 +6229,7 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number or a partner depends on. */
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app, a phone number, a partner or a cost per result goal depends on. */
 export type MetaCreateControlsContext = Partial<
   Pick<
     MetaCampaignCreateRequest,
@@ -6240,6 +6246,7 @@ export type MetaCreateControlsContext = Partial<
     | 'placements'
     | 'instagramUserId'
     | 'geoTargets'
+    | 'budgetUsd'
   >
 >;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
@@ -6279,6 +6286,8 @@ export interface MetaCreateControlsDraft {
   /** The partner's Facebook Page and Instagram account as typed (#7985); blank is none. */
   partnerPageId: string;
   partnerInstagramUserId: string;
+  /** The cost per result goal as typed (#7989); blank is none. */
+  costCap: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12617,6 +12626,8 @@ export interface CampaignListResult {
   metaMessageAppEnabled?: boolean;
   /** The same for `metaConfig.callPhoneNumber` (#7984), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS`. */
   metaCallAdsEnabled?: boolean;
+  /** The same for `metaConfig.costCap` (#7989), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP`. */
+  metaCostCapEnabled?: boolean;
   /**
    * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.

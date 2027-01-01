@@ -44,6 +44,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     callPhoneNumber: true,
     partnerPageId: true,
     partnerInstagramUserId: true,
+    costCap: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -129,6 +130,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       callPhoneNumber: null,
       partnerPageId: null,
       partnerInstagramUserId: null,
+      costCap: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -398,6 +400,19 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ partnerPageId: '111', partnerInstagramUserId: '222', instagramUserId: '333' });
+  });
+
+  it('holds Create until the cost per result goal is below the Meta budget, then sends it (#7989)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'traffic' } });
+    c(f)['metaBudgetUsd'].set(20);
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), costCap: '25' });
+    expect(c(f)['createBlockedReason']()).toContain('must be below the budget');
+    c(f)['metaBudgetUsd'].set(500);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ costCap: 25, budgetUsd: 500 });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

@@ -1340,6 +1340,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaPartnerAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS',
 
   /**
+   * Offer a cost per result goal on the Implement tab (#7989), `metaConfig.costCap`. A capability flag like the ones above: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1038) with its `META_COST_CAP_ENABLED` on. Off (the
+   * default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaCostCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_COST_CAP',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

@@ -78,6 +78,7 @@ const META_CONFIG_EXACT_KEYS = [
   'callPhoneNumber',
   'partnerPageId',
   'partnerInstagramUserId',
+  'costCap',
   'geoTargets',
   'instagramUserId',
 ] as const;

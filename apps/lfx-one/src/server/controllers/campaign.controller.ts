@@ -656,6 +656,7 @@ import {
   canSetMetaLocaleTargeting,
   canSetMetaMessageApp,
   canSetMetaPartner,
+  canSetMetaCostCap,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -12671,6 +12672,7 @@ export class CampaignController {
     delete rest.callPhoneNumber;
     delete rest.partnerPageId;
     delete rest.partnerInstagramUserId;
+    delete rest.costCap;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
     const promotesPost = createControls.boostPost !== undefined || createControls.boostInstagramMedia !== undefined;
@@ -12770,13 +12772,13 @@ export class CampaignController {
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
    * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981), `boostInstagramMedia` (#7988),
-   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985) a create sends:
+   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985) and `costCap` (#7989) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`, `canSetMetaBoostInstagram`,
-   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`, `canSetMetaCostCap`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists, a custom conversion, an Instagram post or a partner from a caller without `global_marketing_ops` on the
    *   project: 403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the
@@ -12808,6 +12810,7 @@ export class CampaignController {
       callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
       partnerPageId: canSetMetaPartner(),
       partnerInstagramUserId: canSetMetaPartner(),
+      costCap: canSetMetaCostCap(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

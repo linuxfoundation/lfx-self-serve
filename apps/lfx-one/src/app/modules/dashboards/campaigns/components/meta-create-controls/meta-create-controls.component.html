@@ -115,6 +115,19 @@
       data-testid="meta-create-controls-spend-cap" />
   }
 
+  @if (shown().costCap) {
+    <lfx-ui-input
+      class="md:w-64"
+      label="Cost per result goal (optional)"
+      size="small"
+      inputmode="decimal"
+      placeholder="e.g. 25"
+      hint="The average cost per result to aim for, in the ad account's currency, like the budget. Meta may pay more for some results. Set too low, it may spend less than the budget."
+      [value]="controls().costCap"
+      (valueChange)="onCostCap($event)"
+      data-testid="meta-create-controls-cost-cap" />
+  }
+
   @if (shown().valueBidding) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-value-bidding">
       <lfx-ui-toggle
