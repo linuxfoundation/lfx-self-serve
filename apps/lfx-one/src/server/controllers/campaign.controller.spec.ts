@@ -3166,6 +3166,23 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith(meta)).toMatchObject({ customConversionId: '11' });
     });
 
+    it('sends dynamic creative as one object in place of the variants, and refuses it without an image, creating nothing (#7980)', async () => {
+      const variant = { primaryText: 'Join us', headline: 'KubeCon' };
+      const meta = { objective: 'conversions', pixelId: '111', dynamicCreative: true };
+      expect(await sendWith({ ...meta, variants: [variant] })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.dynamicCreative');
+
+      const imageUrl = 'https://cdn.example/a.png';
+      const variants = [
+        { ...variant, imageUrl },
+        { primaryText: 'Learn more', headline: 'KubeCon', imageUrl },
+      ];
+      const sent = await sendWith({ ...meta, variants });
+      expect(sent).toMatchObject({ dynamicCreative: { images: [{ imageUrl }], primaryTexts: ['Join us', 'Learn more'], headlines: ['KubeCon'] } });
+      expect(sent).not.toHaveProperty('variants');
+    });
+
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
 

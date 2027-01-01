@@ -41,11 +41,12 @@ import type {
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
+import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -58,6 +59,7 @@ const SWITCHES = [
   { key: 'advantagePlacements', refusal: 'Advantage+ placements must be on or off.' },
   { key: 'campaignBudget', refusal: 'The campaign budget must be on or off.' },
   { key: 'advantagePlus', refusal: 'Advantage+ sales or leads must be on or off.' },
+  { key: 'dynamicCreative', refusal: 'Dynamic creative must be on or off.' },
 ] as const satisfies readonly { key: MetaCreateControlKey; refusal: string }[];
 
 /** What a campaign budget cannot be combined with, as campaign-service's `CheckCampaignBudget` has it. */
@@ -109,6 +111,7 @@ export function metaCreateCapabilities(
     | 'metaSpecialAdCategoriesEnabled'
     | 'metaValueBiddingEnabled'
     | 'metaCustomConversionEnabled'
+    | 'metaDynamicCreativeEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -122,6 +125,7 @@ export function metaCreateCapabilities(
     specialAdCategories: result?.metaSpecialAdCategoriesEnabled ?? null,
     valueBidding: result?.metaValueBiddingEnabled ?? null,
     customConversionId: result?.metaCustomConversionEnabled ?? null,
+    dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
   };
 }
 
@@ -139,6 +143,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     valueBidding: false,
     minRoas: '',
     customConversionId: '',
+    dynamicCreative: false,
   };
 }
 
@@ -275,7 +280,7 @@ function valueBiddingRefusal(value: unknown, meta: Record<string, unknown>): Met
  * Why `raw`'s Meta create controls (`MetaCreateControlKey`) cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
  * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
- * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with and what Advantage+ needs.
+ * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with and what dynamic creative and Advantage+ need.
  */
 export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCreateControlKey, boolean>): MetaConfigRefusal | null {
   const meta = plainRecord(raw);
@@ -326,6 +331,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
       };
     }
   }
+  if (meta['dynamicCreative'] === true) {
+    const refusal = metaDynamicCreativeRefusal(meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['advantagePlus'] === true) {
     const need = advantagePlusNeed(meta);
     if (need !== null)
@@ -367,9 +376,12 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   return out;
 }
 
-/** The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a minimum ROAS. */
+/**
+ * The checked controls as campaign-service takes them: each as its own field, except value bidding, an optimization goal and a
+ * minimum ROAS, and dynamic creative, which the create route builds from the variants (`metaDynamicCreativeFromVariants`).
+ */
 export function metaCreateControlsToSend(controls: MetaCreateControls): Record<string, unknown> {
-  const { valueBidding, ...rest } = controls;
+  const { valueBidding, dynamicCreative: _fromVariants, ...rest } = controls;
   return valueBidding === undefined ? rest : { ...rest, optimizationGoal: 'VALUE', ...valueBidding };
 }
 
@@ -456,6 +468,7 @@ export function metaCreateControlsDraftRefusal(
     specialAdCategories: enabled.specialAdCategories === true,
     valueBidding: enabled.valueBidding === true,
     customConversionId: enabled.customConversionId === true,
+    dynamicCreative: enabled.dynamicCreative === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -473,6 +486,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     specialAdCategories: enabled.specialAdCategories === true || requested.specialAdCategories !== undefined,
     valueBidding: enabled.valueBidding === true || requested.valueBidding !== undefined,
     customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
+    dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
   };
 }
 

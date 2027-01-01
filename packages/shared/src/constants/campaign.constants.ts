@@ -1670,7 +1670,7 @@ export const META_MAX_GEO_LOCATIONS = 25;
 export const META_LOCATION_TYPES = ['region', 'city'] as const;
 /**
  * The Meta creative formats `metaConfig.format` takes (#6331; campaign-service#550 gap 10, `meta.NormalizeFormat`): `single`
- * (one ad per variant, the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
+ * (one ad per variant, or one mixed from them all with `dynamicCreative`; the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
  */
 export const META_AD_FORMATS = ['single', 'carousel'] as const;
 /** A Meta carousel's card count, one card per variant (Meta `child_attachments`; campaign-service `MinCarouselCards`/`MaxCarouselCards`). */
@@ -1948,6 +1948,13 @@ export const META_CUSTOM_CONVERSIONS_REASONS = {
   empty: 'The Meta ad account has no custom conversion to use. Make one in Meta Events Manager, then reload.',
 } as const;
 
+/** What one dynamic creative (#7980) holds at most, as campaign-service's `NormalizeDynamicCreative` has it. Texts are counted in characters. */
+export const META_DYNAMIC_CREATIVE_MAX_IMAGES = 10;
+export const META_DYNAMIC_CREATIVE_MAX_TEXTS = 5;
+export const META_DYNAMIC_CREATIVE_MAX_PRIMARY_TEXT_CHARS = 1024;
+/** For a headline and for a description. */
+export const META_DYNAMIC_CREATIVE_MAX_HEADLINE_CHARS = 255;
+
 /**
  * What the create route says when a Meta create carries one of the #7418 controls this deployment does not send. The
  * form never sends one in that state, so it comes from a tab opened while it was on: reload, then create again.
@@ -1962,6 +1969,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   specialAdCategories: 'Meta special ad categories are not available on this deployment. Create this campaign in Meta Ads Manager.',
   valueBidding: 'Aiming for purchase value is not available for Meta on this deployment. Turn it off to create the campaign.',
   customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
+  dynamicCreative: 'Meta dynamic creative is not available on this deployment. Turn it off to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1974,6 +1982,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   specialAdCategories: 'Checking whether a Meta special ad category can be sent.',
   valueBidding: 'Checking whether Meta can aim for purchase value.',
   customConversionId: 'Checking whether a Meta custom conversion can be sent.',
+  dynamicCreative: 'Checking whether Meta dynamic creative can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1986,6 +1995,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   specialAdCategories: "A Meta special ad category can't be checked until this brief is saved. Save the brief first.",
   valueBidding: "Aiming for purchase value on Meta can't be checked until this brief is saved. Save the brief, or turn it off.",
   customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
+  dynamicCreative: "Meta dynamic creative can't be checked until this brief is saved. Save the brief, or turn it off.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1998,6 +2008,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   specialAdCategories: 'Could not confirm that a Meta special ad category can be sent. Retry the check.',
   valueBidding: 'Could not confirm that Meta can aim for purchase value. Retry the check, or turn it off.',
   customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
+  dynamicCreative: 'Could not confirm that Meta dynamic creative can be sent. Retry the check, or turn it off.',
 };
 
 /**

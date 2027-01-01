@@ -37,6 +37,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     specialAdCategories: true,
     valueBidding: true,
     customConversionId: true,
+    dynamicCreative: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -115,6 +116,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       specialAdCategories: null,
       valueBidding: null,
       customConversionId: null,
+      dynamicCreative: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -254,6 +256,32 @@ describe('ImplementationTabComponent meta create controls', () => {
     TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
     TestBed.tick();
     expect(c(f)['metaCreateControls']()).toEqual({ ...emptyMetaCreateControlsDraft(), spendCap: '500' });
+  });
+
+  it('holds Create for dynamic creative without an image, and sends the switch beside the variants once there is one (#7980)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), dynamicCreative: true });
+    expect(c(f)['createBlockedReason']()).toContain('Dynamic creative needs an image');
+
+    c(f)['metaImageUrl'].set('https://cdn.example/x.png');
+    f.componentRef.setInput('metaCreativeEnabled', false);
+    expect(c(f)['createBlockedReason']()).toBe('Meta Ads: resolve the image notice.');
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    const whole = c(f)['metaVariants']();
+    c(f)['metaVariants'].set([
+      { ...whole[0], headline: '' },
+      { ...whole[0], primaryText: '' },
+    ]);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['metaVariants'].set(whole);
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({
+      dynamicCreative: true,
+      variants: [{ primaryText: 'Primary', headline: 'Headline', imageUrl: 'https://cdn.example/x.png' }],
+    });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {
