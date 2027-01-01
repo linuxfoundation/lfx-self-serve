@@ -48,7 +48,7 @@ function weeks(input: unknown, period: Period): Figure[] {
 
 function payload(input: unknown): ChatDataPayload {
   const kind = (input as { kind?: unknown } | null)?.kind;
-  const own = { headline: 'value goal', trend: 'values', bars: 'values', table: 'rowLabel rows' };
+  const own = { headline: 'value goal', trend: 'values', checkpoints: 'values goal', bars: 'values', table: 'rowLabel rows' };
   if (typeof kind !== 'string' || !Object.hasOwn(own, kind)) return refuse();
   const raw = fields(input, 'kind title source asOf unit period coverage previous ' + own[kind as keyof typeof own]);
   const unit = fields(raw['unit'], 'one many'),
@@ -75,17 +75,25 @@ function payload(input: unknown): ChatDataPayload {
       previous: last && before({ ...span(last['start'], last['end']), value: figure(last['value']) }),
     };
   }
+  if (kind === 'checkpoints') {
+    const values = list(raw['values'], limits.weeks).map(figure);
+    const goal = amount(raw['goal']);
+    if (raw['previous'] !== null || !goal || !Number.isSafeInteger(goal) || values.length < 2) return refuse();
+    if (values[0] === null || values.at(-1) === null || values.some((n) => n !== null && !Number.isSafeInteger(n))) return refuse();
+    if (time(period.end) - time(period.start) !== (values.length - 1) * 7 * DAY || (values.includes(null) && shared.coverage !== 'partial')) return refuse();
+    return { ...shared, kind, goal, values, previous: null };
+  }
   if (kind === 'table') {
-    const last = fields(raw['previous'], 'start end'),
+    const last = raw['previous'] === null ? null : fields(raw['previous'], 'start end'),
       ids = new Set<string>();
     const rows = list(raw['rows'], limits.rows).map((item): TableRowData => {
       const row = fields(item, 'id name current previous'),
         id = words(row['id'], limits.name);
-      if (ids.has(id)) refuse();
+      if (ids.has(id) || (!last && row['previous'] !== null)) refuse();
       ids.add(id);
       return { id, name: words(row['name'], limits.name), current: figure(row['current']), previous: figure(row['previous']) };
     });
-    return { ...shared, kind, rowLabel: words(raw['rowLabel'], limits.unit), rows, previous: before(span(last['start'], last['end'])) };
+    return { ...shared, kind, rowLabel: words(raw['rowLabel'], limits.unit), rows, previous: last && before(span(last['start'], last['end'])) };
   }
   const values = weeks(raw['values'], period);
   const last = kind === 'trend' && raw['previous'] === null ? null : fields(raw['previous'], 'start end values');
@@ -108,6 +116,30 @@ export function readSnapshot(input: unknown): ReadSnapshot {
   }
 }
 
+/** Use a weekly axis only for observations taken on the same weekday. Retain gaps
+ * and corrections. Off-cadence readings still give an exact dated comparison. */
+function checkpointSeries(input: unknown, on: Day, confirmed: number) {
+  const points = list(input, limits.weeks).map((item) => {
+    const row = fields(item, 'on confirmed');
+    const value = amount(row['confirmed']);
+    if (!Number.isSafeInteger(value)) refuse();
+    return { on: day(row['on']), value };
+  });
+  const latest = points.at(-1);
+  if (!latest || latest.on !== on || latest.value !== confirmed) return refuse();
+  const prior = points.at(-2);
+  if (!prior) return null;
+  if (points.some((point, i) => i > 0 && point.on <= points[i - 1]!.on)) return refuse();
+  const previous = { start: prior.on, end: prior.on, value: prior.value };
+  const window = points.filter((point) => time(on) - time(point.on) <= (limits.weeks - 1) * 7 * DAY);
+  if (window.length < 2 || window.some((point) => (time(on) - time(point.on)) % (7 * DAY) !== 0)) return { previous };
+  const start = window[0]!.on;
+  const counts = new Map(window.map((point) => [point.on, point.value]));
+  const length = (time(on) - time(start)) / (7 * DAY) + 1;
+  const values = Array.from({ length }, (_, i) => counts.get(weekStart(start, i)) ?? null);
+  return { previous, trend: { period: { start, end: on }, values } };
+}
+
 /** Only the service's selected event briefing carries confirmed cumulative registrations.
  * The target at the checkpoint can differ from the event goal. Never infer a missing count. */
 export function marketingOsEventFigure(steps: readonly MarketingOsToolCall[]): ReadSnapshot | null {
@@ -117,22 +149,29 @@ export function marketingOsEventFigure(steps: readonly MarketingOsToolCall[]): R
     const result = JSON.parse(step.result);
     const reading = result?.lastCount;
     if (!reading || !Number.isSafeInteger(reading.confirmed) || !Number.isSafeInteger(result.goal)) return null;
-    const snapshot = readSnapshot({
-      status: 'ready',
-      answer: null,
-      data: {
-        kind: 'headline',
-        title: result.event,
-        source: 'Event registration checkpoint',
-        asOf: reading.on,
-        period: { start: reading.on, end: reading.on },
-        coverage: 'complete',
-        unit: { one: 'registration', many: 'registrations' },
-        value: reading.confirmed,
-        goal: result.goal,
-        previous: null,
-      },
-    });
+    const on = day(reading.on);
+    const series = Object.hasOwn(result, 'registrationCheckpoints') ? checkpointSeries(result.registrationCheckpoints, on, reading.confirmed) : null;
+    const common = { title: result.event, goal: result.goal, asOf: on, previous: null };
+    const data = series?.trend
+      ? {
+          ...common,
+          ...series.trend,
+          kind: 'checkpoints',
+          source: 'Marketing Initiatives · Registration checkpoints',
+          coverage: series.trend.values.includes(null) ? 'partial' : 'complete',
+          unit: { one: 'cumulative registration', many: 'cumulative registrations' },
+        }
+      : {
+          ...common,
+          kind: 'headline',
+          source: 'Event registration checkpoint',
+          period: { start: on, end: on },
+          coverage: 'complete',
+          unit: { one: 'registration', many: 'registrations' },
+          value: reading.confirmed,
+          previous: series?.previous ?? null,
+        };
+    const snapshot = readSnapshot({ status: 'ready', answer: null, data });
     return snapshot.status === 'ready' ? snapshot : null;
   } catch {
     return null;

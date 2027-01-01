@@ -1,6 +1,6 @@
 # Native Marketing OS
 
-The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`) and Brand Book (`/spaces/brand-manager`, also `/brand-book`) as LFX One pages. The sidebar groups these links under Marketing OS. Files is a preview and the Agent Computer button is off. The Library shows saved replies. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`), Brand Book (`/spaces/brand-manager`, also `/brand-book`) and Files (`/files`) as LFX One pages. The sidebar groups these links under Marketing OS. The Agent Computer button is off. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
 ## Turning it on
 
@@ -48,7 +48,11 @@ A broken stream is followed with `connect`, never by sending the message again. 
 
 ### Figures in replies
 
-When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
+The [event picker](marketing-os-preview/event-questions.md) reads the current project’s `GET /journeys` through the existing project relay. Only the event ID, title and date reach the picker. The picker and each option in its separate popup mask event details in Session Replay and use fixed action names. An explicit selection for a CMO Agent question supplies `forwardedProps.page` with kind `initiative-event`, the selected UUID and section `briefing`. The gateway checks access again. The browser sends no registration figures. Changes to the project or account end the selection.
+
+With checkpoint history enabled upstream, the reply can show dated cumulative observations or an exact comparison of the available dates. These observations do not measure registrations per week. The horizontal category chart and its sortable table require validated category rows. No channel attribution is inferred from the question or answer.
+
+When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. A single checkpoint matching the latest date and count shows the meter without a comparison. An empty or inconsistent history suppresses the figure. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
 
 The Angular client also accepts a proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a snapshot in `value`. Saved assistant messages use `figure` for the same snapshot. A replacement updates the answer and figure together. Invalid or revoked snapshots clear both, and reconnecting text cannot restore them. An explicit snapshot takes precedence over the event meter. The gateway must check access on every read. Weekly comparisons and channel breakdowns currently use Storybook samples only.
 
@@ -87,7 +91,13 @@ The composer identifies OpenRouter next to Send when an external message is read
 
 The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
 
-Library shows completed replies in the open conversation, including saved chats opened from History. You can preview, copy or download the text, or insert it into an empty message box for editing. Document names from tool receipts are labels only. The service supplies no file content in those receipts.
+## Files and saved work
+
+Library shows completed replies in the open conversation, including saved chats opened from History. The conversation files endpoint supplies authorized saved outputs independently of the text of a reply. Details is available for outputs even if there were no tool steps.
+
+The [Files page](marketing-os-preview/files.md) sends private uploads as raw bytes with an idempotency key. Express restores the permitted media type and forwards the bytes to the gateway. The size limit is 20,000,000 bytes. A download requires an attachment response and is served as a private, non-cacheable binary file. Text previews use a separate endpoint.
+
+The [document and presentation editor](marketing-os-preview/artifacts.md) opens from Files. Documents use `/artifacts` and a versioned PUT with `If-Match` and an idempotency key. Presentations use `/presentations/:deckId` and save a revision through `/brand-decks/:deckId/revisions`. The document grant and the manager-only presentation grant are independent. Listing presentations also needs creative work access. The service remains responsible for individual read and edit rights. A stale save requires reviewing the current version.
 
 ## Magazine Preview
 
@@ -117,4 +127,4 @@ The owner can inspect existing suggestions through GET `/:planId/conversation`, 
 
 ## Not in this slice
 
-Website management, file uploads, attachments, the Agent Computer and agent settings stay in the Marketing OS app.
+Website management, the Agent Computer and agent settings stay in the Marketing OS app.

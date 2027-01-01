@@ -114,10 +114,10 @@
             }
           </div>
         } @else {
-          <div class="relative min-h-0 flex-1">
+          <div class="flex min-h-0 flex-1 flex-col">
             <div
               #scroller
-              class="h-full overflow-y-auto focus-visible:shadow-focus focus-visible:outline-none"
+              class="min-h-0 flex-1 overflow-y-auto focus-visible:shadow-focus focus-visible:outline-none"
               tabindex="0"
               role="region"
               aria-label="Conversation"
@@ -140,6 +140,7 @@
                   }
                   @if (turn.items.length || turn.steps.length || (last && activity())) {
                     <lfx-marketing-os-chat-reply
+                      [attr.data-latest-reply]="last ? '' : null"
                       [turn]="turn"
                       [bot]="current"
                       [expression]="last ? expression() : null"
@@ -165,7 +166,7 @@
             @if (away()) {
               <button
                 type="button"
-                class="label-13 absolute bottom-[12px] left-1/2 inline-flex -translate-x-1/2 items-center gap-[6px] rounded-ui-full bg-ui-background-100 px-[14px] py-[8px] font-medium text-ui-neutral-900 shadow-menu hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
+                class="label-13 inline-flex shrink-0 items-center gap-[6px] self-center rounded-ui-full bg-ui-background-100 px-[14px] py-[8px] font-medium text-ui-neutral-900 shadow-menu hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
                 (click)="scrollToEnd()"
                 data-testid="marketing-os-scroll-end">
                 <i class="ui-icon fa-light fa-arrow-down" aria-hidden="true"></i>Scroll to end
@@ -196,6 +197,9 @@
             </lfx-ui-note>
           }
 
+          @if (canAddEvent()) {
+            <lfx-marketing-os-event-picker />
+          }
           <!-- One box for the welcome and the conversation, so sending the first message keeps the keyboard in it. -->
           <lfx-marketing-os-chat-composer
             [(draft)]="draft"
@@ -248,6 +252,7 @@
   <ng-template #properties let-close="close">
     <lfx-marketing-os-chat-properties
       [brandBook]="brandBook()"
+      [brandManager]="bot()?.character === 'brand'"
       [drafting]="!!draft()"
       [preparingBuild]="!!preparingBuild()"
       (promptChosen)="close(); insert($event)"
@@ -298,6 +303,9 @@
 
 <ng-template #libraryDrawer>
   <lfx-ui-drawer heading="Library" data-testid="marketing-os-library-drawer">
+    @if (savedThread(); as thread) {
+      <lfx-marketing-os-saved-outputs [thread]="thread" [running]="status() !== 'idle'" [openSeparately]="keepChat()" />
+    }
     <lfx-marketing-os-chat-library
       [cancelledTurnIds]="transcript().cancelledTurnIds"
       [turns]="turns()"
@@ -311,24 +319,46 @@
         data-testid="marketing-os-library-empty" />
     </lfx-marketing-os-chat-library>
     <div drawerFooter class="flex flex-wrap gap-[8px]">
-      @if (brandBook()) {
+      @if (keepChat()) {
+        <p class="copy-13 w-full text-ui-neutral-600">Links open in a new tab to keep your chat here.</p>
+        @if (brandBook()) {
+          <a
+            routerLink="../spaces/brand-manager"
+            queryParamsHandling="preserve"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="label-14 flex min-h-[40px] items-center gap-[8px] rounded-ui-xs px-[8px] text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+            >Open Brand Book <i aria-hidden="true" class="ui-icon fa-light fa-arrow-up-right-from-square"></i
+          ></a>
+        }
+        <a
+          routerLink="../files"
+          queryParamsHandling="preserve"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="label-14 flex min-h-[40px] items-center gap-[8px] rounded-ui-xs px-[8px] text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+          >Open Files <i aria-hidden="true" class="ui-icon fa-light fa-arrow-up-right-from-square"></i
+        ></a>
+      } @else {
+        @if (brandBook()) {
+          <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-palette"
+            link="../spaces/brand-manager"
+            linkQueryParamsHandling="preserve"
+            data-testid="marketing-os-library-brand-manager"
+            >Open Brand Manager</lfx-ui-button
+          >
+        }
         <lfx-ui-button
           variant="secondary"
-          icon="fa-light fa-palette"
-          link="../spaces/brand-manager"
+          icon="fa-light fa-folder-open"
+          link="../files"
           linkQueryParamsHandling="preserve"
-          data-testid="marketing-os-library-brand-manager"
-          >Open Brand Manager</lfx-ui-button
+          data-testid="marketing-os-library-files"
+          >Open Files</lfx-ui-button
         >
       }
-      <lfx-ui-button
-        variant="secondary"
-        icon="fa-light fa-folder-open"
-        link="../files"
-        linkQueryParamsHandling="preserve"
-        data-testid="marketing-os-library-files"
-        >Open Files</lfx-ui-button
-      >
     </div>
   </lfx-ui-drawer>
 </ng-template>

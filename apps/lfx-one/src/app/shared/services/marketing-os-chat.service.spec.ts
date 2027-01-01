@@ -383,6 +383,29 @@ describe('MarketingOsChatService', () => {
     expect(chat.returnedText()).toBe('Hi');
     expect(chat.status()).toBe('idle');
   });
+
+  it('forwards only the selected event ID and briefing scope to the CMO Agent for a single question', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const agents = { 'general-assistant': { name: 'CMO' } };
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    get.mockImplementation((path: string) => of(path === '/chat/info' ? { agents } : { outside: true, conversations: [] }));
+    chat.reset();
+    await chat.loadBots();
+    await vi.waitFor(() => expect(chat.outside()).toBe(true));
+    fetchMock.mockResolvedValueOnce(stream(...reply('Hello'))).mockResolvedValueOnce(stream(...reply('Next')));
+    await chat.send('Progress?', id);
+    expect(call(0).body.forwardedProps).toEqual({
+      outsideShown: true,
+      filesOutside: { message: false, chat: false },
+      page: { kind: 'initiative-event', id, section: 'briefing' },
+    });
+    await chat.send('Next question');
+    expect(call(1).body.forwardedProps.page).toBeUndefined();
+    session.set({ role: 'viewer', features: { journeys: true, askPane: true } });
+    await chat.send('Another event?', id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(chat.returnedText()).toBe('Another event?');
+  });
 });
 
 describe('MarketingOsChatService between two foundations with the same Bots', () => {

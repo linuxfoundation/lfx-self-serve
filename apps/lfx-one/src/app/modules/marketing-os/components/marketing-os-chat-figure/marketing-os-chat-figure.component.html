@@ -13,6 +13,9 @@
     <figcaption class="flex flex-col gap-[4px]">
       <strong class="heading-16">{{ d.title }}</strong>
       <span class="text-ui-neutral-600">{{ labels()?.period }} · {{ d.unit.many }}</span>
+      @if (d.kind === 'checkpoints') {
+        <span>Registration goal · {{ labels()?.goal }}</span>
+      }
       @if (d.coverage === 'partial') {
         <span class="font-medium">Partial data · Some results are still missing.</span>
       }
@@ -53,60 +56,88 @@
         </p>
       }
     } @else {
-      @if (d.previous) {
+      @if (d.previous && (d.kind !== 'table' || showTable())) {
         <div class="flex flex-wrap gap-x-[16px] gap-y-[4px]">
           <span><span class="mr-[6px] inline-block size-[9px] rounded-full bg-blue-600"></span>Current</span>
           <span><span class="mr-[6px] inline-block size-[9px] bg-violet-600"></span>Previous · {{ labels()?.previous }}</span>
         </div>
       }
       @if (d.kind === 'table' && rows().length) {
-        <table class="w-full table-fixed text-left">
-          <thead>
-            <tr>
-              @for (column of columns; track column) {
-                <th scope="col" class="border-b border-ui-neutral-200" [attr.aria-sort]="sort()?.by === column ? sort()?.order : null">
-                  <button
-                    class="min-h-[40px] w-full rounded-ui-xs text-left text-ui-accent-700 hover:underline focus-visible:shadow-focus"
-                    type="button"
-                    (click)="order(column)">
-                    @switch (column) {
-                      @case ('name') {
-                        {{ d.rowLabel }}
-                      }
-                      @case ('current') {
-                        Current
-                      }
-                      @case ('previous') {
-                        Previous
-                      }
-                    }
-                    <span aria-hidden="true">
-                      @if (sort()?.by === column) {
-                        {{ sort()?.order === 'ascending' ? '↑' : '↓' }}
-                      } @else {
-                        ↕
-                      }
-                    </span>
-                  </button>
-                </th>
-              }
-            </tr>
-          </thead>
-          <tbody>
+        @if (!showTable()) {
+          <dl class="flex min-w-0 flex-col gap-[12px]" [attr.aria-label]="d.rowLabel + ' · ' + labels()?.period">
             @for (row of rows(); track row.id) {
-              <tr class="border-b border-ui-neutral-200">
-                <th scope="row" class="py-[10px] pr-[8px] font-medium">{{ row.name }}</th>
-                <td>{{ row.current }}</td>
-                <td>{{ row.previous }}</td>
-              </tr>
+              <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-[12px] gap-y-[6px]">
+                <dt class="copy-14">{{ row.name }}</dt>
+                <dd class="contents">
+                  <span class="font-medium text-ui-accent-700">{{ row.current }}</span>
+                  @if (row.width !== null) {
+                    <span aria-hidden="true" class="col-span-2 h-[8px] overflow-hidden rounded-ui-full bg-ui-neutral-200">
+                      <span class="channel-fill block h-full rounded-ui-full bg-blue-600" [style.width.%]="row.width"></span>
+                    </span>
+                  }
+                </dd>
+              </div>
             }
-          </tbody>
-        </table>
+          </dl>
+        } @else {
+          <table class="w-full table-fixed text-left">
+            <thead>
+              <tr>
+                @for (column of columns(); track column) {
+                  <th scope="col" class="border-b border-ui-neutral-200" [attr.aria-sort]="sort()?.by === column ? sort()?.order : null">
+                    <button
+                      class="min-h-[40px] w-full rounded-ui-xs text-left text-ui-accent-700 hover:underline focus-visible:shadow-focus"
+                      type="button"
+                      (click)="order(column)">
+                      @switch (column) {
+                        @case ('name') {
+                          {{ d.rowLabel }}
+                        }
+                        @case ('current') {
+                          Current
+                        }
+                        @case ('previous') {
+                          Previous
+                        }
+                      }
+                      <span aria-hidden="true">
+                        @if (sort()?.by === column) {
+                          {{ sort()?.order === 'ascending' ? '↑' : '↓' }}
+                        } @else {
+                          ↕
+                        }
+                      </span>
+                    </button>
+                  </th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rows(); track row.id) {
+                <tr class="border-b border-ui-neutral-200">
+                  <th scope="row" class="py-[10px] pr-[8px] font-medium">{{ row.name }}</th>
+                  <td>{{ row.current }}</td>
+                  @if (d.previous) {
+                    <td>{{ row.previous }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        <lfx-ui-button
+          class="self-start"
+          variant="secondary"
+          size="small"
+          [icon]="showTable() ? 'fa-light fa-chart-column' : 'fa-light fa-table'"
+          (click)="showTable.set(!showTable())"
+          >{{ showTable() ? 'Show chart' : 'Show table' }}</lfx-ui-button
+        >
       } @else if (point(); as active) {
         <div class="overflow-x-auto">
           <div class="relative mt-[12px] flex h-[136px] border-b border-ui-neutral-300" [style.min-width.px]="weeks().length * 32">
             <span class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-ui-neutral-200" aria-hidden="true"></span>
-            @if (d.kind === 'trend') {
+            @if (d.kind === 'trend' || d.kind === 'checkpoints') {
               <svg
                 aria-hidden="true"
                 class="pointer-events-none absolute inset-0 size-full overflow-visible"
@@ -119,21 +150,21 @@
             }
             @for (w of weeks(); track w.date; let i = $index) {
               <button
+                #pointButton
                 type="button"
                 [attr.aria-label]="w.label"
                 [attr.aria-pressed]="selected() === i"
-                class="relative flex flex-1 items-end justify-center gap-[3px] hover:bg-blue-500/5 focus-visible:outline-offset-[-2px]"
+                class="period relative flex flex-1 items-end justify-center gap-[3px] rounded-ui-xs aria-pressed:bg-blue-500/10 focus-visible:outline-offset-[-2px]"
                 (focus)="selected.set(i)"
+                (keydown.arrowleft)="focusPoint(i - 1, $event)"
+                (keydown.arrowright)="focusPoint(i + 1, $event)"
                 (click)="selected.set(i)"
-                (mouseenter)="selected.set(i)">
-                @if (selected() === i) {
-                  <span class="absolute inset-0 rounded-ui-xs bg-blue-500/5"></span>
-                }
+                (pointermove)="$event.pointerType === 'mouse' && selected.set(i)">
                 @if (d.kind === 'bars') {
                   <!-- Every measured bar shares a 2px foot below the axis. Only the scaled content rises above it. -->
                   @if (w.height !== null) {
                     <span
-                      class="box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-blue-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
+                      class="bar box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-blue-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
                       [attr.data-zero]="w.height === 0 ? '' : null"
                       [style.height.%]="w.height"></span>
                   } @else {
@@ -141,7 +172,7 @@
                   }
                   @if (w.priorHeight !== null) {
                     <span
-                      class="box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-violet-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
+                      class="bar box-content min-h-px w-1/3 max-w-[22px] translate-y-[2px] rounded-t-[3px] bg-violet-600 pb-[2px] data-[zero]:min-h-0 data-[zero]:rounded-none"
                       [attr.data-zero]="w.priorHeight === 0 ? '' : null"
                       [style.height.%]="w.priorHeight"></span>
                   } @else {
@@ -149,10 +180,10 @@
                   }
                 } @else {
                   @if (w.priorHeight !== null) {
-                    <span class="absolute size-[9px] translate-y-1/2 border-2 border-violet-600 bg-white" [style.bottom.%]="w.priorHeight"></span>
+                    <span class="marker absolute size-[9px] translate-y-1/2 border-2 border-violet-600 bg-white" [style.bottom.%]="w.priorHeight"></span>
                   }
                   @if (w.height !== null) {
-                    <span class="absolute size-[10px] translate-y-1/2 rounded-full border border-white bg-blue-600" [style.bottom.%]="w.height"></span>
+                    <span class="marker absolute size-[10px] translate-y-1/2 rounded-full border border-white bg-blue-600" [style.bottom.%]="w.height"></span>
                   }
                 }
               </button>
@@ -175,7 +206,7 @@
           <table class="w-full table-fixed text-left">
             <thead>
               <tr>
-                <th scope="col">Week starting</th>
+                <th scope="col">{{ d.kind === 'checkpoints' ? 'Checkpoint date and cumulative count' : 'Week starting' }}</th>
                 @if (d.previous) {
                   <th scope="col">Comparison week starting</th>
                 }
@@ -197,7 +228,7 @@
         <p data-testid="marketing-os-figure-empty">No records for this period.</p>
       }
     }
-    <p class="text-ui-neutral-600">{{ d.source }} · Updated {{ labels()?.updated }}</p>
+    <p class="text-ui-neutral-600">{{ d.source }} · {{ d.kind === 'checkpoints' ? 'Last count' : 'Updated' }} {{ labels()?.updated }}</p>
   </figure>
 } @else {
   <p class="copy-14 text-ui-neutral-700" role="status">

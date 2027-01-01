@@ -36,23 +36,26 @@
     </p>
   }
 
-  @if (record().steps.length; as count) {
+  @let count = record().steps.length;
+  @if (count || record().outputs.length) {
     <div class="flex flex-col gap-[8px]" data-testid="marketing-os-steps">
       <div class="label-13 flex flex-wrap items-center gap-[6px] text-ui-neutral-600">
-        <i class="ui-icon fa-light fa-circle-check text-ui-success-700" aria-hidden="true"></i>
-        <button
-          type="button"
-          class="inline-flex items-center gap-[6px] rounded-ui-xs hover:text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
-          [attr.aria-expanded]="stepsOpen()"
-          (click)="stepsOpen.set(!stepsOpen())"
-          data-testid="marketing-os-steps-toggle">
-          {{ count }} {{ count === 1 ? 'step' : 'steps' }} completed
-          <i
-            class="ui-icon fa-light fa-chevron-down text-[11px] transition-transform duration-ui-fast motion-reduce:transition-none"
-            [class.rotate-180]="stepsOpen()"
-            aria-hidden="true"></i>
-        </button>
-        <span aria-hidden="true">·</span>
+        @if (count) {
+          <i class="ui-icon fa-light fa-circle-check text-ui-success-700" aria-hidden="true"></i>
+          <button
+            type="button"
+            class="inline-flex items-center gap-[6px] rounded-ui-xs hover:text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
+            [attr.aria-expanded]="stepsOpen()"
+            (click)="stepsOpen.set(!stepsOpen())"
+            data-testid="marketing-os-steps-toggle">
+            {{ count }} {{ count === 1 ? 'step' : 'steps' }} completed
+            <i
+              class="ui-icon fa-light fa-chevron-down text-[11px] transition-transform duration-ui-fast motion-reduce:transition-none"
+              [class.rotate-180]="stepsOpen()"
+              aria-hidden="true"></i>
+          </button>
+          <span aria-hidden="true">·</span>
+        }
         <button
           type="button"
           class="rounded-ui-xs font-medium text-ui-accent-700 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
@@ -63,7 +66,7 @@
           Details
         </button>
       </div>
-      @if (stepsOpen()) {
+      @if (count && stepsOpen()) {
         <ul class="copy-13 flex flex-col gap-[6px] pl-[20px] text-ui-neutral-600" data-testid="marketing-os-steps-list">
           @for (step of record().steps; track step.id) {
             <li class="break-words">{{ step.label }}</li>

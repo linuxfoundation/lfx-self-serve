@@ -1,0 +1,40 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex min-w-0 flex-wrap items-center gap-[8px]">
+  @if (rows(); as events) {
+    @if (events.length) {
+      <lfx-ui-select
+        class="min-w-0 flex-1"
+        data-dd-privacy="mask"
+        data-dd-action-name="Marketing OS event picker"
+        ariaLabel="Event for this message"
+        placeholder="Choose an event"
+        prefixIcon="fa-light fa-calendar-days"
+        [(value)]="id"
+        data-testid="marketing-os-event-select">
+        @for (event of events; track event.id) {
+          <!-- The popup renders outside the picker, so each option needs its own replay boundary. -->
+          <lfx-ui-option data-dd-privacy="mask" data-dd-action-name="Marketing OS event option" [value]="event.id" [label]="event.date + ' · ' + event.title" />
+        }
+      </lfx-ui-select>
+    } @else {
+      <p class="copy-13 text-ui-neutral-600" role="status">No events available for this project.</p>
+    }
+    <lfx-ui-button variant="tertiary" (click)="clear()" data-testid="marketing-os-event-remove">{{ selected() ? 'Remove event' : 'Cancel' }}</lfx-ui-button>
+  } @else {
+    <lfx-ui-button
+      variant="tertiary"
+      size="small"
+      icon="fa-light fa-calendar-days"
+      [disabled]="busy()"
+      [loading]="busy()"
+      (click)="load()"
+      data-testid="marketing-os-event-load"
+      >{{ failed() ? 'Try again' : 'Add event' }}</lfx-ui-button
+    >
+    @if (failed()) {
+      <p role="alert" class="copy-13 text-ui-neutral-600">Couldn’t load events. You can still send a message without one.</p>
+    }
+  }
+</div>

@@ -13,12 +13,25 @@ import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UserService } from '@services/user.service';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
-import { NEVER } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type {} from '../../src/types/window';
 
-type Scene = keyof ReturnType<typeof figureScenes> | 'checkpoint' | 'welcome' | 'brand' | 'working' | 'interrupted' | 'answer' | 'card' | 'waiting';
+type Scene =
+  | keyof ReturnType<typeof figureScenes>
+  | 'checkpoint'
+  | 'pickEvent'
+  | 'history'
+  | 'historyNotice'
+  | 'historyError'
+  | 'welcome'
+  | 'brand'
+  | 'working'
+  | 'interrupted'
+  | 'answer'
+  | 'card'
+  | 'waiting';
 
 // Canonical summit sample. Never loaded by the application.
 function figureScenes() {
@@ -136,24 +149,39 @@ function chatFixture(scene: Scene) {
   function show(next: Scene, text = question): void {
     const entries: MarketingOsTranscriptEntry[] = [];
     const running = next === 'working';
-    const empty = next === 'welcome' || next === 'brand';
+    const empty = next === 'welcome' || next === 'brand' || next === 'pickEvent';
     threadId.set(empty ? null : 'forum');
     failure.set(null);
     pendingApprovals.set([]);
     status.set(running ? 'running' : 'idle');
-    if (next === 'checkpoint') {
-      const result = JSON.stringify({ event: 'Community summit', goal: 400, lastCount: { on: '2026-12-13', confirmed: 312, target: 350 } });
+    if (next === 'checkpoint' || next === 'history' || next === 'historyNotice' || next === 'historyError') {
+      const lastCount = { on: '2026-12-13', confirmed: 312, target: 350 };
+      const result = JSON.stringify({
+        event: 'Sample community summit',
+        goal: 400,
+        lastCount,
+        ...(next !== 'checkpoint' && {
+          registrationCheckpoints: [
+            { on: '2026-11-22', confirmed: 120 },
+            { on: '2026-11-29', confirmed: 205 },
+            { on: '2026-12-13', confirmed: 312 },
+          ],
+        }),
+      });
       transcript.set(
         reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
           type: 'MESSAGES_SNAPSHOT',
           messages: [
-            { id: 'question', role: 'user', content: 'How close are we to the registration goal?' },
+            { id: 'question', role: 'user', content: scene === 'pickEvent' ? text : 'How close are we to the sample summit registration goal?' },
             { id: 'read', role: 'assistant', toolCalls: [{ id: 'event', function: { name: 'read_initiative_event', arguments: '{}' } }] },
             { id: 'result', role: 'tool', toolCallId: 'event', content: result },
             { id: 'answer', role: 'assistant', content: 'The last confirmed count was 312. We need 88 more registrations to reach 400.' },
           ],
         })
       );
+      if (next === 'historyNotice') transcript.update((state) => ({ ...state, notice: 'The next count is not available yet.' }));
+      if (next === 'historyError')
+        transcript.update((state) => ({ ...state, error: { code: 'DISCONNECTED', message: 'Connection lost. Reconnect to continue.' } }));
       return;
     }
     const scenes = figureScenes();
@@ -201,7 +229,10 @@ function chatFixture(scene: Scene) {
         threadId: 'forum',
         botIds: [MARKETING_OS_CMO_BOT_ID],
         name: 'Forum',
-        summary: scene === 'checkpoint' || Object.hasOwn(figureScenes(), scene) ? 'Sample summit' : 'Community forum invitation',
+        summary:
+          ['checkpoint', 'pickEvent', 'history', 'historyNotice', 'historyError'].includes(scene) || Object.hasOwn(figureScenes(), scene)
+            ? 'Sample summit'
+            : 'Community forum invitation',
         lastMessageAt: null,
       },
     ]),
@@ -219,7 +250,7 @@ function chatFixture(scene: Scene) {
     },
     newChat: () => show('welcome'),
     openThread: () => show('answer'),
-    send: (text: string) => show('working', text),
+    send: (text: string, eventId?: string) => show(eventId ? 'history' : 'working', text),
     stop: () => {
       status.set('idle');
       transcript.update((value) => ({ ...value, running: false, settled: true, notice: 'Stopped.' }));
@@ -252,7 +283,17 @@ function chat(scene: Scene): Story {
           provideRouter([{ path: '**', children: [] }]),
           provideLocationMocks(),
           { provide: MarketingOsChatService, useFactory: () => chatFixture(scene) },
-          { provide: MarketingOsService, useFactory: () => ({ session: signal({ features: { brand: true } }), ended$: NEVER }) },
+          {
+            provide: MarketingOsService,
+            useFactory: () => ({
+              session: signal({ role: 'admin', features: { brand: true, journeys: scene === 'pickEvent', askPane: scene === 'pickEvent' } }),
+              ended$: NEVER,
+              get: (path: string) =>
+                path === '/journeys'
+                  ? of({ events: [{ id: 'eeeeeeee-1111-4222-8333-444444444444', title: 'Sample community summit', date: '2027-01-28' }] })
+                  : NEVER,
+            }),
+          },
           { provide: UserService, useFactory: () => ({ user: signal({ given_name: 'Sam' }) }) },
           { provide: AppService, useValue: { claimFooter: () => () => undefined } },
         ],
@@ -411,6 +452,30 @@ export const SortChannels: Story = {
     await userEvent.click(current);
     await expect(canvas.getAllByRole('rowheader')[0]).toHaveTextContent('Search');
   },
+};
+
+/** Select the sample event and send a question to see its saved registration counts. */
+export const AskAboutEvent: Story = chat('pickEvent');
+export const CheckpointHistory: Story = chat('history');
+
+async function checkHistoryPosition(canvasElement: HTMLElement, message: string) {
+  const canvas = within(canvasElement);
+  const scroller = await canvas.findByTestId('marketing-os-transcript');
+  const reply = await canvas.findByTestId('marketing-os-reply');
+  await canvas.findByTestId(message);
+  await canvas.findByTestId('marketing-os-figure');
+  if (reply.clientHeight > scroller.clientHeight) {
+    await waitFor(() => expect(Math.abs(reply.getBoundingClientRect().top - scroller.getBoundingClientRect().top)).toBeLessThan(2));
+  }
+}
+
+export const HistoryWithNotice: Story = {
+  ...chat('historyNotice'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-chat-notice'),
+};
+export const HistoryWithError: Story = {
+  ...chat('historyError'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-run-error'),
 };
 
 export const EventCheckpoint: Story = {

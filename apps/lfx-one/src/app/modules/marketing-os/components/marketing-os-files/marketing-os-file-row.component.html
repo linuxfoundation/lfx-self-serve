@@ -1,0 +1,62 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@let item = file();
+<div class="flex min-w-0 flex-wrap items-center gap-[12px]">
+  <div class="flex min-w-0 flex-[1_1_220px] items-center gap-[12px]">
+    <i class="ui-icon fa-light fa-file-lines shrink-0 text-[20px] text-ui-neutral-600" aria-hidden="true"></i>
+    <div class="flex min-w-0 flex-col gap-[2px]">
+      <p class="label-14 text-ui-neutral-900 [overflow-wrap:anywhere]">{{ item.name }}</p>
+      <p class="copy-13 text-ui-neutral-600">
+        {{ item.source === 'generated' ? 'Generated' : 'Uploaded' }} · {{ item.sizeBytes | number }} bytes · {{ item.createdAt.slice(0, 10) }}
+      </p>
+    </div>
+  </div>
+  <div class="flex flex-wrap gap-[8px]">
+    @if (previewable()) {
+      <lfx-ui-button
+        size="small"
+        variant="tertiary"
+        [disabled]="!!action()"
+        [loading]="action() === 'read'"
+        [ariaLabel]="(preview() ? 'Close preview of ' : 'Preview ') + item.name"
+        (click)="read()"
+        data-testid="mos-file-read"
+        >{{ preview() ? 'Close preview' : 'Preview' }}</lfx-ui-button
+      >
+    }
+    <lfx-ui-button
+      size="small"
+      variant="secondary"
+      icon="fa-light fa-download"
+      [disabled]="!!action()"
+      [loading]="action() === 'download'"
+      [ariaLabel]="'Download ' + item.name"
+      (click)="download()"
+      data-testid="mos-file-download"
+      >Download</lfx-ui-button
+    >
+  </div>
+</div>
+@if (problem()) {
+  <p role="alert" class="copy-14 text-ui-neutral-900">{{ problem() }}</p>
+}
+@if (preview(); as content) {
+  <section
+    tabindex="0"
+    [attr.aria-label]="'Text preview of ' + item.name"
+    class="flex max-h-[320px] min-w-0 flex-col gap-[12px] overflow-auto rounded-ui-sm bg-ui-neutral-50 p-[16px] text-ui-neutral-900 focus-visible:shadow-focus [overflow-wrap:anywhere]"
+    data-testid="mos-file-text">
+    @for (part of content.parts; track $index) {
+      @if (part.title) {
+        <p class="label-14">{{ part.title }}</p>
+      }
+      <p class="copy-14 whitespace-pre-wrap">{{ part.text }}</p>
+    } @empty {
+      <p class="copy-14">No readable text was found.</p>
+    }
+    @if (content.truncated) {
+      <p class="label-14">Download the file to read the rest.</p>
+    }
+  </section>
+}

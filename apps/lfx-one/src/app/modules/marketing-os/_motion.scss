@@ -1,0 +1,83 @@
+/* Copyright The Linux Foundation and each contributor to LFX. */
+/* SPDX-License-Identifier: MIT */
+
+// Marketing OS also opens content in body-level UI kit drawers. Scope each
+// effect to its owning feature so it works there without changing the kit.
+@keyframes mos-arrive {
+  from {
+    opacity: 0.72;
+    translate: 0 5px;
+  }
+}
+
+@keyframes mos-confirm {
+  from {
+    background-color: var(--ui-neutral-alpha-100);
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  // Enter once per mounted item. Never animate a disappearing permission,
+  // the transcript scroller, or the position of a focused control.
+  lfx-marketing-os-chat-reply[data-latest-reply] > article > :is(div, figure, lfx-ui-button),
+  lfx-marketing-os-chat-reply > article > div > ul,
+  lfx-marketing-os-chat > section aside,
+  lfx-marketing-os-chat-library li > button[aria-expanded='true'] + div,
+  lfx-marketing-os-saved-outputs > section,
+  lfx-marketing-os-artifact-list section > div,
+  lfx-marketing-os-artifacts article,
+  lfx-marketing-os-files li:has(> lfx-marketing-os-file-row),
+  lfx-marketing-os-approvals .inbox-panels,
+  lfx-marketing-os-spaces :is(article, .day > section, .day > aside, lfx-marketing-os-spaces-header > div > section),
+  lfx-marketing-os-campaign-setup fieldset,
+  lfx-marketing-os-campaign-workspace [role='tabpanel'] > :first-child,
+  lfx-marketing-os-brand-book-view section,
+  lfx-marketing-os-brand-studio [role='tabpanel'] > :not(:first-child),
+  lfx-marketing-os-brand-studio > lfx-marketing-os-brand-panel,
+  lfx-marketing-os-plans > section > div > :is(button, section),
+  :is(lfx-marketing-os-plans, lfx-marketing-os-brand-book) details[open] > :not(summary) {
+    animation: mos-arrive calc(var(--ui-duration-slow) + var(--ui-duration-base)) var(--ui-ease-standard);
+  }
+
+  // Keep the active row connected to its action without shifting the target.
+  lfx-marketing-os-spaces div:has(> div > h3):has(> lfx-ui-button),
+  lfx-marketing-os-artifact-list section > div,
+  lfx-marketing-os-files li:has(> lfx-marketing-os-file-row) {
+    transition: background-color var(--ui-duration-slow) var(--ui-ease-standard);
+    &:focus-within,
+    &:has(lfx-ui-button:hover) {
+      background-color: var(--ui-neutral-alpha-100);
+    }
+  }
+
+  :is(lfx-marketing-os-artifacts, lfx-marketing-os-files, lfx-marketing-os-brand-studio, lfx-marketing-os-plans) p[role='status']:not(:empty),
+  lfx-marketing-os-chat-reply button:has(.fa-check) {
+    animation: mos-confirm calc(2 * var(--ui-duration-slow)) var(--ui-ease-standard);
+  }
+
+  :is(
+    lfx-marketing-os-shell,
+    lfx-marketing-os-chat,
+    lfx-marketing-os-chat-library,
+    lfx-marketing-os-chat-properties,
+    lfx-marketing-os-artifacts,
+    lfx-marketing-os-files,
+    lfx-marketing-os-spaces-header,
+    lfx-marketing-os-approvals,
+    lfx-marketing-os-brand-book,
+    lfx-marketing-os-plans
+  ) {
+    lfx-ui-button > :is(button, a):not(:focus-visible),
+    [role='tab'] {
+      transition-duration: var(--ui-duration-slow);
+    }
+
+    nav a,
+    button[aria-expanded],
+    summary {
+      transition-property: background-color, color;
+      transition-timing-function: var(--ui-ease-standard);
+      transition-duration: var(--ui-duration-slow);
+    }
+  }
+}
