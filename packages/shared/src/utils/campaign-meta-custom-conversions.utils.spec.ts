@@ -58,6 +58,7 @@ describe('metaCustomConversionRefusal (#7979)', () => {
     ['no objective, which runs as traffic', '11', {}, NEEDS_OBJECTIVE],
     ['a pixel beside it', '11', { objective: 'conversions', pixelId: '111' }, BESIDE('a pixel')],
     ['a pixel sent as a number', '11', { objective: 'conversions', pixelId: 111 }, BESIDE('a pixel')],
+    ['a pixel that is not text', '11', { objective: 'conversions', pixelId: { toString: null } }, BESIDE('a pixel')],
     ['a conversion event beside it', '11', { objective: 'conversions', conversionEvent: 'LEAD' }, BESIDE('a conversion event')],
     ['a lead form beside it', '11', { objective: 'leads', leadFormId: '222' }, BESIDE('a lead form')],
     ['manual bidding', '11', { objective: 'conversions', bidding: { strategy: 'manual', bidAmount: 2 } }, BESIDE('manual bidding')],

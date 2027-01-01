@@ -42,6 +42,7 @@ describe('metaBoostPostRefusal (#7981)', () => {
     ['a lead form', '11_22', { objective: 'leads', leadFormId: '222' }, "can't use a lead form"],
     ['a call to action', '11_22', { ...TRAFFIC, callToAction: 'SIGN_UP' }, "can't use a call to action"],
     ['a custom conversion', '11_22', { objective: 'conversions', customConversionId: '11' }, "can't use a custom conversion"],
+    ['a custom conversion that is not text', '11_22', { ...TRAFFIC, customConversionId: { toString: null } }, "can't use a custom conversion"],
     ['a pixel', '11_22', { objective: 'conversions', pixelId: '111' }, "can't use a pixel"],
     ['value bidding', '11_22', { objective: 'conversions', valueBidding: {} }, "can't use the purchase value switch"],
     ['Advantage+ sales', '11_22', { objective: 'conversions', advantagePlus: true }, "can't use the Advantage+ sales or leads switch"],

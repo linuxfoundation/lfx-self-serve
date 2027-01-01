@@ -40,6 +40,7 @@ import type {
   MetaPublisherBlockListsResult,
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
+import { metaConfigText } from './campaign-meta-ad-options.utils';
 import { metaBoostPostRefusal } from './campaign-meta-boost.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
@@ -241,7 +242,7 @@ function specialAdCategoriesRefusal(value: unknown, targeting: Record<string, un
   const rules: readonly [boolean, string][] = [
     [other('ageMin', META_AUDIENCE_MIN_AGE), `leave the minimum age at ${META_AUDIENCE_MIN_AGE}`],
     [other('ageMax', META_AUDIENCE_MAX_AGE), `leave the maximum age at ${META_AUDIENCE_MAX_AGE}`],
-    [new Set(list('genders').map((gender) => String(gender).trim().toLowerCase())).size === 1, 'reach every gender'],
+    [new Set(list('genders').map((gender) => metaConfigText(gender).toLowerCase())).size === 1, 'reach every gender'],
     [list('interests').length > 0, 'leave out interests'],
     [list('behaviors').length > 0, 'leave out behaviors'],
     [list('workPositions').length > 0, 'leave out job titles'],

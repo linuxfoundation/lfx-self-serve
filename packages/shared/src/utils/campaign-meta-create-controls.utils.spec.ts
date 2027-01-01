@@ -248,6 +248,7 @@ describe('metaCreateControlsRefusal', () => {
       ['a higher minimum age', { ageMin: 25 }, 'leave the minimum age at 18'],
       ['a lower maximum age', { ageMax: 54 }, 'leave the maximum age at 65'],
       ['one gender', { genders: ['women'] }, 'reach every gender'],
+      ['genders that are not text', { genders: [{ toString: null }] }, 'reach every gender'],
       ['interests', { interests: ['6003'] }, 'leave out interests'],
       ['behaviors', { behaviors: ['6002'] }, 'leave out behaviors'],
       ['job titles', { workPositions: ['10'] }, 'leave out job titles'],
