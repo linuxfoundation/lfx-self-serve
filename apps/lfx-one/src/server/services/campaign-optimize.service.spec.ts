@@ -327,10 +327,13 @@ describe('CampaignOptimizeService per-campaign reads', () => {
     );
   });
 
-  it('GETs the daily performance of one campaign with no window of its own (#7965)', async () => {
-    await new CampaignOptimizeService().getDailyPerformance(req, ref);
+  it('GETs the daily performance of one campaign, over the range asked for or none of its own (#7965, #7969)', async () => {
+    const path = '/projects/tlf/briefs/b-1/campaigns/c-1/daily-performance';
+    await new CampaignOptimizeService().getDailyPerformance(req, ref, null);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', undefined);
 
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/briefs/b-1/campaigns/c-1/daily-performance', 'GET');
+    await new CampaignOptimizeService().getDailyPerformance(req, ref, { startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'GET', { start_date: '2026-11-01', end_date: '2026-11-30' });
   });
 
   it("GETs one ad set's Meta ads under the encoded ad-set path, with the window as a QUERY parameter", async () => {

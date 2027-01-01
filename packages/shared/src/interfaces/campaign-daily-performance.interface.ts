@@ -16,7 +16,7 @@ export interface CampaignServiceDailyPerformanceRow {
 
 /**
  * campaign-service's `get-campaign-daily-performance` (lfx-v2-campaign-service#1009): one campaign's delivery per day
- * over the trailing `days`, oldest first. A day with no delivery is absent.
+ * over the trailing `days` or a custom range, oldest first. A day with no delivery is absent.
  */
 export interface CampaignServiceDailyPerformance {
   campaign_id: string;
@@ -49,6 +49,18 @@ export interface DailyPerformanceTable {
   /** "Spend (EUR)", or "Spend (currency not reported)". */
   spendLabel: string;
   windowLabel: string;
+}
+
+/** The first and last day of a daily read, inclusive, `YYYY-MM-DD` (#7969). */
+export interface DailyPerformanceRange {
+  startDate: string;
+  endDate: string;
+}
+
+/** What a pair of typed days asks for: a range, the default window (`range` null), or nothing, with why in `refusal`. */
+export interface DailyPerformanceRangeResult {
+  range: DailyPerformanceRange | null;
+  refusal: string;
 }
 
 /** The daily table's state on one Optimize-tab Meta row (#7965). */

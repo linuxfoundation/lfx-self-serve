@@ -17,9 +17,38 @@
         }
         {{ buttonLabel() }}
       </button>
+      <!-- A date input yields the plain YYYY-MM-DD day the read takes. -->
+      <label class="flex items-center gap-1 text-xs text-gray-600">
+        From
+        <lfx-input-text
+          [form]="days()"
+          control="startDate"
+          type="date"
+          size="small"
+          [ariaLabel]="'From, the first day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
+          [attr.data-testid]="'optimization-meta-daily-start-' + campaignId()" />
+      </label>
+      <label class="flex items-center gap-1 text-xs text-gray-600">
+        to
+        <lfx-input-text
+          [form]="days()"
+          control="endDate"
+          type="date"
+          size="small"
+          [ariaLabel]="'To, the last day of the results by day for ' + campaignName()"
+          [invalid]="refusal() !== ''"
+          [describedBy]="refusal() ? refusalId() : null"
+          [attr.data-testid]="'optimization-meta-daily-end-' + campaignId()" />
+      </label>
+      <span class="text-xs text-gray-500">Blank reads the last 30 days.</span>
     }
     <!-- Always rendered so the polite region exists before the text it announces. -->
     <span class="text-xs" role="status" aria-live="polite">
+      @if (refusal(); as refusal) {
+        <span class="text-red-600" [id]="refusalId()" [attr.data-testid]="'optimization-meta-daily-refusal-' + campaignId()">{{ refusal }}</span>
+      }
       @switch (state().status) {
         @case ('loading') {
           <span class="text-gray-500" [attr.data-testid]="'optimization-meta-daily-loading-' + campaignId()">Reading results by day from Meta…</span>

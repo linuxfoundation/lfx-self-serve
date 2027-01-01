@@ -3,10 +3,10 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { CAMPAIGN_META_DAILY_READ_ERRORS } from '@lfx-one/shared/constants';
+import { CAMPAIGN_META_DAILY_READ_ERRORS, DAILY_PERFORMANCE_RANGE_REFUSALS } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CampaignLiveMetricsComponent } from '../campaign-live-metrics/campaign-live-metrics.component';
 
@@ -42,7 +42,7 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
 
     getCampaignDailyPerformance.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     click();
-    expect(getCampaignDailyPerformance).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
+    expect(getCampaignDailyPerformance).toHaveBeenCalledWith('tlf', 'b-1', 'c-1', null);
     expect(el('optimization-meta-daily-error-c-1')!.textContent).toBe(CAMPAIGN_META_DAILY_READ_ERRORS[503]);
 
     const daily = [{ date: '2026-11-20', impressions: 1840, clicks: 41, ctr: 2.2, spend: 96.4 }];
@@ -60,5 +60,38 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     fixture.componentRef.setInput('platform', 'reddit-ads');
     fixture.detectChanges();
     expect(el('optimization-meta-daily-c-1')).toBeNull();
+  });
+
+  it('reads the days picked, and says why a pair of days reads nothing (#7969)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T10:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-01', window_end: '2026-11-07', daily: [] }));
+    const type = (testId: string, value: string): void => {
+      const input = el(testId)!.querySelector('input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    type('optimization-meta-daily-start-c-1', '2026-11-01');
+    click();
+    expect(el('optimization-meta-daily-refusal-c-1')!.textContent).toBe(DAILY_PERFORMANCE_RANGE_REFUSALS.incomplete);
+    expect(getCampaignDailyPerformance).not.toHaveBeenCalled();
+
+    type('optimization-meta-daily-end-c-1', '2026-11-07');
+    expect(el('optimization-meta-daily-refusal-c-1')).toBeNull();
+    click();
+    expect(getCampaignDailyPerformance).toHaveBeenCalledExactlyOnceWith('tlf', 'b-1', 'c-1', { startDate: '2026-11-01', endDate: '2026-11-07' });
+    expect(el('optimization-meta-daily-empty-c-1')!.textContent).toBe('No delivery in 1 Nov – 7 Nov 2026.');
+
+    // Another campaign on the row: the boxes empty, and what is typed next is what is read.
+    fixture.componentRef.setInput('campaignId', 'c-2');
+    fixture.detectChanges();
+    expect(el('optimization-meta-daily-start-c-2')!.querySelector('input')!.value).toBe('');
+    type('optimization-meta-daily-start-c-2', '2026-12-01');
+    type('optimization-meta-daily-end-c-2', '2026-12-02');
+    el('optimization-meta-daily-load-c-2')!.click();
+    fixture.detectChanges();
+    expect(getCampaignDailyPerformance).toHaveBeenLastCalledWith('tlf', 'b-1', 'c-2', { startDate: '2026-12-01', endDate: '2026-12-02' });
   });
 });
