@@ -26,18 +26,19 @@ const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[0
 const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
 const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
 const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
-// A range of days joined by a dash ("2026 October 1-2") names no single date, so it is left unread.
-const YEAR_MONTH_DAY_PATTERN = new RegExp(
-  `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–—]\\s*\\d{1,2}(?!\\d))`,
-  'gi'
-);
-// A range of days ("15-16 September", "30 September - 1 October", "September 30 - October 1") names no single date either.
+const YEAR_MONTH_DAY_PATTERN = new RegExp(`(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d])`, 'gi');
 const MONTH_WORD = MONTH_NAME.replace('(', '(?:');
-const DAY_RANGE_PATTERN = new RegExp(
-  `(?<![a-z\\d]|\\d[-./])\\d{1,2}(?:st|nd|rd|th)?(?:[- ]*${MONTH_WORD}\\.?)?\\s*[-–—]\\s*\\d{1,2}(?:st|nd|rd|th)?[- ]*${MONTH_WORD}(?![a-z])` +
-    `|(?<![a-z])${MONTH_WORD}\\.?[- ]*\\d{1,2}(?:st|nd|rd|th)?\\s*[-–—]\\s*${MONTH_WORD}\\.?[- ]*\\d{1,2}(?!\\d)`,
-  'gi'
-);
+const DAY = '\\d{1,2}(?:st|nd|rd|th)?';
+const RANGE_JOIN = '\\s*(?:[-–—/&]|\\band\\b|\\bto\\b)\\s*';
+/** Ways a name writes several days together, which gives no single date. */
+const DAY_RANGE_PATTERNS = [
+  // "15-16 September", "30 September - 1 October"
+  new RegExp(`(?<![a-z\\d]|\\d[-./])${DAY}(?:[- ]*${MONTH_WORD}\\.?)?${RANGE_JOIN}${DAY}[- ]*${MONTH_WORD}(?![a-z])`, 'i'),
+  // "September 15-16", "September 30 - October 1"
+  new RegExp(`(?<![a-z])${MONTH_WORD}\\.?[- ]*${DAY}${RANGE_JOIN}(?:${MONTH_WORD}\\.?[- ]*)?${DAY}(?![a-z\\d])`, 'i'),
+  // "2026-09-15–16"; after a plain hyphen only two digits that end the run, as one digit is usually a copy number
+  /(?<!\d)20\d\d([-. ]?)(?:0[1-9]|1[0-2])\1(?:[0-2]\d|3[01])(?:\s*[–—]\s*\d{1,2}(?!\d)|-(?:[0-2]\d|3[01])(?![-\d]))/,
+];
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -117,7 +118,8 @@ export function parseMinutesDate(name: string): string | null {
   }
   // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
   const fileName = /^https?:/i.test(name) ? toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, '')) : '';
-  return findOnlyDate(MINUTES_PATTERN.test(fileName) && findDates(fileName).length ? fileName : text);
+  const isDated = hasDayRange(fileName) || findDates(fileName).length > 0;
+  return findOnlyDate(MINUTES_PATTERN.test(fileName) && isDated ? fileName : text);
 }
 
 /**
@@ -181,15 +183,21 @@ function toReadableName(name: string): string {
   return decoded.replace(/[_\s]/g, ' ');
 }
 
-/** The full date (`YYYY-MM-DD`) written in the text, or null when it holds none or different ones. */
+/** The full date (`YYYY-MM-DD`) written in the text, or null when it holds none, different ones or a range of days. */
 function findOnlyDate(text: string): string | null {
+  if (hasDayRange(text)) {
+    return null;
+  }
   const dates = new Set(findDates(text));
   return dates.size === 1 ? [...dates][0] : null;
 }
 
-/** Every full date (`YYYY-MM-DD`) written in the text, leaving out ranges of days. */
-function findDates(name: string): string[] {
-  const text = name.replace(DAY_RANGE_PATTERN, ' ');
+function hasDayRange(text: string): boolean {
+  return DAY_RANGE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/** Every full date (`YYYY-MM-DD`) written in the text. */
+function findDates(text: string): string[] {
   const found = [
     ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
     ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),

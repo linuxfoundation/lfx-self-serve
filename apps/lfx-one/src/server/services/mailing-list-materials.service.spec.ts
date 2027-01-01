@@ -601,6 +601,17 @@ describe('MailingListMaterialsService', () => {
         expect(await ids()).toEqual(['in-window']);
       });
 
+      it.each([
+        ['Acme Board Planning Call', 'Acme Governing Board Meeting', ['deck']],
+        ['Acme Governing Board Meeting', 'Acme Board Planning Call', []],
+      ])('goes by the own title of a date, when "%s" has one named "%s"', async (seriesTitle, title, expected) => {
+        const occurrence = { occurrence_id: ms('2099-01-30T17:00:00Z'), start_time: '2099-01-30T17:00:00Z', title };
+        getMeetingByIdMock.mockResolvedValue({ ...meeting(seriesTitle), occurrences: [occurrence] });
+        fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2099-01-30.pdf', '2099-02-02T09:00:00Z')]);
+
+        expect(await ids()).toEqual(expected);
+      });
+
       it('leaves a deck out of a planning call when a board meeting was held on the same date', async () => {
         getMeetingByIdMock.mockResolvedValue(meeting('Acme Board Planning Call'));
         boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_past_meeting' ? [{ ...october, start_time: '2099-01-30T20:00:00Z' }] : []));

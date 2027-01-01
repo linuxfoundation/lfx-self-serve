@@ -84,14 +84,15 @@ export class MailingListMaterialsService {
     }
 
     const occurrences = meeting.occurrences ?? [];
-    const startIso = this.resolveStart(meeting, occurrenceId);
+    const requested = this.resolveOccurrence(meeting, occurrenceId);
+    const startIso = requested?.start_time;
     if (!startIso) {
       return this.none();
     }
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
     const held = occurrences.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences));
-    const source = { meetingId: meetingUid, title: meeting.title, committees: meeting.committees, startIso, timezone: meeting.timezone };
+    const source = { meetingId: meetingUid, title: requested.title || meeting.title, committees: meeting.committees, startIso, timezone: meeting.timezone };
     return this.collect(req, source, [...held.map((o) => o.start_time), ...pastStarts]);
   }
 
@@ -131,19 +132,19 @@ export class MailingListMaterialsService {
   }
 
   /**
-   * The start the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
+   * The date the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
    * recurring meeting uses its next upcoming occurrence and a one-time meeting, which has no occurrences, its own start.
    */
-  private resolveStart(meeting: Meeting, occurrenceId?: string): string | undefined {
+  private resolveOccurrence(meeting: Meeting, occurrenceId?: string): { start_time: string; title?: string } | undefined {
     const list = meeting.occurrences ?? [];
     if (occurrenceId) {
       const occurrence = list.find((o) => isSameOccurrenceId(o.occurrence_id, occurrenceId));
-      return occurrence && !this.isCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence.start_time : undefined;
+      return occurrence && !this.isCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence : undefined;
     }
     if (list.length === 0) {
-      return meeting.start_time || undefined;
+      return meeting;
     }
-    return this.nextUpcomingOccurrence(list, meeting.cancelled_occurrences)?.start_time;
+    return this.nextUpcomingOccurrence(list, meeting.cancelled_occurrences);
   }
 
   /**

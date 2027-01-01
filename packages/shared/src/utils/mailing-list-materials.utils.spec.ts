@@ -175,6 +175,7 @@ describe('parseMinutesDate', () => {
     const folder = 'https://lists.acme.example/g/board/files/2025-03-05';
     expect(parseMinutesDate(`${folder}/Board%20Minutes%20-%208%20January%202025.pdf`)).toBe('2025-01-08');
     expect(parseMinutesDate(`${folder}/Board%20Minutes.pdf`)).toBe('2025-03-05');
+    expect(parseMinutesDate(`${folder}/Board%20Minutes%2015-16%20January%202025.pdf`)).toBeNull();
   });
 
   it('reads a date the name gives twice', () => {
@@ -241,16 +242,24 @@ describe('getNamedMeetingDate', () => {
     'Board Deck September 15-16, 2026.pdf',
     'Board Deck 30 September - 1 October 2026.pdf',
     'Board Deck September 30 - October 1, 2026.pdf',
+    'Board Deck 15 and 16 September 2026.pdf',
+    'Board Deck 15 & 16 September 2026.pdf',
+    'Board Deck 2026 September 15 to 16.pdf',
+    'Board Deck 2026-09-15–16.pdf',
+    'Board Deck 2026-09-15-16.pdf',
+    'Board Deck 15-16 September 2026 revised 2026-10-20.pdf',
   ])('takes no meeting date from the range of days in %s', (name) => {
     expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBeNull();
   });
 
-  it.each(['Exhibit B - 16 September 2026 - Board Deck.pdf', 'FY2026 - 16 September 2026.pdf', 'Board Deck v2 - 16 September 2026.pdf'])(
-    'does not take the dash in %s for a range',
-    (name) => {
-      expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBe('2026-09-16');
-    }
-  );
+  it.each([
+    'Board Deck 2026-09-16-2.pdf',
+    'Exhibit B - 16 September 2026 - Board Deck.pdf',
+    'FY2026 - 16 September 2026.pdf',
+    'Board Deck v2 - 16 September 2026.pdf',
+  ])('does not take the dash in %s for a range', (name) => {
+    expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBe('2026-09-16');
+  });
 
   it('goes by the first known send, so an old file shared again keeps to its emails and one sent in time does not', () => {
     const name = 'Board Deck 2025-09-15.pdf';
