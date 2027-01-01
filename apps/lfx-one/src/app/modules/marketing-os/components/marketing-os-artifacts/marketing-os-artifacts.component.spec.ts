@@ -132,6 +132,19 @@ describe('Marketing OS artifacts', () => {
     http.expectNone(deckPath);
   });
 
+  it('keeps unsaved document edits when a same-grant recheck explicitly disables an omitted flag', async () => {
+    await openDocument();
+    click('artifact-edit');
+    type('Unsaved launch notes');
+    workspace.checkAccess();
+    const session = workspace.session()!;
+    http.expectOne(base + '/session').flush({ ...session, features: { ...session.features, files: false } }, { headers: { 'MOS-Account': 'sample-grant' } });
+    harness.detectChanges();
+    expect(root().querySelector('textarea')?.value).toBe('Unsaved launch notes');
+    expect(find('artifact-save')?.disabled).toBe(false);
+    http.expectNone(base + '/session');
+  });
+
   it('saves against the loaded version and reuses the key after a lost response', async () => {
     await openDocument();
     click('artifact-edit');

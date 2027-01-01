@@ -370,12 +370,12 @@ export class MarketingOsService {
         const current = this.session();
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
-          response.body?.features?.files !== current?.features?.files ||
-          response.body?.features?.['journeys'] !== current?.features?.['journeys'] ||
-          response.body?.features?.['askPane'] !== current?.features?.['askPane'] ||
-          response.body?.features?.documents !== current?.features?.documents ||
-          response.body?.features?.brandDecks !== current?.features?.brandDecks ||
-          response.body?.features?.creativeWork !== current?.features?.creativeWork ||
+          (response.body?.features?.files === true) !== (current?.features?.files === true) ||
+          (response.body?.features?.['journeys'] === true) !== (current?.features?.['journeys'] === true) ||
+          (response.body?.features?.['askPane'] === true) !== (current?.features?.['askPane'] === true) ||
+          (response.body?.features?.documents === true) !== (current?.features?.documents === true) ||
+          (response.body?.features?.brandDecks === true) !== (current?.features?.brandDecks === true) ||
+          (response.body?.features?.creativeWork === true) !== (current?.features?.creativeWork === true) ||
           marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(current) ||
           (response.body?.features?.plans === true) !== (current?.features?.plans === true) ||
           response.body?.role !== current?.role ||
