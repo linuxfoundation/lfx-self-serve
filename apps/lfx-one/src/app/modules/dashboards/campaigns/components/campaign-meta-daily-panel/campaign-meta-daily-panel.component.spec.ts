@@ -31,6 +31,7 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
   });
 
   const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const announced = (): string => el('optimization-meta-daily-c-1')!.querySelector('[role="status"]')!.textContent!.trim();
   const click = (): void => {
     el('optimization-meta-daily-load-c-1')!.click();
     fixture.detectChanges();
@@ -48,11 +49,13 @@ describe('CampaignMetaDailyPanelComponent (#7965)', () => {
     getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-20', window_end: '2026-12-19', currency: 'USD', daily }));
     click();
     expect(el('optimization-meta-daily-row-2026-11-20')!.textContent).toContain('96.40');
+    expect(announced()).toBe('Results by day loaded.');
     expect(el('optimization-meta-daily-error-c-1')).toBeNull();
 
     getCampaignDailyPerformance.mockReturnValue(of({ window_start: '2026-11-20', window_end: '2026-12-19', daily: [] }));
     click();
     expect(el('optimization-meta-daily-empty-c-1')!.textContent).toBe('No delivery in 20 Nov – 19 Dec 2026.');
+    expect(announced()).toBe('No delivery in 20 Nov – 19 Dec 2026.');
 
     fixture.componentRef.setInput('platform', 'reddit-ads');
     fixture.detectChanges();

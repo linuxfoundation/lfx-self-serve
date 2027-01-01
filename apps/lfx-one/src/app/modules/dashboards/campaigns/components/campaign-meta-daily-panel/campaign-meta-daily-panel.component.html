@@ -27,6 +27,10 @@
         @case ('error') {
           <span class="text-red-600" [attr.data-testid]="'optimization-meta-daily-error-' + campaignId()">{{ state().message }}</span>
         }
+        @case ('ready') {
+          <!-- The result itself shows below, outside this region, so say here that it arrived. -->
+          <span class="sr-only">{{ state().table?.rows?.length ? 'Results by day loaded.' : 'No delivery in ' + state().table?.windowLabel + '.' }}</span>
+        }
       }
     </span>
   </div>
