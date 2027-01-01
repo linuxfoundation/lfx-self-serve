@@ -41,7 +41,7 @@ import {
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsHasModelSettings, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -166,7 +166,7 @@ export class SidebarNavService {
     }
     const session = this.marketingOs.session();
     if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
-    return { models: marketingOsHasModelSettings(session), playbooks: marketingOsHasPlaybooks(session) };
+    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1413,7 +1413,11 @@ export class SidebarNavService {
         isSection: true,
         expanded: true,
         testId,
-        items: MARKETING_OS_NAV.filter((entry) => !('group' in entry) || entry.group !== 'admin' || this.menuAccess()?.models).map((entry) => {
+        items: MARKETING_OS_NAV.filter((entry) => {
+          if (!('page' in entry)) return true;
+          if (entry.page === 'plans') return this.menuAccess()?.plans;
+          return entry.page !== 'admin' || this.menuAccess()?.admin;
+        }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
           const items = pages.filter(({ page }) => (page !== 'spaces' && page !== 'spaces/playbooks') || this.menuAccess()?.playbooks).map(pageItem);

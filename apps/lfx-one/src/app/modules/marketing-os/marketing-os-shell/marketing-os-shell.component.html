@@ -17,13 +17,20 @@
         @for (session of [{ generation: generation() }]; track session.generation) {
           <router-outlet />
         }
-      } @else if (pageIsAdmin()) {
+      } @else if (pageIsModelSettings()) {
         <lfx-ui-empty-state
           icon="fa-light fa-lock"
           heading="Model settings aren’t available"
           description="Only Marketing OS administrators can configure models where this feature is enabled."
           [headingLevel]="1"
           data-testid="marketing-os-models-unavailable" />
+      } @else if (pageIsAdmin()) {
+        <lfx-ui-empty-state
+          icon="fa-light fa-lock"
+          heading="Admin page isn’t available"
+          description="Your role doesn’t have access to this Admin setting, or it isn’t enabled for this project."
+          [headingLevel]="1"
+          data-testid="marketing-os-admin-unavailable" />
       } @else {
         <lfx-ui-empty-state
           icon="fa-light fa-circle-info"

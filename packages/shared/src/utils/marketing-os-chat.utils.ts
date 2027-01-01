@@ -110,12 +110,23 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
       if (!card) return state;
       return { ...state, entries: [...state.entries, { kind: 'card', id: `card-${state.entries.length}`, card }] };
     }
-    case events.runFinished:
+    case events.runFinished: {
+      const cancelled = event.outcome?.type === 'cancelled';
+      const finished = settle(state);
+      if (cancelled) {
+        // Each turn starts at the user's message, or the first entry for a bot-initiated conversation.
+        let id = state.entries[0]?.id;
+        for (const entry of state.entries) {
+          if (entry.kind === 'message' && entry.role === 'user') id = entry.id;
+        }
+        if (id && !state.cancelledTurnIds?.includes(id)) finished.cancelledTurnIds = [...(state.cancelledTurnIds ?? []), id];
+      }
       return {
-        ...settle(state),
-        cancelled: event.outcome?.type === 'cancelled',
-        notice: event.outcome?.type === 'cancelled' ? 'Reply stopped.' : (event.result?.notice?.message ?? null),
+        ...finished,
+        cancelled,
+        notice: cancelled ? 'Reply stopped.' : (event.result?.notice?.message ?? null),
       };
+    }
     case events.runError:
       return { ...settle(state), error: { code: event.code ?? 'RUN_ERROR', message: event.message || 'The reply couldn’t be finished.' } };
     default:

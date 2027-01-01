@@ -47,7 +47,9 @@ describe('SidebarNavService', () => {
   const marketingOsNativeEnabled = signal(false);
   const marketingOsPending = signal(0);
   const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean; playbooks?: boolean } } | null>(null);
-  const menuAccess = vi.fn<() => Observable<{ models: boolean; playbooks: boolean }>>(() => of({ models: false, playbooks: false }));
+  const menuAccess = vi.fn<() => Observable<{ admin: boolean; plans: boolean; playbooks: boolean }>>(() =>
+    of({ admin: false, plans: false, playbooks: false })
+  );
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
@@ -115,7 +117,7 @@ describe('SidebarNavService', () => {
     marketingOsNativeEnabled.set(false);
     marketingOsPending.set(0);
     workspace.set(null);
-    menuAccess.mockReset().mockReturnValue(of({ models: false, playbooks: false }));
+    menuAccess.mockReset().mockReturnValue(of({ admin: false, plans: false, playbooks: false }));
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
     lfStaff.set(false);
@@ -379,6 +381,7 @@ describe('SidebarNavService', () => {
               ],
             },
             expect.objectContaining({ label: 'Files', icon: 'fa-light fa-folder-open', routerLink: `/${lens}/marketing-os/files` }),
+            expect.objectContaining({ label: 'Connections', icon: 'fa-light fa-plug', routerLink: `/${lens}/marketing-os/connections` }),
           ],
         }),
       ]);
@@ -389,33 +392,41 @@ describe('SidebarNavService', () => {
       expect(findByLink(service.sidebarItems(), `/${lens}/mktg-os-agents`)).toBeUndefined();
     });
 
-    it('shows the Admin group only for the selected project after a positive answer, with open sessions taking precedence', () => {
+    it('shows the Admin entry only for the selected project after a positive answer, with open sessions taking precedence', () => {
       activeLens.set('project');
       authenticated.set(true);
       marketingOsNativeEnabled.set(true);
       grantParticipatingOrgs();
-      const answer = new Subject<{ models: boolean; playbooks: boolean }>();
+      const answer = new Subject<{ admin: boolean; plans: boolean; playbooks: boolean }>();
       menuAccess.mockReturnValueOnce(answer);
       const service = TestBed.inject(SidebarNavService);
-      const group = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
+      const adminItem = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
       const spaces = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Spaces')?.items ?? [];
       TestBed.tick();
-      expect(group()).toBeUndefined();
-      answer.next({ models: true, playbooks: true });
+      expect(adminItem()).toBeUndefined();
+      const plans = () => findByLink(sections(service, 'project')[0].items ?? [], '/project/marketing-os/plans');
+      expect(plans()).toBeUndefined();
+      answer.next({ admin: true, plans: true, playbooks: true });
       expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeDefined();
-      expect(group()?.items?.[0].routerLink).toBe('/project/marketing-os/admin/model-settings');
-      const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true } };
+      expect(plans()?.label).toBe('Plans');
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true, usage: true } };
+      workspace.set({ ...session, role: 'viewer' });
+      expect(adminItem()).toBeUndefined();
+      expect(plans()).toBeUndefined();
       workspace.set({ ...session, role: 'marketing_admin' });
-      expect(group()).toBeUndefined();
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      workspace.set(session);
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeUndefined();
       workspace.set({ ...session, features: { modelSettings: true, playbooks: true } });
       expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')?.label).toBe('Forum');
-      expect(group()).toBeDefined();
+      expect(adminItem()).toBeDefined();
       impersonating.set(true);
-      expect(group()).toBeUndefined();
+      expect(adminItem()).toBeUndefined();
       impersonating.set(false);
       selectedProject.set({ uid: 'other', slug: 'other' } as never);
-      expect(group()).toBeUndefined();
+      expect(adminItem()).toBeUndefined();
     });
 
     it('counts what waits in the Inbox, and shows no badge for nothing', () => {

@@ -11,6 +11,8 @@ These examples import the native Angular pages directly. The Storybook project r
 
 Compare Files with and without private upload access. In Artifacts, check Library, Partial Failure, View Only, Edit Slide and Stale Document. In Chat, open Details in Card Without Tools. Inspect a single-period breakdown as both a horizontal chart and a sortable table. These examples use synthetic data. A real event briefing requires an authorized event in the current project, the CMO Agent and a gateway that returns confirmed dated observations.
 
+In **Plans**, compare Catalog, Shared Revision and Review Suggestions. Only the owner sees editing controls and private materials. Stale Revision keeps the refused edit available to copy. Loading, Empty and Unavailable use separate states. The examples do not change a project or request a model response.
+
 | Group | Try                                                                                                                       | Expected                                                                                                                                                      |
 | ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent | Select Compact, Welcome, Working, Waiting, Done, Brand Manager or Fallback. Vary the size in Controls.                    | The small mark fits next to the name. Check the larger expression with normal and reduced motion.                                                             |

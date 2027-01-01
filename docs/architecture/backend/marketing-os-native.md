@@ -117,6 +117,14 @@ The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/p
 
 URL extraction is optional. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
 
+## Plans
+
+The sidebar and the `plans` route require `features.plans` in the current project session. The same default-off native flag covers both the page and Express. Every request carries the current account grant. The gateway checks the person's project, role, plan ownership and revision. The browser discards the editor on loss of access.
+
+Under `/api/marketing-os/projects/:projectUid/plans`, GET lists available plans and POST creates one. GET `/:planId` retrieves the private or shared revision the caller may see. POST `/:planId/save` checks the expected revision and request ID. POST `/:planId/share` requires confirmation of the revision, audience and previous shared version. An edit never silently replaces a shared version. The service decides whether a repeated request is safe.
+
+The owner can inspect existing suggestions through GET `/:planId/conversation`, decline one through POST `/:planId/conversation/:turnId/decline` and read available slide text through GET `/:planId/materials/:materialId/slides`. No model request, new source upload or publication follows from opening a plan. See [Working with Plans](marketing-os-preview/plans.md).
+
 ## Not in this slice
 
-Website management, standalone campaign plans, chat attachments, the Agent Computer and agent settings stay in the Marketing OS app.
+Website management, the Agent Computer and agent settings stay in the Marketing OS app.

@@ -14,12 +14,17 @@ import {
   MARKETING_OS_REQUEST_VALUE,
 } from '@lfx-one/shared/constants';
 import {
+  MarketingOsAdminPeopleQuery,
+  MarketingOsAdminPeopleResponse,
   MarketingOsApproval,
   MarketingOsApprovalDecisionRequest,
   MarketingOsApprovalDecisionResponse,
   MarketingOsApprovalLive,
-  MarketingOsBrandBook,
+  MarketingOsAuditQuery,
+  MarketingOsAuditResponse,
+  MarketingOsBotAdminSummary,
   MarketingOsBrandAccessRequest,
+  MarketingOsBrandBook,
   MarketingOsBrandBookApproveRequest,
   MarketingOsBrandBookDeclineRequest,
   MarketingOsBrandBookDiscardDraftRequest,
@@ -31,17 +36,18 @@ import {
   MarketingOsBrandBookRestoreRequest,
   MarketingOsBrandBookRevision,
   MarketingOsBrandBookSaveDraftRequest,
-  MarketingOsBrandBookState,
   MarketingOsBrandBookSubmitDraftRequest,
+  MarketingOsBrandBookState,
   MarketingOsBrandBookWebsiteRequest,
   MarketingOsBrandBookWebsiteResult,
   MarketingOsBrandLogoRequest,
   MarketingOsErrorBody,
   MarketingOsFailure,
+  MarketingOsModelUsageResponse,
   MarketingOsSession,
   MarketingOsSessionStatus,
 } from '@lfx-one/shared/interfaces';
-import { marketingOsHasModelSettings, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import { marketingOsCanAccessAdmin, marketingOsHasModelSettings, marketingOsHasModelUsage, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, from, map, Observable, of, Subject, Subscription, switchMap, takeUntil, tap, throwError } from 'rxjs';
 
 /**
@@ -99,15 +105,68 @@ export class MarketingOsService {
   }
 
   /** Before the workspace opens, the sidebar needs only the permission, never a retained account or another project's headers. */
-  public menuAccess(projectUid: string): Observable<{ models: boolean; playbooks: boolean }> {
+  public menuAccess(projectUid: string): Observable<{ admin: boolean; plans: boolean; playbooks: boolean }> {
     const url = `/api/marketing-os/projects/${encodeURIComponent(projectUid)}/session`;
     return this.http.get<MarketingOsSession>(url, { headers: { [MARKETING_OS_REQUEST_HEADER]: MARKETING_OS_REQUEST_VALUE }, observe: 'response' }).pipe(
       map(({ body, headers }) => {
         const session = headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid ? body : null;
-        return { models: marketingOsHasModelSettings(session), playbooks: marketingOsHasPlaybooks(session) };
+        return { admin: marketingOsCanAccessAdmin(session), plans: session?.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
       }),
-      catchError(() => of({ models: false, playbooks: false }))
+      catchError(() => of({ admin: false, plans: false, playbooks: false }))
     );
+  }
+
+  // ── Admin ───────────────────────────────────────────────────────────────────
+
+  public getModelUsage(fromDate?: string, toDate?: string): Observable<MarketingOsModelUsageResponse> {
+    const params: Record<string, string> = {};
+    if (fromDate) params['from'] = fromDate;
+    if (toDate) params['to'] = toDate;
+    return this.get<MarketingOsModelUsageResponse>('/admin/usage', params);
+  }
+
+  public getAuditEvents(query: MarketingOsAuditQuery = {}): Observable<MarketingOsAuditResponse> {
+    const params: Record<string, string> = {};
+    if (query.from) params['from'] = query.from;
+    if (query.to) params['to'] = query.to;
+    if (query.limit !== undefined) params['limit'] = String(query.limit);
+    if (query.cursor) params['cursor'] = query.cursor;
+    if (query.search) params['search'] = query.search;
+    if (query.eventType) params['eventType'] = query.eventType;
+    return this.get<MarketingOsAuditResponse>('/admin/audit-events', params);
+  }
+
+  public exportAuditCsv(
+    query: Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> = {}
+  ): Observable<{ csv: string; filename: string; truncatedCount: number | null }> {
+    const params: Record<string, string> = {};
+    if (query.from) params['from'] = query.from;
+    if (query.to) params['to'] = query.to;
+    if (query.search) params['search'] = query.search;
+    if (query.eventType) params['eventType'] = query.eventType;
+    const { url, headers } = this.address('/admin/audit-events/export');
+    return this.http.get(url, { headers, params, responseType: 'text', observe: 'response' }).pipe(
+      map((response) => {
+        const disposition = response.headers.get('content-disposition') ?? '';
+        const match = /filename="([^"]+)"/.exec(disposition);
+        const filename = match?.[1] ?? `audit-events-${new Date().toISOString().slice(0, 10)}.csv`;
+        const truncatedRaw = response.headers.get('openbot-export-truncated');
+        const truncatedCount = truncatedRaw && /^\d+$/.test(truncatedRaw) ? Number(truncatedRaw) : null;
+        return { csv: response.body ?? '', filename, truncatedCount };
+      }),
+      this.watch()
+    );
+  }
+
+  public getAdminPeople(query: MarketingOsAdminPeopleQuery = {}): Observable<MarketingOsAdminPeopleResponse> {
+    const params: Record<string, string> = {};
+    if (query.search) params['search'] = query.search;
+    if (query.cursor) params['cursor'] = query.cursor;
+    return this.get<MarketingOsAdminPeopleResponse>('/admin/people', params);
+  }
+
+  public getBotAdminSummary(days: 7 | 30 | 90 = 30): Observable<MarketingOsBotAdminSummary> {
+    return this.get<MarketingOsBotAdminSummary>('/admin/bot-summary', { days: String(days) });
   }
 
   // ── Approvals ───────────────────────────────────────────────────────────────
@@ -234,11 +293,11 @@ export class MarketingOsService {
     return this.http.post<T>(url, body, { headers }).pipe(this.watch<T>());
   }
 
-  public put<T>(path: string, body: unknown, conditions: Record<string, string>): Observable<T> {
+  public put<T>(path: string, body: unknown, conditions?: Record<string, string>): Observable<T> {
     const { url, headers } = this.address(path);
     return this.http
       .put<T>(url, body, {
-        headers: headers.set('Idempotency-Key', conditions['Idempotency-Key']).set('If-Match', conditions['If-Match']),
+        headers: conditions ? headers.set('Idempotency-Key', conditions['Idempotency-Key']).set('If-Match', conditions['If-Match']) : headers,
       })
       .pipe(this.watch<T>());
   }
@@ -260,6 +319,11 @@ export class MarketingOsService {
         headers: headers.set('Content-Type', 'application/octet-stream').set('X-MOS-File-Type', file.type).set('Idempotency-Key', key),
       })
       .pipe(this.watch<T>());
+  }
+
+  public patch<T>(path: string, body: unknown): Observable<T> {
+    const { url, headers } = this.address(path);
+    return this.http.patch<T>(url, body, { headers }).pipe(this.watch<T>());
   }
 
   /** The address and headers of a call, for the chat stream, which `HttpClient` cannot read piece by piece. */
@@ -303,17 +367,21 @@ export class MarketingOsService {
     const { url, headers } = this.address('/session');
     this.accessCheck = this.http.get<MarketingOsSession>(url, { headers, observe: 'response' }).subscribe({
       next: (response) => {
+        const current = this.session();
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
-          response.body?.features?.files !== this.session()?.features?.files ||
-          response.body?.features?.['journeys'] !== this.session()?.features?.['journeys'] ||
-          response.body?.features?.['askPane'] !== this.session()?.features?.['askPane'] ||
-          response.body?.features?.documents !== this.session()?.features?.documents ||
-          response.body?.features?.brandDecks !== this.session()?.features?.brandDecks ||
-          response.body?.features?.creativeWork !== this.session()?.features?.creativeWork ||
-          response.body?.role !== this.session()?.role ||
-          marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(this.session()) ||
-          marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(this.session())
+          response.body?.features?.files !== current?.features?.files ||
+          response.body?.features?.['journeys'] !== current?.features?.['journeys'] ||
+          response.body?.features?.['askPane'] !== current?.features?.['askPane'] ||
+          response.body?.features?.documents !== current?.features?.documents ||
+          response.body?.features?.brandDecks !== current?.features?.brandDecks ||
+          response.body?.features?.creativeWork !== current?.features?.creativeWork ||
+          marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(current) ||
+          (response.body?.features?.plans === true) !== (current?.features?.plans === true) ||
+          response.body?.role !== current?.role ||
+          marketingOsHasModelSettings(response.body) !== marketingOsHasModelSettings(current) ||
+          marketingOsHasModelUsage(response.body) !== marketingOsHasModelUsage(current) ||
+          marketingOsCanAccessAdmin(response.body) !== marketingOsCanAccessAdmin(current)
         ) {
           this.reopen();
         }

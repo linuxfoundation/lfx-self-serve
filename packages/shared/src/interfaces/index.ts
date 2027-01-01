@@ -525,3 +525,5 @@ export type {
   Sort as MarketingOsFigureSort,
   SortBy as MarketingOsFigureColumn,
 } from './marketing-os-figure.interface';
+
+export * from './marketing-os-plans.interface';

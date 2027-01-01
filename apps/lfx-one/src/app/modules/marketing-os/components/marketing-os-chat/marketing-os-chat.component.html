@@ -307,6 +307,7 @@
       <lfx-marketing-os-saved-outputs [thread]="thread" [running]="status() !== 'idle'" [openSeparately]="keepChat()" />
     }
     <lfx-marketing-os-chat-library
+      [cancelledTurnIds]="transcript().cancelledTurnIds"
       [turns]="turns()"
       [busy]="status() !== 'idle' || !!transcript().error || !!transcript().cancelled"
       [canReuse]="!draft() && status() === 'idle' && !preparingBuild()"

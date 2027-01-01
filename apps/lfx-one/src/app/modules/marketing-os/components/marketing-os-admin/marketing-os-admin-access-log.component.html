@@ -1,0 +1,99 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[920px] flex-col gap-[20px]" data-testid="marketing-os-admin-access-log">
+  <header class="flex flex-wrap items-center justify-between gap-[12px]">
+    <div class="flex flex-col gap-[6px]">
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Roles & access log</h1>
+      <p class="copy-14 text-ui-neutral-600">Chronological trail of role edits, invites, credentials, boundaries, and plugin updates.</p>
+    </div>
+    <lfx-ui-button variant="secondary" icon="fa-light fa-arrows-rotate" [loading]="loading()" (click)="load()">Refresh</lfx-ui-button>
+  </header>
+  <nav aria-label="People and access sections" class="flex flex-wrap items-center gap-[20px] border-b border-ui-neutral-200">
+    <a
+      routerLink="../people"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'people'"
+      [class.font-medium]="activeTab === 'people'"
+      [class.text-ui-neutral-900]="activeTab === 'people'"
+      [class.border-transparent]="activeTab !== 'people'"
+      [class.text-ui-neutral-600]="activeTab !== 'people'"
+      >People</a
+    >
+    <a
+      routerLink="../invites"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'invites'"
+      [class.font-medium]="activeTab === 'invites'"
+      [class.text-ui-neutral-900]="activeTab === 'invites'"
+      [class.border-transparent]="activeTab !== 'invites'"
+      [class.text-ui-neutral-600]="activeTab !== 'invites'"
+      >Pending invites</a
+    >
+    <a
+      routerLink="../roles"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'roles'"
+      [class.font-medium]="activeTab === 'roles'"
+      [class.text-ui-neutral-900]="activeTab === 'roles'"
+      [class.border-transparent]="activeTab !== 'roles'"
+      [class.text-ui-neutral-600]="activeTab !== 'roles'"
+      >Roles</a
+    >
+    <a
+      routerLink="../access-log"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'access-log'"
+      [class.font-medium]="activeTab === 'access-log'"
+      [class.text-ui-neutral-900]="activeTab === 'access-log'"
+      [class.border-transparent]="activeTab !== 'access-log'"
+      [class.text-ui-neutral-600]="activeTab !== 'access-log'"
+      >Roles & access log</a
+    >
+  </nav>
+  <form class="max-w-[420px]" (submit)="$event.preventDefault(); load()">
+    <lfx-ui-search-input ariaLabel="Filter access log" placeholder="Filter by action, target, or actor" [(value)]="search" (cleared)="load()" />
+  </form>
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+  @if (loading() && !entries()) {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading access log" /></div>
+  } @else if (entries(); as rows) {
+    @if (rows.length === 0) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-clock-rotate-left"
+        heading="No access log entries yet"
+        description="Role edits and admin configuration changes appear here." />
+    } @else {
+      <div class="overflow-x-auto rounded-[12px] border border-ui-neutral-200 bg-white">
+        <table class="w-full min-w-[600px] border-collapse text-left">
+          <thead class="border-b border-ui-neutral-200 bg-ui-neutral-50">
+            <tr>
+              <th class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Time</th>
+              <th class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Action</th>
+              <th class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Actor</th>
+              <th class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Summary</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-ui-neutral-200">
+            @for (entry of rows; track entry.id) {
+              <tr data-testid="marketing-os-access-log-row">
+                <td class="copy-13 whitespace-nowrap px-[16px] py-[10px] text-ui-neutral-600">{{ entry.createdAt | date: 'medium' }}</td>
+                <td class="px-[16px] py-[10px]">
+                  <lfx-ui-badge tone="neutral">{{ entry.action }}</lfx-ui-badge>
+                </td>
+                <td class="copy-13 px-[16px] py-[10px] font-mono text-ui-neutral-800">{{ entry.actorId }}</td>
+                <td class="copy-13 px-[16px] py-[10px] text-ui-neutral-900">{{ entry.summary }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>
