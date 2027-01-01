@@ -12,7 +12,7 @@
       <lfx-ui-button variant="tertiary" size="small" icon="fa-light fa-arrow-left" [disabled]="!!busy()" (click)="list()" data-testid="plans-back"
         >All plans</lfx-ui-button
       >
-      <h1 class="font-display text-[clamp(24px,3cqw,32px)] font-medium leading-tight">{{ doc.plan.name }}</h1>
+      <h1 class="font-inter text-[clamp(24px,3cqw,32px)] font-semibold leading-tight tracking-tight text-ui-neutral-900">{{ doc.plan.name }}</h1>
       <p class="copy-14 text-ui-neutral-600">
         {{ doc.plan.status }} · Revision {{ doc.plan.revision }} · {{ doc.plan.period.kind }}
         @if (doc.plan.period.start) {
@@ -48,14 +48,14 @@
     }
   } @else {
     <div class="flex flex-wrap items-center justify-between gap-[12px]">
-      <h1 class="font-display text-[28px] font-medium">{{ creating() ? 'New plan' : 'Plans' }}</h1>
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">{{ creating() ? 'New plan' : 'Plans' }}</h1>
       @if (manager() && catalog()?.canCreate && !creating()) {
         <lfx-ui-button icon="fa-light fa-plus" [disabled]="!!busy()" (click)="creating.set(true)" data-testid="plans-new">New plan</lfx-ui-button>
       }
     </div>
   }
   @if (busy()) {
-    <p class="copy-14" role="status">{{ busy() }}</p>
+    <p class="copy-14 text-ui-neutral-600" role="status">{{ busy() }}</p>
   }
   @if (status()) {
     <p class="copy-14" role="status" data-testid="plans-status">{{ status() }}</p>

@@ -176,38 +176,33 @@
 
         <div class="flex flex-col gap-[10px]">
           <h3 class="label-14 font-semibold text-ui-neutral-900">Org-wide roles</h3>
-          @for (role of orgRoles(); track role.id) {
-            <label
-              class="flex cursor-pointer items-start gap-[12px] rounded-[12px] border border-ui-neutral-200 p-[14px] transition-colors"
-              [class.bg-ui-neutral-50]="hasOrgRole(draftAssignments(), role.id)"
-              [class.opacity-80]="isRoleLocked(role, person)"
-              [attr.data-testid]="'marketing-os-role-option-' + role.id">
-              <input
-                type="checkbox"
-                class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                [checked]="hasOrgRole(draftAssignments(), role.id)"
-                [disabled]="isRoleLocked(role, person) || saving()"
-                (change)="toggleOrgRole('edit', role)" />
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-[8px]">
-                  <span class="label-14 font-medium text-ui-neutral-900">{{ role.name }}</span>
-                  @if (role.badge) {
-                    <span class="copy-12 text-ui-neutral-500">{{ role.badge }}</span>
-                  }
-                  @if (isRoleLocked(role, person)) {
-                    <span class="copy-12 inline-flex items-center gap-[4px] text-ui-neutral-500">
-                      <i class="ui-icon fa-light fa-lock text-[11px]" aria-hidden="true"></i>
-                      Locked
-                    </span>
-                  }
-                </div>
-                <p class="copy-13 mt-[4px] leading-[19px] text-ui-neutral-600">{{ role.description }}</p>
-                @if (role.id === 'org_super_admin' && person.lockLastOrgSuperAdmin) {
-                  <p class="copy-12 mt-[6px] text-ui-neutral-600">This is the org’s last Org Super Admin. Give the role to someone else first.</p>
+          <lfx-ui-choicebox-group
+            type="checkbox"
+            ariaLabel="Org-wide roles"
+            [values]="draftOrgIds()"
+            [disabled]="saving()"
+            (valuesChange)="selectOrgRoles('edit', $event)">
+            @for (role of orgRoles(); track role.id) {
+              <lfx-ui-choicebox
+                [value]="role.id"
+                [label]="role.name"
+                [description]="role.description"
+                [disabled]="isRoleLocked(role, person)"
+                [attr.data-testid]="'marketing-os-role-option-' + role.id">
+                @if (role.badge) {
+                  <lfx-ui-badge tone="neutral" variant="outline">{{ role.badge }}</lfx-ui-badge>
                 }
-              </div>
-            </label>
-          }
+                @if (isRoleLocked(role, person)) {
+                  <span class="copy-12 inline-flex items-center gap-[4px] text-ui-neutral-600">
+                    <i class="ui-icon fa-light fa-lock text-[11px]" aria-hidden="true"></i> Locked
+                  </span>
+                }
+                @if (role.id === 'org_super_admin' && person.lockLastOrgSuperAdmin) {
+                  <span class="copy-12 text-ui-neutral-600">This is the org’s last Org Super Admin. Give the role to someone else first.</span>
+                }
+              </lfx-ui-choicebox>
+            }
+          </lfx-ui-choicebox-group>
         </div>
 
         <div class="flex flex-col gap-[10px]">
@@ -224,33 +219,24 @@
                 <p class="copy-13 mt-[4px] leading-[19px] text-ui-neutral-600">{{ role.description }}</p>
               </div>
 
-              <div class="flex flex-col gap-[8px] border-t border-ui-neutral-100 pt-[10px]">
-                <label class="flex cursor-pointer items-start gap-[10px]" data-testid="marketing-os-role-all-sites">
-                  <input
-                    type="checkbox"
-                    class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+              <div role="group" [attr.aria-label]="role.name" class="flex flex-col gap-[12px] border-t border-ui-neutral-100 pt-[10px]">
+                <div class="flex flex-wrap items-center justify-between gap-[6px]" data-testid="marketing-os-role-all-sites">
+                  <lfx-ui-checkbox
+                    label="All sites"
                     [checked]="hasAllSites(draftAssignments(), role.id)"
                     [disabled]="saving()"
-                    (change)="toggleAllSites('edit', role.id)" />
-                  <div class="flex flex-1 flex-wrap items-baseline justify-between gap-[6px]">
-                    <span class="label-13 font-medium text-ui-neutral-900">All sites</span>
-                    <span class="copy-12 text-ui-neutral-500">Every site in the org, present and future</span>
-                  </div>
-                </label>
-
+                    (checkedChange)="toggleAllSites('edit', role.id)" />
+                  <span class="copy-12 text-ui-neutral-600">Every site in the org, present and future</span>
+                </div>
                 @for (site of sites(); track site.id) {
-                  <label class="flex cursor-pointer items-start gap-[10px]" [class.opacity-50]="hasAllSites(draftAssignments(), role.id)">
-                    <input
-                      type="checkbox"
-                      class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
+                  <div class="flex flex-wrap items-center justify-between gap-[6px] [overflow-wrap:anywhere]">
+                    <lfx-ui-checkbox
+                      [label]="site.name"
                       [checked]="hasAllSites(draftAssignments(), role.id) || hasSpecificSite(draftAssignments(), role.id, site.id)"
                       [disabled]="hasAllSites(draftAssignments(), role.id) || saving()"
-                      (change)="toggleSpecificSite('edit', role.id, site.id)" />
-                    <div class="flex min-w-0 flex-1 items-baseline justify-between gap-[8px]">
-                      <span class="label-13 font-medium text-ui-neutral-900">{{ site.name }}</span>
-                      <span class="copy-12 truncate text-ui-neutral-500">{{ site.url }}</span>
-                    </div>
-                  </label>
+                      (checkedChange)="toggleSpecificSite('edit', role.id, site.id)" />
+                    <span class="copy-12 text-ui-neutral-600">{{ site.url }}</span>
+                  </div>
                 }
               </div>
             </div>
@@ -300,50 +286,39 @@
 
       <div class="flex flex-col gap-[8px] pt-[6px]">
         <h3 class="label-14 font-semibold text-ui-neutral-900">Initial roles</h3>
-        @for (role of orgRoles(); track role.id) {
-          <label class="flex cursor-pointer items-start gap-[10px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
-            <input
-              type="checkbox"
-              class="mt-[3px] size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-              [checked]="hasOrgRole(inviteAssignments(), role.id)"
-              [disabled]="!role.assignable.allowed || saving()"
-              (change)="toggleOrgRole('invite', role)" />
-            <div class="min-w-0 flex-1">
-              <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
-              <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
-            </div>
-          </label>
-        }
+        <lfx-ui-choicebox-group
+          type="checkbox"
+          ariaLabel="Initial roles"
+          [values]="inviteOrgIds()"
+          [disabled]="saving()"
+          (valuesChange)="selectOrgRoles('invite', $event)">
+          @for (role of orgRoles(); track role.id) {
+            <lfx-ui-choicebox [value]="role.id" [label]="role.name" [description]="role.description" [disabled]="!role.assignable.allowed" />
+          }
+        </lfx-ui-choicebox-group>
 
         @if (siteRoles().length > 0) {
           <h4 class="label-13 pt-[6px] font-semibold text-ui-neutral-900">Site-scoped roles</h4>
           @for (role of siteRoles(); track role.id) {
-            <div class="flex flex-col gap-[8px] rounded-[10px] border border-ui-neutral-200 p-[12px]">
+            <div role="group" [attr.aria-label]="role.name" class="flex flex-col gap-[12px] rounded-ui-sm border border-ui-neutral-200 p-[12px]">
               <div>
                 <span class="label-13 font-medium text-ui-neutral-900">{{ role.name }}</span>
                 <p class="copy-12 mt-[2px] text-ui-neutral-600">{{ role.description }}</p>
               </div>
-              <label class="flex cursor-pointer items-center gap-[8px]">
-                <input
-                  type="checkbox"
-                  class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                  [checked]="hasAllSites(inviteAssignments(), role.id)"
-                  [disabled]="!role.assignable.allowed || saving()"
-                  (change)="toggleAllSites('invite', role.id)" />
-                <span class="copy-13 text-ui-neutral-800">All sites</span>
-              </label>
+              <lfx-ui-checkbox
+                label="All sites"
+                [checked]="hasAllSites(inviteAssignments(), role.id)"
+                [disabled]="!role.assignable.allowed || saving()"
+                (checkedChange)="toggleAllSites('invite', role.id)" />
               @if (sites().length > 0 && !hasAllSites(inviteAssignments(), role.id)) {
                 <div class="flex flex-col gap-[6px] pl-[24px]">
                   @for (site of sites(); track site.id) {
-                    <label class="flex cursor-pointer items-center gap-[8px]">
-                      <input
-                        type="checkbox"
-                        class="size-[16px] rounded border-ui-neutral-300 accent-blue-700"
-                        [checked]="hasSpecificSite(inviteAssignments(), role.id, site.id)"
-                        [disabled]="!role.assignable.allowed || saving()"
-                        (change)="toggleSpecificSite('invite', role.id, site.id)" />
-                      <span class="copy-13 text-ui-neutral-700">{{ site.name }}</span>
-                    </label>
+                    <lfx-ui-checkbox
+                      class="[overflow-wrap:anywhere]"
+                      [label]="site.name"
+                      [checked]="hasSpecificSite(inviteAssignments(), role.id, site.id)"
+                      [disabled]="!role.assignable.allowed || saving()"
+                      (checkedChange)="toggleSpecificSite('invite', role.id, site.id)" />
                   }
                 </div>
               }

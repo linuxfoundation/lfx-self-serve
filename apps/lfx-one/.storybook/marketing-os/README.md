@@ -13,6 +13,12 @@ Compare Files with and without private upload access. In Artifacts, check Librar
 
 In **Plans**, compare Catalog, Shared Revision and Review Suggestions. Only the owner sees editing controls and private materials. Stale Revision keeps the refused edit available to copy. Loading, Empty and Unavailable use separate states. The examples do not change a project or request a model response.
 
+In **Brand Book**, compare Approved Reader with Manage. Readers can request access. Managers can preview the reader experience. Inspect the pillars in Messaging Framework and the palette in Visual Identity. Edit Identity takes a change to the comparison step. Private Draft opens the review drawer, and Outdated Draft explains why the author must reconcile changes first. Website Source stops at the filled address and provider disclosure. It never reads a site or sends text to a model.
+
+In **Admin**, compare Overview with Marketing Admin to see how technical settings depend on access. Last Administrator opens a locked role. Roles Unavailable keeps the people list visible and disables invitations. Email saves settings in the canvas without sending a message.
+
+In **Connections**, compare Personal and Admin. A connection based on LFX permissions has no disconnect control. Connect Calendar moves an example app to the connected list. Retry starts with a failed read and recovers in memory, as it does in Brand Book.
+
 | Group | Try                                                                                                                       | Expected                                                                                                                                                      |
 | ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent | Select Compact, Welcome, Working, Waiting, Done, Brand Manager or Fallback. Vary the size in Controls.                    | The small mark fits next to the name. Check the larger expression with normal and reduced motion.                                                             |
@@ -29,6 +35,8 @@ Check at desktop and short phone widths. Keep the long title, filename and unren
 ## Boundaries
 
 Each canvas uses synthetic data and fresh in-memory providers. The app shell, account access, service calls, delivery, persisted history and cross-page navigation are outside these examples. Send starts a sample response. Copy and Download use the browser's normal clipboard and local file functions. Reload to discard sample state.
+
+The Marketing OS routes in this branch do not include a standalone Websites audit or editor, a dedicated email editor or a one-pager editor. Website Source belongs to Brand Book and Email is an admin settings page. Use Artifacts for the document and slide editing flows that are available here.
 
 Run the Storybook TypeScript project with `yarn tsc --noEmit -p .storybook/tsconfig.stories.json` from `apps/lfx-one`. A static build checks compilation and discovery. Run the play functions in a browser to check draft protection, output handling and the review drawer.
 

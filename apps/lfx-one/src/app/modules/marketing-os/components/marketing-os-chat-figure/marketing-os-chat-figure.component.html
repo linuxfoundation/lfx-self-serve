@@ -200,6 +200,21 @@
           @if (d.previous) {
             <span class="text-violet-700">{{ active.prior }}</span>
           }
+          @if (active.change; as change) {
+            <span class="text-ui-neutral-700">
+              @if (d.kind === 'checkpoints') {
+                @if (change.sign === 0) {
+                  Goal reached
+                } @else {
+                  {{ change.by }} {{ change.sign > 0 ? 'above goal' : 'to go' }}
+                }
+              } @else if (change.sign === 0) {
+                No change
+              } @else {
+                {{ change.by }} {{ change.sign > 0 ? 'higher' : 'lower' }} than the comparison week
+              }
+            </span>
+          }
         </div>
         <details>
           <summary class="cursor-pointer rounded-ui-xs py-[6px] font-medium text-ui-accent-700 focus-visible:shadow-focus">Exact values</summary>

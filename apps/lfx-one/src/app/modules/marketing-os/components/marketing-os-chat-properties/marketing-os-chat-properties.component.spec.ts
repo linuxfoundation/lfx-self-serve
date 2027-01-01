@@ -8,6 +8,30 @@ import { describe, expect, it } from 'vitest';
 import { MarketingOsChatPropertiesComponent } from './marketing-os-chat-properties.component';
 
 describe('MarketingOsChatPropertiesComponent', () => {
+  it('keeps Strategy and the prompts independently expandable with linked panel labels', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(MarketingOsChatPropertiesComponent);
+    fixture.componentRef.setInput('brandBook', true);
+    fixture.componentRef.setInput('drafting', false);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const [strategy, prompts] = root.querySelectorAll<HTMLButtonElement>('lfx-ui-collapse-item button[aria-controls]');
+    const section = root.querySelector<HTMLElement>('[role="region"]')!;
+    expect(strategy.getAttribute('aria-controls')).toBe(section.id);
+    expect(section.getAttribute('aria-labelledby')).toBe(strategy.id);
+    expect(strategy.getAttribute('aria-expanded')).toBe('true');
+    strategy.click();
+    await fixture.whenStable();
+    expect(strategy.getAttribute('aria-expanded')).toBe('false');
+    expect(section.hidden).toBe(true);
+    expect(prompts.getAttribute('aria-expanded')).toBe('true');
+    prompts.click();
+    strategy.click();
+    await fixture.whenStable();
+    expect(section.hidden).toBe(false);
+    expect(prompts.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('offers the Brand Manager an editable prompt and respects the existing draft and grant', async () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
     const fixture = TestBed.createComponent(MarketingOsChatPropertiesComponent);

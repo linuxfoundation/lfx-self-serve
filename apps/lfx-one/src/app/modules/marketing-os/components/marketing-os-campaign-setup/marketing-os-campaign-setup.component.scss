@@ -29,19 +29,6 @@ aside {
   }
 }
 
-// Only date and number need native input types outside the shared controls.
-input {
-  height: 40px;
-  text-overflow: ellipsis;
-  @apply w-full min-w-0 rounded-ui-sm border border-ui-neutral-alpha-300 bg-ui-background-100 px-[10px] text-[15px] font-normal leading-[1.4] text-ui-neutral-900;
-  @apply placeholder:text-ui-neutral-600 hover:border-ui-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent-500;
-  @apply disabled:cursor-not-allowed disabled:bg-ui-neutral-50;
-}
-
-[aria-invalid='true'] {
-  @apply border-ui-danger-600;
-}
-
 h3 {
   @apply text-[15px] font-semibold text-ui-neutral-900;
 }

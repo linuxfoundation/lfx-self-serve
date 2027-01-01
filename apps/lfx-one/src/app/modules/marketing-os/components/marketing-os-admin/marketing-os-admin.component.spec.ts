@@ -202,6 +202,31 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(drawer?.textContent).toContain('Site-scoped roles');
     expect(drawer?.textContent).toContain('Website Manager');
     expect(drawer?.textContent).toContain('Locked');
+    const [locked, marketing] = drawer!.querySelectorAll<HTMLInputElement>('lfx-ui-choicebox input');
+    const [all, site] = drawer!.querySelectorAll<HTMLInputElement>('lfx-ui-checkbox input');
+    expect(locked.checked).toBe(true);
+    expect(locked.disabled).toBe(true);
+    all.click();
+    await fixture.whenStable();
+    expect(site.disabled).toBe(true);
+    expect(site.checked).toBe(true);
+    all.click();
+    await fixture.whenStable();
+    expect(site.disabled).toBe(false);
+    expect(site.checked).toBe(false);
+    site.click();
+    await fixture.whenStable();
+    marketing.click();
+    await fixture.whenStable();
+    expect(service.put).not.toHaveBeenCalled();
+    drawer!.querySelector<HTMLButtonElement>('[data-testid="marketing-os-edit-roles-save"] button')!.click();
+    expect(service.put).toHaveBeenCalledExactlyOnceWith('/admin/org/people/jane-example/assignments', {
+      assignments: expect.arrayContaining([
+        { roleId: 'org_super_admin', scope: { type: 'org' } },
+        { roleId: 'marketing_admin', scope: { type: 'org' } },
+        { roleId: 'website_manager', scope: { type: 'site', id: 'site-example-main' } },
+      ]),
+    });
   });
 
   it.each([
@@ -470,7 +495,6 @@ describe('Packet 02 Full Admin & Connections components', () => {
       inviteLfid: { set: (v: string) => void };
       inviteName: { set: (v: string) => void };
       inviteEmail: { set: (v: string) => void };
-      toggleSpecificSite: (target: 'invite', roleId: 'website_manager', siteId: string) => void;
       submitInvite: () => void;
     };
     peopleCmp.openInvite();
@@ -479,14 +503,22 @@ describe('Packet 02 Full Admin & Connections components', () => {
     peopleCmp.inviteLfid.set('alex-example');
     peopleCmp.inviteName.set('Alex Example');
     peopleCmp.inviteEmail.set('alex@example.org');
-    peopleCmp.toggleSpecificSite('invite', 'website_manager', 'site-example-main');
+    const invite = document.querySelector('[data-testid="marketing-os-invite-drawer"]')!;
+    invite.querySelectorAll<HTMLInputElement>('lfx-ui-checkbox input')[1].click();
+    await peopleFix.whenStable();
+    invite.querySelector<HTMLInputElement>('lfx-ui-choicebox input[value="marketing_admin"]')!.click();
+    await peopleFix.whenStable();
     peopleCmp.submitInvite();
     await vi.waitFor(() => expect(document.querySelector('[data-testid="marketing-os-invite-drawer"]')).toBeNull());
     expect(postSpy).toHaveBeenCalledWith(
       '/admin/org/invites',
       expect.objectContaining({
         lfid: 'alex-example',
-        assignments: expect.arrayContaining([{ roleId: 'website_manager', scope: { type: 'site', id: 'site-example-main' } }]),
+        assignments: expect.arrayContaining([
+          { roleId: 'viewer', scope: { type: 'org' } },
+          { roleId: 'marketing_admin', scope: { type: 'org' } },
+          { roleId: 'website_manager', scope: { type: 'site', id: 'site-example-main' } },
+        ]),
       })
     );
 

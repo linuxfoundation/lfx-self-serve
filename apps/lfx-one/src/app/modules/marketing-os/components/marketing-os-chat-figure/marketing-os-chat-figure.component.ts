@@ -77,7 +77,9 @@ export class MarketingOsChatFigureComponent {
       const current = date + ' · ' + orUnknown(value);
       const prior = priorDate + ' · ' + orUnknown(earlier);
       const comparison = previous ? ', compared with ' + prior : '';
+      const baseline = data.kind === 'checkpoints' ? data.goal : earlier;
       return {
+        change: value !== null && baseline !== null ? difference(value, baseline) : null,
         date,
         tick: date.split(',')[0],
         current,

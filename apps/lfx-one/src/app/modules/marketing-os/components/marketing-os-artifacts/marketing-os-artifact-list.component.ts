@@ -7,10 +7,11 @@ import { MarketingOsDocumentInfo, MarketingOsPresentationList } from '@lfx-one/s
 import { MarketingOsArtifactsService } from '@services/marketing-os-artifacts.service';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 
 @Component({
   selector: 'lfx-marketing-os-artifact-list',
-  imports: [UiButtonComponent],
+  imports: [UiButtonComponent, UiNoteComponent],
   templateUrl: './marketing-os-artifact-list.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -11,11 +11,12 @@ import { MarketingOsService } from '@services/marketing-os.service';
 import { finalize, timer } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 
 @Component({
   selector: 'lfx-marketing-os-file-row',
   templateUrl: './marketing-os-file-row.component.html',
-  imports: [DecimalPipe, UiButtonComponent],
+  imports: [DecimalPipe, UiButtonComponent, UiNoteComponent],
   host: { class: 'flex min-w-0 flex-col gap-[8px] py-[12px]' },
 })
 export class MarketingOsFileRowComponent {

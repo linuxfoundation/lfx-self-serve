@@ -12,3 +12,5 @@ Project admins and marketing admins can use **Add event** when event planning an
 The selection clears after a successful send. If the message wasn’t sent, the chat restores the question and checks the event again. If the event is unavailable, choose another event or select **Remove event** to send just the question. You can still remove the event if you lose access to the event list. Nothing is resent automatically.
 
 For a fresh briefing, select the event again. Earlier replies remain in the conversation. Asking about an event does not update it or send invitations.
+
+A dated registration count can show progress against the goal. Earlier readings may include corrections. See [figures in replies](figures.md) for the difference between cumulative counts and weekly sign-ups.

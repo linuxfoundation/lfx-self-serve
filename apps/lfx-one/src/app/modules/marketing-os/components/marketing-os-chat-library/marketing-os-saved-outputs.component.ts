@@ -10,11 +10,12 @@ import { MarketingOsService } from '@services/marketing-os.service';
 import { catchError, EMPTY, exhaustMap, filter, merge, pairwise, startWith, Subject, switchMap } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 import { MarketingOsFileRowComponent } from '../marketing-os-files/marketing-os-file-row.component';
 
 @Component({
   selector: 'lfx-marketing-os-saved-outputs',
-  imports: [RouterLink, MarketingOsFileRowComponent, UiButtonComponent],
+  imports: [RouterLink, MarketingOsFileRowComponent, UiButtonComponent, UiNoteComponent],
   templateUrl: './marketing-os-saved-outputs.component.html',
   host: { class: 'block min-w-0' },
 })

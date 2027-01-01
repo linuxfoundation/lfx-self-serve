@@ -109,6 +109,18 @@ describe('Marketing OS figures in a reply', () => {
   ])('rejects invalid figures without retaining the answer %o', (bad) => {
     expect(readSnapshot({ ...value, data: { ...data, ...bad } })).toEqual({ status: 'invalid' });
   });
+  it('requires partial coverage for gaps in either period but allows zero and an absent baseline', () => {
+    const complete = { ...data, coverage: 'complete' };
+    const snapshot = (payload: unknown) => readSnapshot({ ...value, data: payload }).status;
+    expect(snapshot(complete)).toBe('invalid');
+    expect(snapshot({ ...complete, kind: 'bars', values: [0, 1], previous: { ...previous, values: [null, 0] } })).toBe('invalid');
+    const { values, ...base } = complete;
+    const row = { id: 'a', name: 'Email', current: values[0], previous: null };
+    const table = { ...base, kind: 'table', rowLabel: 'Channel', previous: null, rows: [row] };
+    expect(snapshot(table)).toBe('ready');
+    expect(snapshot({ ...table, previous: { start: previous.start, end: previous.end } })).toBe('invalid');
+    expect(snapshot({ ...table, rows: [{ ...row, current: null }] })).toBe('invalid');
+  });
   it('keeps measured zeroes, sorts ties stably and missing values last', () => {
     const rows = [null, 0, 1, 1].map((current, i) => ({ id: String(i), name: String(i), current, previous: null }));
     expect(sortRows(rows, { by: 'current', order: 'descending' }).map((r) => r.id)).toEqual(['2', '3', '1', '0']);

@@ -1,8 +1,10 @@
 # Native Marketing OS
 
-The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`), Brand Book (`/spaces/brand-manager`, also `/brand-book`) and Files (`/files`) as LFX One pages. The sidebar groups these links under Marketing OS. The Agent Computer button is off. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`), Brand Book (`/spaces/brand-manager`, also `/brand-book`) and Files (`/files`) as LFX One pages. Access also controls Plans (`/plans`), saved work (`/artifacts` and `/presentations/:deckId`), Connections (`/connections`) and Admin (`/admin`). The sidebar groups these links under Marketing OS. The Agent Computer button is off. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
 The walkthroughs under `marketing-os-preview/` are internal notes for Dev testers. Keep them outside the public docs portal while access is restricted.
+
+See the [component map](marketing-os-preview/component-map.md), [screen decisions](marketing-os-preview/screen-decisions.md), [plan walkthrough](marketing-os-preview/plans.md) and [chart data requirements](marketing-os-preview/figures.md).
 
 ## Turning it on
 

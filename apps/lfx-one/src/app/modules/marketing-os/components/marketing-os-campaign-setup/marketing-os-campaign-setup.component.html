@@ -36,8 +36,15 @@
                       <span class="text-ui-danger-600" aria-hidden="true"> *</span>
                     }
                   </label>
+                  <!-- Preserve the browser picker and validity.badInput for partial dates and numbers. -->
                   <input
                     #answer
+                    class="label-14 h-ui-medium w-full min-w-0 text-ellipsis rounded-ui-sm bg-ui-background-100 px-[12px] text-ui-neutral-900 transition-shadow duration-ui-base ease-ui-standard placeholder:text-ui-neutral-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-ui-neutral-50 motion-reduce:transition-none forced-colors:border forced-colors:focus:outline forced-colors:focus:outline-2"
+                    [class]="
+                      invalid
+                        ? 'shadow-[0_0_0_1px_theme(colors.ui.danger.700),0_0_0_4px_theme(colors.ui.danger.200)]'
+                        : 'edge-control [&:enabled:hover:not(:focus)]:edge-control-hover focus:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)]'
+                    "
                     [id]="'campaign-' + field.id"
                     [name]="field.id"
                     [type]="field.type"

@@ -17,12 +17,21 @@ import { UiButtonComponent } from '../../../../shared/uikit/button/button.compon
 import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
 import { UiModalComponent } from '../../../../shared/uikit/modal/modal.component';
 import { UiModalService } from '../../../../shared/uikit/modal/modal.service';
+import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 import { MarketingOsArtifactListComponent } from './marketing-os-artifact-list.component';
 
 @Component({
   selector: 'lfx-marketing-os-artifacts',
-  imports: [MarketingOsArtifactListComponent, MarkdownRendererComponent, UiButtonComponent, UiInputComponent, UiModalComponent, UiTextareaComponent],
+  imports: [
+    MarketingOsArtifactListComponent,
+    MarkdownRendererComponent,
+    UiButtonComponent,
+    UiInputComponent,
+    UiModalComponent,
+    UiNoteComponent,
+    UiTextareaComponent,
+  ],
   templateUrl: './marketing-os-artifacts.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'beforeUnload($event)' },

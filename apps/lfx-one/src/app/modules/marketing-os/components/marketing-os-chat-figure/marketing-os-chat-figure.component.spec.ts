@@ -76,6 +76,24 @@ describe('MarketingOsChatFigureComponent', () => {
     expect(weeks[1].lastElementChild?.hasAttribute('data-zero')).toBe(true);
     expect(weeks[2].querySelector('[data-zero]')).toBeNull();
   });
+  it('compares only measured pairs and preserves exact decimals and zeros', () => {
+    render({
+      ...shared,
+      kind: 'bars',
+      values: [0, null, 0.3],
+      previous: { start: '2026-10-12', end: '2026-11-01', values: [2, 1, 0.2] },
+    });
+    const active = host.querySelector('[aria-live="polite"]')!;
+    const weeks = host.querySelectorAll('button');
+    expect(active.textContent).toContain('0.1 higher than the comparison week');
+    weeks[0].click();
+    fixture.detectChanges();
+    expect(active.textContent).toContain('2 lower than the comparison week');
+    weeks[1].click();
+    fixture.detectChanges();
+    expect(active.textContent).toContain('Not reported');
+    expect(active.textContent).not.toContain('comparison week');
+  });
   it('names checkpoint dates and cumulative counts without implying a weekly flow', () => {
     render({
       ...shared,
@@ -91,12 +109,14 @@ describe('MarketingOsChatFigureComponent', () => {
     expect(host.querySelector('[aria-pressed=true]')?.getAttribute('aria-label')).toContain('Checkpoint on Nov 16, 2026 · 12');
     expect(host.textContent).not.toContain('Week starting');
     expect(host.textContent).toContain('Registration goal · 60');
+    expect(host.textContent).toContain('48 to go');
     expect(host.textContent).toContain('Nov 9, 2026 · Not reported');
     const buttons = host.querySelectorAll('button');
     buttons[2].focus();
     buttons[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     fixture.detectChanges();
     expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).not.toContain('to go');
     buttons[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     fixture.detectChanges();
     expect(buttons[2].getAttribute('aria-pressed')).toBe('true');

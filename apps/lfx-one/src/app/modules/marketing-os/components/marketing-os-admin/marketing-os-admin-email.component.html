@@ -24,7 +24,7 @@
       <lfx-ui-input label="From address" placeholder="marketing-os@example.org" [value]="fromAddress()" (valueChange)="fromAddress.set($event)" />
       <lfx-ui-input label="SMTP credential key ID" placeholder="SMTP_RELAY_PASSWORD" [value]="credentialKeyId()" (valueChange)="credentialKeyId.set($event)" />
       <lfx-ui-checkbox label="Send an email when an approval waits in Inbox" [(checked)]="notifyApprovals" />
-      <div class="flex justify-end gap-[8px]">
+      <div class="flex flex-wrap justify-end gap-[8px]">
         <lfx-ui-button type="button" variant="secondary" [loading]="testing()" [disabled]="saving()" (click)="sendTest()" data-testid="marketing-os-email-test"
           >Send test email</lfx-ui-button
         >

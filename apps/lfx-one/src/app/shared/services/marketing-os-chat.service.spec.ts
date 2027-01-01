@@ -321,6 +321,55 @@ describe('MarketingOsChatService', () => {
     expect(chat.failure()).toBeNull();
   });
 
+  it.each(['trend', 'bars', 'table'])('keeps a structured %s through stream and reopen, then clears it on revocation', async (kind) => {
+    const earlier = { start: '2026-10-19', end: '2026-11-01' };
+    const measurements =
+      kind === 'table'
+        ? { rowLabel: 'Channel', rows: [{ id: 'a', name: 'Email', current: 0, previous: null }], previous: earlier }
+        : { values: [0, null], previous: { ...earlier, values: [4, 5] } };
+    const value = {
+      status: 'ready',
+      answer: 'Sample comparison',
+      data: {
+        kind,
+        title: 'Sample summit',
+        source: 'Sample records',
+        asOf: '2026-11-16',
+        period: { start: '2026-11-02', end: '2026-11-15' },
+        unit: { one: 'registration', many: 'registrations' },
+        coverage: 'partial',
+        ...measurements,
+      },
+    };
+    const saved = (figure: unknown) => stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: 'Stale answer', figure }] });
+    fetchMock
+      .mockResolvedValueOnce(
+        stream(
+          { type: 'RUN_STARTED', threadId: 'thread-1', runId: 'run-1' },
+          { type: 'CUSTOM', name: 'lfx.chat-data', messageId: 'a', value },
+          { type: 'RUN_FINISHED', threadId: 'thread-1', runId: 'run-1' }
+        )
+      )
+      .mockResolvedValueOnce(saved(value))
+      .mockResolvedValueOnce(saved({ status: 'revoked' }))
+      .mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: 'Another project' }] }));
+    await chat.send('Compare these records.');
+    expect(chat.transcript().entries.at(-1)).toMatchObject({ id: 'a', text: value.answer, figure: value });
+    chat.newChat();
+    await chat.openThread('thread-1');
+    expect(chat.transcript().entries).toMatchObject([{ id: 'a', text: value.answer, figure: value }]);
+    chat.newChat();
+    await chat.openThread('thread-1');
+    expect(chat.transcript().entries).toEqual([{ id: 'a', kind: 'message', role: 'assistant', text: '', streaming: false, figure: { status: 'revoked' } }]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/chat/agent/cmo/run', '/chat/agent/cmo/connect', '/chat/agent/cmo/connect']);
+    ended$.next();
+    expect(chat.transcript().entries).toEqual([]);
+    await chat.loadBots();
+    await chat.openThread('thread-2');
+    expect(texts()).toEqual(['assistant: Another project']);
+    expect(chat.transcript().entries[0]).not.toHaveProperty('figure');
+  });
+
   it('follows a broken reply with connect and does not send the message again', async () => {
     fetchMock.mockResolvedValueOnce(stream(...reply('Hel').slice(0, 3))).mockResolvedValueOnce(
       stream(

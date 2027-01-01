@@ -90,6 +90,7 @@ function payload(input: unknown): ChatDataPayload {
       const row = fields(item, 'id name current previous'),
         id = words(row['id'], limits.name);
       if (ids.has(id) || (!last && row['previous'] !== null)) refuse();
+      if (shared.coverage === 'complete' && (row['current'] === null || (last && row['previous'] === null))) refuse();
       ids.add(id);
       return { id, name: words(row['name'], limits.name), current: figure(row['current']), previous: figure(row['previous']) };
     });
@@ -100,6 +101,7 @@ function payload(input: unknown): ChatDataPayload {
   const earlier = last && span(last['start'], last['end']);
   const previous = earlier && last && before({ ...earlier, values: weeks(last['values'], earlier) });
   if (previous && previous.values.length !== values.length) refuse();
+  if (shared.coverage === 'complete' && (values.includes(null) || previous?.values.includes(null))) refuse();
   return kind === 'trend' ? { ...shared, kind, values, previous } : { ...shared, kind: 'bars', values, previous: previous ?? refuse() };
 }
 

@@ -11,6 +11,9 @@ import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '../../../../shared/uikit/checkbox/checkbox.component';
+import { UiChoiceboxGroupComponent } from '../../../../shared/uikit/choicebox/choicebox-group.component';
+import { UiChoiceboxComponent } from '../../../../shared/uikit/choicebox/choicebox.component';
 import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
 import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
@@ -29,6 +32,9 @@ const ALL_SITES = '*';
     RouterLink,
     UiBadgeComponent,
     UiButtonComponent,
+    UiCheckboxComponent,
+    UiChoiceboxGroupComponent,
+    UiChoiceboxComponent,
     UiDrawerComponent,
     UiEmptyStateComponent,
     UiInputComponent,
@@ -83,6 +89,9 @@ export class MarketingOsAdminPeopleComponent {
 
   protected readonly orgRoles = computed(() => this.roles().filter((r) => r.scopeType === 'org'));
   protected readonly siteRoles = computed(() => this.roles().filter((r) => r.scopeType === 'site'));
+
+  protected readonly draftOrgIds = computed(() => this.orgRoleIds(this.draftAssignments()));
+  protected readonly inviteOrgIds = computed(() => this.orgRoleIds(this.inviteAssignments()));
 
   protected readonly draftDirty = computed(() => {
     const person = this.editingPerson();
@@ -140,10 +149,6 @@ export class MarketingOsAdminPeopleComponent {
     if (!this.saving()) this.drawer?.close();
   }
 
-  protected hasOrgRole(list: readonly MarketingOsOrgAssignment[], roleId: MarketingOsOrgRole['id']): boolean {
-    return list.some((a) => a.roleId === roleId && a.scope.type === 'org');
-  }
-
   protected hasAllSites(list: readonly MarketingOsOrgAssignment[], roleId: MarketingOsOrgRole['id']): boolean {
     return list.some((a) => a.roleId === roleId && a.scope.type === 'site' && a.scope.id === ALL_SITES);
   }
@@ -152,14 +157,15 @@ export class MarketingOsAdminPeopleComponent {
     return list.some((a) => a.roleId === roleId && a.scope.type === 'site' && a.scope.id === siteId);
   }
 
-  protected toggleOrgRole(target: 'edit' | 'invite', role: MarketingOsOrgRole): void {
+  protected selectOrgRoles(target: 'edit' | 'invite', selected: string[]): void {
+    if (this.saving()) return;
     const person = target === 'edit' ? this.editingPerson() : null;
-    if (this.isRoleLocked(role, person)) return;
-    const sig = target === 'edit' ? this.draftAssignments : this.inviteAssignments;
-    const current = sig();
-    const exists = this.hasOrgRole(current, role.id);
-    const rest = current.filter((a) => !(a.roleId === role.id && a.scope.type === 'org'));
-    sig.set(exists ? rest : [...rest, { roleId: role.id, scope: { type: 'org' } }]);
+    const assignments = target === 'edit' ? this.draftAssignments : this.inviteAssignments;
+    // Only replace editable roles in this catalog. Preserve locked roles and all site scopes.
+    const editable = this.orgRoles().filter((role) => !this.isRoleLocked(role, person));
+    const preserved = assignments().filter((a) => a.scope.type !== 'org' || !editable.some((role) => role.id === a.roleId));
+    const chosen = editable.filter((role) => selected.includes(role.id)).map((role) => ({ roleId: role.id, scope: { type: 'org' as const } }));
+    assignments.set([...preserved, ...chosen]);
     this.drawerError.set('');
   }
 
@@ -347,6 +353,10 @@ export class MarketingOsAdminPeopleComponent {
       this.inviteEmail.set('');
       this.drawerError.set('');
     });
+  }
+
+  private orgRoleIds(assignments: readonly MarketingOsOrgAssignment[]): string[] {
+    return assignments.filter((a) => a.scope.type === 'org').map((a) => a.roleId);
   }
 
   private assignmentKey(a: MarketingOsOrgAssignment): string {

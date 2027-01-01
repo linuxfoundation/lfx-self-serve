@@ -8,7 +8,7 @@
     class="mx-auto flex w-full max-w-[900px] flex-col gap-[20px] font-inter text-ui-neutral-900 [overflow-wrap:anywhere]"
     data-testid="marketing-os-artifacts">
     @if (listing()) {
-      <h1 class="font-display text-[28px] font-medium leading-tight">Documents and presentations</h1>
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Documents and presentations</h1>
       <lfx-marketing-os-artifact-list />
     } @else {
       <div>
@@ -24,7 +24,7 @@
       @if (draft(); as item) {
         <header class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[16px]">
           <div class="flex min-w-0 flex-[1_1_240px] flex-col gap-[6px]">
-            <h1 class="font-display text-[28px] font-medium leading-tight">{{ item.title }}</h1>
+            <h1 class="font-inter text-[clamp(24px,3cqw,32px)] font-semibold leading-tight tracking-tight text-ui-neutral-900">{{ item.title }}</h1>
             <p class="copy-13 text-ui-neutral-600" role="status" data-testid="marketing-os-artifact-status">
               {{ item.kind === 'deck' ? 'Presentation' : 'Document' }} · Version {{ item.number }}
               @if (saving()) {
@@ -57,7 +57,7 @@
           }
         </header>
         @if (problem()) {
-          <p class="copy-14 text-ui-danger-700" role="alert">{{ problem() }}</p>
+          <lfx-ui-note variant="error" announce>{{ problem() }}</lfx-ui-note>
         }
         @let current = slide();
         @if (item.kind === 'document') {
@@ -227,12 +227,12 @@
           }
         }
       } @else if (problem()) {
-        <div class="flex flex-wrap items-center gap-[12px]">
-          <p role="alert">{{ problem() }}</p>
-          <lfx-ui-button variant="secondary" (click)="load()" data-testid="marketing-os-artifact-retry">Try again</lfx-ui-button>
-        </div>
+        <lfx-ui-note variant="error" announce>
+          {{ problem() }}
+          <lfx-ui-button note-action variant="secondary" (click)="load()" data-testid="marketing-os-artifact-retry">Try again</lfx-ui-button>
+        </lfx-ui-note>
       } @else {
-        <p role="status">Opening…</p>
+        <p class="copy-14 text-ui-neutral-600" role="status">Opening…</p>
       }
     }
   </section>

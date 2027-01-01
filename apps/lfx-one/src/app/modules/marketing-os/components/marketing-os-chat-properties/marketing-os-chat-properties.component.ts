@@ -1,14 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MARKETING_OS_BRAND_STARTERS, MARKETING_OS_PROMPT_STARTERS, MARKETING_OS_WORDING_PROMPT } from '@lfx-one/shared/constants';
+
+import { UiCollapseItemComponent } from '../../../../shared/uikit/collapse/collapse-item.component';
+import { UiCollapseComponent } from '../../../../shared/uikit/collapse/collapse.component';
 
 /** Show resources and prompts relevant to the current task. Choosing a prompt leaves it in the message box for editing. */
 @Component({
   selector: 'lfx-marketing-os-chat-properties',
-  imports: [RouterLink],
+  imports: [RouterLink, UiCollapseComponent, UiCollapseItemComponent],
   templateUrl: './marketing-os-chat-properties.component.html',
   host: { class: 'block' },
 })
@@ -31,6 +34,4 @@ export class MarketingOsChatPropertiesComponent {
     if (this.brandManager() && this.brandBook()) return MARKETING_OS_BRAND_STARTERS;
     return MARKETING_OS_PROMPT_STARTERS.filter((item) => this.brandBook() || !item.text.includes('Brand Book'));
   });
-  protected readonly strategyOpen = signal(true);
-  protected readonly startersOpen = signal(true);
 }

@@ -39,7 +39,7 @@
   </div>
 </div>
 @if (problem()) {
-  <p role="alert" class="copy-14 text-ui-neutral-900">{{ problem() }}</p>
+  <lfx-ui-note variant="error" announce>{{ problem() }}</lfx-ui-note>
 }
 @if (preview(); as content) {
   <section
