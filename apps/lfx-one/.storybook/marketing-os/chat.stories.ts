@@ -22,6 +22,7 @@ type Scene =
   | keyof ReturnType<typeof figureScenes>
   | 'checkpoint'
   | 'pickEvent'
+  | 'eventAccessChanged'
   | 'history'
   | 'historyNotice'
   | 'historyError'
@@ -213,7 +214,13 @@ function chatFixture(scene: Scene, refuseFirstEvent: boolean) {
     transcript.set({ ...MARKETING_OS_EMPTY_TRANSCRIPT, entries, running, settled: !running && !empty && next !== 'interrupted' });
   }
 
-  show(scene);
+  if (scene === 'eventAccessChanged') {
+    show('welcome');
+    returnedEventId.set('eeeeeeee-1111-4222-8333-444444444444');
+    returnedText.set('How many registrations do we need to reach our goal?');
+  } else {
+    show(scene);
+  }
   return {
     botId,
     threadId,
@@ -470,6 +477,7 @@ export const SortChannels: Story = {
 export const AskAboutEvent: Story = chat('pickEvent');
 /** The first send returns the question. The next explicit send uses the rechecked event. */
 export const RetryEventQuestion: Story = chat('pickEvent', true);
+export const EventAccessChanged: Story = chat('eventAccessChanged');
 export const CheckpointHistory: Story = chat('history');
 
 async function checkHistoryPosition(canvasElement: HTMLElement, message: string) {

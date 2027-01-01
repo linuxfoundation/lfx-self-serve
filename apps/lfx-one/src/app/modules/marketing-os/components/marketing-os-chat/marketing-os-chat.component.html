@@ -199,6 +199,13 @@
 
           @if (canAddEvent()) {
             <lfx-marketing-os-event-picker />
+          } @else if (status() === 'idle' && returnedEventId()) {
+            <lfx-ui-note variant="warning" announce data-testid="marketing-os-event-unavailable">
+              The event is unavailable. Remove it to send just your question.
+              <lfx-ui-button note-action variant="secondary" (click)="returnedEventId.set(null)" data-testid="marketing-os-event-remove"
+                >Remove event</lfx-ui-button
+              >
+            </lfx-ui-note>
           }
           <!-- One box for the welcome and the conversation, so sending the first message keeps the keyboard in it. -->
           <lfx-marketing-os-chat-composer

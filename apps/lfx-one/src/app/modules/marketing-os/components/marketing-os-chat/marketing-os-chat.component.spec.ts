@@ -506,7 +506,7 @@ describe('MarketingOsChatComponent', () => {
     expect(scroller.querySelector('[data-latest-reply]')).toBeNull();
   });
 
-  it('follows the end of a tall figure through updates until the reader leaves or a new turn starts', async () => {
+  it.each(['button', 'gradual scroll'])('follows a tall figure after reaching the end by %s until the reader leaves or a new turn starts', async (method) => {
     const figure = (id: string) =>
       reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
         type: 'MESSAGES_SNAPSHOT',
@@ -528,15 +528,37 @@ describe('MarketingOsChatComponent', () => {
     expect(scroller.scrollTop).toBe(100);
     scroller.dispatchEvent(new Event('scroll'));
     await fixture.whenStable();
-    await click(find('marketing-os-scroll-end'));
+    if (method === 'button') {
+      await click(find('marketing-os-scroll-end'));
+    } else {
+      scroller.scrollTop = 670;
+      scroller.dispatchEvent(new Event('scroll'));
+      transcript.update((state) => ({ ...state, notice: 'Reading the last records' }));
+      await fixture.whenStable();
+      expect(scroller.scrollTop).toBe(670);
+      scroller.scrollTop = 699.5;
+      scroller.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
+      expect(find('marketing-os-scroll-end')).toBeNull();
+    }
     Object.defineProperty(scroller, 'scrollHeight', { value: 1200 });
     transcript.update((state) => ({ ...state, notice: 'More records' }));
     await fixture.whenStable();
     expect(scroller.scrollTop).toBe(1200);
     scroller.scrollTop = 140;
     scroller.dispatchEvent(new Event('scroll'));
-    transcript.update((state) => ({ ...state, notice: null }));
+    status.set('running');
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_STARTED', runId: 'reading' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_START', messageId: 'details', role: 'assistant' }));
+    for (const delta of ['The registration count', ' is still being checked.']) {
+      transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'details', delta }));
+      await fixture.whenStable();
+      expect(scroller.scrollTop).toBe(140);
+    }
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_FINISHED' }));
+    status.set('idle');
     await fixture.whenStable();
+    expect(scroller.textContent).toContain('The registration count is still being checked.');
     expect(scroller.scrollTop).toBe(140);
     await click(find('marketing-os-scroll-end'));
     transcript.set(figure('second'));
@@ -787,6 +809,32 @@ describe('MarketingOsChatComponent', () => {
     await fixture.whenStable();
     expect(chat.returnedEventId()).toBeNull();
     expect(find('marketing-os-event-select')).toBeNull();
+  });
+
+  it('lets the reader detach a returned event when access changes without sending or discarding their question', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const session = signal({ role: 'admin', features: { journeys: true, askPane: true } });
+    const get = vi.fn(() => of({ events: [{ id, title: 'Sample summit', date: '2027-04-01' }] }));
+    Object.assign(TestBed.inject(MarketingOsService), { get, session });
+    outside.set(false);
+    chat.returnedEventId.set(id);
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Sample summit');
+    session.set({ role: 'viewer', features: { journeys: true, askPane: false } });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')).toBeNull();
+    expect(find('marketing-os-event-unavailable')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Sample summit');
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-remove'));
+    expect(chat.returnedEventId()).toBeNull();
+    expect(composer().value).toBe('How many?');
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?');
   });
 
   it('requires removal or a new choice if a returned event is no longer available', async () => {
