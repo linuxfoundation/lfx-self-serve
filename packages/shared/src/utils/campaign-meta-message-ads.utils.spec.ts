@@ -36,12 +36,15 @@ describe('metaMessageAppToSend (#7982)', () => {
 describe('metaMessageAppRefusal (#7982)', () => {
   const ENGAGEMENT = { objective: ' Engagement ' };
   const INSTAGRAM = { ...ENGAGEMENT, instagramUserId: '17841400000000000', variants: [{ imageUrl: 'https://cdn.example/a.png' }, { videoAssetId: 'v-1' }] };
+  const OFF_INSTAGRAM = { instagramFeed: false, stories: false, reels: false };
 
   it.each<[string, unknown, Record<string, unknown>]>([
     ['Messenger with nothing else', 'messenger', ENGAGEMENT],
     ['Messenger for ads without media or a placement on Instagram', 'messenger', { ...ENGAGEMENT, variants: [{}], placements: { instagramFeed: false } }],
     ['Instagram on the default placements', 'instagram', INSTAGRAM],
     ['Instagram on Stories only', 'instagram', { ...INSTAGRAM, placements: { instagramFeed: false, stories: true } }],
+    ['Instagram on Instagram search alone', 'instagram', { ...INSTAGRAM, placements: OFF_INSTAGRAM, morePlacements: ['instagramSearch'] }],
+    ['Instagram on a null placement, read as its default', 'instagram', { ...INSTAGRAM, placements: { instagramFeed: null } }],
     ['a blank one beside anything', ' ', { objective: 'traffic', callToAction: 'SIGN_UP' }],
     ['empty neighbours', 'messenger', { ...ENGAGEMENT, format: 'single', callToAction: ' ', boostPost: null, dynamicCreative: false }],
   ])('takes %s', (_name, value, meta) => {
@@ -70,6 +73,12 @@ describe('metaMessageAppRefusal (#7982)', () => {
       'instagram',
       { ...ENGAGEMENT, placements: { instagramFeed: false } },
       'need a placement on Instagram',
+    ],
+    [
+      'Instagram on Instagram search alone without an account',
+      'instagram',
+      { ...INSTAGRAM, instagramUserId: '', placements: OFF_INSTAGRAM, morePlacements: ['instagramSearch'] },
+      "need the campaign's Instagram account ID",
     ],
     ['Instagram with an ad without media', 'instagram', { ...INSTAGRAM, variants: [...INSTAGRAM.variants, {}] }, 'need an image or a video in every ad'],
   ])('refuses %s', (_name, value, meta, message) => {
