@@ -51,6 +51,8 @@ export class MetaDetailedTargetingComponent {
   public readonly behaviorEnabled = input<boolean>(false);
   public readonly localeEnabled = input<boolean>(false);
   public readonly regionEnabled = input<boolean>(false);
+  /** Opens each search box's id, so that several of these on one page (#8034) keep theirs apart. */
+  public readonly idPrefix = input('meta-detailed-targeting');
 
   public readonly picks = model.required<MetaDetailedTargetingPicks>();
 

@@ -510,6 +510,8 @@ import type {
   MetaDeliveryDraft,
   MetaCreateCapabilities,
   MetaCreateControlsCheck,
+  MetaAdSetAudienceDraft,
+  MetaAdSetAudienceOffer,
   MetaAdSetDraft,
   MetaCreateControlsDraft,
   MetaDeviceOsDraft,
@@ -856,6 +858,9 @@ import {
   metaBoostPostChosen,
   metaCallAdChosen,
   metaAdSetBudgets,
+  metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAllOwnAudience,
+  metaAdSetsAudienceUnconfirmed,
   metaAdSetsCountries,
   metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
@@ -2835,8 +2840,41 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** Why the several ad sets (#7998) cannot be sent, or `null`; shown by their editor. */
   protected readonly metaAdSetsError = computed<string | null>(() =>
-    metaAdSetsDraftProblem(this.metaCreateControls().adSets, this.metaCreateControls().campaignBudget, this.metaLocationPicksSent().length > 0)
+    metaAdSetsDraftProblem(
+      this.metaCreateControls().adSets,
+      this.metaCreateControls().campaignBudget,
+      this.metaLocationPicksSent().length > 0,
+      this.metaAdSetAudienceOffer()
+    )
   );
+  /** What is known of the parts an ad set's own audience (#8034) may have: the tab's own answers. */
+  protected readonly metaAdSetAudienceOffer = computed<MetaAdSetAudienceOffer>(() => ({
+    targetingEnabled: this.metaAudienceTargetingEnabled(),
+    customAudiencesEnabled: this.metaCustomAudiencesEnabled(),
+    detailedEnabled: this.metaDetailedTargetingEnabled(),
+    createCapabilityRead: this.createCapabilityRead(),
+    briefId: this.briefPersistence().briefId,
+  }));
+  /** Retry beside the ad sets only where it can help: an own audience waits on a check that failed. */
+  protected readonly metaAdSetsRetry = computed<boolean>(() => metaAdSetsAudienceUnconfirmed(this.metaCreateControls().adSets, this.metaAdSetAudienceOffer()));
+  /** What in the tab's audience holds Create: nothing while every ad set has its own, as then no ad set gets it. */
+  private readonly metaTabAudienceHolds = computed(() => {
+    const unused = metaAdSetsAllOwnAudience(this.metaCreateControls().adSets);
+    return {
+      audienceTargetingBlock: unused ? null : (this.metaAudienceTargetingBlock()?.message ?? null),
+      audienceTargetingError: unused ? null : this.metaAudienceTargetingError(),
+      detailedTargetingBlock: unused ? null : (this.metaDetailedTargetingBlock()?.message ?? null),
+      detailedTargetingError: unused ? null : this.metaDetailedTargetingError(),
+    };
+  });
+  private readonly metaAudienceEditor = viewChild(MetaAudienceTargetingComponent);
+  /** The tab's custom audience list, which the ad sets' own audiences share. */
+  protected readonly metaAudiencePicker = computed(() => this.metaAudienceEditor()?.picker() ?? null);
+  /** The tab's audience, which an ad set's own starts as. */
+  protected readonly metaTabAudience = computed<MetaAdSetAudienceDraft>(() => ({
+    targeting: this.metaAudienceTargeting(),
+    picks: this.metaDetailedTargeting(),
+  }));
   /** Whether the campaign has several ad sets, whose countries then take the place of the campaign's. */
   protected readonly metaHasAdSets = computed<boolean>(() => this.metaCreateControls().adSets.length > 0);
   /** Whether those hold the budget too: not while the campaign does. */
@@ -6530,10 +6568,7 @@ export class ImplementationTabComponent implements OnInit {
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
           instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
-          audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
-          audienceTargetingError: this.metaAudienceTargetingError(),
-          detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
-          detailedTargetingError: this.metaDetailedTargetingError(),
+          ...this.metaTabAudienceHolds(),
           deliveryBlock: this.metaDeliveryBlock()?.message ?? null,
           deliveryError: this.metaDeliveryError(),
           deviceOsBlock: this.metaDeviceOsBlock()?.message ?? null,
@@ -7907,9 +7942,10 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984), the partner (#7985) and the stored Stories image (#7992), which belong to the previous foundation.
+        // And an ad set's own custom audiences (#8034), the custom conversion (#7979), the promoted posts (#7981, #7988), the phone number (#7984), the partner (#7985) and the stored Stories image (#7992), which belong to the previous foundation.
         this.metaCreateControls.update((controls) => ({
           ...controls,
+          adSets: metaAdSetsAfterFoundationSwitch(controls.adSets),
           customConversionId: '',
           boostPost: '',
           boostInstagramMedia: '',
@@ -11106,7 +11142,7 @@ export class ImplementationTabComponent implements OnInit {
         : {}),
       ...(platforms.includes('meta-ads')
         ? {
-            // Several ad sets (#7998) take the budget, the countries and the audience off the campaign.
+            // Several ad sets (#7998) take the budget, the countries and the audience off the campaign; one may have its own audience (#8034).
             metaConfig: metaWithAdSets({
               eventName: form.eventName,
               eventSlug: slug,

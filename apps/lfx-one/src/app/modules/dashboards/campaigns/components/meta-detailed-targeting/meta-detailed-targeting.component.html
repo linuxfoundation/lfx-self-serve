@@ -20,7 +20,7 @@
           <lfx-autocomplete
             [form]="searchForm"
             [control]="list.type"
-            [inputId]="'meta-detailed-targeting-' + list.key + '-search'"
+            [inputId]="idPrefix() + '-' + list.key + '-search'"
             [suggestions]="list.choices"
             optionLabel="name"
             optionDisabled="disabled"

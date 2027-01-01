@@ -626,8 +626,8 @@ describe('metaCreateControlsRefusal', () => {
   it("holds and sends the form's ad sets, each with the form's audience (#7998)", () => {
     const held = draft({
       adSets: [
-        { name: 'US', budget: '20', countries: 'US' },
-        { name: 'DE', budget: '10', countries: 'DE' },
+        { key: 1, name: 'US', budget: '20', countries: 'US' },
+        { key: 2, name: 'DE', budget: '10', countries: 'DE' },
       ],
     });
     const rest: MetaCreateControlsContext = { objective: 'traffic', budgetUsd: 50, geoTargets: ['US', 'DE'] };
