@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta, reddit]
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 intercom_collection: Dashboards
 ---
 
