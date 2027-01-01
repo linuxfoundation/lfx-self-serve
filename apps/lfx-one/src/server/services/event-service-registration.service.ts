@@ -25,6 +25,7 @@ import type { EventsService } from './events.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { forgetRegistrationLookups } from './registration-lookup.service';
+import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 
 /**
  * Native registration through lfx-v2-event-service (epic #6524, D3). Every call carries the signed-in person's token through the shared
@@ -66,10 +67,15 @@ export class EventServiceRegistrationService {
     if (settings.registration_lookup === true && !forOther) {
       const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
+        // Cvent may name the zone in words; the pass read resolves it the same way.
+        const timezone = resolveEventTimeZone(existing.timezone);
         return {
           kind: 'registered',
           ticketName: existing.ticket_name,
           eventName: existing.event_name ?? '',
+          ...(existing.start_date ? { startDate: existing.start_date } : {}),
+          ...(existing.end_date ? { endDate: existing.end_date } : {}),
+          ...(timezone ? { timezone } : {}),
           confirmationNumber: existing.confirmation_number,
           // Only a registration made in LFX has a uid; the service says whether cancelling it here is on.
           ...(existing.registration_uid ? { registrationUid: existing.registration_uid, canCancel: existing.can_cancel === true } : {}),

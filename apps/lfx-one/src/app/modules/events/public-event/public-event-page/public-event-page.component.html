@@ -105,7 +105,7 @@
               <lfx-public-event-ticket
                 [ticket]="ticket"
                 [registerPath]="eventPagePath() + '/register'"
-                [firstName]="user()?.given_name ?? ''"
+                [event]="event"
                 [email]="user()?.email ?? ''"
                 (showPass)="openPass()" />
             </div>

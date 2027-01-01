@@ -85,6 +85,8 @@ export interface MyPassResponse {
   eventName: string;
   startDate: string;
   endDate: string;
+  /** IANA time zone of the event, when the registration has one. */
+  timezone?: string;
   venue: string;
   ticketName: string;
   /** A platform is null when its signing config is absent; the in-app QR is the fallback. */

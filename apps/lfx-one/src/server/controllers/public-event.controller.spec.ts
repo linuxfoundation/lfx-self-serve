@@ -100,6 +100,19 @@ describe('PublicEventController.getPublicEvent', () => {
     }
   });
 
+  it('gives the event time zone as an IANA name, and none for one it cannot read', async () => {
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', timezone: 'Eastern Standard Time' });
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', timezone: 'Nowhere/Nothing' });
+
+    const first = buildReqRes();
+    await controller.getPublicEvent(first.req, first.res, first.next);
+    const second = buildReqRes();
+    await controller.getPublicEvent(second.req, second.res, second.next);
+
+    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', timezone: 'America/New_York' });
+    expect(second.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
+  });
+
   it('passes on a preferred slug only when it is a slug', async () => {
     proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: 'test-summit-europe' });
     proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: '../admin' });

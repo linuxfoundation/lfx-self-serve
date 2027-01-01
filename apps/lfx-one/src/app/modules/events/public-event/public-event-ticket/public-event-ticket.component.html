@@ -1,25 +1,23 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- The viewer's own name and email: masked from session replay. -->
+<!-- The viewer's own email: masked from session replay. -->
 <section
   id="public-event-ticket"
   class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5"
   data-dd-privacy="mask"
   data-dd-action-name="Event ticket"
   data-testid="public-event-ticket">
-  <h2 id="public-event-ticket-heading" tabindex="-1" class="break-words text-lg font-semibold">
-    @if (firstName()) {
-      You're in, {{ firstName() }}
-    } @else {
-      You're in
-    }
-  </h2>
-  @if (ticket().ticketName) {
-    <p class="text-sm font-semibold text-gray-700">{{ ticket().ticketName }}</p>
-  }
+  <lfx-registration-confirmation
+    headingId="public-event-ticket-heading"
+    [eventName]="event().name"
+    [start]="event().start"
+    [end]="event().end"
+    [timezone]="event().timezone"
+    [ticketName]="ticket().ticketName ?? ''"
+    [email]="email()" />
   @if (email()) {
-    <p class="break-words text-sm text-gray-600">A calendar invite went to {{ email() }}. It updates if times change.</p>
+    <p class="text-sm text-gray-600">Your calendar invite updates if times change.</p>
   }
 
   @if (ticket().appleWallet || ticket().googleWallet) {
