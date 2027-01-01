@@ -367,6 +367,11 @@ export class OptimizationTabComponent implements OnInit {
    * answers 404 for a Google Ads date change while its flag is off.
    */
   public readonly googleScheduleUpdateEnabled = input(false);
+  /**
+   * Whether Meta rows offer **Change end date** (`CampaignListResult.metaScheduleUpdateEnabled`, #7952): the BFF answers
+   * 404 for a Meta end-date change while its flag is off.
+   */
+  public readonly metaScheduleUpdateEnabled = input(false);
   /** Whether a Reddit row's keyword-targeting panel offers **Add keywords** (`CampaignListResult.redditKeywordAddEnabled`, #7495). */
   public readonly redditKeywordAddEnabled = input(false);
   /** Whether Google Search rows offer **Add keywords** (`CampaignListResult.googleKeywordAddEnabled`, G28, #7543). */
@@ -951,6 +956,7 @@ export class OptimizationTabComponent implements OnInit {
       linkedIn: this.linkedInScheduleUpdateEnabled(),
       reddit: this.redditScheduleUpdateEnabled(),
       google: this.googleScheduleUpdateEnabled(),
+      meta: this.metaScheduleUpdateEnabled(),
     };
     const redditEntityStatusEnabled = this.redditEntityStatusEnabled();
     const redditEntityPending = this.redditEntityPending();
@@ -1009,7 +1015,7 @@ export class OptimizationTabComponent implements OnInit {
       const adSetBusy = adSetPending[campaign.id] !== undefined;
       const redditEntitiesOffered = redditEntitiesOfferedFor(redditEntityStatusEnabled, campaign.platform);
       const redditEntityBusy = redditEntityPending[campaign.id] !== undefined;
-      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or a LinkedIn or Reddit
+      // One flag for "another targeting or end-date lever is out on this row" (LinkedIn targeting, or any platform's
       // end date), each blocking the other writes.
       // A Reddit targeting change (#7525) holds the same writes a LinkedIn one does.
       const scheduleBusy = !!schedulePending[campaign.id] || !!redditTargetingPending[campaign.id];
@@ -2435,7 +2441,7 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
-  /** Opens or closes one LinkedIn or Reddit row's end-date panel (#7462, #7515). A change in flight keeps it open. */
+  /** Opens or closes one row's end-date panel (#7462). A change in flight keeps it open. */
   protected toggleScheduleEditor(row: CampaignRow): void {
     const id = row.campaign.id;
     if (this.schedulePending()[id]) {
@@ -2463,7 +2469,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /**
-   * Changes a LinkedIn (#7462) or Reddit (#7515) campaign's end date, built like the targeting change on the same row
+   * Changes a campaign's end date (#7462) on any platform that offers it, built like the targeting change on the same row
    * state: the row's freshest validator goes as If-Match, the fresh one comes back into `toggledEtag`, a 412 marks the
    * row conflicted, and a response that outlives its (project, brief) writes nothing but the toast.
    */

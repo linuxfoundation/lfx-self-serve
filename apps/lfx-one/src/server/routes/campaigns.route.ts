@@ -349,9 +349,9 @@ router.get('/audiences', (req, res, next) => campaignController.listAudiences(re
 router.post('/keywords/actions', blockDuringImpersonation, (req, res, next) => campaignController.executeKeywordActions(req, res, next));
 // Refused while impersonating (#7508), like every live-campaign write below.
 router.patch('/:campaignId/status', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignStatus(req, res, next));
-// campaign-service only, LinkedIn (#7462) and Reddit (#7515): a live campaign's end date, `{ briefId, etag, endDate,
-// platform? }`. 404 while the platform's flag (LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE or
-// LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
+// campaign-service only, LinkedIn (#7462), Reddit (#7515), Google Ads (#7548) and Meta (#7952): a live campaign's end
+// date, `{ briefId, etag, endDate, platform?, startDate? }`. 404 while the platform's own flag
+// (LFX_CUTOVER_CAMPAIGN_SERVICE_<PLATFORM>_SCHEDULE_UPDATE) is off. If-Match from the body's etag.
 // Refused while impersonating: the write would reach the platform under the impersonated manager's token.
 router.patch('/:campaignId/schedule', blockDuringImpersonation, (req, res, next) => campaignController.updateCampaignSchedule(req, res, next));
 // campaign-service only: the id must be a campaign-service UUID. Amount in the ad account's own currency.
@@ -432,6 +432,8 @@ router.post('/adopt', blockDuringImpersonation, (req, res, next) => optimizeCont
 // act-from-Monitor dialog, for its levers' If-Match.
 router.get('/:campaignId/record', (req, res, next) => optimizeController.getCampaignRecord(req, res, next));
 router.get('/:campaignId/settings', (req, res, next) => optimizeController.getCampaignSettings(req, res, next));
+// One campaign's results per day (#7965): the Optimize tab's per-row daily table on Meta.
+router.get('/:campaignId/daily-performance', (req, res, next) => optimizeController.getDailyPerformance(req, res, next));
 router.get('/:campaignId/meta-ad-sets', (req, res, next) => optimizeController.listMetaAdSets(req, res, next));
 // `truncated` in the answer says Meta's ad listing passed its page cap. One ad is paused or resumed below.
 router.get('/:campaignId/meta-ad-sets/:adSetId/ads', (req, res, next) => optimizeController.listMetaAds(req, res, next));
@@ -445,6 +447,9 @@ router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonatio
 router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', blockDuringImpersonation, (req, res, next) =>
   optimizeController.updateMetaAdStatus(req, res, next)
 );
+// Adds one ad to a live Meta campaign (#7959); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD is off. Never retried: a
+// repeat adds another ad, so code META_AD_ADD_UNCONFIRMED or META_AD_ADD_INCOMPLETE says when one may or does exist.
+router.post('/:campaignId/meta-ads', blockDuringImpersonation, (req, res, next) => optimizeController.addMetaAd(req, res, next));
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
 // Positional response: results[i] answers keywords[i]. Reddit requires the read's revision. Refused while impersonating (#7502).
 router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation, (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));

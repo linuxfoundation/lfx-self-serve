@@ -170,6 +170,8 @@ import type {
   CampaignServiceCampaign,
   CampaignServiceAdStrength,
   CampaignServiceCreativePerformance,
+  CampaignServiceDailyPerformance,
+  DailyPerformanceRange,
   CampaignServiceConversionPerformance,
   CampaignServiceConversionsByAction,
   CampaignServiceSearchTerms,
@@ -1257,7 +1259,7 @@ export class CampaignService {
   }
 
   /**
-   * Change a live LinkedIn (#7462) or Reddit (#7515) campaign's end date. The bid change's sibling on the same row and validator: the
+   * Change a live campaign's end date (#7462), on the platform `platform` names. The bid change's sibling on the same row and validator: the
    * row's etag goes upstream as `If-Match`, and the response carries the row's NEW etag. Errors propagate unhandled so
    * the caller can tell a refusal from a 412 and from an outcome nobody could confirm.
    */
@@ -1847,6 +1849,23 @@ export class CampaignService {
   public getCampaignSettings(projectSlug: string, briefId: string, campaignId: string): Observable<CampaignServiceSettingsReadback> {
     const params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
     return this.http.get<CampaignServiceSettingsReadback>(`/api/campaigns/${encodeURIComponent(campaignId)}/settings`, { params });
+  }
+
+  /**
+   * One Meta campaign's results per day (#7965), over `range` (#7969) or campaign-service's default 30 days. Every read
+   * reaches Meta, so the Optimize tab asks per row, only when the operator does.
+   */
+  public getCampaignDailyPerformance(
+    projectSlug: string,
+    briefId: string,
+    campaignId: string,
+    range: DailyPerformanceRange | null
+  ): Observable<CampaignServiceDailyPerformance> {
+    let params = new HttpParams().set('project', projectSlug).set('briefId', briefId);
+    if (range) {
+      params = params.set('startDate', range.startDate).set('endDate', range.endDate);
+    }
+    return this.http.get<CampaignServiceDailyPerformance>(`/api/campaigns/${encodeURIComponent(campaignId)}/daily-performance`, { params });
   }
 
   /** A Meta campaign's ad sets and their delivery over `window`. */

@@ -3096,9 +3096,27 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
     });
 
+    it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
+      const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
+      expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.campaignBudget');
+
+      expect(await sendWith({ campaignBudget: true })).toMatchObject({ campaignBudget: true });
+    });
+
+    it('refuses an Advantage+ campaign whose other settings would not count, creating nothing (#7974)', async () => {
+      expect(await sendWith({ advantagePlus: true, campaignBudget: true, advantagePlacements: true })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.advantagePlus');
+    });
+
     it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
-      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+      expect(
+        await sendWith({ spendCap: 500, advantageCreative: false, advantagePlacements: true, brandSafety: { contentFilterLevels: ['feed_strict'] } })
+      ).toMatchObject({
         spendCap: 500,
+        advantagePlacements: true,
         brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
       });
       expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');

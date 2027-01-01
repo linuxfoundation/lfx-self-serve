@@ -425,4 +425,20 @@ describe('CampaignLiveMetricsComponent (#3299)', () => {
     expect(text('optimization-campaign-live-frequency-c-1')).toBe('2.50');
     expect(q('optimization-campaign-live-video-started-c-1')).toBeNull();
   });
+
+  /** #7968: Meta's extra counters render from the same list. */
+  it('shows the Meta counters campaign-service sent, and none it left out', () => {
+    fixture.componentRef.setInput('platform', 'meta-ads');
+    fixture.componentRef.setInput('briefRow', {
+      campaign_id: 'c-1',
+      platform: 'meta-ads',
+      status: 'ok',
+      metrics: { ...METRICS, landing_page_views: 310, leads: 4 },
+    } as BriefMetricsRow);
+    fixture.detectChanges();
+
+    expect(text('optimization-campaign-live-landing-page-views-c-1')).toBe('310');
+    expect(text('optimization-campaign-live-cost-per-lead-c-1')).toBe('321.14');
+    expect(q('optimization-campaign-live-reach-c-1')).toBeNull();
+  });
 });

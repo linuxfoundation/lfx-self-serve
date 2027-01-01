@@ -4,7 +4,7 @@
 import { EventEmitter } from 'node:events';
 
 import type { NextFunction, Request, Response } from 'express';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAMPAIGN_AUDIENCE_NOT_ENABLED_CODE, MAX_KEYWORD_TARGETING_REMOVALS } from '@lfx-one/shared/constants';
 
@@ -17,6 +17,7 @@ const {
   getRedditAdsKeywords,
   getCampaignSettings,
   getMetaAdPreview,
+  getDailyPerformance,
   listMetaAdSets,
   listMetaAds,
   updateMetaAdSetStatus,
@@ -36,6 +37,7 @@ const {
   changeRedditAdCreative,
   listAdoptableBriefs,
   listEventBriefs,
+  addMetaAd,
   isServerFeatureEnabled,
   logger,
 } = vi.hoisted(() => ({
@@ -45,6 +47,7 @@ const {
   getRedditAdsKeywords: vi.fn(),
   getCampaignSettings: vi.fn(),
   getMetaAdPreview: vi.fn(),
+  getDailyPerformance: vi.fn(),
   listMetaAdSets: vi.fn(),
   listMetaAds: vi.fn(),
   updateMetaAdSetStatus: vi.fn(),
@@ -64,6 +67,7 @@ const {
   changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
   listEventBriefs: vi.fn(),
+  addMetaAd: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -76,10 +80,12 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public getRedditAdsKeywords = getRedditAdsKeywords;
     public getCampaignSettings = getCampaignSettings;
     public getMetaAdPreview = getMetaAdPreview;
+    public getDailyPerformance = getDailyPerformance;
     public listMetaAdSets = listMetaAdSets;
     public listMetaAds = listMetaAds;
     public updateMetaAdSetStatus = updateMetaAdSetStatus;
     public updateMetaAdStatus = updateMetaAdStatus;
+    public addMetaAd = addMetaAd;
     public adoptCampaign = adoptCampaign;
     public getKeywordTargeting = getKeywordTargeting;
     public removeKeywordTargeting = removeKeywordTargeting;
@@ -495,6 +501,43 @@ describe('CampaignOptimizeController.getMetaAdPreview (#7966)', () => {
   });
 });
 
+describe('CampaignOptimizeController.getDailyPerformance (#7965)', () => {
+  it('reads the campaign named by the route and query, and refuses one without a brief', async () => {
+    const data = { campaign_id: CAMPAIGN, daily: [] };
+    getDailyPerformance.mockResolvedValue(data);
+
+    await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF } }), res, next);
+    expect(getDailyPerformance).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN }, null);
+    expect(res.json).toHaveBeenCalledWith(data);
+
+    await controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf' } }), res, next);
+    expect(getDailyPerformance).toHaveBeenCalledTimes(1);
+    expectFieldError(next, 'briefId');
+  });
+
+  it('reads the days asked for, and refuses a range that cannot be read before any upstream call (#7969)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-19T10:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    getDailyPerformance.mockResolvedValue({ campaign_id: CAMPAIGN, daily: [] });
+    const readDays = (days: Record<string, unknown>): Promise<void> =>
+      controller.getDailyPerformance(buildReq({ params: { campaignId: CAMPAIGN }, query: { project: 'tlf', briefId: BRIEF, ...days } }), res, next);
+
+    await readDays({ startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(getDailyPerformance).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { startDate: '2026-11-01', endDate: '2026-11-30' });
+
+    getDailyPerformance.mockClear();
+    await readDays({ startDate: '2026-11-01' });
+    expectFieldError(next, 'startDate');
+    vi.mocked(next).mockClear();
+    await readDays({ startDate: ['2026-11-01'], endDate: '2026-11-30' });
+    expectFieldError(next, 'startDate');
+    vi.mocked(next).mockClear();
+    await readDays({ startDate: '2026-11-01', endDate: '2999-01-01' });
+    expectFieldError(next, 'endDate');
+    expect(getDailyPerformance).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignOptimizeController.listMetaAds', () => {
   const params = { campaignId: CAMPAIGN, adSetId: '120210000000000888' };
 
@@ -733,6 +776,44 @@ describe('CampaignOptimizeController.updateMetaAdStatus', () => {
 
     expectFieldError(next, field);
     expect(updateMetaAdStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignOptimizeController.addMetaAd (#7959)', () => {
+  const params = { campaignId: CAMPAIGN };
+  const body = { briefId: BRIEF, etag: '"4"', primaryText: ' Join us ', headline: 'Open source summit' };
+
+  it('sends the ad with the row etag behind its own flag, and answers the upstream result', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceMetaAdAdd);
+    addMetaAd.mockResolvedValue({ ad_id: '12', status: 'PAUSED', etag: '"4"' });
+
+    await controller.addMetaAd(buildReq({ params, body }), res, next);
+
+    const ad = { primaryText: 'Join us', headline: 'Open source summit', activate: false };
+    expect(addMetaAd).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'tlf', briefId: BRIEF, campaignId: CAMPAIGN, etag: '"4"', ad });
+    expect(res.json).toHaveBeenCalledWith({ ad_id: '12', status: 'PAUSED', etag: '"4"' });
+  });
+
+  it('is not found while its flag is off, whatever other flags say', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceMetaAdAdd);
+
+    await controller.addMetaAd(buildReq({ params, body }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(addMetaAd).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['campaignId', { campaignId: 'c-1' }, body],
+    ['etag', params, { ...body, etag: '' }],
+    ['headline', params, { ...body, headline: '' }],
+  ])('refuses a bad %s before any round trip', async (field, p, b) => {
+    isServerFeatureEnabled.mockReturnValue(true);
+
+    await controller.addMetaAd(buildReq({ params: p, body: b }), res, next);
+
+    expectFieldError(next, field);
+    expect(addMetaAd).not.toHaveBeenCalled();
   });
 });
 

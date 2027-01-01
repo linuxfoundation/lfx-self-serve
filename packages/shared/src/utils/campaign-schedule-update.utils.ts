@@ -10,24 +10,26 @@ import {
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
   GOOGLE_SCHEDULE_UPDATE_START_PAST_MESSAGE,
 } from '../constants/campaign-google-schedule.constants';
+import { META_SCHEDULE_UPDATE_PLATFORM } from '../constants/campaign-meta-schedule.constants';
 import { CAMPAIGN_SCHEDULE_UPDATE_COPY } from '../constants/campaign-schedule-update.constants';
 import type { CampaignIndexDoc } from '../interfaces/campaign.interface';
 import type { CampaignSchedulePlatform, CampaignScheduleUpdateCopy, CampaignScheduleUpdateFlags } from '../interfaces/campaign-schedule-update.interface';
 import { linkedInScheduleEndDateShapeRefusal, linkedInScheduleUpdateReadableMessage } from './campaign-linkedin-schedule-update.utils';
 
-// End-date change on Optimize, per platform (#7462 LinkedIn, #7515 Reddit, #7548 Google Ads). The LinkedIn-only helpers in
+// End-date change on Optimize, per platform (#7462 LinkedIn, #7515 Reddit, #7548 Google Ads, #7952 Meta). The LinkedIn-only helpers in
 // `campaign-linkedin-schedule-update.utils.ts` are left as they are; these take the platform and keep LinkedIn's answers.
 
 /** Whether `value` names a platform whose end date the Optimize tab can change. */
 export function isCampaignSchedulePlatform(value: unknown): value is CampaignSchedulePlatform {
-  return value === LINKEDIN_SCHEDULE_UPDATE_PLATFORM || value === REDDIT_SCHEDULE_UPDATE_PLATFORM || value === GOOGLE_SCHEDULE_UPDATE_PLATFORM;
+  return typeof value === 'string' && Object.hasOwn(CAMPAIGN_SCHEDULE_UPDATE_COPY, value);
 }
 
-/** The end-date platform a row offers **Change end date** for, or `null`: LinkedIn, Reddit or Google Ads, each while its flag is on. */
+/** The end-date platform a row offers **Change end date** for, or `null`: LinkedIn, Reddit, Google Ads or Meta, each while its flag is on. */
 export function campaignScheduleUpdatePlatform(platform: unknown, flags: CampaignScheduleUpdateFlags): CampaignSchedulePlatform | null {
   if (platform === LINKEDIN_SCHEDULE_UPDATE_PLATFORM && flags.linkedIn) return LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
   if (platform === REDDIT_SCHEDULE_UPDATE_PLATFORM && flags.reddit) return REDDIT_SCHEDULE_UPDATE_PLATFORM;
   if (platform === GOOGLE_SCHEDULE_UPDATE_PLATFORM && flags.google) return GOOGLE_SCHEDULE_UPDATE_PLATFORM;
+  if (platform === META_SCHEDULE_UPDATE_PLATFORM && flags.meta) return META_SCHEDULE_UPDATE_PLATFORM;
   return null;
 }
 
@@ -37,8 +39,8 @@ export function campaignScheduleUpdateCopy(platform: CampaignSchedulePlatform): 
 }
 
 /**
- * The earliest end date `platform` accepts, `YYYY-MM-DD`, given today in UTC: today on LinkedIn, which runs the campaign
- * through 23:59:59.999 UTC of its end date; tomorrow on Reddit, which stops it at 00:00 UTC of its end date (today's
+ * The earliest end date `platform` accepts, `YYYY-MM-DD`, given today in UTC: today on LinkedIn and Meta, which run the
+ * campaign through the end of its end date in UTC; tomorrow on Reddit, which stops it at 00:00 UTC of its end date (today's
  * 00:00 has passed, and campaign-service refuses an end that is not in the future).
  */
 export function campaignScheduleEarliestEndDate(platform: CampaignSchedulePlatform, todayUtc: string): string {
@@ -52,7 +54,7 @@ export function campaignScheduleEarliestEndDate(platform: CampaignSchedulePlatfo
  * Why `raw` would be refused as `platform`'s new end date before campaign-service reads the campaign, or `null`: not a
  * `YYYY-MM-DD` calendar date, or before the platform's earliest (`campaignScheduleEarliestEndDate`). `retryOf` is the date
  * of an UNCONFIRMED change being retried: it is let through even once past, since campaign-service records an end the
- * platform already holds without writing (both platforms).
+ * platform already holds without writing (every platform).
  */
 export function campaignScheduleEndDateRefusal(
   platform: CampaignSchedulePlatform,
@@ -86,7 +88,7 @@ export function campaignScheduleUpdateUnavailableReason(
 /**
  * campaign-service's refusal as a sentence for `platform`'s panel: its gate-off 400 for that platform in plain words,
  * otherwise as `linkedInScheduleUpdateReadableMessage` reads it (lead-in dropped, `end_date` in words, a capital and a
- * full stop). campaign-service's lead-ins are the same for both platforms.
+ * full stop). campaign-service's lead-ins are the same for every platform.
  */
 export function campaignScheduleUpdateReadableMessage(platform: CampaignSchedulePlatform, message: string): string {
   const copy = CAMPAIGN_SCHEDULE_UPDATE_COPY[platform];

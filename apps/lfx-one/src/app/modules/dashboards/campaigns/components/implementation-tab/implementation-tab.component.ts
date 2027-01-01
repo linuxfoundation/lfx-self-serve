@@ -849,6 +849,7 @@ import {
   metaDetailedTargetingRefusal,
   emptyMetaDeliveryDraft,
   emptyMetaCreateControlsDraft,
+  metaCreateCapabilities,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
@@ -928,6 +929,7 @@ import {
   metaPixelValid,
   metaPlacementIsSelectable,
   metaPlacementOverrides,
+  metaPlacementsInForce,
   metaPreviewImageLabel,
   metaRequiresPixel,
   metaUsesInstagram,
@@ -2061,10 +2063,10 @@ export class ImplementationTabComponent implements OnInit {
   /** The same for the Meta frequency cap — `CampaignListResult.metaFrequencyCapEnabled`. */
   public readonly metaFrequencyCapEnabled = input<boolean | null>(null);
   /**
-   * The Meta pixel list, spend cap, brand safety and Advantage+ creative capabilities (#7418), read together from
+   * The capabilities of the Meta pixel list and of each Meta create control (`MetaCreateControlKey`), read together from
    * `CampaignListResult` (`metaCreateCapabilities`). Deployment-wide; each `null` while unanswered, which hides it.
    */
-  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+  public readonly metaCreateCapabilities = input<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the pixel is a pick from the ad account's pixels (#7418, brief E6) rather than the typed box: an explicit yes. */
   protected readonly metaPixelListAvailable = computed<boolean>(() => this.metaCreateCapabilities().pixelList === true);
   /** The schedule is offered on its explicit yes and a lifetime budget, which Meta needs for one. */
@@ -2780,7 +2782,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta Instant Form picked or typed in `lfx-meta-lead-form-picker` (#5940); blank is none. Sent only under `leads`. */
   protected readonly metaLeadFormId = signal('');
   /**
-   * The Meta spend cap, brand safety and Advantage+ creative as edited in `lfx-meta-create-controls` (#7418). Not kept in
+   * The Meta spend cap, brand safety, Advantage+ switches and campaign budget as edited in `lfx-meta-create-controls` (#7418). Not kept in
    * the draft: a reload starts them empty, which sends nothing.
    */
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
@@ -2789,7 +2791,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControlsAnyShown = computed<boolean>(() => Object.values(this.metaCreateControlsShown()).some(Boolean));
   /** Why those controls hold Create, or `null`: one this deployment does not send, or a value campaign-service refuses. */
   protected readonly metaCreateControlsError = computed<string | null>(() =>
-    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck())
+    metaCreateControlsDraftRefusal(this.metaCreateControls(), this.metaCreateCapabilities(), this.metaCreateControlsCheck(), {
+      objective: this.metaObjective(),
+      ...this.metaDeliveryRequested(),
+      ...this.metaTargetingField(),
+      ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId() } : {}),
+    })
   );
   /**
    * Where the capability check stands for a held control: still running, impossible until the brief is saved, or
@@ -4499,6 +4506,10 @@ export class ImplementationTabComponent implements OnInit {
    * merge per-field upstream, so an override-only payload is both correct and smaller.
    */
   protected readonly metaPlacements = signal<MetaPlacement>({ ...META_DEFAULT_PLACEMENTS });
+  /** The placements the rules and the request read: the ticked ones, unless Meta chooses (Advantage+ placements, #7972). */
+  private readonly metaPlacementsInForce = computed<MetaPlacement>(() =>
+    metaPlacementsInForce(this.metaPlacements(), this.metaCreateControls().advantagePlacements)
+  );
   /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
   protected readonly metaPixelId = signal('');
   /**
@@ -5641,14 +5652,14 @@ export class ImplementationTabComponent implements OnInit {
    * emptiness check is even reached — so counting it would let the UI pass a config the service
    * fails twice over.
    */
-  protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacements()));
+  protected readonly metaHasPlacement = computed(() => metaHasPlacement(this.metaPlacementsInForce()));
 
   /**
    * Whether the ad set runs on Instagram — Instagram Feed, Stories or Reels, the three placements
    * campaign-service maps to Instagram positions (`meta.UsesInstagram`). Only then is the Instagram
    * account id sent, and only then does Meta need it to publish.
    */
-  protected readonly metaUsesInstagram = computed(() => metaUsesInstagram(this.metaPlacements()));
+  protected readonly metaUsesInstagram = computed(() => metaUsesInstagram(this.metaPlacementsInForce()));
 
   /** The targeted countries that make Meta require the EU DSA disclosures, in request order. */
   protected readonly metaDsaCountries = computed<string[]>(() =>
@@ -5661,7 +5672,12 @@ export class ImplementationTabComponent implements OnInit {
    * Numeric, as campaign-service's `numericIDRE` requires; trimmed first because upstream trims.
    */
   protected readonly metaInstagramUserIdError = computed<string | null>(() =>
-    metaInstagramUserIdError(this.metaInstagramDsaAvailable(), this.metaUsesInstagram(), this.metaInstagramDsaDraft().instagramUserId)
+    metaInstagramUserIdError(
+      this.metaInstagramDsaAvailable(),
+      this.metaUsesInstagram(),
+      this.metaInstagramDsaDraft().instagramUserId,
+      this.metaCreateControls().advantagePlacements
+    )
   );
 
   /**
@@ -5737,7 +5753,9 @@ export class ImplementationTabComponent implements OnInit {
    * placement. Shown and holding Create rather than cleared, so turning Audience Network on never silently widens a
    * desktop-only ad set.
    */
-  protected readonly metaDeviceOsError = computed<string | null>(() => metaDeviceOsError(this.metaDeviceOs(), this.metaObjective(), this.metaPlacements()));
+  protected readonly metaDeviceOsError = computed<string | null>(() =>
+    metaDeviceOsError(this.metaDeviceOs(), this.metaObjective(), this.metaPlacementsInForce())
+  );
 
   /** Why the detailed fields cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaDetailedTargetingError = computed<string | null>(
@@ -5815,7 +5833,7 @@ export class ImplementationTabComponent implements OnInit {
    * `true`, so the difference filter drops it — the payload cannot carry the one value the
    * service rejects outright.
    */
-  protected readonly metaPlacementOverrides = computed<Partial<MetaPlacement>>(() => metaPlacementOverrides(this.metaPlacements()));
+  protected readonly metaPlacementOverrides = computed<Partial<MetaPlacement>>(() => metaPlacementOverrides(this.metaPlacementsInForce()));
 
   /**
    * Whether the pixel id is acceptable for the CURRENT objective.
@@ -11026,7 +11044,7 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaDeliveryRequested(),
               // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
               ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The spend cap, brand safety and Advantage+ creative this deployment sends (#7418); any other holds Create.
+              // The spend cap, brand safety and switches this deployment sends (#7418, #7972–#7974); any other holds Create.
               ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),

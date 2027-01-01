@@ -24,6 +24,7 @@ import {
   metaPixelValid,
   metaPlacementIsSelectable,
   metaPlacementOverrides,
+  metaPlacementsInForce,
   metaRequiresPixel,
   metaUsesInstagram,
 } from './campaign-meta-form.utils';
@@ -165,6 +166,15 @@ describe('placements', () => {
   ])('%j sends the overrides %j', (overrides, expected) => {
     expect(metaPlacementOverrides(placements(overrides))).toEqual(expected);
   });
+
+  it('reads the ticked placements, or the defaults with nothing to send while Meta chooses (#7972)', () => {
+    const ticked = placements({ facebookFeed: false, instagramFeed: false, audienceNetwork: true });
+    expect(metaPlacementsInForce(ticked, false)).toBe(ticked);
+
+    const automatic = metaPlacementsInForce(ticked, true);
+    expect(metaPlacementOverrides(automatic)).toEqual({});
+    expect([metaHasPlacement(automatic), metaUsesInstagram(automatic), automatic.audienceNetwork]).toEqual([true, true, false]);
+  });
 });
 
 describe('pixel', () => {
@@ -217,6 +227,12 @@ describe('metaInstagramUserIdError', () => {
     [true, true, ' 17841400000000000 ', null],
   ])('available %s, Instagram %s, id %j: %j', (available, usesInstagram, id, expected) => {
     expect(metaInstagramUserIdError(available, usesInstagram, id)).toBe(expected);
+  });
+
+  it('points at Advantage+ placements while Meta chooses them (#7972)', () => {
+    expect(metaInstagramUserIdError(true, true, '', true)).toBe(
+      'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.'
+    );
   });
 });
 

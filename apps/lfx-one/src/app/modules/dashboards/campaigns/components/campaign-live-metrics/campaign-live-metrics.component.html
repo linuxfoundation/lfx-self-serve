@@ -112,8 +112,8 @@
         </div>
       }
       <!--
-        Platform-specific counters (#7470): Reddit's CPA, reach, frequency, engaged clicks and video
-        counters. Only measured ones are listed; an absent value is hidden, never shown as 0.
+        Platform-specific counters: Reddit's CPA, reach, frequency, engaged clicks and video counters (#7470),
+        and Meta's CPA, reach, frequency, landing page views, leads and cost per lead (#7968). Only measured ones are listed; an absent value is hidden, never shown as 0.
       -->
       @for (extra of counters.extras; track extra.key) {
         <div class="flex flex-col">
@@ -131,6 +131,10 @@
         Live from the platform over {{ counters.windowLabel }}. Nothing is saved.
       }
     </p>
+  }
+  @if (platform() === 'meta-ads') {
+    <!-- Meta only (#7965): results per day, read on its own and only when asked. -->
+    <lfx-campaign-meta-daily-panel [projectSlug]="projectSlug()" [briefId]="briefId()" [campaignId]="campaignId()" [campaignName]="campaignName()" />
   }
   @if (platform() === 'linkedin-ads') {
     <!-- LinkedIn only (#7535): performance per creative, read on its own and only when asked. -->

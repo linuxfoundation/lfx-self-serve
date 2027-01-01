@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { CampaignMonitorCostRateCells, MonitorCellView } from '../interfaces/campaign.interface';
+import type { CampaignMonitorConversionCostRow, CampaignMonitorCostRateCells, MonitorCellView } from '../interfaces/campaign.interface';
 
 const DASH: MonitorCellView = { text: '—', className: 'text-gray-500' };
 
@@ -18,9 +18,28 @@ export function campaignMonitorCostRates(
   impressions: number,
   currency: ((amount: number) => string) | null
 ): CampaignMonitorCostRateCells {
-  const rate = (denominator: number, scale: number): MonitorCellView =>
-    currency && Number.isFinite(spend) && Number.isFinite(denominator) && denominator > 0
-      ? { text: currency((spend / denominator) * scale), className: 'text-gray-700' }
-      : DASH;
-  return { cpc: rate(clicks, 1), cpm: rate(impressions, 1000) };
+  return { cpc: rateCell(spend, clicks, 1, currency), cpm: rateCell(spend, impressions, 1000, currency) };
+}
+
+/** Whether any row's conversions were counted, so that a cost per conversion column has something to show. */
+export function hasMeasuredMonitorConversions(rows: readonly CampaignMonitorConversionCostRow[]): boolean {
+  return rows.some(isConversionsMeasured);
+}
+
+/**
+ * Cost per conversion (spend / conversions) of one row. A dash, by the same rules as the rates above,
+ * and also when the row could not be read or its conversions were not measured.
+ */
+export function campaignMonitorCostPerConversion(row: CampaignMonitorConversionCostRow, currency: ((amount: number) => string) | null): MonitorCellView {
+  return isConversionsMeasured(row) ? rateCell(row.spend, row.conversions, 1, currency) : DASH;
+}
+
+function isConversionsMeasured(row: CampaignMonitorConversionCostRow): boolean {
+  return row.fetchFailed !== true && row.conversionsMeasured !== false;
+}
+
+function rateCell(spend: number, denominator: number, scale: number, currency: ((amount: number) => string) | null): MonitorCellView {
+  return currency && Number.isFinite(spend) && Number.isFinite(denominator) && denominator > 0
+    ? { text: currency((spend / denominator) * scale), className: 'text-gray-700' }
+    : DASH;
 }

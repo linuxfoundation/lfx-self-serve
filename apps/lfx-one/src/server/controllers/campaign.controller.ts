@@ -541,10 +541,12 @@ import {
   NEWSLETTER_BODY_IMAGE_LIMIT,
   CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  CAMPAIGN_SCHEDULE_UPDATE_COPY,
   LINKEDIN_SCHEDULE_UPDATE_PLATFORM,
   REDDIT_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_PLATFORM,
   GOOGLE_SCHEDULE_UPDATE_START_INVALID_MESSAGE,
+  META_SCHEDULE_UPDATE_PLATFORM,
   CAMPAIGN_GOOGLE_SEARCH_TERMS_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import { CAMPAIGN_CREATIVE_PERFORMANCE_NOT_SERVED_CODE } from '@lfx-one/shared/constants/campaign-creative-performance.constants';
@@ -612,6 +614,7 @@ import {
   canUpdateLinkedInSchedule,
   canUpdateRedditSchedule,
   canUpdateGoogleSchedule,
+  canUpdateMetaSchedule,
   canUpdateRedditTargeting,
   canSearchGoogleGeoTargets,
   canSetGoogleGeoTargetType,
@@ -630,6 +633,9 @@ import {
   canSetMetaSpendCap,
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
+  canSetMetaAdvantagePlacements,
+  canSetMetaCampaignBudget,
+  canSetMetaAdvantagePlus,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
@@ -1927,7 +1933,7 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      // The Meta create controls (`MetaCreateControlKey`), such as the spend cap. See `metaCreateControlsToForward`.
       const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
@@ -7633,34 +7639,35 @@ export class CampaignController {
   }
 
   /**
-   * Change a live LinkedIn, Reddit or Google Ads campaign's end date through campaign-service's `update-campaign-schedule`
+   * Change a live LinkedIn, Reddit, Google Ads or Meta campaign's end date through campaign-service's `update-campaign-schedule`
    * (linuxfoundation/lfx-v2-campaign-service#877, LinkedIn brief row L20, #7462; Reddit, #903, #7515; Google Ads, #925,
    * #7548, which may also move a start that has not come: the optional `startDate`, refused here for any other platform
-   * and shape-checked like the end), for the Optimize tab.
+   * and shape-checked like the end; Meta, #979, #7952), for the Optimize tab.
    *
    * Validated like the bid change. The end date is refused here only when it is not a date
    * (`linkedInScheduleEndDateShapeRefusal`: a `YYYY-MM-DD` calendar date), as campaign-service refuses it before resolving
    * credentials. A past date is NOT refused here: campaign-service records an end the platform already holds without a
    * write, even once it has passed, which is how a retry repairs its record after an unconfirmed change, and it refuses
-   * any other past date itself. Everything that depends on the campaign (LinkedIn or Reddit only, its start, the lifetime
+   * any other past date itself. Everything that depends on the campaign (its platform, its start, the lifetime
    * floor, an ended or adopted campaign, its own gate) is decided upstream, and its status and message reach the caller
    * unchanged through `apiErrorHandler`.
    *
    * GATES. The body's optional `platform` (`linkedin-ads` when absent, so a browser bundle that predates Reddit keeps
    * working) picks this app's flag: `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_SCHEDULE_UPDATE`,
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE` or `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE`, 404
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SCHEDULE_UPDATE`, `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE` or
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, 404
    * while the picked one is off. That flag is a ROLLOUT gate
    * only: it decides which rows show the control and which requests this route forwards. It is not an enforcement
    * boundary, because the platform is the caller's claim (this BFF reads no campaign row) and is never sent upstream; a
    * request without `platform` reaches a Reddit row under the LinkedIn flag alone. The ENFORCING gate is
    * campaign-service's per-platform flag (`LINKEDIN_ADS_SCHEDULE_UPDATE_ENABLED`, `REDDIT_SCHEDULE_UPDATE_ENABLED`,
-   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`),
+   * `GOOGLE_ADS_SCHEDULE_UPDATE_ENABLED`, `META_SCHEDULE_UPDATE_ENABLED`),
    * applied to the row's own platform, which answers 400 while it is off. A claim that does not match the row is logged
    * once the row comes back.
    */
   public async updateCampaignSchedule(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_schedule_update';
-    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule()) {
+    if (!canUpdateLinkedInSchedule() && !canUpdateRedditSchedule() && !canUpdateGoogleSchedule() && !canUpdateMetaSchedule()) {
       next(this.monitorDisabledError(operation));
       return;
     }
@@ -7678,13 +7685,7 @@ export class CampaignController {
 
     const body = req.body as Partial<LinkedInScheduleUpdateRequest>;
     if (body.platform !== undefined && !isCampaignSchedulePlatform(body.platform)) {
-      next(
-        ServiceValidationError.forField(
-          'platform',
-          `platform must be one of: ${LINKEDIN_SCHEDULE_UPDATE_PLATFORM}, ${REDDIT_SCHEDULE_UPDATE_PLATFORM}, ${GOOGLE_SCHEDULE_UPDATE_PLATFORM}`,
-          context
-        )
-      );
+      next(ServiceValidationError.forField('platform', `platform must be one of: ${Object.keys(CAMPAIGN_SCHEDULE_UPDATE_COPY).join(', ')}`, context));
       return;
     }
     const platform = body.platform ?? LINKEDIN_SCHEDULE_UPDATE_PLATFORM;
@@ -12565,7 +12566,7 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
+   * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418).
    */
   private buildMetaConfig(
@@ -12588,6 +12589,9 @@ export class CampaignController {
     delete rest.spendCap;
     delete rest.brandSafety;
     delete rest.advantageCreative;
+    delete rest.advantagePlacements;
+    delete rest.campaignBudget;
+    delete rest.advantagePlus;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12681,10 +12685,12 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
+   * `campaignBudget` (#7973) and `advantagePlus` (#7974) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
-   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
+   *   `canSetMetaAdvantagePlus`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
    *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
@@ -12700,6 +12706,9 @@ export class CampaignController {
       spendCap: canSetMetaSpendCap(),
       brandSafety: canSetMetaBrandSafety(),
       advantageCreative: canSetMetaAdvantageCreative(),
+      advantagePlacements: canSetMetaAdvantagePlacements(),
+      campaignBudget: canSetMetaCampaignBudget(),
+      advantagePlus: canSetMetaAdvantagePlus(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -13403,9 +13412,10 @@ function notServedOr(error: unknown, operation: string, req: Request, code: stri
   return error;
 }
 
-/** This app's rollout flag for one platform's date change (#7462, #7515, #7548). */
+/** This app's rollout flag for one platform's date change (#7462, #7515, #7548, #7952). */
 function scheduleUpdateFlagFor(platform: CampaignSchedulePlatform): boolean {
   if (platform === REDDIT_SCHEDULE_UPDATE_PLATFORM) return canUpdateRedditSchedule();
   if (platform === GOOGLE_SCHEDULE_UPDATE_PLATFORM) return canUpdateGoogleSchedule();
+  if (platform === META_SCHEDULE_UPDATE_PLATFORM) return canUpdateMetaSchedule();
   return canUpdateLinkedInSchedule();
 }

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { campaignMonitorCostRates } from './campaign-monitor-cost-rates.utils';
+import { campaignMonitorCostPerConversion, campaignMonitorCostRates, hasMeasuredMonitorConversions } from './campaign-monitor-cost-rates.utils';
 
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
@@ -22,5 +22,28 @@ describe('campaignMonitorCostRates', () => {
     expect(cells.cpm.text).toBe(cpm);
     expect(cells.cpc.className).toBe(cpc === '—' ? 'text-gray-500' : 'text-gray-700');
     expect(cells.cpm.className).toBe(cpm === '—' ? 'text-gray-500' : 'text-gray-700');
+  });
+});
+
+describe('campaignMonitorCostPerConversion (#7970)', () => {
+  const row = { spend: 100, conversions: 4 };
+
+  it.each([
+    { name: 'spend over conversions', row, currency: usd, text: '$25.00' },
+    { name: 'measured, but none in the period: dash', row: { ...row, conversions: 0, conversionsMeasured: true }, currency: usd, text: '—' },
+    { name: 'conversions not measured: dash', row: { ...row, conversionsMeasured: false }, currency: usd, text: '—' },
+    { name: 'row not read: dash', row: { ...row, fetchFailed: true }, currency: usd, text: '—' },
+    { name: 'unknown currency: dash', row, currency: null, text: '—' },
+  ])('$name', ({ row: input, currency, text }) => {
+    expect(campaignMonitorCostPerConversion(input, currency)).toEqual({ text, className: text === '—' ? 'text-gray-500' : 'text-gray-700' });
+  });
+
+  it.each([
+    { name: 'one measured row is enough', rows: [{ ...row, conversionsMeasured: false }, row], expected: true },
+    { name: 'none measured', rows: [{ ...row, conversionsMeasured: false }], expected: false },
+    { name: 'a row that was not read does not count', rows: [{ ...row, fetchFailed: true }], expected: false },
+    { name: 'no rows', rows: [], expected: false },
+  ])('has measured conversions: $name', ({ rows, expected }) => {
+    expect(hasMeasuredMonitorConversions(rows)).toBe(expected);
   });
 });

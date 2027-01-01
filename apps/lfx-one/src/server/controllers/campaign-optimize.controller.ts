@@ -14,6 +14,7 @@ import {
   CAMPAIGN_METRICS_WINDOWS,
   CAMPAIGN_REF_PLATFORMS_PENDING_UPSTREAM,
   CAMPAIGN_SEND_STAGES,
+  DAILY_PERFORMANCE_RANGE_REFUSALS,
   isValidCampaignRefId,
   MAX_KEYWORD_TARGETING_KEYWORD_LENGTH,
   MAX_KEYWORD_TARGETING_REMOVALS,
@@ -37,6 +38,7 @@ import type {
   CampaignServiceCampaignTarget,
   KeywordTargetingRemovalItem,
   KeywordTargetingRemovalsRequest,
+  MetaAdAddRequest,
   MetaAdSetStatus,
   MetaAdSetStatusRequest,
   RedditEntityKind,
@@ -49,9 +51,11 @@ import { platformAudienceDimensionsFromQuery } from '@lfx-one/shared/utils/campa
 import { campaignEventAddress } from '@lfx-one/shared/utils/campaign-event-address.utils';
 import { redditAudienceReadsAdResults } from '@lfx-one/shared/utils/campaign-reddit-audience.utils';
 import { isMetaAdPreviewFormat } from '@lfx-one/shared/utils/campaign-meta-ad-preview.utils';
+import { dailyPerformanceRange } from '@lfx-one/shared/utils/campaign-daily-performance.utils';
 import { readGoogleBidStrategyBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { readGoogleKeywordAddBody } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { readGoogleNegativeRemovalBody, readGoogleSharedListChangeBody } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
+import { readMetaAdAddContent } from '@lfx-one/shared/utils/campaign-meta-ad-add.utils';
 import { readRedditKeywordAddBody } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import { parseRedditAdCreativeChange } from '@lfx-one/shared/utils/campaign-reddit-ad-creative.utils';
 import { isRedditEntityId } from '@lfx-one/shared/utils/campaign-reddit-entity-status.utils';
@@ -62,6 +66,7 @@ import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-fea
 import { toRedditKeywordMetricsResponse } from '../services/campaign-insights-mapper';
 import { CampaignOptimizeService } from '../services/campaign-optimize.service';
 import {
+  canAddMetaAd,
   canChangeRedditAdCreative,
   canChangeRedditEntityStatus,
   canUseRedditCreativeAssets,
@@ -349,6 +354,39 @@ export class CampaignOptimizeController {
     }
   }
 
+  /**
+   * `GET /api/campaigns/:campaignId/daily-performance?project=&briefId=&startDate=&endDate=`: one campaign's results per day
+   * (#7965), over the days asked for (#7969) or, with neither, campaign-service's default 30 days. It answers a platform other than Meta or LinkedIn with its own 400.
+   */
+  public async getDailyPerformance(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_daily_performance_read';
+    const target = readTargetFromQuery(req, operation, next);
+    if (!target) {
+      return;
+    }
+
+    const { startDate = '', endDate = '' } = req.query;
+    if (typeof startDate !== 'string' || typeof endDate !== 'string') {
+      next(fieldError('startDate', DAILY_PERFORMANCE_RANGE_REFUSALS.invalid, operation, req));
+      return;
+    }
+    const { range, refusal } = dailyPerformanceRange(startDate, endDate, new Date());
+    if (refusal !== '') {
+      // Only the last day can be in the future on its own; the other refusals start at the first.
+      next(fieldError(refusal === DAILY_PERFORMANCE_RANGE_REFUSALS.future ? 'endDate' : 'startDate', refusal, operation, req));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId: target.campaignId });
+    try {
+      const data = await this.optimizeService.getDailyPerformance(req, target, range);
+      logger.success(req, operation, startTime, { campaignId: target.campaignId, dayCount: Array.isArray(data.daily) ? data.daily.length : 0 });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** `GET /api/campaigns/:campaignId/meta-ad-sets?project=&briefId=&window=`. */
   public async listMetaAdSets(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_meta_ad_sets_list';
@@ -479,6 +517,47 @@ export class CampaignOptimizeController {
     try {
       const result = await this.optimizeService.updateMetaAdStatus(req, { ...change, adId });
       logger.success(req, operation, startTime, { campaignId, adSetId, adId, status, outcome: result.outcome });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/:campaignId/meta-ads?project=` with a `MetaAdAddRequest` (#7959): add ONE ad to an ad set
+   * campaign-service created for the campaign, optionally turned on and optionally replacing another ad. Behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD` (404 while off). The text and ids are held to campaign-service's rules
+   * before a round trip; what depends on the campaign is campaign-service's to refuse. The ad's text is never logged.
+   */
+  public async addMetaAd(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_meta_ad_add';
+    if (!canAddMetaAd()) {
+      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_optimize_controller', path: req.path }));
+      return;
+    }
+    const campaignId = readCampaignId(req, operation, next);
+    if (!campaignId) {
+      return;
+    }
+    const body = readBody<MetaAdAddRequest>(req, operation, next);
+    if (!body) {
+      return;
+    }
+    const row = readRowAddress(req, body, operation, next);
+    if (!row) {
+      return;
+    }
+    const ad = readMetaAdAddContent(body);
+    if ('field' in ad) {
+      next(fieldError(ad.field, ad.message, operation, req));
+      return;
+    }
+
+    const { activate, adSetId, replacesAdId } = ad;
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId: row.briefId, activate, adSetId, replacesAdId });
+    try {
+      const result = await this.optimizeService.addMetaAd(req, { ...row, campaignId, ad });
+      logger.success(req, operation, startTime, { campaignId, adSetId: result.ad_set_id, adId: result.ad_id, status: result.status });
       res.json(result);
     } catch (error) {
       next(error);
@@ -1101,6 +1180,17 @@ function readMetaStatusChange(
     next(fieldError('status', `status must be one of: ${[...META_AD_SET_STATUSES].join(', ')}`, operation, req));
     return null;
   }
+  const row = readRowAddress(req, body, operation, next);
+  return row && { ...row, campaignId, adSetId, status: body.status as MetaAdSetStatus };
+}
+
+/** The project, brief and campaign row validator a Meta lever is sent with, or null after reporting a 400. */
+function readRowAddress(
+  req: Request,
+  body: { briefId?: unknown; etag?: unknown },
+  operation: string,
+  next: NextFunction
+): { projectSlug: string; briefId: string; etag: string } | null {
   const projectSlug = readProject(req);
   if (!projectSlug) {
     next(fieldError('project', 'project is required', operation, req));
@@ -1121,7 +1211,7 @@ function readMetaStatusChange(
     next(fieldError('etag', 'etag must be a valid HTTP header value', operation, req));
     return null;
   }
-  return { projectSlug, briefId, campaignId, adSetId, status: body.status as MetaAdSetStatus, etag };
+  return { projectSlug, briefId, etag };
 }
 
 /** The `:adSetId` route parameter when it is a Meta ad set id (upstream's pattern); otherwise reports a 400 and returns null. */

@@ -5213,11 +5213,13 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
+      metaScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      metaAdAddEnabled: false,
       googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -5248,6 +5250,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
+      metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
@@ -5540,6 +5545,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaSpendCap,
       ServerFeatureFlag.CampaignServiceMetaBrandSafety,
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlacements,
+      ServerFeatureFlag.CampaignServiceMetaCampaignBudget,
+      ServerFeatureFlag.CampaignServiceMetaAdvantagePlus,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5547,12 +5555,15 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     try {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
-      expect([result.metaPixelListEnabled, result.metaSpendCapEnabled, result.metaBrandSafetyEnabled, result.metaAdvantageCreativeEnabled]).toEqual([
-        expected,
-        expected,
-        expected,
-        expected,
-      ]);
+      expect([
+        result.metaPixelListEnabled,
+        result.metaSpendCapEnabled,
+        result.metaBrandSafetyEnabled,
+        result.metaAdvantageCreativeEnabled,
+        result.metaAdvantagePlacementsEnabled,
+        result.metaCampaignBudgetEnabled,
+        result.metaAdvantagePlusEnabled,
+      ]).toEqual([expected, expected, expected, expected, expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6397,11 +6408,13 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       linkedInScheduleUpdateEnabled: false,
       redditScheduleUpdateEnabled: false,
       googleScheduleUpdateEnabled: false,
+      metaScheduleUpdateEnabled: false,
       redditTargetingUpdateEnabled: false,
       redditEntityStatusEnabled: false,
       redditAdCreativeUpdateEnabled: false,
       redditKeywordAddEnabled: false,
       googleKeywordAddEnabled: false,
+      metaAdAddEnabled: false,
       googleBidStrategyUpdateEnabled: false,
       googleNegativeKeywordRemoveEnabled: false,
       microsoftAssetUploadEnabled: false,
@@ -6432,6 +6445,9 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
+      metaAdvantagePlacementsEnabled: false,
+      metaCampaignBudgetEnabled: false,
+      metaAdvantagePlusEnabled: false,
       metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,

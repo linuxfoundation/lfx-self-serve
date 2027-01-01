@@ -58,6 +58,48 @@
     </fieldset>
   }
 
+  @if (shown().advantagePlus) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-plus">
+      <lfx-ui-toggle
+        label="Create an Advantage+ sales or leads campaign"
+        [checked]="controls().advantagePlus"
+        (checkedChange)="onAdvantagePlus($event)"
+        data-testid="meta-create-controls-advantage-plus-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default. Meta decides this from the campaign's other settings, so turning it on only checks them before the campaign is created. It needs the
+        Conversions objective, or Leads with a lead form; the budget on the campaign; Advantage+ placements; Advantage+ audience; and no chosen devices or
+        operating systems.
+      </p>
+    </div>
+  }
+
+  @if (shown().campaignBudget) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-campaign-budget">
+      <lfx-ui-toggle
+        label="Put the budget on the campaign (Advantage campaign budget)"
+        [checked]="controls().campaignBudget"
+        (checkedChange)="onCampaignBudget($event)"
+        data-testid="meta-create-controls-campaign-budget-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ad set holds the budget. On puts the same budget on the campaign, and Meta shares it out across the ad sets. It can't be used
+        with a spend cap, an ad schedule or a frequency cap.
+      </p>
+    </div>
+  }
+
+  @if (shown().advantagePlacements) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage-placements">
+      <lfx-ui-toggle
+        label="Let Meta choose the placements (Advantage+ placements)"
+        [checked]="controls().advantagePlacements"
+        (checkedChange)="onAdvantagePlacements($event)"
+        data-testid="meta-create-controls-advantage-placements-toggle" />
+      <p class="text-xs text-gray-500">
+        Off by default, so the ads run only on the placements ticked above. On lets Meta show them on any of its placements, Instagram included.
+      </p>
+    </div>
+  }
+
   @if (shown().advantageCreative) {
     <div class="flex flex-col gap-1" data-testid="meta-create-controls-advantage">
       <lfx-ui-toggle

@@ -60,6 +60,11 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
       httpError(500, { error: 'the campaign end date could not be changed', code: 'INTERNAL_ERROR' }),
       { state: 'failed', message: 'The campaign end date could not be changed.' },
     ],
+    [
+      "campaign-service's 500 before the platform was written, as worded since cs#925",
+      httpError(500, { error: 'the campaign dates could not be changed', code: 'INTERNAL_ERROR' }),
+      { state: 'failed', message: 'The campaign dates could not be changed.' },
+    ],
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: LINKEDIN_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('%s', (_label, error, expected) => {
     expect(linkedInScheduleUpdateFailureOutcome(error)).toEqual(expected);
@@ -90,5 +95,14 @@ describe('linkedInScheduleUpdateFailureOutcome', () => {
     ['a gateway page', httpError(504, '<html>Gateway Timeout</html>'), { state: 'unconfirmed', message: REDDIT_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED }],
   ])('Reddit: %s', (_label, error, expected) => {
     expect(linkedInScheduleUpdateFailureOutcome(error, 'reddit-ads')).toEqual(expected);
+  });
+
+  it("Meta: keeps which ad sets took the new end, and campaign-service's own advice (#7952)", () => {
+    const partial =
+      'the campaign end date change is not complete: the new end date is set on ad set 888; Meta refused it for ad set 889 (for example, a lifetime budget too small for the longer flight), which keeps its old end date; the campaign still records the old end date. Fix that ad set (for example, its budget) and send the same end date again, or send another date or the old one';
+    expect(linkedInScheduleUpdateFailureOutcome(httpError(503, { error: partial, code: 'SERVICE_UNAVAILABLE' }), 'meta-ads')).toEqual({
+      state: 'unconfirmed',
+      message: `T${partial.slice(1)}.`,
+    });
   });
 });

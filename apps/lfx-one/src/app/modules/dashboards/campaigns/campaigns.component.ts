@@ -1265,6 +1265,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditScheduleUpdateEnabled = signal<boolean | null>(null);
   /** Whether Google Ads rows on Optimize offer **Change end date** with a start date (`CampaignListResult.googleScheduleUpdateEnabled`, #7548). */
   protected readonly briefCampaignsGoogleScheduleUpdateEnabled = signal<boolean | null>(null);
+  /** Whether Meta rows on Optimize offer **Change end date** (`CampaignListResult.metaScheduleUpdateEnabled`, #7952). */
+  protected readonly briefCampaignsMetaScheduleUpdateEnabled = signal<boolean | null>(null);
   /** Whether Reddit rows on Optimize offer **Change targeting** (`CampaignListResult.redditTargetingUpdateEnabled`, #7525). */
   protected readonly briefCampaignsRedditTargetingUpdateEnabled = signal<boolean | null>(null);
   /** Whether Reddit rows on Optimize offer **Ad groups** (`CampaignListResult.redditEntityStatusEnabled`, #7524). */
@@ -1385,7 +1387,7 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaLeadFormsEnabled = signal<boolean | null>(null);
   /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
   protected readonly briefCampaignsMetaCarouselEnabled = signal<boolean | null>(null);
-  /** The Meta pixel list, spend cap, brand safety and Advantage+ creative (#7418), read and cleared together (`metaCreateCapabilities`). */
+  /** The Meta pixel list and each Meta create control (`MetaCreateControlKey`), read and cleared together (`metaCreateCapabilities`). */
   protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
   protected readonly briefCampaignsMetaVideoEnabled = signal<boolean | null>(null);
@@ -4069,6 +4071,7 @@ export class CampaignsComponent {
         this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
         this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
         this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+        this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
         this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
         this.briefCampaignsRedditEntityStatusEnabled.set(null);
         this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
@@ -7472,6 +7475,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
           this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
           this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+          this.briefCampaignsMetaScheduleUpdateEnabled.set(result.metaScheduleUpdateEnabled ?? null);
           this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
           this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
           this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
@@ -7591,6 +7595,7 @@ export class CampaignsComponent {
           this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
           this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
           this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+          this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
           this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
           this.briefCampaignsRedditEntityStatusEnabled.set(null);
           this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
@@ -7755,6 +7760,7 @@ export class CampaignsComponent {
       this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
       this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
       this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+      this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
       this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
       this.briefCampaignsRedditEntityStatusEnabled.set(null);
       this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);
@@ -7889,6 +7895,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(result.linkedInScheduleUpdateEnabled ?? null);
             this.briefCampaignsRedditScheduleUpdateEnabled.set(result.redditScheduleUpdateEnabled ?? null);
             this.briefCampaignsGoogleScheduleUpdateEnabled.set(result.googleScheduleUpdateEnabled ?? null);
+            this.briefCampaignsMetaScheduleUpdateEnabled.set(result.metaScheduleUpdateEnabled ?? null);
             this.briefCampaignsRedditTargetingUpdateEnabled.set(result.redditTargetingUpdateEnabled ?? null);
             this.briefCampaignsRedditEntityStatusEnabled.set(result.redditEntityStatusEnabled ?? null);
             this.briefCampaignsRedditAdCreativeUpdateEnabled.set(result.redditAdCreativeUpdateEnabled ?? null);
@@ -8006,6 +8013,7 @@ export class CampaignsComponent {
             this.briefCampaignsLinkedInScheduleUpdateEnabled.set(null);
             this.briefCampaignsRedditScheduleUpdateEnabled.set(null);
             this.briefCampaignsGoogleScheduleUpdateEnabled.set(null);
+            this.briefCampaignsMetaScheduleUpdateEnabled.set(null);
             this.briefCampaignsRedditTargetingUpdateEnabled.set(null);
             this.briefCampaignsRedditEntityStatusEnabled.set(null);
             this.briefCampaignsRedditAdCreativeUpdateEnabled.set(null);

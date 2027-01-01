@@ -1070,6 +1070,18 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_SCHEDULE_UPDATE',
 
   /**
+   * Meta end-date change on Optimize (#7952): the same `PATCH /api/campaigns/:campaignId/schedule` for a request whose
+   * `platform` is `meta-ads`, proxied to the Meta arm of campaign-service's `update-campaign-schedule`
+   * (linuxfoundation/lfx-v2-campaign-service#979), and the **Change end date** control on Meta rows of the Optimize tab.
+   *
+   * REQUIRES campaign-service with #979 DEPLOYED with `META_SCHEDULE_UPDATE_ENABLED` on, since campaign-service answers
+   * every Meta change with a 400 naming that flag otherwise. Off (the default), the route answers 404 for a Meta change
+   * and the control is hidden on Meta rows. A write lever, not a create field, so flipping it back strands nothing. Same
+   * accepted values as the flags above.
+   */
+  CampaignServiceMetaScheduleUpdate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE',
+
+  /**
    * Reddit targeting change on Optimize (#7525): `GET` and `PATCH /api/campaigns/:campaignId/targeting` for a request whose
    * `platform` is `reddit-ads`, proxied to the Reddit arm of campaign-service's `get-campaign-targeting` (#912) and
    * `update-campaign-targeting` (linuxfoundation/lfx-v2-campaign-service#909), and the **Change targeting** control on
@@ -1104,6 +1116,16 @@ export enum ServerFeatureFlag {
    * control is hidden. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
+
+  /**
+   * Adding one ad to a live Meta campaign (#7959): `POST /api/campaigns/:campaignId/meta-ads`, proxied to campaign-service's
+   * `add-meta-ad` (linuxfoundation/lfx-v2-campaign-service#1105, #1125).
+   *
+   * REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on, since campaign-service
+   * answers every add with a 400 otherwise; replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off (the default), the
+   * route answers 404. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceMetaAdAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD',
 
   /**
    * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
@@ -1220,6 +1242,28 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaSpendCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPEND_CAP',
   CampaignServiceMetaBrandSafety = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_BRAND_SAFETY',
   CampaignServiceMetaAdvantageCreative = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_CREATIVE',
+
+  /**
+   * Meta Advantage+ placements on the Implement tab (#7972), sent as `metaConfig.advantagePlacements`. A capability flag
+   * like the three above: REQUIRES campaign-service v1.0.80 DEPLOYED (lfx-v2-campaign-service#1037) with its
+   * `META_ADVANTAGE_PLACEMENTS_ENABLED` on. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdvantagePlacements = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS',
+
+  /**
+   * Meta's Advantage campaign budget on the Implement tab (#7973), sent as `metaConfig.campaignBudget`. A capability flag
+   * like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1205) with its
+   * `META_CAMPAIGN_BUDGET_ENABLED` on. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaCampaignBudget = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET',
+
+  /**
+   * Meta Advantage+ sales and leads campaigns on the Implement tab (#7974), sent as `metaConfig.advantagePlus`. A capability
+   * flag like the ones above: REQUIRES a campaign-service after v1.0.80 DEPLOYED (lfx-v2-campaign-service#1233) with its
+   * `META_ADVANTAGE_PLUS_ENABLED` on. A create also needs the campaign budget, Advantage+ placements and audience targeting
+   * flags, here and there. Off (the default), the switch is hidden and the create route refuses the field.
+   */
+  CampaignServiceMetaAdvantagePlus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS',
 
   /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with

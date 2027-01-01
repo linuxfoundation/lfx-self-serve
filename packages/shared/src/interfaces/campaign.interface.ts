@@ -4671,7 +4671,7 @@ export interface MetaCreateRefusalInput {
   adOptionsBlock: string | null;
   adOptionsError: string | null;
   leadFormError: string | null;
-  /** Why the spend cap, brand safety or Advantage+ creative cannot be sent (#7418), or `null`/absent when clear. */
+  /** Why a Meta create control (`MetaCreateControlKey`) cannot be sent, or `null`/absent when clear. */
   createControlsError?: string | null;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;
@@ -4814,6 +4814,23 @@ export interface MetaCampaignCreateRequest {
    * `metaAdvantageCreativeEnabled`.
    */
   advantageCreative?: boolean;
+  /**
+   * Advantage+ placements (#7972; campaign-service #1037): `true` lets Meta choose among all its placements, and is refused
+   * beside any entry of `placements`. Same gate, on `metaAdvantagePlacementsEnabled`.
+   */
+  advantagePlacements?: boolean;
+  /**
+   * Advantage campaign budget (#7973; campaign-service #1205): `true` puts the budget and the bidding on the campaign, which
+   * Meta shares out across its ad sets. Refused beside `spendCap`, `adSchedule` or `frequencyCap`. Same gate, on
+   * `metaCampaignBudgetEnabled`.
+   */
+  campaignBudget?: boolean;
+  /**
+   * An Advantage+ sales or leads campaign (#7974; campaign-service #1233). Meta decides that from the other settings, so `true`
+   * changes nothing it is sent: campaign-service refuses a create that would not count.
+   * Same gate, on `metaAdvantagePlusEnabled`.
+   */
+  advantagePlus?: boolean;
 }
 
 /** The optional Meta ad choices of #5934, and the attribution setting of #7590, each a `metaConfig` key of its own. */
@@ -6091,10 +6108,10 @@ export interface MetaLeadFormDraft {
 /** Where the capability check stands for a held #7418 control: running, impossible until the brief is saved, or failed. */
 export type MetaCreateControlsCheck = 'pending' | 'unsaved' | 'failed';
 
-export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative';
-/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its two siblings. `null` is unanswered. */
+export type MetaCreateControlKey = 'spendCap' | 'brandSafety' | 'advantageCreative' | 'advantagePlacements' | 'campaignBudget' | 'advantagePlus';
+/** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
-/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the three controls and the pixel list. */
+/** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
 export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
   pixelList: boolean | null;
 }
@@ -6115,6 +6132,8 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
+/** The rest of a Meta create that the controls' rules read: what a campaign budget or an Advantage+ campaign depends on. */
+export type MetaCreateControlsContext = Partial<Pick<MetaCampaignCreateRequest, 'objective' | 'adSchedule' | 'frequencyCap' | 'targeting' | 'leadFormId'>>;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */
@@ -6125,6 +6144,12 @@ export interface MetaCreateControlsDraft {
   excludedPublisherListIds: string[];
   /** Advantage+ creative: off (opted out) unless turned on. */
   advantageCreative: boolean;
+  /** Advantage+ placements (#7972): off, so the placements ticked are used, unless turned on. */
+  advantagePlacements: boolean;
+  /** Advantage campaign budget (#7973): off, so the ad set holds the budget, unless turned on. */
+  campaignBudget: boolean;
+  /** Advantage+ sales or leads (#7974): off, so the settings are not held to Meta's list, unless turned on. */
+  advantagePlus: boolean;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -10257,6 +10282,15 @@ export interface CampaignMonitorCostRateCells {
   cpm: MonitorCellView;
 }
 
+/** The fields of a monitor row its cost per conversion is computed from (#7970). */
+export interface CampaignMonitorConversionCostRow {
+  spend: number;
+  conversions: number;
+  /** `false` when `conversions` is a placeholder, not a count. */
+  conversionsMeasured?: boolean;
+  fetchFailed?: boolean;
+}
+
 /** An ad-platform panel's KPI tiles (LinkedIn, Reddit, Meta, Microsoft Ads, X). */
 export interface AccountMonitorKpisView {
   impressions: string;
@@ -10345,6 +10379,8 @@ export interface AccountMonitorCampaignRowView {
   cpc: CampaignMonitorCostRateCells['cpc'];
   cpm: CampaignMonitorCostRateCells['cpm'];
   conversions: MonitorCellView;
+  /** Meta only (#7970): spend over conversions, or a dash; absent when no row measured conversions, and on every other platform. */
+  costPerConversion?: MonitorCellView;
   /** LinkedIn only: the creative count, or "Not read". Null on every other platform. */
   creatives: MonitorCellView | null;
   /** LinkedIn only: the lead count, or "Not measured". Null on every other platform. */
@@ -10363,6 +10399,8 @@ export interface AccountMonitorPanelView {
   empty: boolean;
   /** No rows, but the totals show delivery: the note shown under the KPI strip in place of the table (#7189); else null. */
   emptyListNote: string | null;
+  /** Meta only (#7970): the rows carry `costPerConversion`, so the table shows its column. */
+  showCostPerConversion?: boolean;
   /** LinkedIn only (#7549): the engagement columns this table shows, empty when campaign-service sent none. Absent elsewhere. */
   engagementColumns?: LinkedInEngagementColumn[];
 }
@@ -11315,11 +11353,11 @@ export interface CampaignRow {
   /** Why an available bid editor cannot submit RIGHT NOW (stale validator, another write in flight), or `''`. */
   bidBlockedReason: string;
   /**
-   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`): LinkedIn (#7462) or Reddit
-   * (#7515) campaigns, each while the deployment turns it on; `null` when the row shows none.
+   * The platform whose **Change end date** the row shows (`campaignScheduleUpdatePlatform`), each platform
+   * while the deployment turns it on; `null` when the row shows none.
    */
   schedulePlatform: CampaignSchedulePlatform | null;
-  /** The short key in the end-date control's DOM ids and `data-testid`s (`li` for LinkedIn, `rd` for Reddit), or `''`. */
+  /** The short key in the end-date control's DOM ids and `data-testid`s (`domKey` of `CAMPAIGN_SCHEDULE_UPDATE_COPY`), or `''`. */
   scheduleDomKey: string;
   /** Why that control is disabled (`campaignScheduleUpdateUnavailableReason`) when offered but not available, else `''`. */
   scheduleUnavailableReason: string;
@@ -11981,6 +12019,13 @@ export interface CampaignListResult {
    */
   googleScheduleUpdateEnabled?: boolean;
   /**
+   * Whether Meta rows on the Optimize tab offer **Change end date** (#7952):
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_SCHEDULE_UPDATE`, which follows campaign-service's own
+   * `META_SCHEDULE_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#979). Optional, so a BFF that predates it
+   * reads as off.
+   */
+  metaScheduleUpdateEnabled?: boolean;
+  /**
    * Whether Reddit rows on the Optimize tab offer **Change targeting** (#7525):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_UPDATE`, which follows campaign-service's own
    * `REDDIT_TARGETING_UPDATE_ENABLED` (linuxfoundation/lfx-v2-campaign-service#909, #912). Optional, so a BFF that
@@ -12012,6 +12057,11 @@ export interface CampaignListResult {
    * (cs#926). Optional, so a BFF that predates it reads as off.
    */
   googleKeywordAddEnabled?: boolean;
+  /**
+   * Whether one ad can be added to a live Meta campaign (#7959): `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD`, which
+   * follows campaign-service's own `META_AD_ADD_ENABLED` (cs#1105). Optional, so a BFF that predates it reads as off.
+   */
+  metaAdAddEnabled?: boolean;
   /**
    * Whether a Google Ads row on the Optimize tab offers the **Bid strategy** card (G27, #7572):
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_BID_STRATEGY_UPDATE`, which follows campaign-service's own
@@ -12373,6 +12423,12 @@ export interface CampaignListResult {
   metaPixelListEnabled?: boolean;
   metaBrandSafetyEnabled?: boolean;
   metaAdvantageCreativeEnabled?: boolean;
+  /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */
+  metaAdvantagePlacementsEnabled?: boolean;
+  /** The same for `metaConfig.campaignBudget` (#7973), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAMPAIGN_BUDGET`. */
+  metaCampaignBudgetEnabled?: boolean;
+  /** The same for `metaConfig.advantagePlus` (#7974), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS`. */
+  metaAdvantagePlusEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.
@@ -13823,11 +13879,12 @@ export interface ConversionPerformanceTable {
 }
 
 /**
- * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables,
- * Google's conversions-by-action table) shows when it fails: its own not-served code and copy.
+ * The sentences one per-campaign performance read (LinkedIn's creative and conversions-by-rule tables, Google's
+ * conversions-by-action table, Meta's daily table) shows when it fails: its copy, and its not-served code if it has one.
  */
 export interface PerCampaignPerformanceReadCopy {
-  notServedCode: string;
+  /** The BFF's not-served code; absent on a read every deployment serves (Meta's daily table, #7965). */
+  notServedCode?: string;
   unavailable: string;
   errors: Readonly<Record<number, string>>;
   fallback: string;
@@ -14082,8 +14139,17 @@ export interface CampaignServiceCampaignMetrics {
    * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
    */
   currency?: string;
+  /**
+   * On-Facebook leads over the window: Meta, for a campaign created with an Instant Form, while
+   * META_EXTENDED_METRICS_ENABLED is on (lfx-v2-campaign-service#987); LinkedIn, lead gen form submissions (#820).
+   * ABSENT when not measured; a present 0 is a measured zero.
+   */
+  leads?: number;
+  /** Meta only (#987, same flag): landing page views over the window. ABSENT when Meta lists none, never a measured 0. */
+  landing_page_views?: number;
   /*
-   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on). Every
+   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on), except that
+   * Meta also sends its own estimates as `reach` and `frequency` (#987, META_EXTENDED_METRICS_ENABLED). Every
    * one is OPTIONAL and ABSENT when not measured, never a measured 0. `reach` and `frequency` are
    * present only when Reddit's report was a single row for the window (unique users do not add up
    * across rows); `frequency` is Reddit's own figure, never impressions over reach. The rest are sums
@@ -14091,7 +14157,7 @@ export interface CampaignServiceCampaignMetrics {
    */
   /** Unique users who saw the ad over the window (REACH). */
   reach?: number;
-  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it; on Meta, Meta's own estimate. */
   frequency?: number;
   /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
   engaged_clicks?: number;
