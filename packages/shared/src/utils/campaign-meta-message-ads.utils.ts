@@ -18,6 +18,16 @@ export function metaMessageAppToSend(value: unknown): MetaMessageApp | null {
 }
 
 /**
+ * The apps the list offers. Instagram needs the campaign's Instagram account ID, so it is offered only where that field shows
+ * (`instagramAccountShown`). A draft that already holds it keeps it in the list, marked, so the operator sees what to change.
+ */
+export function metaMessageAppChoices(chosen: MetaMessageApp | '', instagramAccountShown: boolean): { value: MetaMessageApp; label: string }[] {
+  return META_MESSAGE_APPS.filter((app) => app.value !== 'instagram' || instagramAccountShown || chosen === 'instagram').map((app) =>
+    app.value === 'instagram' && !instagramAccountShown ? { value: app.value, label: 'Instagram (not available yet, choose another)' } : { ...app }
+  );
+}
+
+/**
  * Why an Instagram chat cannot be opened by these ads, or `null`: a placement on Instagram, the account, and media in every ad.
  * The placement comes first because the Implement tab leaves the account out while no placement is on Instagram.
  */

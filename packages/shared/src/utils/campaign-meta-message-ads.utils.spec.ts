@@ -3,7 +3,22 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
+import { metaMessageAppChoices, metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
+
+describe('metaMessageAppChoices (#7982)', () => {
+  it.each([
+    ['both where the account field shows', '', true, ['messenger', 'instagram']],
+    ['Messenger alone where it is hidden', '', false, ['messenger']],
+    ['a held Instagram too, so it can be changed', 'instagram', false, ['messenger', 'instagram']],
+  ] as const)('offers %s', (_name, chosen, shown, values) => {
+    expect(metaMessageAppChoices(chosen, shown).map((app) => app.value)).toEqual(values);
+  });
+
+  it('marks a held Instagram that cannot be sent', () => {
+    expect(metaMessageAppChoices('instagram', false)[1]?.label).toContain('not available');
+    expect(metaMessageAppChoices('instagram', true)[1]?.label).not.toContain('not available');
+  });
+});
 
 describe('metaMessageAppToSend (#7982)', () => {
   it.each([

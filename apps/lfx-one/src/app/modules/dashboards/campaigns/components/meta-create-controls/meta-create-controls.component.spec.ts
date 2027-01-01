@@ -89,6 +89,12 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-dynamic-creative-toggle', 'checkedChange', true);
     emit('meta-create-controls-boost-post', 'valueChange', '11_22');
     emit('meta-create-controls-message-app', 'valueChange', 'messenger');
+    // The select itself lists its options: a closed one renders none.
+    const chatApps = (): number => fixture.debugElement.query(By.css('[data-testid="meta-create-controls-message-app"]')).componentInstance.options().length;
+    expect(chatApps()).toBe(2); // No chat and Messenger: the tab shows no Instagram account field.
+    fixture.componentRef.setInput('instagramAccountShown', true);
+    fixture.detectChanges();
+    expect(chatApps()).toBe(3);
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },

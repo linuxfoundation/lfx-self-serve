@@ -49,10 +49,10 @@
       size="small"
       [value]="controls().messageApp"
       (valueChange)="onMessageApp($event)"
-      hint="The ads' button opens a chat instead of the registration page, so sign-ups from it aren't tracked. It needs the Engagement objective. Instagram also needs the Instagram account ID, a placement on Instagram, and an image or a video in every ad."
+      [hint]="messageAppHint()"
       data-testid="meta-create-controls-message-app">
       <lfx-ui-option value="" label="No chat" />
-      @for (app of messageApps; track app.value) {
+      @for (app of messageApps(); track app.value) {
         <lfx-ui-option [value]="app.value" [label]="app.label" />
       }
     </lfx-ui-select>

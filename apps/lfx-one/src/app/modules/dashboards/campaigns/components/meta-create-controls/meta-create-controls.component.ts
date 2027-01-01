@@ -4,13 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import {
-  META_BRAND_SAFETY_LEVELS,
-  META_BRAND_SAFETY_TIERS,
-  META_MESSAGE_APPS,
-  META_PUBLISHER_BLOCK_LISTS_LOADING,
-  META_SPECIAL_AD_CATEGORIES,
-} from '@lfx-one/shared/constants';
+import { META_BRAND_SAFETY_LEVELS, META_BRAND_SAFETY_TIERS, META_PUBLISHER_BLOCK_LISTS_LOADING, META_SPECIAL_AD_CATEGORIES } from '@lfx-one/shared/constants';
 import type {
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -19,7 +13,7 @@ import type {
   MetaPublisherBlockListPickerState,
   MetaPublisherBlockListPickerView,
 } from '@lfx-one/shared/interfaces';
-import { metaMessageAppToSend, metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
+import { metaMessageAppChoices, metaMessageAppToSend, metaPublisherBlockListPickerReason, metaPublisherBlockListPickerView } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
@@ -48,6 +42,8 @@ export class MetaCreateControlsComponent {
 
   public readonly projectSlug = input.required<string>();
   public readonly shown = input.required<Record<MetaCreateControlKey, boolean>>();
+  /** Whether the tab shows the Instagram account ID field, which an Instagram chat needs. */
+  public readonly instagramAccountShown = input(false);
   /** Why the draft cannot be sent, or `null`: the parent's rule, shown under the controls. */
   public readonly error = input<string | null>(null);
 
@@ -56,12 +52,19 @@ export class MetaCreateControlsComponent {
   protected readonly tiers = META_BRAND_SAFETY_TIERS;
   protected readonly levels = META_BRAND_SAFETY_LEVELS;
   protected readonly specialAdCategories = META_SPECIAL_AD_CATEGORIES;
-  protected readonly messageApps = META_MESSAGE_APPS;
   protected readonly blockListsLoading = META_PUBLISHER_BLOCK_LISTS_LOADING;
 
   private readonly blockListPicker: Signal<MetaPublisherBlockListPickerState> = this.initBlockListPicker();
   protected readonly blockListView = computed<MetaPublisherBlockListPickerView>(() =>
     metaPublisherBlockListPickerView(this.blockListPicker(), this.controls().excludedPublisherListIds)
+  );
+
+  protected readonly messageApps = computed(() => metaMessageAppChoices(this.controls().messageApp, this.instagramAccountShown()));
+
+  protected readonly messageAppHint = computed(
+    () =>
+      "The ads' button opens a chat instead of the registration page, so sign-ups from it aren't tracked. It needs the Engagement objective." +
+      (this.instagramAccountShown() ? ' Instagram also needs the Instagram account ID, a placement on Instagram, and an image or a video in every ad.' : '')
   );
 
   protected onSpendCap(value: string): void {
