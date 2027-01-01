@@ -438,6 +438,9 @@ describe('MarketingOsChatComponent', () => {
     const library = find('marketing-os-library-drawer');
     expect(library?.textContent).toContain('Library');
     expect(library?.textContent).toContain('No replies yet');
+    const content = library?.querySelector('lfx-marketing-os-chat-library');
+    expect(content?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(content?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library');
     expect(find('marketing-os-library-brand-manager')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
     expect(find('marketing-os-library-files')?.querySelector('a')?.getAttribute('href')).toContain('files');
   });
@@ -456,12 +459,15 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-library-reuse')?.querySelector('button')?.disabled).toBe(true);
   });
 
-  it('keeps finished replies with informational notices and excludes a cancelled reply', async () => {
+  it.each([
+    { type: 'RUN_FINISHED', outcome: { type: 'cancelled' } },
+    { type: 'RUN_ERROR', message: 'Reply failed.' },
+  ])('keeps informational notices but excludes an incomplete reply after $type and a later success', async (event) => {
     await conversation();
     transcript.update((state) => ({ ...state, settled: true, notice: 'Source unavailable.' }));
     await click(find('marketing-os-library-button'));
     expect(find('marketing-os-library-item')?.textContent).toContain('Here it is');
-    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_FINISHED', outcome: { type: 'cancelled' } }));
+    transcript.update((state) => reduceMarketingOsEvent(state, event));
     await fixture.whenStable();
     expect(find('marketing-os-library-item')).toBeNull();
 

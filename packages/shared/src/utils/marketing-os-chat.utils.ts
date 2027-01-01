@@ -97,23 +97,14 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
     }
     case events.runFinished: {
       const cancelled = event.outcome?.type === 'cancelled';
-      const finished = settle(state);
-      if (cancelled) {
-        // Each turn starts at the user's message, or the first entry for a bot-initiated conversation.
-        let id = state.entries[0]?.id;
-        for (const entry of state.entries) {
-          if (entry.kind === 'message' && entry.role === 'user') id = entry.id;
-        }
-        if (id && !state.cancelledTurnIds?.includes(id)) finished.cancelledTurnIds = [...(state.cancelledTurnIds ?? []), id];
-      }
       return {
-        ...finished,
+        ...(cancelled ? settleIncomplete(state) : settle(state)),
         cancelled,
         notice: cancelled ? 'Reply stopped.' : (event.result?.notice?.message ?? null),
       };
     }
     case events.runError:
-      return { ...settle(state), error: { code: event.code ?? 'RUN_ERROR', message: event.message || 'The reply couldn’t be finished.' } };
+      return { ...settleIncomplete(state), error: { code: event.code ?? 'RUN_ERROR', message: event.message || 'The reply couldn’t be finished.' } };
     default:
       return state;
   }
@@ -144,6 +135,17 @@ export function parseMarketingOsStream(buffer: string): { events: MarketingOsAgU
     }
   }
   return { events, remaining };
+}
+
+function settleIncomplete(state: MarketingOsTranscriptState): MarketingOsTranscriptState {
+  const finished = settle(state);
+  // Match marketingOsTurns, including conversations started by the bot.
+  let id = state.entries[0]?.id;
+  for (const entry of state.entries) {
+    if (entry.kind === 'message' && entry.role === 'user') id = entry.id;
+  }
+  if (id && !state.incompleteTurnIds?.includes(id)) finished.incompleteTurnIds = [...(state.incompleteTurnIds ?? []), id];
+  return finished;
 }
 
 function settle(state: MarketingOsTranscriptState): MarketingOsTranscriptState {

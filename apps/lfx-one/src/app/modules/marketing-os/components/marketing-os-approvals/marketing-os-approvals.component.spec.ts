@@ -127,8 +127,11 @@ describe('MarketingOsApprovalsComponent', () => {
     expect(heading.textContent).toBe('Inbox');
     expect(find('ui-tab-count-open')?.textContent?.trim()).toContain('2');
     expect(find('marketing-os-approvals-list')?.textContent).toContain('Another request');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-action-name')).toBe('Marketing OS open approval');
+    expect(find('marketing-os-approval-a1')?.getAttribute('data-dd-privacy')).toBe('mask');
     expect(find('marketing-os-approval-details')).toBeNull();
     await open();
+    expect(find('marketing-os-approval-drawer')?.getAttribute('data-dd-privacy')).toBe('mask');
     expect(find('marketing-os-approval-status')?.textContent).toContain('Open');
     expect(find('marketing-os-approval-meta')?.textContent).toContain('Your agent');
     expect(find('marketing-os-approval-details')?.textContent).toContain('About us');
