@@ -2,12 +2,31 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT, isPlatformBrowser, isPlatformServer, Location } from '@angular/common';
-import { Component, computed, DestroyRef, inject, makeStateKey, PLATFORM_ID, REQUEST_CONTEXT, signal, Signal, TransferState } from '@angular/core';
+import {
+  afterRenderEffect,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  makeStateKey,
+  PLATFORM_ID,
+  REQUEST_CONTEXT,
+  signal,
+  Signal,
+  TransferState,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { environment } from '@environments/environment';
-import { EVENT_REGISTER_DISCOUNT_CODE_PARAM, PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH, PUBLIC_EVENT_PREVIEW_TAG_SELECTORS } from '@lfx-one/shared/constants';
+import {
+  EVENT_REGISTER_DISCOUNT_CODE_PARAM,
+  PUBLIC_EVENT_BANNER_MIN_RATIO,
+  PUBLIC_EVENT_DEFAULT_PREVIEW_IMAGE_PATH,
+  PUBLIC_EVENT_PREVIEW_TAG_SELECTORS,
+} from '@lfx-one/shared/constants';
 import {
   PublicEvent,
   PublicEventDateRow,
@@ -16,7 +35,16 @@ import {
   ServerRequestContext,
   WalletPassDrawerData,
 } from '@lfx-one/shared/interfaces';
-import { buildPublicEventJsonLd, buildPublicEventSummary, formatLfxDocumentTitle, formatPublicEventDate, formatPublicEventPrice } from '@lfx-one/shared/utils';
+import {
+  buildPublicEventJsonLd,
+  buildPublicEventMapsUrl,
+  buildPublicEventSummary,
+  formatLfxDocumentTitle,
+  formatPublicEventBannerDate,
+  formatPublicEventDate,
+  formatPublicEventPrice,
+  isAppleSafari,
+} from '@lfx-one/shared/utils';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { UserService } from '@services/user.service';
@@ -73,6 +101,32 @@ export class PublicEventPageComponent {
     return event ? formatPublicEventDate(event) : null;
   });
   protected readonly cityLine = computed(() => [this.event()?.city, this.event()?.country].filter(Boolean).join(', '));
+
+  private readonly cover = viewChild<ElementRef<HTMLImageElement>>('cover');
+  private readonly logo = viewChild<ElementRef<HTMLImageElement>>('logo');
+  // Kept by address, so one event's answer is not carried to the next.
+  private readonly narrowCover = signal<string | null>(null);
+  private readonly failedCover = signal<string | null>(null);
+  private readonly failedLogo = signal<string | null>(null);
+  /** False on the server, so its link and the browser's first render match. */
+  private readonly appleMaps = signal(false);
+  /** A cover that does not load leaves the page as it is for an event without one. */
+  protected readonly coverUrl = computed(() => {
+    const url = this.event()?.cover_url;
+    return url === this.failedCover() ? undefined : url;
+  });
+  /** A cover takes the banner's text until it loads and proves too narrow for it. */
+  protected readonly banner = computed(() => !!this.coverUrl() && this.coverUrl() !== this.narrowCover());
+  // 220px is the phone banner's height. From `md` the cover keeps its own ratio; until it loads, the website banners' 16:5 holds its place.
+  protected readonly coverClass = computed(() =>
+    this.banner() ? 'h-[220px] w-full self-center object-cover object-center md:h-auto md:[aspect-ratio:auto_16/5]' : 'h-auto w-full'
+  );
+  protected readonly logoUrl = computed(() => {
+    const url = this.event()?.logo_url;
+    return url === this.failedLogo() ? undefined : url;
+  });
+  protected readonly bannerDate = computed(() => formatPublicEventBannerDate(this.event() ?? {}));
+  protected readonly mapsUrl = computed(() => buildPublicEventMapsUrl(this.event() ?? {}, this.appleMaps()));
   protected readonly price = computed(() => {
     const event = this.event();
     return event ? formatPublicEventPrice(event) : '';
@@ -91,6 +145,18 @@ export class PublicEventPageComponent {
   protected readonly registerPending = computed(() => !!this.viewer().pending && !this.linkCode());
 
   public constructor() {
+    // The server's images can load or fail before the page is listening, so each is read once it is in the browser's page.
+    afterRenderEffect(() => {
+      if (!this.isBrowser) return;
+      this.appleMaps.set(isAppleSafari(this.document.defaultView?.navigator.userAgent ?? ''));
+      const cover = this.cover()?.nativeElement;
+      if (cover?.complete) {
+        this.measureCover(cover);
+        this.dropIfBroken(cover, () => this.dropCover(cover));
+      }
+      const logo = this.logo()?.nativeElement;
+      if (logo?.complete) this.dropIfBroken(logo, () => this.dropLogo(logo));
+    });
     combineLatest([this.activatedRoute.paramMap, this.activatedRoute.queryParamMap])
       .pipe(takeUntilDestroyed())
       .subscribe(([params, query]) => this.takeLinkCode(params.get('slug') ?? '', query.get(EVENT_REGISTER_DISCOUNT_CODE_PARAM)));
@@ -127,6 +193,19 @@ export class PublicEventPageComponent {
     this.clipboardShare.copyLink(url);
   }
 
+  protected measureCover(image: HTMLImageElement): void {
+    const url = image.getAttribute('src');
+    if (image.naturalHeight && image.naturalWidth / image.naturalHeight < PUBLIC_EVENT_BANNER_MIN_RATIO) this.narrowCover.set(url);
+  }
+
+  protected dropCover(image: HTMLImageElement): void {
+    this.failedCover.set(image.getAttribute('src'));
+  }
+
+  protected dropLogo(image: HTMLImageElement): void {
+    this.failedLogo.set(image.getAttribute('src'));
+  }
+
   protected openPass(): void {
     const event = this.event();
     if (!event) return;
@@ -155,6 +234,14 @@ export class PublicEventPageComponent {
   private canonicalUrl(): string {
     const preferred = this.event()?.preferred_slug;
     return `${environment.urls.home}${preferred ? `/events/${encodeURIComponent(preferred)}` : this.eventPagePath()}`;
+  }
+
+  /** `decode` rather than a size: an SVG can load with none. A new address also rejects it, which says nothing about the new image. */
+  private dropIfBroken(image: HTMLImageElement, drop: () => void): void {
+    const url = image.getAttribute('src');
+    image.decode?.().catch(() => {
+      if (image.isConnected && image.getAttribute('src') === url) drop();
+    });
   }
 
   private navigate(path: string): void {

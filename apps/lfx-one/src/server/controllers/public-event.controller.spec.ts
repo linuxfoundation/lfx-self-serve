@@ -78,7 +78,7 @@ describe('PublicEventController.getPublicEvent', () => {
 
   it("passes on the events website's images only when https on its host", async () => {
     const image = 'https://events.linuxfoundation.org/wp-content/uploads/banner.png';
-    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: image, share_image_url: image });
+    proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: image, share_image_url: image, logo_url: image });
     for (const bad of [
       'http://events.linuxfoundation.org/a.png',
       'https://example.com/a.png',
@@ -87,12 +87,12 @@ describe('PublicEventController.getPublicEvent', () => {
       // Built, so the source holds nothing shaped like an email address.
       Object.assign(new URL(image), { username: 'user' }).toString(),
     ]) {
-      proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: bad, share_image_url: bad });
+      proxyRequest.mockResolvedValueOnce({ name: 'Test Event', cover_url: bad, share_image_url: bad, logo_url: bad });
     }
 
     const first = buildReqRes();
     await controller.getPublicEvent(first.req, first.res, first.next);
-    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', cover_url: image, share_image_url: image });
+    expect(first.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', cover_url: image, share_image_url: image, logo_url: image });
     for (let i = 0; i < 5; i++) {
       const next = buildReqRes();
       await controller.getPublicEvent(next.req, next.res, next.next);

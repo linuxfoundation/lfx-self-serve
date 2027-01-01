@@ -29,8 +29,41 @@
         <p class="mt-2 text-sm text-gray-600">Please try again later.</p>
       </div>
     } @else if (event(); as event) {
-      @if (event.cover_url) {
-        <img [src]="event.cover_url" alt="" class="aspect-[2/1] w-full rounded-2xl object-cover" data-testid="public-event-cover" />
+      @if (coverUrl(); as coverUrl) {
+        <!-- The cover and its text share one grid cell, so a box too short for the text grows instead of clipping it. -->
+        <div class="grid w-full grid-cols-1 overflow-hidden rounded-2xl bg-gray-900">
+          <img
+            #cover
+            [src]="coverUrl"
+            alt=""
+            class="[grid-area:1/1]"
+            [class]="coverClass()"
+            (load)="measureCover(cover)"
+            (error)="dropCover(cover)"
+            data-testid="public-event-cover" />
+          @if (banner()) {
+            <!-- Dark enough for white on any picture: the large title from the lightest part up, the small lines at the darker foot. -->
+            <div
+              class="relative flex flex-col justify-end gap-2 [grid-area:1/1] bg-gradient-to-t from-black/80 via-black/60 to-black/50 p-4 text-white md:p-6 lg:p-8"
+              data-testid="public-event-banner">
+              <h1 class="text-balance break-words text-2xl font-bold md:text-4xl" data-testid="public-event-title">
+                @if (logoUrl(); as logoUrl) {
+                  <img #logo [src]="logoUrl" [alt]="event.name" class="h-24 w-48 object-contain object-left-bottom lg:h-32 lg:w-64" (error)="dropLogo(logo)" />
+                } @else {
+                  {{ event.name }}
+                }
+              </h1>
+              <p class="flex flex-col text-sm font-semibold uppercase tracking-widest md:text-base">
+                @if (bannerDate()) {
+                  <span>{{ bannerDate() }}</span>
+                }
+                @if (cityLine()) {
+                  <span>{{ cityLine() }}</span>
+                }
+              </p>
+            </div>
+          }
+        </div>
       } @else {
         <!-- No cover: the name on the brand colour. Hidden from assistive technology, which reads the heading below. -->
         <div
@@ -52,7 +85,9 @@
               >Company code available</span
             >
           }
-          <h1 class="text-balance break-words text-3xl font-bold md:text-4xl" data-testid="public-event-title">{{ event.name }}</h1>
+          @if (!banner()) {
+            <h1 class="text-balance break-words text-3xl font-bold md:text-4xl" data-testid="public-event-title">{{ event.name }}</h1>
+          }
 
           @if (date(); as date) {
             <div class="flex items-start gap-3" data-testid="public-event-date">
@@ -164,6 +199,17 @@
                     <span class="font-semibold">{{ event.venue_name }}</span>
                   }
                   <address class="break-words not-italic text-gray-700">{{ event.venue_address }}</address>
+                  @if (mapsUrl()) {
+                    <a
+                      [href]="mapsUrl()"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="mt-2 inline-flex items-center gap-2 self-start rounded font-semibold text-blue-600 hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                      data-testid="public-event-maps">
+                      Open in Maps
+                      <i class="fa-light fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                    </a>
+                  }
                 </div>
               </section>
             }

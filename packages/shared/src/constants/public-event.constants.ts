@@ -36,7 +36,13 @@ export const PUBLIC_EVENT_TEXT_FIELDS = [
 export const PUBLIC_EVENT_URL_FIELDS = ['website_url', 'registration_url'] as const;
 
 /** The event service's image fields, copied only when https on the events website (#8006). */
-export const PUBLIC_EVENT_IMAGE_FIELDS = ['cover_url', 'share_image_url'] as const;
+export const PUBLIC_EVENT_IMAGE_FIELDS = ['cover_url', 'share_image_url', 'logo_url'] as const;
+
+/**
+ * Width over height from which a cover takes the name, logo and dates on it (#8044). The website's banners are about 3.2:1 and hold no
+ * text; its narrower social cards often have the event's name and dates drawn in.
+ */
+export const PUBLIC_EVENT_BANNER_MIN_RATIO = 2.5;
 
 /** The one host an event's images are shown from. */
 export const PUBLIC_EVENT_IMAGE_HOST = 'events.linuxfoundation.org';

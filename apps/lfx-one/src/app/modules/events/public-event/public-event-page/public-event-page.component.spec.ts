@@ -249,6 +249,167 @@ describe('PublicEventPageComponent', () => {
     expect(registerHrefs()).toEqual(['/events/other-summit/register', '/events/other-summit/register']);
   });
 
+  describe('banner (#8044)', () => {
+    const logo = 'https://events.linuxfoundation.org/logo-white.svg';
+    const banner = () => find('public-event-banner');
+    const headings = () => fixture.nativeElement.querySelectorAll('h1') as NodeListOf<HTMLElement>;
+    const loadCover = async (width: number, height: number) => {
+      const cover = find('public-event-cover') as HTMLImageElement;
+      Object.defineProperties(cover, { naturalWidth: { configurable: true, value: width }, naturalHeight: { configurable: true, value: height } });
+      cover.dispatchEvent(new Event('load'));
+      await fixture.whenStable();
+    };
+
+    it('puts the only heading on the cover, with the logo named after the event, the dates and the city', async () => {
+      await setup({ response: of({ ...full, logo_url: logo }) });
+
+      expect(headings()).toHaveLength(1);
+      expect(banner()?.contains(headings()[0])).toBe(true);
+      const image = headings()[0].querySelector('img');
+      expect(image?.getAttribute('src')).toBe(logo);
+      expect(image?.getAttribute('alt')).toBe('Test Summit');
+      expect(banner()?.textContent).toContain('2 February');
+      expect(banner()?.textContent).toContain('Oslo, Norway');
+      expect(find('public-event-date')).not.toBeNull();
+      expect(find('public-event-place')).not.toBeNull();
+    });
+
+    it('writes the name on the cover without a logo', async () => {
+      await setup();
+
+      expect(headings()).toHaveLength(1);
+      expect(banner()?.contains(headings()[0])).toBe(true);
+      expect(headings()[0].textContent?.trim()).toBe('Test Summit');
+      expect(headings()[0].querySelector('img')).toBeNull();
+    });
+
+    it('writes the name when the logo does not load', async () => {
+      await setup({ response: of({ ...full, logo_url: logo }) });
+      headings()[0].querySelector('img')!.dispatchEvent(new Event('error'));
+      await fixture.whenStable();
+
+      expect(headings()[0].querySelector('img')).toBeNull();
+      expect(headings()[0].textContent?.trim()).toBe('Test Summit');
+    });
+
+    it('goes back to the page without a cover when it does not load', async () => {
+      await setup({ response: of({ ...full, logo_url: logo }) });
+      find('public-event-cover')!.dispatchEvent(new Event('error'));
+      await fixture.whenStable();
+
+      expect(find('public-event-cover')).toBeNull();
+      expect(banner()).toBeNull();
+      expect(find('public-event-cover-fallback')).not.toBeNull();
+      expect(headings()).toHaveLength(1);
+      expect(headings()[0].textContent?.trim()).toBe('Test Summit');
+    });
+
+    it('keeps the banner on a wide cover', async () => {
+      await setup();
+      await loadCover(2400, 750);
+
+      expect(banner()).not.toBeNull();
+    });
+
+    it('shows a narrower cover whole, with the title below it', async () => {
+      await setup({ response: of({ ...full, logo_url: logo }) });
+      await loadCover(1200, 630);
+
+      expect(banner()).toBeNull();
+      expect(find('public-event-cover')?.className).not.toContain('object-cover');
+      expect(headings()).toHaveLength(1);
+      expect(headings()[0].textContent?.trim()).toBe('Test Summit');
+    });
+
+    it('has no banner and the same heading without a cover', async () => {
+      await setup({ response: of({ ...full, cover_url: undefined, logo_url: logo }) });
+
+      expect(banner()).toBeNull();
+      expect(headings()).toHaveLength(1);
+      expect(headings()[0].querySelector('img')).toBeNull();
+      expect(find('public-event-cover-fallback')).not.toBeNull();
+    });
+  });
+
+  describe('images finished before the page was listening (#8044)', () => {
+    let reject: (() => void)[];
+
+    const alreadyFinished = () => {
+      reject = [];
+      vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+      HTMLImageElement.prototype.decode = () => new Promise<void>((_resolve, fail) => reject.push(() => fail(new Error('decode'))));
+    };
+    const settle = async () => {
+      await new Promise((done) => setTimeout(done));
+      await fixture.whenStable();
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
+    });
+
+    it('drops a cover that had already failed', async () => {
+      alreadyFinished();
+      await setup();
+      reject.forEach((fail) => fail());
+      await settle();
+
+      expect(find('public-event-cover')).toBeNull();
+      expect(find('public-event-cover-fallback')).not.toBeNull();
+    });
+
+    it("keeps the next event's cover when the read of the one before is cut short", async () => {
+      alreadyFinished();
+      await setup();
+      const first = [...reject];
+      getPublicEvent.mockReturnValue(of({ ...full, slug: 'other-summit', cover_url: 'https://example.com/other.png' }));
+      paramMap.next(convertToParamMap({ slug: 'other-summit' }));
+      await fixture.whenStable();
+      first.forEach((fail) => fail());
+      await settle();
+
+      expect(find('public-event-cover')?.getAttribute('src')).toBe('https://example.com/other.png');
+    });
+  });
+
+  describe('Open in Maps (#8044)', () => {
+    const query = encodeURIComponent('Test Hall, 1 Main St, Oslo, Oslo, Norway');
+    const mapLink = () => find('public-event-maps') as HTMLAnchorElement | null;
+    const browser = (userAgent: string) => vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('links to a Google Maps search for the venue, in a new tab', async () => {
+      browser('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36');
+      await setup();
+
+      expect(mapLink()?.getAttribute('href')).toBe(`https://www.google.com/maps/search/?api=1&query=${query}`);
+      expect(mapLink()?.getAttribute('target')).toBe('_blank');
+      expect(mapLink()?.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('links to Apple Maps in Safari on an Apple device', async () => {
+      browser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1');
+      await setup();
+
+      expect(mapLink()?.getAttribute('href')).toBe(`https://maps.apple.com/?q=${query}`);
+    });
+
+    it('renders the Google link on the server, whatever the browser', async () => {
+      browser('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15');
+      await setup({ server: {} });
+
+      expect(mapLink()?.getAttribute('href')).toBe(`https://www.google.com/maps/search/?api=1&query=${query}`);
+    });
+
+    it('has no link without an address', async () => {
+      await setup({ response: of({ ...full, venue_address: undefined }) });
+
+      expect(mapLink()).toBeNull();
+    });
+  });
+
   describe('signed in (#7939)', () => {
     const ticket = { ticketName: 'In person', canCancel: true, registerOthers: true, appleWallet: true, googleWallet: true };
     const offer = {
