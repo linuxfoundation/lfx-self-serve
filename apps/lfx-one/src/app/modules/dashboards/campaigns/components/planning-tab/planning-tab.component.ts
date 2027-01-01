@@ -30,7 +30,7 @@ import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { GoogleCopyWidthPipe } from '@pipes/google-copy-width.pipe';
 import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
-  CAMPAIGN_EVENT_BRIEFS_TIMEOUT_MS,
+  CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS,
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
   CAMPAIGN_GOALS,
@@ -1004,7 +1004,11 @@ export class PlanningTabComponent implements OnInit {
   protected readonly mustChooseSavedBrief = computed(() => !this.editingExistingBrief() && this.savedBriefMatches().length > 1);
   /** The generated brief is being checked for a saved one: proceeding before the answer could file a second brief (#7859). */
   private readonly savedBriefCheckPending = signal(false);
-  protected readonly proceedHeld = computed(() => this.mustChooseSavedBrief() || (!this.editingExistingBrief() && this.savedBriefCheckPending()));
+  /** A brief of the list is being opened, and the save goes into that one. */
+  private readonly savedBriefOpening = signal(false);
+  protected readonly proceedHeld = computed(
+    () => this.mustChooseSavedBrief() || (!this.editingExistingBrief() && (this.savedBriefCheckPending() || this.savedBriefOpening()))
+  );
   /**
    * The generated brief was checked for a saved one, but the event page could not be asked (#7859): one filed under other
    * wording may exist, so the review step says so before Proceed.
@@ -1012,10 +1016,13 @@ export class PlanningTabComponent implements OnInit {
   protected readonly eventPageUnchecked = signal(false);
   protected readonly eventPageUncheckedText =
     'Could not check whether this event already has a brief saved under another name. If you proceed and it has one, this is saved as a second brief.';
-  /** The running check behind `savedBriefCheckPending`. */
+  /**
+   * The requests behind those two signals. Only one is acted on at a time: opening a listed brief stops the check, which is
+   * run again if the brief does not open (`savedBriefCheckOwed`), and `cancelSavedBriefWork` ends both when the page moves on.
+   */
   private savedBriefCheck: Subscription | null = null;
-  /** Counts the briefs asked for from that list, so an earlier choice answering late does not replace the last one. */
-  private savedBriefChoice = 0;
+  private savedBriefOpen: Subscription | null = null;
+  private savedBriefCheckOwed = false;
   /** Counts the choices that opened, so a URL lookup asked for before one does not replace it. A failed choice replaces nothing. */
   private savedBriefsChosen = 0;
   /**
@@ -1632,8 +1639,9 @@ export class PlanningTabComponent implements OnInit {
           project !== this.activeFoundationSlug() ||
           delivery !== this.deliveryType() ||
           stage !== this.emailStage() ||
-          // The operator has chosen a brief since this was asked (#7859).
-          chosen !== this.savedBriefsChosen
+          // The operator has chosen a brief since this was asked, or is opening one (#7859).
+          chosen !== this.savedBriefsChosen ||
+          this.savedBriefOpening()
         ) {
           return;
         }
@@ -1808,6 +1816,7 @@ export class PlanningTabComponent implements OnInit {
     this.briefDiscarded.emit();
     this.briefSubscription?.unsubscribe();
     this.briefSubscription = null;
+    this.cancelSavedBriefWork();
     // Belt-and-suspenders alongside the unsubscribe() above -- see the generateGeneration field
     // comment for why this counter isn't the primary guard against a superseded stream here.
     this.generateGeneration++;
@@ -2074,34 +2083,9 @@ export class PlanningTabComponent implements OnInit {
 
   /** Offer the brief the operator picked among several for this event (#7859), and save this session's brief under its key. */
   protected chooseSavedBrief(slug: string): void {
-    const project = this.activeFoundationSlug();
-    const delivery = this.deliveryType();
-    const stage = this.emailStage();
-    const token = this.savedBriefRefreshToken();
-    const url = this.briefForm.controls.url.value.trim();
-    const choice = ++this.savedBriefChoice;
-    this.campaignService
-      .loadBrief(slug, project, delivery, stage)
-      .pipe(
-        // The list comes from the index, which trails a save: the brief itself says whether it is still this event's.
-        map((result) => this.skipOtherEditionUnder(slug, this.skipOtherEventPage(result, url), new Date())),
-        catchError(() => of(null)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((result) => {
-        const listed = this.savedBriefMatches().some((match) => match.eventSlug === slug);
-        const moved = project !== this.activeFoundationSlug() || delivery !== this.deliveryType() || stage !== this.emailStage();
-        if (!listed || moved || choice !== this.savedBriefChoice) return;
-        // The list stays, and Proceed keeps waiting: this choice gives the save no brief to meet.
-        if (result === null || result.status !== 'loaded') {
-          this.savedBriefWarning.set('That saved brief could not be opened. Try again, or choose another.');
-          return;
-        }
-        this.savedBriefsChosen++;
-        this.savedBriefCheck?.unsubscribe();
-        this.applySavedBrief(result, token, slug);
-        this.rekeyGeneratedBrief();
-      });
+    this.savedBriefCheckOwed ||= this.savedBriefCheckPending();
+    this.savedBriefCheck?.unsubscribe();
+    this.openListedBrief(slug);
   }
 
   /**
@@ -3378,6 +3362,7 @@ export class PlanningTabComponent implements OnInit {
     // An event whose page is a site's home page has no slug in its address, and is looked up by the page alone.
     if (slug.length > 0 || page.length > 0) {
       if (slug !== this.currentSlug || page !== this.currentPage) {
+        this.cancelSavedBriefWork();
         this.currentSlug = slug;
         this.currentPage = page;
         this.savedBrief.set(null);
@@ -3498,8 +3483,6 @@ export class PlanningTabComponent implements OnInit {
       return of({ hit: null, failed: true });
     };
     return this.campaignService.listEventBriefs(project, url, delivery, stage).pipe(
-      // Proceed waits for this after a generation, so a read that hangs counts as a failed one.
-      timeout({ first: CAMPAIGN_EVENT_BRIEFS_TIMEOUT_MS }),
       switchMap(({ briefs }): Observable<{ hit: CampaignBriefLookupHit | null; failed: boolean }> => {
         const generated = this.draftEdition() ?? this.pickedEditionOnForm();
         const matches = campaignEventBriefsForEdition(briefs, now, { postEvent: stage === 'Post-Event', generated });
@@ -3517,6 +3500,53 @@ export class PlanningTabComponent implements OnInit {
       }),
       catchError(unread)
     );
+  }
+
+  /** Open one brief of the list and offer it. When it does not open, the list stays and a check it stopped is run again. */
+  private openListedBrief(slug: string): void {
+    const project = this.activeFoundationSlug();
+    const delivery = this.deliveryType();
+    const stage = this.emailStage();
+    const token = this.savedBriefRefreshToken();
+    const url = this.briefForm.controls.url.value.trim();
+    this.savedBriefOpen?.unsubscribe();
+    this.savedBriefOpening.set(true);
+    this.savedBriefOpen = this.campaignService
+      .loadBrief(slug, project, delivery, stage)
+      .pipe(
+        timeout({ first: CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS }),
+        // The list comes from the index, which trails a save: the brief itself says whether it is still this event's.
+        map((result) => this.skipOtherEditionUnder(slug, this.skipOtherEventPage(result, url), new Date())),
+        catchError(() => of(null)),
+        finalize(() => this.savedBriefOpening.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((result) => {
+        const owed = this.savedBriefCheckOwed;
+        this.savedBriefCheckOwed = false;
+        const listed = this.savedBriefMatches().some((match) => match.eventSlug === slug);
+        const moved = project !== this.activeFoundationSlug() || delivery !== this.deliveryType() || stage !== this.emailStage();
+        if (!listed || moved) return;
+        // The list stays, and Proceed keeps waiting: this choice gives the save no brief to meet.
+        if (result === null || result.status !== 'loaded') {
+          this.savedBriefWarning.set('That saved brief could not be opened. Try again, or choose another.');
+          if (owed) {
+            this.savedBriefOpening.set(false);
+            this.lookUpGeneratedSlug();
+          }
+          return;
+        }
+        this.savedBriefsChosen++;
+        this.applySavedBrief(result, token, slug);
+        this.rekeyGeneratedBrief();
+      });
+  }
+
+  /** End the saved-brief check and a listed brief being opened: both are about a page, or a brief, that is no longer current. */
+  private cancelSavedBriefWork(): void {
+    this.savedBriefCheckOwed = false;
+    this.savedBriefCheck?.unsubscribe();
+    this.savedBriefOpen?.unsubscribe();
   }
 
   /**
@@ -3542,6 +3572,11 @@ export class PlanningTabComponent implements OnInit {
    * the event page is said (`eventPageUnchecked`), since the save would not meet a brief under another slug.
    */
   private lookUpGeneratedSlug(): void {
+    this.savedBriefCheck?.unsubscribe();
+    if (this.savedBriefOpening()) {
+      this.savedBriefCheckOwed = true;
+      return;
+    }
     const generatedSlug = this.eventDetails()?.slug ?? '';
     const urlSlug = this.currentSlug;
     if (this.isSurvey() || this.isNewsletter() || generatedSlug.trim() === '' || this.editingExistingBrief()) {
@@ -3593,13 +3628,15 @@ export class PlanningTabComponent implements OnInit {
       )
     );
     const page = this.currentPage;
-    this.savedBriefCheck?.unsubscribe();
     this.savedBriefCheckPending.set(true);
     this.savedBriefCheck = (lookUpPage ? this.findByEventPage(url, project, delivery, stage, now) : of({ hit: null, failed: false }))
       .pipe(
         switchMap(({ hit, failed }) =>
           (hit !== null ? of(hit) : byKey$).pipe(map((answer): CampaignBriefLookupHit & { failed: boolean } => ({ ...answer, failed })))
         ),
+        // Proceed waits for this, so a check that hangs on any of its requests counts as a failed one.
+        timeout({ first: CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS }),
+        catchError(() => of<CampaignBriefLookupHit & { failed: boolean }>({ result: null, matchedSlug: generatedSlug, failed: true })),
         finalize(() => this.savedBriefCheckPending.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -3634,7 +3671,7 @@ export class PlanningTabComponent implements OnInit {
           const listed = failed ? campaignEventBriefsForEdition(this.savedBriefMatches(), now, options) : [];
           this.savedBriefMatches.set(listed);
           this.eventPageUnchecked.set(failed);
-          if (listed.length === 1) this.chooseSavedBrief(listed[0].eventSlug);
+          if (listed.length === 1) this.openListedBrief(listed[0].eventSlug);
           return;
         }
         if (slug !== generatedSlug) {
@@ -3772,6 +3809,7 @@ export class PlanningTabComponent implements OnInit {
       }
       this.eventDetails.set({ ...current, slug });
       this.savedBriefMatches.set([]);
+      this.cancelSavedBriefWork();
       this.lookUpGeneratedSlug();
     }
     this.rematchEditionMatch(campaignEventEditionYear(edition.details));

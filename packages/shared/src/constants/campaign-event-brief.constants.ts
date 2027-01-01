@@ -28,8 +28,8 @@ export const CAMPAIGN_EVENT_SUBPAGE_SEGMENTS: ReadonlySet<string> = new Set([
 /** Path segments that only group events, left out of a brief's slug when they sit above the event's own page. */
 export const CAMPAIGN_EVENT_GROUPING_SEGMENTS: ReadonlySet<string> = new Set(['co-located-events', 'colocated-events', 'event', 'events', 'program']);
 
-/** How long Plan waits for an event page's saved briefs before it says they could not be checked (#7859). */
-export const CAMPAIGN_EVENT_BRIEFS_TIMEOUT_MS = 15_000;
+/** How long Plan holds Proceed for the check for a saved brief, or for a listed one to open, before it counts as failed (#7859). */
+export const CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS = 15_000;
 
 /** Query parameters that track a visit and never pick the event: the referral and click ids the register pages know, and the ad and email tools' own. */
 export const CAMPAIGN_EVENT_TRACKING_PARAM_PATTERN = new RegExp(

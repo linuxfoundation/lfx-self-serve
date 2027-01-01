@@ -7,6 +7,7 @@ import { Component, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
 import { provideRouter } from '@angular/router';
+import { CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import type { CampaignBriefLoadResult, CampaignBriefOutput, CampaignEventBriefMatch, CampaignProgramTypeOption, SSEEvent } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -149,6 +150,18 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     // A site's home page names no key, and is still asked for.
     await enterPage('https://con.example.org/');
     expect(listEventBriefs).toHaveBeenLastCalledWith('foundation-a', 'https://con.example.org/', 'paid-marketing', '');
+
+    // A check that never answers lets go of Proceed in the end, and a discarded brief takes its check with it.
+    listEventBriefs.mockReturnValue(new Subject());
+    await generate('con');
+    expect(internals().proceedHeld()).toBe(true);
+    vi.advanceTimersByTime(CAMPAIGN_SAVED_BRIEF_TIMEOUT_MS);
+    expect(internals().proceedHeld()).toBe(false);
+    expect(internals().reviewSavedBriefAnnouncement()).toContain('Could not check');
+    await generate('con');
+    expect(internals().proceedHeld()).toBe(true);
+    fixture.componentInstance.reset();
+    expect(internals().proceedHeld()).toBe(false);
   });
 
   it('says when the page could not be asked, and drops a list for an edition that is not the one generated', async () => {
@@ -177,8 +190,13 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     expect(internals().mustChooseSavedBrief()).toBe(true);
     listEventBriefs.mockReturnValue(throwError(() => new Error('502')));
     const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false };
-    vi.spyOn(service, 'loadBrief').mockImplementation((slug) => of(slug === 'tofu-summit-2028' ? stored(slug, 'March 20, 2028', `${PAGE}?id=7`) : none));
+    const opened = new Subject<CampaignBriefLoadResult>();
+    vi.spyOn(service, 'loadBrief').mockImplementation((slug) => (slug === 'tofu-summit-2028' ? opened : of(none)));
     await generate('tofu-day', 'March 20, 2028');
+    expect(internals().proceedHeld()).toBe(true);
+    opened.next(stored('tofu-summit-2028', 'March 20, 2028', `${PAGE}?id=7`));
+    opened.complete();
+    expect(internals().proceedHeld()).toBe(false);
     expect(internals().savedBrief()?.eventDetails.slug).toBe('tofu-summit-2028');
   });
 
@@ -195,8 +213,12 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     internals().onProceedToImplementation();
     expect(proceeded).not.toHaveBeenCalled();
 
+    const opened = new Subject<CampaignBriefLoadResult>();
+    vi.spyOn(TestBed.inject(CampaignService), 'loadBrief').mockReturnValue(opened);
     all('planning-saved-brief-choose')[0].querySelector('button')?.click();
-    late.next({ briefs });
+    late.next({ briefs: [briefs[1]] });
+    opened.next(stored(briefs[0].eventSlug));
+    opened.complete();
     await render();
     expect(all('planning-saved-brief-choice')).toHaveLength(0);
     internals().onProceedToImplementation();
