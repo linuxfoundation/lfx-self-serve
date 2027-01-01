@@ -195,7 +195,7 @@ describe('SidebarNavService', () => {
           useValue: {
             selectedFoundation,
             selectedProject,
-            menuContext: computed(() => (activeLens() === 'foundation' ? selectedFoundation() : selectedProject())),
+            menuContext: computed(() => ((menuLensPreview() ?? activeLens()) === 'foundation' ? selectedFoundation() : selectedProject())),
             menuProject: activeProject,
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
@@ -424,14 +424,24 @@ describe('SidebarNavService', () => {
       expect(adminItem()).toBeUndefined();
     });
 
-    it('counts what waits in the Inbox, and shows no badge for nothing', () => {
+    it('shows the Inbox count only for the open project, including when previewing another menu', () => {
+      activeLens.set('project');
+      selectedProject.set({ uid: 'p-uid', slug: 'project' } as never);
+      selectedFoundation.set({ uid: 'f-uid', slug: 'foundation' } as never);
       marketingOsNativeEnabled.set(true);
       const service = TestBed.inject(SidebarNavService);
-      const inbox = () => sections(service, 'foundation')[0].items?.[1];
+      const inbox = () => sections(service, menuLensPreview() ?? activeLens())[0].items?.[1];
+      workspace.set({ project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: false } });
       expect(inbox()?.badge).toBeUndefined();
       marketingOsPending.set(3);
       expect(inbox()).toMatchObject({ badge: '3', badgeLabel: '3 waiting for your review' });
-      expect(sections(service, 'foundation')[0].items?.filter((item) => item.badge)).toHaveLength(1);
+      expect(sections(service, 'project')[0].items?.filter((item) => item.badge)).toHaveLength(1);
+      menuLensPreview.set('foundation');
+      expect(inbox()?.badge).toBeUndefined();
+      menuLensPreview.set(null);
+      expect(inbox()?.badge).toBe('3');
+      workspace.set(null);
+      expect(inbox()?.badge).toBeUndefined();
     });
 
     it('is shown once to users without full foundation sidebar access', () => {

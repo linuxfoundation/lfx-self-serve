@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { RouterLink } from '@angular/router';
-import { Component, computed, effect, inject, signal, Signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal, Signal } from '@angular/core';
 import { MARKETING_OS_APPROVAL_STATUS } from '@lfx-one/shared/constants';
-import { MarketingOsBrandBookState, MarketingOsApproval, UiTabItem } from '@lfx-one/shared/interfaces';
-import { marketingOsHasBrandBook, isMarketingOsRevisionReviewable, marketingOsHasApprovals } from '@lfx-one/shared/utils';
+import { MarketingOsApproval, UiTabItem } from '@lfx-one/shared/interfaces';
+import { marketingOsHasApprovals } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -27,17 +27,10 @@ import { MarketingOsApprovalCardComponent } from '../marketing-os-approval-card/
 export class MarketingOsApprovalsComponent {
   private readonly marketingOs = inject(MarketingOsService);
 
-  private readonly brand = signal<MarketingOsBrandBookState | null>(null);
-  protected readonly brandFailed = signal(false);
-  protected readonly brandWaiting = computed(() => {
-    const book = this.brand();
-    return book?.canManage ? book.revisions.filter((row) => isMarketingOsRevisionReviewable(row, book.current)) : [];
-  });
-  protected readonly brandReviewed = computed(() => {
-    const book = this.brand();
-    return book?.canManage ? book.revisions.filter((row) => row.approvedAt || row.declinedAt) : [];
-  });
-  protected readonly count = computed(() => this.pending().length + this.brandWaiting().length);
+  protected readonly brandFailed = this.marketingOs.brandReviewsFailed;
+  protected readonly brandWaiting = this.marketingOs.brandWaiting;
+  protected readonly brandReviewed = this.marketingOs.brandReviewed;
+  protected readonly count = this.marketingOs.pendingCount;
   protected readonly loadFailure = this.marketingOs.approvalsFailure;
   protected readonly receipts = this.marketingOs.receipts;
 
@@ -59,32 +52,8 @@ export class MarketingOsApprovalsComponent {
   private readonly alreadyAnswered = new Set(this.marketingOs.receipts().map(({ id }) => id));
 
   public constructor() {
-    // The router draws this page a moment before the shell can say that approvals are off.
-    if (marketingOsHasApprovals(this.marketingOs.session())) this.reload();
-    // Follow the shell's existing refresh, including unsuccessful attempts. Do not start a second polling clock.
-    effect((onCleanup) => {
-      const session = this.marketingOs.session();
-      if (!marketingOsHasApprovals(session) || !marketingOsHasBrandBook(session)) {
-        this.brand.set(null);
-        this.brandFailed.set(false);
-        return;
-      }
-      this.marketingOs.approvals();
-      this.marketingOs.approvalsFailure();
-      const request = untracked(() =>
-        this.marketingOs.getBrandBook().subscribe({
-          next: (book) => {
-            this.brand.set(book);
-            this.brandFailed.set(false);
-          },
-          error: () => {
-            this.brand.set(null);
-            this.brandFailed.set(true);
-          },
-        })
-      );
-      onCleanup(() => request.unsubscribe());
-    });
+    // The shell starts the first read. Refresh an existing list on return from a decision.
+    if (marketingOsHasApprovals(this.marketingOs.session()) && this.loaded()) this.reload();
   }
 
   protected reload(): void {

@@ -240,12 +240,20 @@ describe('MarketingOsShellComponent, moving to a page that is turned off', () =>
     expect(requests('/brand-book')).toHaveLength(1);
   });
 
-  it('asks for approvals when they are turned on', async () => {
+  it('reuses the shell’s in-flight Inbox requests and refreshes both sources on return', async () => {
     const { go, unavailable, requests } = await open({ approvals: true, brand: true });
-    expect(requests('/approvals')).toHaveLength(1);
+    const [approvals] = requests('/approvals');
+    const [brand] = requests('/brand-book');
     await go('approvals');
     expect(unavailable()).toBeNull();
+    expect(requests('/approvals')).toEqual([]);
+    expect(requests('/brand-book')).toEqual([]);
+    approvals.flush({ approvals: [] });
+    brand.flush({ canManage: false, revisions: [] });
+    await go('files');
+    await go('approvals');
     expect(requests('/approvals')).toHaveLength(1);
+    expect(requests('/brand-book')).toHaveLength(1);
   });
 
   it.each([

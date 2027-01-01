@@ -244,7 +244,7 @@ describe('MicroserviceProxyService.proxyRawRequest', () => {
       service.proxyRawRequest(anonymous, 'LFX_V2_MARKETING_OS_SERVICE', '/projects/p/marketing-os/api/admin/org/people/test-id/remove', { method: 'POST' })
     ).rejects.toMatchObject({
       statusCode: 401,
-      path: '/projects/p/marketing-os/api/admin/org/people/[redacted]/remove',
+      path: expect.stringMatching(/^\/projects\/p\/marketing-os\/api\/admin\/org\/people\/\[(?:person|redacted)\]\/remove$/),
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });

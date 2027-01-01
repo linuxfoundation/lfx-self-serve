@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { MarketingOsApproval, MarketingOsApprovalLive, MarketingOsBot, MarketingOsConversation } from '@lfx-one/shared/interfaces';
@@ -28,9 +28,13 @@ describe('MarketingOsApprovalsComponent', () => {
 
   const approvals = signal<MarketingOsApproval[] | null>(null);
   const receipts = signal<MarketingOsApproval[]>([]);
+  const brandWaiting = signal<{ id: string; source: { title: string } }[]>([]);
   const marketingOs = {
     session: signal({ features: { approvals: true, brand: false } }),
-    getBrandBook: vi.fn(),
+    brandWaiting,
+    brandReviewed: signal<{ id: string; source: { title: string }; approvedAt: string }[]>([]),
+    brandReviewsFailed: signal(false),
+    pendingCount: computed(() => (approvals()?.length ?? 0) + brandWaiting().length),
     approvals,
     approvalsFailure: signal(null),
     receipts,
@@ -54,6 +58,8 @@ describe('MarketingOsApprovalsComponent', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     marketingOs.session.set({ features: { approvals: true, brand: false } });
+    brandWaiting.set([]);
+    marketingOs.brandReviewed.set([]);
     approvals.set([item(), item({ id: 'a2', title: 'Another request' })]);
     receipts.set([]);
     chat.bots.set(null);
@@ -82,49 +88,17 @@ describe('MarketingOsApprovalsComponent', () => {
     await fixture.whenStable();
   };
 
-  it('refreshes Brand Book reviews with the shell approvals and cancels superseded reads', async () => {
-    const first = new Subject<unknown>();
-    const second = new Subject<unknown>();
-    const third = new Subject<unknown>();
-    marketingOs.getBrandBook.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(third);
+  it('uses the shared Inbox count and links to current Brand Book reviews without fetching a second copy', async () => {
     marketingOs.session.set({ features: { approvals: true, brand: true } });
-    await fixture.whenStable();
-    expect(first.observed).toBe(true);
     approvals.set([]);
+    brandWaiting.set([{ id: 'new', source: { title: 'New book' } }]);
+    marketingOs.brandReviewed.set([{ id: 'live', approvedAt: '2026-01-01', source: { title: 'Active book' } }]);
     await fixture.whenStable();
-    expect(first.observed).toBe(false);
-    second.next({ canManage: true, current: { id: 'live' }, revisions: [{ id: 'new', baseId: 'live', source: { title: 'New book' } }] });
-    await fixture.whenStable();
-    expect(find('marketing-os-inbox-brand')).toBeTruthy();
-    approvals.set([]);
-    await fixture.whenStable();
-    expect(second.observed).toBe(false);
-    third.next({ canManage: true, current: { id: 'new' }, revisions: [] });
+    expect(find('ui-tab-count-open')?.textContent?.trim()).toBe('1');
+    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
+    brandWaiting.set([]);
     await fixture.whenStable();
     expect(find('marketing-os-inbox-brand')).toBeNull();
-    fixture.destroy();
-    expect(third.observed).toBe(false);
-  });
-
-  it('links editors directly to a pending Brand Book revision and keeps decisions under Reviewed', async () => {
-    expect(marketingOs.getBrandBook).not.toHaveBeenCalled();
-    fixture.destroy();
-    marketingOs.session.set({ features: { approvals: true, brand: true } });
-    marketingOs.getBrandBook.mockReturnValue(
-      of({
-        canManage: true,
-        current: { id: 'live' },
-        revisions: [
-          { id: 'new', baseId: 'live', source: { title: 'New book' } },
-          { id: 'old', baseId: 'other', source: { title: 'Stale book' } },
-          { id: 'live', approvedAt: '2026-01-01', source: { title: 'Active book' } },
-        ],
-      })
-    );
-    fixture = TestBed.createComponent(MarketingOsApprovalsComponent);
-    await fixture.whenStable();
-    expect(find('marketing-os-inbox-brand')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager?review=new');
-    expect(fixture.nativeElement.textContent).not.toContain('Stale book');
     await reviewed();
     expect(find('marketing-os-inbox-brand-reviewed')?.textContent).toContain('Approved');
   });

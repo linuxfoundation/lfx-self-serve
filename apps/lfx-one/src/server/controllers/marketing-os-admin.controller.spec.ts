@@ -120,6 +120,47 @@ describe('MarketingOsController (Admin endpoints)', () => {
     expect(badSummaryNext).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 
+  it.each([
+    ['saveOrgAssignments', 'assignments', 'PUT'],
+    ['removeOrgPerson', 'remove', 'POST'],
+    ['reactivateOrgPerson', 'reactivate', 'POST'],
+  ] as const)('accepts dotted LFIDs in %s', async (handler, action, method) => {
+    const adminJson = vi.fn().mockResolvedValue({ status: 200, account: 'acct-1', data: {} });
+    const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);
+    const req = makeReq();
+    req.params['personId'] = 'sample.user-1';
+    req.body = {};
+    const next = vi.fn();
+    await controller[handler](req, makeRes().res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(adminJson).toHaveBeenCalledWith(req, PROJECT_UID, `/api/admin/org/people/sample.user-1/${action}`, method, { body: {} });
+  });
+
+  it.each(['', '.', '..', 'sample/user', 'sample%2Fuser', 'sample user', 'x'.repeat(256)])(
+    'rejects invalid person paths before forwarding (%s)',
+    async (value) => {
+      const adminJson = vi.fn();
+      const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);
+      const req = makeReq();
+      req.params['personId'] = value;
+      const next = vi.fn();
+      await controller.removeOrgPerson(req, makeRes().res, next);
+      expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+      expect(adminJson).not.toHaveBeenCalled();
+    }
+  );
+
+  it('still rejects dotted chat IDs', async () => {
+    const getMessages = vi.fn();
+    const controller = new MarketingOsController({ getMessages } as unknown as MarketingOsService);
+    const req = makeReq({ agentId: 'agent' });
+    req.params['threadId'] = 'sample.user';
+    const next = vi.fn();
+    await controller.getMessages(req, makeRes().res, next);
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(getMessages).not.toHaveBeenCalled();
+  });
+
   it('rejects malformed ids, non-object bodies, and oversized bodies across Packet 02 admin and connections routes', async () => {
     const controller = new MarketingOsController({ adminJson: vi.fn() } as unknown as MarketingOsService);
     const badIdCases: { name: string; fn: (req: Request, res: Response, next: NextFunction) => void; params: Record<string, string> }[] = [
