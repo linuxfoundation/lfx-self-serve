@@ -151,6 +151,19 @@ describe('MarketingOsChatComponent', () => {
     expect(composer().value).toBe('');
   });
 
+  it('clears a pasted message sent before the next render and keeps the next draft', async () => {
+    composer().value = 'Pasted question';
+    composer().dispatchEvent(new Event('input'));
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('Pasted question');
+    expect(composer().value).toBe('');
+
+    await type('Next draft');
+    returnedText.set('Pasted question');
+    await fixture.whenStable();
+    expect(composer().value).toBe('Pasted question\n\nNext draft');
+  });
+
   it('makes a new line with Shift+Enter', async () => {
     await type('Hello');
     expect(await press({ shiftKey: true })).toBe(true);

@@ -69,6 +69,12 @@ export class MarketingOsChatComposerComponent {
     this.box().nativeElement.focus();
   }
 
+  public clearAfterSend(): void {
+    this.draft.set('');
+    // A paste and Enter can land before Angular renders the nonempty value.
+    this.box().nativeElement.value = '';
+  }
+
   /** Puts a prompt in an empty box and moves there. With words already in it, only moves there. */
   public insert(text: string): void {
     const box = this.box().nativeElement;

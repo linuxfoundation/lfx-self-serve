@@ -261,7 +261,7 @@ export class MarketingOsChatComponent {
   protected send(): void {
     const text = this.draft();
     if (!this.readyToSend() || !text.trim()) return;
-    this.draft.set('');
+    this.composer()?.clearAfterSend();
     this.away.set(false);
     const event = this.eventPicker()?.selected();
     this.eventPicker()?.clear();
