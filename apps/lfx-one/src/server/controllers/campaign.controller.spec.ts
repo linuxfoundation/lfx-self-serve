@@ -3097,8 +3097,11 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
-      expect(await sendWith({ spendCap: 500, advantageCreative: false, brandSafety: { contentFilterLevels: ['feed_strict'] } })).toMatchObject({
+      expect(
+        await sendWith({ spendCap: 500, advantageCreative: false, advantagePlacements: true, brandSafety: { contentFilterLevels: ['feed_strict'] } })
+      ).toMatchObject({
         spendCap: 500,
+        advantagePlacements: true,
         brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
       });
       expect(envelopeFor(createCampaigns)['metaConfig']).not.toHaveProperty('advantageCreative');

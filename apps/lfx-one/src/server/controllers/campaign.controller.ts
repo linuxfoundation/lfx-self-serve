@@ -633,6 +633,7 @@ import {
   canSetMetaSpendCap,
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
+  canSetMetaAdvantagePlacements,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
@@ -1930,7 +1931,7 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The Meta spend cap, brand safety and Advantage+ creative (#7418). See `metaCreateControlsToForward`.
+      // The Meta create controls (`MetaCreateControlKey`), such as the spend cap. See `metaCreateControlsToForward`.
       const metaCreateControls = await this.metaCreateControlsToForward(req, projectSlug, body);
       // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
       // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
@@ -12563,7 +12564,7 @@ export class CampaignController {
    * `metaDeliveryOptionsToForward` checked (#5904 row 5), and the creative format: only the normalized one
    * `metaFormatToForward` checked (#6331). A variant's `videoAssetId` (#6332) is forwarded only while `canSetMetaVideo()`
    * (`metaVariantsToSend`): the create route refuses it on a Meta create while off, and drops it from a `metaConfig`
-   * riding along on a create that does not select Meta. The spend cap, brand safety and Advantage+ creative: only what
+   * riding along on a create that does not select Meta. The create controls (`MetaCreateControlKey`): only what
    * `metaCreateControlsToForward` checked and compacted (#7418).
    */
   private buildMetaConfig(
@@ -12586,6 +12587,7 @@ export class CampaignController {
     delete rest.spendCap;
     delete rest.brandSafety;
     delete rest.advantageCreative;
+    delete rest.advantagePlacements;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12679,10 +12681,11 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.spendCap`, `brandSafety` and `advantageCreative` a create sends (#7418):
+   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418) and `advantagePlacements` (#7972) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
-   *   `canSetMetaAdvantageCreative`): 400, never a silent drop. `advantageCreative: false` is the default and passes;
+   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`): 400, never a silent drop. An Advantage+ `false` is
+   *   the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
    *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
@@ -12698,6 +12701,7 @@ export class CampaignController {
       spendCap: canSetMetaSpendCap(),
       brandSafety: canSetMetaBrandSafety(),
       advantageCreative: canSetMetaAdvantageCreative(),
+      advantagePlacements: canSetMetaAdvantagePlacements(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

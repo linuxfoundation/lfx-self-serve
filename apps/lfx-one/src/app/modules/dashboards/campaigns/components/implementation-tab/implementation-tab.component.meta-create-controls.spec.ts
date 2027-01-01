@@ -26,7 +26,7 @@ trackStateOnlyTests();
  */
 describe('ImplementationTabComponent meta create controls', () => {
   let createCampaign: ReturnType<typeof vi.fn>;
-  const ALL_ON: MetaCreateCapabilities = { pixelList: true, spendCap: true, brandSafety: true, advantageCreative: true };
+  const ALL_ON: MetaCreateCapabilities = { pixelList: true, spendCap: true, brandSafety: true, advantageCreative: true, advantagePlacements: true };
 
   const brief = (): CampaignBriefOutput =>
     ({
@@ -92,7 +92,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(on.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).not.toBeNull();
     on.destroy();
 
-    const off = await mount({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null });
+    const off = await mount({ pixelList: null, spendCap: null, brandSafety: null, advantageCreative: null, advantagePlacements: null });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
@@ -116,6 +116,18 @@ describe('ImplementationTabComponent meta create controls', () => {
       brandSafety: { contentFilterLevels: ['FEED_STRICT'] },
       advantageCreative: true,
     });
+  });
+
+  it('sends no placement of its own while Meta chooses them, and disables the checkboxes (#7972)', async () => {
+    const f = await mount(ALL_ON);
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaPlacementChange']('reels', { target: { checked: true } });
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), advantagePlacements: true });
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-placement-reels"]').disabled).toBe(true);
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ advantagePlacements: true, placements: {} });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {

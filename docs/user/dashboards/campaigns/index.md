@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin, meta, reddit]
-last_updated: 2026-12-31
+last_updated: 2027-01-01
 intercom_collection: Dashboards
 ---
 
@@ -48,13 +48,14 @@ In the Meta section, the **Call to action** list also offers **Get offer**, **Ge
 
 Where it is turned on, a Meta **Conversions** campaign also has an **Attribution setting** list beside **Conversion event**: how long after someone clicks, views or watches an ad a conversion still counts toward it, and so what Meta optimizes for. Choose **1-day click** or **7-day click**, either alone, with **1-day view**, or with **1-day view, 1-day engaged-view**. **Not set** keeps Meta's default. It is applied when the campaign is created. Where it is not available, a draft that holds one keeps **Create Campaign** unavailable until you clear it.
 
-Where each is turned on, the Meta section also has three optional settings, applied when the campaign is created:
+Where each is turned on, the Meta section also has these optional settings, applied when the campaign is created:
 
 - **Campaign spend cap**: the most the campaign may ever spend, in US dollars like the Meta budget, for example `1500` or `1500.50`. Meta's minimum is 100 USD. **Create Campaign** stays unavailable while the cap is not a positive amount, is finer than a cent, or is under the minimum.
 - **Brand safety**: how strictly Meta filters the content your ads appear next to. Pick **Expanded**, **Moderate** or **Limited** for **Feeds**, **In-content** (Facebook in-stream video and Reels) and **Audience Network**, or leave a group on **Not set** to keep Meta's default. **Exclude block lists** lists the Publisher Block Lists on the Meta ad account, so the ads never run on those apps and sites. Only the LF marketing team can choose block lists.
+- **Let Meta choose the placements (Advantage+ placements)**: off by default, so the ads run only on the **Placements** you tick. Turn it on to let Meta show them on any of its placements, Instagram included. The placement checkboxes are then unavailable, and your ticks come back if you turn it off.
 - **Let Meta enhance the creative (Advantage+ creative)**: off by default, so the ads run exactly as written. Turn it on to let Meta touch up images, vary the text and adapt each ad to its placement. Multi-advertiser ads stay off either way. It can't be changed after the ads are created.
 
-While the page checks whether these settings can be sent, **Create Campaign** waits and says so. If the check fails, select **Retry** under the settings to check again without losing them. On a brief that is not saved yet, save it first so the settings can be checked. If one is not available, **Create Campaign** stays unavailable and says which: clear it, or turn Advantage+ creative off, to create the campaign without it. These settings are not saved with the draft. Saving the brief keeps them while **Implement** stays open, but they start empty when you open another brief or reopen **Implement**.
+While the page checks whether these settings can be sent, **Create Campaign** waits and says so. If the check fails, select **Retry** under the settings to check again without losing them. On a brief that is not saved yet, save it first so the settings can be checked. If one is not available, **Create Campaign** stays unavailable and says which: clear it, or turn the Advantage+ setting off, to create the campaign without it. These settings are not saved with the draft. Saving the brief keeps them while **Implement** stays open, but they start empty when you open another brief or reopen **Implement**.
 
 A Reddit **Manual** bid needs per-ad-group budgets: turn on **Budget each ad group separately** first, where your deployment supports it; otherwise choose **Automatic**. With the **Traffic** objective it is a cost per click. Where your deployment supports Reddit manual CPM and CPV bids, **Manual** also works with two other objectives. With the **Awareness** objective it becomes **Manual CPM bid**, a cost per 1,000 impressions between 3.50 and 100 in the ad account's currency. With the **Video Views** objective and the 15-second view goal it becomes **Manual CPV bid**, a cost per 15-second view. Each ad group gets the bid; the bid can't be changed from LFX afterwards. **Create Campaign** stays unavailable with the reason while a manual bid is chosen without per-ad-group budgets, with the 6-second view goal, with another objective, or with a CPM bid out of range: fix that, or choose **Automatic**.
 

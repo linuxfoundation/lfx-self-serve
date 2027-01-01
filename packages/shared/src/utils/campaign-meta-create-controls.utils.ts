@@ -35,12 +35,18 @@ import type {
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
- * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844). The create route and the Implement tab hold a
+ * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); and Advantage+ placements (#7972). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
 /** Every control, from the record the compiler holds complete, so a new one cannot slip past the present-while-off refusal. */
 const CONTROL_KEYS = Object.keys(META_CREATE_CONTROL_OFF_MESSAGES) as MetaCreateControlKey[];
+
+/** The on/off controls. Off is campaign-service's default, so `false` is never sent and never refused. */
+const SWITCHES = [
+  { key: 'advantageCreative', refusal: 'Advantage+ creative must be on or off.' },
+  { key: 'advantagePlacements', refusal: 'Advantage+ placements must be on or off.' },
+] as const satisfies readonly { key: MetaCreateControlKey; refusal: string }[];
 
 /** What holds Create for a control the page has no answer on, by where the check stands. */
 const CHECK_MESSAGES: Readonly<Record<MetaCreateControlsCheck, Readonly<Record<MetaCreateControlKey, string>>>> = {
@@ -69,19 +75,23 @@ function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
 
 /** The #7418 capabilities of a list read, each `null` (unanswered) when the read is absent or predates it. */
 export function metaCreateCapabilities(
-  result: Pick<CampaignListResult, 'metaPixelListEnabled' | 'metaSpendCapEnabled' | 'metaBrandSafetyEnabled' | 'metaAdvantageCreativeEnabled'> | null
+  result: Pick<
+    CampaignListResult,
+    'metaPixelListEnabled' | 'metaSpendCapEnabled' | 'metaBrandSafetyEnabled' | 'metaAdvantageCreativeEnabled' | 'metaAdvantagePlacementsEnabled'
+  > | null
 ): MetaCreateCapabilities {
   return {
     pixelList: result?.metaPixelListEnabled ?? null,
     spendCap: result?.metaSpendCapEnabled ?? null,
     brandSafety: result?.metaBrandSafetyEnabled ?? null,
     advantageCreative: result?.metaAdvantageCreativeEnabled ?? null,
+    advantagePlacements: result?.metaAdvantagePlacementsEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, Advantage+ creative off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, Advantage+ creative and placements off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
-  return { spendCap: '', contentFilterLevels: {}, excludedPublisherListIds: [], advantageCreative: false };
+  return { spendCap: '', contentFilterLevels: {}, excludedPublisherListIds: [], advantageCreative: false, advantagePlacements: false };
 }
 
 /** Why a spend cap cannot be sent, or `null`. */
@@ -132,10 +142,10 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
 }
 
 /**
- * Why `raw`'s spend cap, brand safety or Advantage+ creative cannot be sent, or `null`. Typed runtime checks, since the
+ * Why `raw`'s spend cap, brand safety or Advantage+ switches cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
- * deployment does not send it (never a silent drop; `advantageCreative: false` is the default and passes), then each
- * value against campaign-service's rules.
+ * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
+ * value against campaign-service's rules, one of which is that Advantage+ placements go without any chosen placement.
  */
 export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCreateControlKey, boolean>): MetaConfigRefusal | null {
   const meta = plainRecord(raw);
@@ -143,7 +153,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   for (const key of CONTROL_KEYS) {
     const value = meta[key];
     if (value === undefined || value === null || enabled[key]) continue;
-    if (key === 'advantageCreative' && value === false) continue;
+    if (value === false && SWITCHES.some((control) => control.key === key)) continue;
     return { field: `metaConfig.${key}`, message: META_CREATE_CONTROL_OFF_MESSAGES[key] };
   }
   if (meta['spendCap'] !== undefined && meta['spendCap'] !== null) {
@@ -154,9 +164,12 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = brandSafetyRefusal(meta['brandSafety']);
     if (refusal !== null) return refusal;
   }
-  const advantage = meta['advantageCreative'];
-  if (advantage !== undefined && advantage !== null && typeof advantage !== 'boolean') {
-    return { field: 'metaConfig.advantageCreative', message: 'Advantage+ creative must be on or off.' };
+  for (const { key, refusal } of SWITCHES) {
+    const value = meta[key];
+    if (value !== undefined && value !== null && typeof value !== 'boolean') return { field: `metaConfig.${key}`, message: refusal };
+  }
+  if (meta['advantagePlacements'] === true && Object.values(plainRecord(meta['placements']) ?? {}).some((chosen) => chosen !== undefined && chosen !== null)) {
+    return { field: 'metaConfig.placements', message: 'With Advantage+ placements on, Meta chooses the placements. Leave them out, or turn it off.' };
   }
   return null;
 }
@@ -164,7 +177,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
 /**
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
- * left out; Advantage+ creative only when on, since off is campaign-service's default.
+ * left out; each Advantage+ switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -180,7 +193,7 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
     if (ids.length > 0) brandSafety.excludedPublisherListIds = [...new Set(ids)];
     if (brandSafety.contentFilterLevels || brandSafety.excludedPublisherListIds) out.brandSafety = brandSafety;
   }
-  if (meta['advantageCreative'] === true) out.advantageCreative = true;
+  for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
 
@@ -206,7 +219,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
       ...(draft.excludedPublisherListIds.length > 0 ? { excludedPublisherListIds: [...draft.excludedPublisherListIds] } : {}),
     };
   }
-  if (draft.advantageCreative) out.advantageCreative = true;
+  for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
 
@@ -216,7 +229,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   const out: MetaCreateControls = {};
   if (requested.spendCap !== undefined && enabled.spendCap === true) out.spendCap = requested.spendCap;
   if (requested.brandSafety !== undefined && enabled.brandSafety === true) out.brandSafety = requested.brandSafety;
-  if (requested.advantageCreative === true && enabled.advantageCreative === true) out.advantageCreative = true;
+  for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
 
@@ -224,13 +237,12 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
 export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, enabled: MetaCreateControlsEnabled): boolean {
   const requested = metaCreateControlsRequested(draft);
   return CONTROL_KEYS.some((key) => {
-    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
-    return held && enabled[key] === null;
+    return requested[key] !== undefined && enabled[key] === null;
   });
 }
 
 /**
- * Why the draft's spend cap, brand safety or Advantage+ creative holds Create, or `null`: one the page is still checking, one this
+ * Why the draft's spend cap, brand safety or Advantage+ switches hold Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  */
 export function metaCreateControlsDraftRefusal(
@@ -240,11 +252,15 @@ export function metaCreateControlsDraftRefusal(
 ): string | null {
   const requested = metaCreateControlsRequested(draft);
   const unanswered = CONTROL_KEYS.find((key) => {
-    const held = key === 'advantageCreative' ? requested.advantageCreative === true : requested[key] !== undefined;
-    return held && enabled[key] === null;
+    return requested[key] !== undefined && enabled[key] === null;
   });
   if (unanswered !== undefined) return CHECK_MESSAGES[check][unanswered];
-  const flags = { spendCap: enabled.spendCap === true, brandSafety: enabled.brandSafety === true, advantageCreative: enabled.advantageCreative === true };
+  const flags = {
+    spendCap: enabled.spendCap === true,
+    brandSafety: enabled.brandSafety === true,
+    advantageCreative: enabled.advantageCreative === true,
+    advantagePlacements: enabled.advantagePlacements === true,
+  };
   return metaCreateControlsRefusal(requested, flags)?.message ?? null;
 }
 
@@ -255,6 +271,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     spendCap: enabled.spendCap === true || requested.spendCap !== undefined,
     brandSafety: enabled.brandSafety === true || requested.brandSafety !== undefined,
     advantageCreative: enabled.advantageCreative === true || requested.advantageCreative === true,
+    advantagePlacements: enabled.advantagePlacements === true || requested.advantagePlacements === true,
   };
 }
 

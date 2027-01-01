@@ -79,6 +79,14 @@ export function metaHasPlacement(placements: MetaPlacement): boolean {
   return META_SELECTABLE_PLACEMENTS.some((key) => placements[key]);
 }
 
+/**
+ * The placements the form's rules read: the ones ticked, or the defaults while Meta chooses (Advantage+ placements, #7972).
+ * That is how campaign-service judges such a create, and it leaves {@link metaPlacementOverrides} nothing to send beside it.
+ */
+export function metaPlacementsInForce(placements: MetaPlacement, metaChooses: boolean): MetaPlacement {
+  return metaChooses ? { ...META_DEFAULT_PLACEMENTS } : placements;
+}
+
 /** Whether the ad set runs on Instagram: Feed, Stories or Reels, the placements campaign-service maps there (`meta.UsesInstagram`). */
 export function metaUsesInstagram(placements: MetaPlacement): boolean {
   return placements.instagramFeed || placements.stories || placements.reels;
@@ -124,11 +132,13 @@ export function metaPixelField(objective: MetaObjective, pixelId: string): Pick<
 /**
  * Why the Instagram account id cannot be sent, or `null`. Required only when the capability is on AND an
  * Instagram placement is on (Meta creates the ad without it but will not publish it); numeric after
- * trimming, as campaign-service's `numericIDRE` requires.
+ * trimming, as campaign-service's `numericIDRE` requires. `metaChooses` is Advantage+ placements (#7972), whose way out is
+ * that switch: the placements themselves cannot be unticked then.
  */
-export function metaInstagramUserIdError(available: boolean, usesInstagram: boolean, instagramUserId: string): string | null {
+export function metaInstagramUserIdError(available: boolean, usesInstagram: boolean, instagramUserId: string, metaChooses = false): string | null {
   if (!available || !usesInstagram) return null;
   const id = instagramUserId.trim();
+  if (id === '' && metaChooses) return 'An Instagram account ID is required while Meta chooses the placements. Enter it, or turn off Advantage+ placements.';
   if (id === '') return 'An Instagram account ID is required for the Instagram placements. Enter it, or turn off Instagram Feed, Stories and Reels.';
   if (!META_NUMERIC_ID_PATTERN.test(id)) return 'The Instagram account ID must be numeric.';
   return null;
