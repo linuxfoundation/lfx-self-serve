@@ -284,6 +284,75 @@ describe('MarketingOsService', () => {
     expect(service.approvalsFailure()?.message).toBe('Approvals couldn’t be loaded.');
   });
 
+  describe('shared Inbox reviews', () => {
+    const headers = { 'MOS-Account': 'grant-1' };
+    const revision = { id: 'new', baseId: 'live', source: { title: 'New book', text: 'Private draft' } };
+    const book = {
+      canManage: true,
+      current: { id: 'live' },
+      revisions: [revision, { ...revision, id: 'stale', baseId: 'old' }, { ...revision, id: 'approved', approvedAt: '2026-01-01' }],
+    };
+
+    beforeEach(() => {
+      service.open('project-a');
+      http.expectOne(`${base}/session`).flush({ ...session, features: { approvals: true, brand: true } }, { headers });
+    });
+
+    it('counts only reviewable manager revisions alongside pending tools and clears reviews for readers', () => {
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      http.expectOne(`${base}/brand-book`).flush(book);
+      expect(service.pendingCount()).toBe(1);
+      expect(service.brandWaiting().map((row) => row.id)).toEqual(['new']);
+      expect(service.brandWaiting()[0].source).toEqual({ title: 'New book' });
+      expect(service.brandReviewed().map((row) => row.id)).toEqual(['approved']);
+
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [approval('1', 'pending')] });
+      expect(service.pendingCount()).toBe(2);
+      http.expectOne(`${base}/brand-book`).flush({ ...book, canManage: false });
+      expect(service.pendingCount()).toBe(1);
+      expect(service.brandReviewed()).toEqual([]);
+    });
+
+    it('cancels superseded reviews, recovers from failures and forgets reviews on project changes', () => {
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      const superseded = http.expectOne(`${base}/brand-book`);
+      service.loadApprovals();
+      expect(superseded.cancelled).toBe(true);
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      http.expectOne(`${base}/brand-book`).flush({}, { status: 500, statusText: 'x' });
+      expect(service.brandReviewsFailed()).toBe(true);
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      http.expectOne(`${base}/brand-book`).flush(book);
+      expect(service.brandReviewsFailed()).toBe(false);
+      expect(service.pendingCount()).toBe(1);
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      const previous = http.expectOne(`${base}/brand-book`);
+      service.open('project-b');
+      http.expectOne('/api/marketing-os/projects/project-b/session');
+      expect(previous.cancelled).toBe(true);
+      expect(service.pendingCount()).toBe(0);
+      expect(service.brandReviewed()).toEqual([]);
+    });
+
+    it('clears pending reviews when Brand Book access is lost on the same account', () => {
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      http.expectOne(`${base}/brand-book`).flush(book);
+      service.checkAccess();
+      http.expectOne(`${base}/session`).flush({ ...session, features: { approvals: true, brand: false } }, { headers });
+      expect(service.pendingCount()).toBe(0);
+      http.expectOne(`${base}/session`).flush({ ...session, features: { approvals: true, brand: false } }, { headers });
+      service.loadApprovals();
+      http.expectOne(`${base}/approvals`).flush({ approvals: [] });
+      http.expectNone(`${base}/brand-book`);
+    });
+  });
+
   it('moves an answered request to the receipts, and reads one again that was still running', () => {
     open();
     service.loadApprovals();

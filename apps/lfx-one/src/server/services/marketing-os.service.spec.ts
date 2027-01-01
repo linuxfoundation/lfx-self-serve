@@ -189,7 +189,8 @@ describe('MarketingOsService', () => {
 
   it.each(['refusal', 'unexpected', 'transport'])('keeps the person identifier out of debug metadata and %s errors', async (failure) => {
     const path = '/api/admin/org/people/test%40example.test/assignments';
-    const safePath = '/api/admin/org/people/[redacted]/assignments';
+    // The base branch uses [person] and earlier logger versions use [redacted].
+    const safePath = expect.stringMatching(/^\/api\/admin\/org\/people\/\[(?:person|redacted)\]\/assignments$/);
     if (failure === 'refusal') proxyRawRequest.mockResolvedValue(json({}, { status: 403 }));
     if (failure === 'unexpected') proxyRawRequest.mockResolvedValue(new Response('unexpected'));
     if (failure === 'transport') proxyRawRequest.mockRejectedValue(new Error(path));
