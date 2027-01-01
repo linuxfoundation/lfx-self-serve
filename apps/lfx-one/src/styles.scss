@@ -17,6 +17,7 @@
 @use 'app/modules/mktg-os-agents/mktg-framework-print/mktg-framework-print-pages';
 /* LFX UI Library tokens (generated); see shared/uikit/README.md */
 @use 'styles/ui-tokens.css';
+@use 'app/modules/marketing-os/motion';
 
 @layer tailwind-base, primeng, tailwind-utilities;
 

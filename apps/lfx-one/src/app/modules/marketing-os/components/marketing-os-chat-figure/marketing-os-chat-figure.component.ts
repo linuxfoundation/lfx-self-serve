@@ -11,6 +11,7 @@ import { UiButtonComponent } from '../../../../shared/uikit/button/button.compon
   selector: 'lfx-marketing-os-chat-figure',
   imports: [UiButtonComponent],
   templateUrl: './marketing-os-chat-figure.component.html',
+  styleUrl: './marketing-os-chat-figure.component.scss',
   host: { class: 'block min-w-0' },
 })
 export class MarketingOsChatFigureComponent {

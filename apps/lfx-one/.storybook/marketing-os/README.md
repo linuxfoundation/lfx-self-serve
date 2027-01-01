@@ -32,6 +32,10 @@ Run the Storybook TypeScript project with `yarn tsc --noEmit -p .storybook/tscon
 
 ## Figures in Chat
 
+Use normal motion and reduced motion at desktop and phone widths. On the latest reply, the plot reveals over 620 ms. The number, chart scale, measured zeros and missing observations stay fixed. Move the mouse, tap a week, then use the arrow keys. Selection updates immediately while the highlight settles over 250 ms. Opening Exact values fades the table in over 300 ms.
+
+Check the steps and Library in Chat, the artifact list and preview, My Day, Playbooks and campaign tabs, Files and Inbox. Newly inserted content settles over 400 ms. Check the same behavior in Brand Book and Plans in the combined app. Keyboard focus must remain visible and a status message must be readable immediately. With reduced motion, the new effects should be absent. No exit effect may retain removed content.
+
 Use Registration Goal, Weekly Trend, Compare Weeks and Registration Channels for the four summit examples (MOS-107 through MOS-110). Explore Weeks and Sort Channels check keyboard selection, exact values and sorting. Partial Figures includes a measured zero and a missing week. No Figures, Loading Figures, Failed Figures and Revoked Figures cover nonnumeric states.
 
 The service already returns a dated cumulative count in a successful `read_initiative_event` result when a checkpoint exists. Only that count and the event goal belong on the meter. The other examples exercise the proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a validated snapshot in `value`. On replay the corresponding assistant message carries the snapshot in `figure`. The gateway must authorize the saved result for each read and send a replacement with status `revoked` when access ends. The weekly and channel examples have no live feed. Never reconstruct them from chat text or cumulative counts.
