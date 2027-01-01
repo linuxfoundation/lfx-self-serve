@@ -11,7 +11,7 @@ import type { CampaignBriefLoadResult, CampaignBriefOutput, CampaignEventBriefMa
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { EMPTY, of, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { PlanningTabComponent } from './planning-tab.component';
@@ -131,6 +131,17 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     await enterPage(`${PAGE}?id=6`);
     expect(listEventBriefs).toHaveBeenLastCalledWith('foundation-a', `${PAGE}?id=6`, 'paid-marketing', '');
     expect(internals().savedBrief()).toBeNull();
+
+    // The same path on another site has the same key, before and after generating, and the brief there names this page.
+    listEventBriefs.mockReturnValue(of({ briefs: [] }));
+    await enterPage(PAGE.replace('events.', 'other.'));
+    expect(internals().savedBrief()).toBeNull();
+    await generate('tofu-day');
+    expect(internals().savedBrief()).toBeNull();
+
+    // A site's home page names no key, and is still asked for.
+    await enterPage('https://con.example.org/');
+    expect(listEventBriefs).toHaveBeenLastCalledWith('foundation-a', 'https://con.example.org/', 'paid-marketing', '');
   });
 
   it('says when the page could not be asked, and drops a list for an edition that is not the one generated', async () => {
@@ -142,19 +153,23 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     await enterPage();
     expect(internals().mustChooseSavedBrief()).toBe(true);
 
+    listEventBriefs.mockReturnValue(throwError(() => new Error('502')));
+    await generate('tofu-day', 'March 20, 2028');
+    expect(internals().mustChooseSavedBrief()).toBe(false);
+    expect(internals().reviewSavedBriefAnnouncement()).toContain('Could not check');
+    expect(logged).toHaveBeenCalled();
+
+    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')] }));
     await generate('tofu-day', 'March 20, 2028');
     expect(internals().mustChooseSavedBrief()).toBe(false);
     expect(internals().reviewSavedBriefAnnouncement()).toBe('');
-
-    listEventBriefs.mockReturnValue(throwError(() => new Error('502')));
-    await generate('tofu-day', 'March 20, 2028');
-    expect(internals().reviewSavedBriefAnnouncement()).toContain('Could not check');
-    expect(logged).toHaveBeenCalled();
   });
 
-  it('lists several briefs of the page, and holds Proceed until one is chosen', async () => {
+  it('lists several briefs of the page, and holds Proceed until one is chosen, which a late lookup does not undo', async () => {
     await mount(PlanningTabComponent);
-    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')] }));
+    const briefs = [match('tofu-day-con-europe-2027'), match('tofu-day-europe-2027')];
+    const late = new Subject<{ briefs: CampaignEventBriefMatch[] }>();
+    listEventBriefs.mockReturnValueOnce(of({ briefs })).mockReturnValue(late);
 
     await enterPage();
     await generate('tofu-day');
@@ -163,10 +178,11 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     internals().onProceedToImplementation();
     expect(proceeded).not.toHaveBeenCalled();
 
-    all('planning-saved-brief-choose')[1].querySelector('button')?.click();
+    all('planning-saved-brief-choose')[0].querySelector('button')?.click();
+    late.next({ briefs });
     await render();
     expect(all('planning-saved-brief-choice')).toHaveLength(0);
     internals().onProceedToImplementation();
-    expect(proceeded.mock.calls[0][0].eventDetails.slug).toBe('tofu-day-europe-2027');
+    expect(proceeded.mock.calls[0][0].eventDetails.slug).toBe('tofu-day-con-europe-2027');
   });
 });

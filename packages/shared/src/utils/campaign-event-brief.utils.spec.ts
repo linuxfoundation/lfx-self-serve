@@ -41,6 +41,10 @@ describe('campaignEventAddress (#7859)', () => {
     expect(campaignEventAddressesDiffer(url, KUBECON)).toBe(true);
   });
 
+  it('keeps an escaped separator in a query value apart from a real one', () => {
+    expect(campaignEventAddressesDiffer(`${KUBECON}?event=a%26year%3D2027`, `${KUBECON}?event=a&year=2027`)).toBe(true);
+  });
+
   it('has no address for anything but an http(s) URL, which decides nothing', () => {
     expect([campaignEventAddress(''), campaignEventAddress('kubecon'), campaignEventAddress('ftp://x.org/a')]).toEqual([null, null, null]);
     expect(campaignEventAddressesDiffer(undefined, KUBECON)).toBe(false);

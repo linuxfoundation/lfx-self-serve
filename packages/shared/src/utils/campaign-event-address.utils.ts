@@ -26,7 +26,7 @@ export function campaignEventAddressParts(url: string): CampaignEventAddressPart
   }
   const query = [...parsed.searchParams]
     .filter(([name]) => !CAMPAIGN_EVENT_TRACKING_PARAM_PATTERN.test(name))
-    .map(([name, value]) => `${name}=${value}`)
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
     .sort()
     .join('&');
   return { host: parsed.host.toLowerCase().replace(/^www\./, ''), segments, query };

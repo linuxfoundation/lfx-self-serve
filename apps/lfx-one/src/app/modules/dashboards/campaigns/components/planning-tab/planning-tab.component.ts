@@ -1007,8 +1007,8 @@ export class PlanningTabComponent implements OnInit {
   protected readonly eventPageUnchecked = signal(false);
   protected readonly eventPageUncheckedText =
     'Could not check whether this event already has a brief saved under another name. If you proceed and it has one, this is saved as a second brief.';
-  /** The brief last asked for from that list, so an earlier choice answering late does not replace it. */
-  private requestedSavedBrief: string | null = null;
+  /** Counts the choices made from that list, so an earlier choice or lookup answering late does not replace the last one. */
+  private savedBriefChoice = 0;
   /**
    * The saved brief the Plan tab offers to restore or open (#7313, rule 1): `savedBrief` when it covers every ticked
    * platform (`savedBriefCoversSelection`), and always on the email planner, which has no tiles. Otherwise null: the
@@ -1604,12 +1604,13 @@ export class PlanningTabComponent implements OnInit {
         // check: it is the provenance stamp `restoreSavedBriefRequested` carries to the parent.
         // Taken from the REQUEST rather than read at response time, so an answer dispatched
         // before a parent-side write cannot claim to post-date it.
-        switchMap(([{ slug, page, url }, project, delivery, stage, token]) =>
-          this.findSavedBrief(slug, url, project, delivery, stage).pipe(map((hit) => ({ slug, page, project, delivery, stage, token, hit })))
-        ),
+        switchMap(([{ slug, page, url }, project, delivery, stage, token]) => {
+          const choice = this.savedBriefChoice;
+          return this.findSavedBrief(slug, url, project, delivery, stage).pipe(map((hit) => ({ slug, page, project, delivery, stage, token, choice, hit })));
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ slug, page, project, delivery, stage, token, hit }) => {
+      .subscribe(({ slug, page, project, delivery, stage, token, choice, hit }) => {
         // `delivery` joins the staleness check for the same reason `slug` and `project` are in it:
         // `switchMap` cancels the previous REQUEST, but a response already in flight when the user
         // flips Paid <-> Email still arrives, and it answers a question about the other surface.
@@ -1620,7 +1621,9 @@ export class PlanningTabComponent implements OnInit {
           page !== this.currentPage ||
           project !== this.activeFoundationSlug() ||
           delivery !== this.deliveryType() ||
-          stage !== this.emailStage()
+          stage !== this.emailStage() ||
+          // The operator has chosen a brief since this was asked (#7859).
+          choice !== this.savedBriefChoice
         ) {
           return;
         }
@@ -2065,7 +2068,7 @@ export class PlanningTabComponent implements OnInit {
     const delivery = this.deliveryType();
     const stage = this.emailStage();
     const token = this.savedBriefRefreshToken();
-    this.requestedSavedBrief = slug;
+    const choice = ++this.savedBriefChoice;
     this.campaignService
       .loadBrief(slug, project, delivery, stage)
       .pipe(
@@ -2075,7 +2078,7 @@ export class PlanningTabComponent implements OnInit {
       .subscribe((result) => {
         const listed = this.savedBriefMatches().some((match) => match.eventSlug === slug);
         const moved = project !== this.activeFoundationSlug() || delivery !== this.deliveryType() || stage !== this.emailStage();
-        if (!listed || moved || this.requestedSavedBrief !== slug) return;
+        if (!listed || moved || choice !== this.savedBriefChoice) return;
         // The list stays, and Proceed keeps waiting: this choice gives the save no brief to meet.
         if (result === null || result.status !== 'loaded') {
           this.savedBriefWarning.set('That saved brief could not be opened. Try again, or choose another.');
@@ -3356,8 +3359,9 @@ export class PlanningTabComponent implements OnInit {
     // A survey brief is stored under `deriveSurveySlug` -- its title when the link ends in a
     // generic page such as `viewform` -- so it is looked up under the same, or it is never found.
     const slug = this.slugForLookup(url);
-    if (slug.length > 0) {
-      const page = this.pageOf(url);
+    const page = this.pageOf(url);
+    // An event whose page is a site's home page has no slug in its address, and is looked up by the page alone.
+    if (slug.length > 0 || page.length > 0) {
       if (slug !== this.currentSlug || page !== this.currentPage) {
         this.currentSlug = slug;
         this.currentPage = page;
@@ -3416,17 +3420,20 @@ export class PlanningTabComponent implements OnInit {
     stage: CampaignSendStage | ''
   ): Observable<CampaignBriefLookupHit> {
     const now = new Date();
-    // A page under another event's was filed under its last segment alone before #7859. Those keys can also hold the same
-    // day at another event, so a brief there that names another page is a miss.
+    // A page under another event's was filed under its last segment alone before #7859.
     const lastSegment = this.offersEventPicker() ? this.extractSlug(url) : slug;
     const lastSegmentKeys =
       lastSegment === '' || lastSegment === slug ? [] : [lastSegment, ...briefSlugYearCandidates(lastSegment, now.getFullYear(), stage === 'Post-Event')];
-    // So can the slug itself, when the path does not name the event (`/event?id=5`).
-    const sharedSlug = this.offersEventPicker() && campaignEventUrlSlug(url) === '';
+    // Any key can hold another event's brief: the same day at another event, the same path on another site, or a path that
+    // does not name the event (`/event?id=5`). So a brief that names another page is a miss (`skipOtherEventPage`).
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result) => (sharedSlug || lastSegmentKeys.includes(candidate) ? this.skipOtherEventPage(result, url) : result)),
-        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEditionUnder(candidate, result, now), matchedSlug: candidate })),
+        map(
+          (result): CampaignBriefLookupHit => ({
+            result: this.skipOtherEditionUnder(candidate, this.skipOtherEventPage(result, url), now),
+            matchedSlug: candidate,
+          })
+        ),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
@@ -3435,7 +3442,8 @@ export class PlanningTabComponent implements OnInit {
     // a this-year answer the started-edition skip cannot judge, since the keys run nearest first (#6885). Not for a
     // Post-Event send, which looks back for the edition that just ran.
     const currentYear = stage === 'Post-Event' ? undefined : now.getFullYear();
-    const byKey$ = [...candidates, ...lastSegmentKeys].reduce(
+    const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+    const byKey$ = [...candidates, ...lastSegmentKeys].reduce<Observable<CampaignBriefLookupHit>>(
       (found$, candidate) =>
         found$.pipe(
           switchMap((found) =>
@@ -3444,7 +3452,7 @@ export class PlanningTabComponent implements OnInit {
               : of(found)
           )
         ),
-      lookup(slug)
+      slug === '' ? of({ result: none, matchedSlug: '' }) : lookup(slug)
     );
     return this.findByEventPage(url, project, delivery, stage, now).pipe(
       switchMap(({ hit, failed }) => {
@@ -3563,9 +3571,12 @@ export class PlanningTabComponent implements OnInit {
                 )
           )
         ),
-      (lookUpKey ? load(generatedSlug) : of(null)).pipe(map((result) => ({ result, matchedSlug: generatedSlug })))
+      (lookUpKey ? load(generatedSlug) : of(null)).pipe(
+        map((result) => ({ result: result === null ? null : this.skipOtherEventPage(result, url), matchedSlug: generatedSlug }))
+      )
     );
     const page = this.currentPage;
+    const choice = this.savedBriefChoice;
     (lookUpPage ? this.findByEventPage(url, project, delivery, stage, now) : of({ hit: null, failed: false }))
       .pipe(
         switchMap(({ hit, failed }) =>
@@ -3576,9 +3587,10 @@ export class PlanningTabComponent implements OnInit {
       .subscribe(({ result, matchedSlug: slug, matches, failed }) => {
         // Dropped once the page has moved on (a new generation, another event, foundation or send),
         // once the key has changed since the request went out (a late URL lookup re-keyed it, or an
-        // edit did), or once an offer for this same slug has gone up in the meantime.
+        // edit did), or once an offer for this same slug has gone up or the operator has chosen a brief in the meantime.
         const moved =
           this.offerIsFor(slug) ||
+          choice !== this.savedBriefChoice ||
           generation !== this.generateGeneration ||
           this.eventDetails()?.slug !== generatedSlug ||
           urlSlug !== this.currentSlug ||
@@ -3598,8 +3610,9 @@ export class PlanningTabComponent implements OnInit {
         }
         if (result === null || result.status === 'none') {
           // Nothing for this edition. A list from before it was known goes, or it would hold Proceed for another edition's
-          // briefs; when the page could not be asked the list stays, and with none the operator is told.
-          if (!failed) this.savedBriefMatches.set([]);
+          // briefs; when the page could not be asked, this edition's part of the list stays, and with none the operator is told.
+          const options = { postEvent: stage === 'Post-Event', generated: this.draftEdition() };
+          this.savedBriefMatches.update((listed) => (failed ? campaignEventBriefsForEdition(listed, now, options) : []));
           this.eventPageUnchecked.set(failed);
           return;
         }
