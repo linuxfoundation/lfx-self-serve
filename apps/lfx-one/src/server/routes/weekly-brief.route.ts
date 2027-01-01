@@ -29,7 +29,7 @@ router.get('/:committeeId/weekly-briefs/status-line', (req, res, next) => weekly
 router.post('/:committeeId/weekly-briefs/generate', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.generateBrief(req, res, next));
 
 // PUT /committees/:committeeId/weekly-briefs/current - save edits to the current brief
-router.put('/:committeeId/weekly-briefs/current', (req, res, next) => weeklyBriefController.saveBrief(req, res, next));
+router.put('/:committeeId/weekly-briefs/current', auditImpersonatedWrite, (req, res, next) => weeklyBriefController.saveBrief(req, res, next));
 
 // POST /committees/:committeeId/weekly-briefs/share - share the current brief to the committee mailing list
 // Allowed during impersonation, so staff can send for a chair they support (LFXV2-3093): shareBrief authorizes, sends and

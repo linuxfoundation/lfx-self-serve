@@ -254,23 +254,21 @@ Creating, updating, deleting, sending, scheduling and test-sending a newsletter,
 
 ### Allowed while impersonating (LF staff)
 
-Impersonation is limited to LF staff (in production, members of the Auth0 group named under eligibility in this document), and these formation admin writes are allowed so they can do that work while viewing as someone else. Each route uses `auditImpersonatedWrite` in place of `blockDuringImpersonation`.
+Impersonation is limited to LF staff (in production, members of the Auth0 group named under eligibility in this document), and these formation admin writes are allowed so they can do that work while viewing as someone else. Mailing list and service create, edit and delete, and saving a brief edit, were never blocked and are listed here with them. Each route uses `auditImpersonatedWrite` in place of `blockDuringImpersonation`.
 
-| Area                     | Routes                                                                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Formation lead and lists | `PUT /api/formations/:projectUid/sources`                                                                                                                                         |
-| Formation record         | `PUT /api/projects/:uid/formation-record`                                                                                                                                         |
-| Permissions and staff    | `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username`, `PUT /api/projects/:uid/staff`                                                |
-| Project documents        | `POST /api/projects/:uid/documents`, `POST .../documents/upload`, `PATCH` and `DELETE .../documents/:documentId`                                                                  |
-| Checklist items          | `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status`, `PATCH /api/formations/:projectUid/items/:itemKey`                                               |
-| Mailing lists            | `POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`, `PUT` and `DELETE .../artifacts/:artifactId`, `POST .../sync-apply`, `POST .../sync-apply/start` |
-| Weekly brief             | `POST /api/committees/:committeeId/weekly-briefs/generate`, `POST .../share`                                                                                                      |
+| Area                     | Routes                                                                                                                                                                                                                                                                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Formation lead and lists | `PUT /api/formations/:projectUid/sources`                                                                                                                                                                                                                                                                                        |
+| Formation record         | `PUT /api/projects/:uid/formation-record`                                                                                                                                                                                                                                                                                        |
+| Permissions and staff    | `POST /api/projects/:uid/permissions`, `PUT` and `DELETE /api/projects/:uid/permissions/:username`, `PUT /api/projects/:uid/staff`                                                                                                                                                                                               |
+| Project documents        | `POST /api/projects/:uid/documents`, `POST .../documents/upload`, `PATCH` and `DELETE .../documents/:documentId`                                                                                                                                                                                                                 |
+| Checklist items          | `POST /api/formations/:projectUid/items/:itemKey/assignment`, `POST .../status`, `PATCH /api/formations/:projectUid/items/:itemKey`                                                                                                                                                                                              |
+| Mailing lists            | `POST /api/mailing-lists`, `PUT` and `DELETE /api/mailing-lists/:id`, `POST /api/mailing-lists/services`, `PUT` and `DELETE .../services/:id`, `POST /api/mailing-lists/:id/members`, `PUT` and `DELETE .../members/:memberId`, `PUT` and `DELETE .../artifacts/:artifactId`, `POST .../sync-apply`, `POST .../sync-apply/start` |
+| Weekly brief             | `POST /api/committees/:committeeId/weekly-briefs/generate`, `POST .../share`, `PUT .../current`                                                                                                                                                                                                                                  |
 
 **Who the write is attributed to.** Upstream services receive the target's token, so they record the person being viewed. The BFF log is the record of the staff member: each of these routes logs `impersonation_write` (see [Audit Trail](#audit-trail)). The weekly brief's generate and email additionally run upstream as the staff member; see [Weekly brief](#weekly-brief).
 
 Mailing list member writes always need list writer access while impersonating: the self-service path (join, leave or change your own subscription) is closed, because the row would be the viewed person's own.
-
-Some writes on these routers have no impersonation guard and write no `impersonation_write` line: creating, editing or deleting a mailing list or service (`POST /api/mailing-lists`, `PUT` and `DELETE /api/mailing-lists/:id`, and the `/services` routes), and saving a brief edit (`PUT .../weekly-briefs/current`).
 
 **Still refused, and why.** `blockDuringImpersonation` covers three cases:
 
@@ -286,7 +284,7 @@ Also refused: `/api/project-applications` writes, newsletter and `newsletter-pub
 
 Both routes use `auditImpersonatedWrite` (see [Allowed while impersonating](#allowed-while-impersonating-lf-staff)). The controller also writes an INFO line for each impersonated generate and email (`Weekly brief generation requested during impersonation`, `Weekly brief email accepted during impersonation`) with `committee_id` and no identities (a `sub` embeds a username); the `impersonation_write` line on the same request records who acted. The `share_weekly_brief_queued` service line names the committee and newsletter, not the caller.
 
-`share-slack` and the rating routes use `blockDuringImpersonation`. Saving an edit (`PUT .../weekly-briefs/current`) is not guarded.
+`share-slack` and the rating routes use `blockDuringImpersonation`. Saving an edit (`PUT .../weekly-briefs/current`) is allowed, runs with the impersonated user's token, and uses `auditImpersonatedWrite`.
 
 ### Project Lens EasyCLA writes
 

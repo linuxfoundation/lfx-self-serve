@@ -11,10 +11,21 @@ const { isImpersonating, logger, writes } = vi.hoisted(() => ({
   isImpersonating: vi.fn(() => false),
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), getLastOperation: vi.fn(() => undefined) },
   writes: Object.fromEntries(
-    ['createMember', 'updateMember', 'deleteMember', 'updateArtifact', 'deleteArtifact', 'applySyncDiff', 'startSyncApply'].map((name) => [
-      name,
-      vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
-    ])
+    [
+      'createService',
+      'updateService',
+      'deleteService',
+      'createMailingList',
+      'updateMailingList',
+      'deleteMailingList',
+      'createMember',
+      'updateMember',
+      'deleteMember',
+      'updateArtifact',
+      'deleteArtifact',
+      'applySyncDiff',
+      'startSyncApply',
+    ].map((name) => [name, vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({ handler: name }))])
   ),
 }));
 
@@ -22,6 +33,12 @@ vi.mock('../utils/auth-helper', () => ({ isImpersonating: () => isImpersonating(
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../controllers/mailing-list.controller', () => ({
   MailingListController: class {
+    public createService = writes['createService'];
+    public updateService = writes['updateService'];
+    public deleteService = writes['deleteService'];
+    public createMailingList = writes['createMailingList'];
+    public updateMailingList = writes['updateMailingList'];
+    public deleteMailingList = writes['deleteMailingList'];
     public createMember = writes['createMember'];
     public updateMember = writes['updateMember'];
     public deleteMember = writes['deleteMember'];
@@ -58,22 +75,29 @@ afterAll(async () => {
 beforeEach(() => vi.clearAllMocks());
 
 const WRITES = [
-  ['POST', '/members', '/:id/members', 'createMember'],
-  ['PUT', '/members/member-1', '/:id/members/:memberId', 'updateMember'],
-  ['DELETE', '/members/member-1', '/:id/members/:memberId', 'deleteMember'],
-  ['PUT', '/artifacts/artifact-1', '/:id/artifacts/:artifactId', 'updateArtifact'],
-  ['DELETE', '/artifacts/artifact-1', '/:id/artifacts/:artifactId', 'deleteArtifact'],
-  ['POST', '/sync-apply', '/:id/sync-apply', 'applySyncDiff'],
-  ['POST', '/sync-apply/start', '/:id/sync-apply/start', 'startSyncApply'],
+  ['POST', '/services', '/services', 'createService'],
+  ['PUT', '/services/service-1', '/services/:id', 'updateService'],
+  ['DELETE', '/services/service-1', '/services/:id', 'deleteService'],
+  ['POST', '', '/', 'createMailingList'],
+  ['PUT', '/list-1', '/:id', 'updateMailingList'],
+  ['DELETE', '/list-1', '/:id', 'deleteMailingList'],
+  ['POST', '/list-1/members', '/:id/members', 'createMember'],
+  ['PUT', '/list-1/members/member-1', '/:id/members/:memberId', 'updateMember'],
+  ['DELETE', '/list-1/members/member-1', '/:id/members/:memberId', 'deleteMember'],
+  ['PUT', '/list-1/artifacts/artifact-1', '/:id/artifacts/:artifactId', 'updateArtifact'],
+  ['DELETE', '/list-1/artifacts/artifact-1', '/:id/artifacts/:artifactId', 'deleteArtifact'],
+  ['POST', '/list-1/sync-apply', '/:id/sync-apply', 'applySyncDiff'],
+  ['POST', '/list-1/sync-apply/start', '/:id/sync-apply/start', 'startSyncApply'],
 ] as const;
 
 describe('mailing list writes while impersonating', () => {
   it.each(WRITES)('%s %s reaches the controller and logs both people', async (method, path, pattern, handler) => {
     isImpersonating.mockReturnValueOnce(true);
 
-    const res = await fetch(`${baseUrl}/api/mailing-lists/list-1${path}`, { method });
+    const res = await fetch(`${baseUrl}/api/mailing-lists${path}`, { method });
 
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ handler });
     expect(writes[handler]).toHaveBeenCalledOnce();
     expect(logger.info).toHaveBeenCalledWith(
       expect.anything(),
@@ -85,7 +109,10 @@ describe('mailing list writes while impersonating', () => {
   });
 
   it.each(WRITES)('%s %s logs nothing extra otherwise', async (method, path, _pattern, handler) => {
-    expect((await fetch(`${baseUrl}/api/mailing-lists/list-1${path}`, { method })).status).toBe(200);
+    const res = await fetch(`${baseUrl}/api/mailing-lists${path}`, { method });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ handler });
     expect(writes[handler]).toHaveBeenCalledOnce();
     expect(logger.info).not.toHaveBeenCalled();
   });
