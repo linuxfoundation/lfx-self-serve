@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import { PublicEvent, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +25,7 @@ vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
 import { EventServiceRegistrationLookup } from '../services/event-service-registration-lookup.service';
+import { WalletPassLookService } from '../services/wallet-pass-look.service';
 import { WalletPassController } from './wallet-pass.controller';
 
 const JANE = 'jane@acme.example';
@@ -42,8 +43,16 @@ const registration: WalletPassRegistration = {
   venue: 'Test Hall, Test City',
 };
 
-function build(options: { enabled?: boolean; canServe?: boolean; registrations?: Record<string, WalletPassRegistration | null> } = {}) {
-  const { enabled = true, canServe = true, registrations = { [JANE]: registration } } = options;
+function build(
+  options: {
+    enabled?: boolean;
+    canServe?: boolean;
+    registrations?: Record<string, WalletPassRegistration | null>;
+    event?: () => Promise<PublicEvent | null>;
+  } = {}
+) {
+  const { enabled = true, canServe = true, registrations = { [JANE]: registration }, event = async () => null } = options;
+  const events = { getPublicEvent: vi.fn(event) };
   const lookup = {
     canServe: vi.fn(async () => canServe),
     findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null),
@@ -55,7 +64,7 @@ function build(options: { enabled?: boolean; canServe?: boolean; registrations?:
     buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
   } as unknown as WalletPassService;
   const flags = { isFlagEnabled: vi.fn(async () => enabled) } as never;
-  return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
+  return { controller: new WalletPassController(lookup, passes, flags, new WalletPassLookService(events)), lookup, passes, events };
 }
 
 function run(
@@ -409,6 +418,51 @@ describe('WalletPassController', () => {
       const { controller } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
       const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_UID, token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+  });
+
+  describe("the Google pass takes the event's look from its public page (#8049)", () => {
+    const token = () => signWalletPassToken(JANE, SLUG);
+    const cover = 'https://events.linuxfoundation.org/wp-content/uploads/cover.jpg';
+
+    it('passes the banner and colour on', async () => {
+      const { controller, passes, events } = build({
+        event: async () => ({ slug: SLUG, name: 'Test Summit', cover_url: cover, menu_color: '#112d48' }),
+      });
+      await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), SLUG, 3000);
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: { coverUrl: cover, color: '#112d48' } }, SLUG);
+    });
+
+    it('reads the page by the event id when the registration carries one, which the event service also serves it under', async () => {
+      const { controller, events } = build({ registrations: { [JANE]: { ...registration, eventUid: 'evt_123' } } });
+      await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, `${SLUG}:evt_123`), eventId: 'evt_123' });
+
+      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), 'evt_123', 3000);
+    });
+
+    it('says an event the website does not have has no look, which differs from not knowing', async () => {
+      const { controller, passes } = build({ event: async () => ({ slug: SLUG, name: 'Test Summit' }) });
+      await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: {} }, SLUG);
+    });
+
+    it.each([
+      ['the event has no public page', async () => null],
+      [
+        'the read fails',
+        async () => {
+          throw new Error('down');
+        },
+      ],
+    ])('still gives the pass when %s', async (_case, event) => {
+      const { controller, passes } = build({ event });
+      const { next } = await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), registration, SLUG);
     });
   });
 });

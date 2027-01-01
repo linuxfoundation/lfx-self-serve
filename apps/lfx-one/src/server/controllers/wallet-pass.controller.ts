@@ -9,6 +9,7 @@ import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassAvailability } from '../services/wallet-pass-availability.service';
+import { WalletPassLookService } from '../services/wallet-pass-look.service';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { getRealEmail, getRealUsername, isImpersonating } from '../utils/auth-helper';
 import { usableEventUid } from '../utils/wallet-pass-event-uid.util';
@@ -29,7 +30,8 @@ export class WalletPassController {
   public constructor(
     private readonly lookup?: RegistrationLookup,
     private readonly passes: WalletPassService = new WalletPassService(),
-    flags?: WalletPassFlags
+    flags?: WalletPassFlags,
+    private readonly looks: WalletPassLookService = new WalletPassLookService()
   ) {
     this.availability = new WalletPassAvailability(flags, () => this.resolveLookup());
   }
@@ -115,7 +117,7 @@ export class WalletPassController {
       }
 
       const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
-      const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
+      const saveUrl = await this.passes.buildGoogleSaveUrl(req, await this.looks.withEventLook(req, registration, slug), slug);
       if (!saveUrl) {
         throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }

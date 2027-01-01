@@ -3,6 +3,7 @@
 
 import {
   EVENT_SERVICE_REGISTRATION_SERVICE,
+  PUBLIC_EVENT_COLOR_PATTERN,
   PUBLIC_EVENT_IMAGE_FIELDS,
   PUBLIC_EVENT_IMAGE_HOST,
   PUBLIC_EVENT_SLUG_MAX_LENGTH,
@@ -22,7 +23,7 @@ export class PublicEventService {
   public constructor(private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService()) {}
 
   /** Null when the event service does not serve the slug, or does not have the endpoint yet. */
-  public async getPublicEvent(req: Request, slug: string): Promise<PublicEvent | null> {
+  public async getPublicEvent(req: Request, slug: string, timeoutMs?: number): Promise<PublicEvent | null> {
     try {
       // No bearer token: this is a read with no user context, whoever is asking.
       const body = await this.proxy.proxyRequest<unknown>(
@@ -33,7 +34,7 @@ export class PublicEventService {
         undefined,
         undefined,
         undefined,
-        { bearerToken: '' }
+        { bearerToken: '', ...(timeoutMs ? { timeoutMs } : {}) }
       );
       return toPublicEvent(slug, body);
     } catch (error) {
@@ -67,6 +68,8 @@ export function toPublicEvent(slug: string, body: unknown): PublicEvent | null {
     const value = websiteImageUrl(source[field]);
     if (value) event[field] = value;
   }
+  const color = text(source['menu_color']);
+  if (PUBLIC_EVENT_COLOR_PATTERN.test(color)) event.menu_color = color;
   const preferred = text(source['preferred_slug']);
   if (preferred.length <= PUBLIC_EVENT_SLUG_MAX_LENGTH && PUBLIC_EVENT_SLUG_PATTERN.test(preferred)) event.preferred_slug = preferred;
   const price = source['price_from'];
