@@ -15,18 +15,18 @@ router.get('/services', (req, res, next) => mailingListController.getServices(re
 router.get('/services/count', (req, res, next) => mailingListController.getServicesCount(req, res, next));
 router.get('/services/inherited', (req, res, next) => mailingListController.getInheritedServices(req, res, next));
 router.get('/services/:id', (req, res, next) => mailingListController.getServiceById(req, res, next));
-router.post('/services', (req, res, next) => mailingListController.createService(req, res, next));
-router.put('/services/:id', (req, res, next) => mailingListController.updateService(req, res, next));
-router.delete('/services/:id', (req, res, next) => mailingListController.deleteService(req, res, next));
+router.post('/services', auditImpersonatedWrite, (req, res, next) => mailingListController.createService(req, res, next));
+router.put('/services/:id', auditImpersonatedWrite, (req, res, next) => mailingListController.updateService(req, res, next));
+router.delete('/services/:id', auditImpersonatedWrite, (req, res, next) => mailingListController.deleteService(req, res, next));
 
 // Mailing List routes
 router.get('/', (req, res, next) => mailingListController.getMailingLists(req, res, next));
 router.get('/count', (req, res, next) => mailingListController.getMailingListsCount(req, res, next));
 router.get('/my-mailing-lists', (req, res, next) => mailingListController.getMyMailingLists(req, res, next));
 router.get('/:id', (req, res, next) => mailingListController.getMailingListById(req, res, next));
-router.post('/', (req, res, next) => mailingListController.createMailingList(req, res, next));
-router.put('/:id', (req, res, next) => mailingListController.updateMailingList(req, res, next));
-router.delete('/:id', (req, res, next) => mailingListController.deleteMailingList(req, res, next));
+router.post('/', auditImpersonatedWrite, (req, res, next) => mailingListController.createMailingList(req, res, next));
+router.put('/:id', auditImpersonatedWrite, (req, res, next) => mailingListController.updateMailingList(req, res, next));
+router.delete('/:id', auditImpersonatedWrite, (req, res, next) => mailingListController.deleteMailingList(req, res, next));
 
 // Committee ↔ Mailing List Sync routes
 router.get('/:id/sync-diff', (req, res, next) => mailingListController.getSyncDiff(req, res, next));

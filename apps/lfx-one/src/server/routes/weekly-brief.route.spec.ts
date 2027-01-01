@@ -8,10 +8,11 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { isImpersonating, info, generateBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
+const { isImpersonating, info, generateBrief, saveBrief, shareBrief, shareToSlack, rateBrief } = vi.hoisted(() => ({
   info: vi.fn(),
   isImpersonating: vi.fn(() => false),
   generateBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
+  saveBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({ saved: true })),
   shareBrief: vi.fn((_req: unknown, res: { json: (body: unknown) => void }) => res.json({})),
   shareToSlack: vi.fn(),
   rateBrief: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../services/logger.service', () => ({ logger: { info, warning: vi.fn(),
 vi.mock('../controllers/weekly-brief.controller', () => ({
   WeeklyBriefController: class {
     public generateBrief = generateBrief;
+    public saveBrief = saveBrief;
     public shareBrief = shareBrief;
     public shareToSlack = shareToSlack;
     public rateBrief = rateBrief;
@@ -75,6 +77,37 @@ describe('weekly brief router — impersonation', () => {
       impersonator_sub: 'auth0|staff',
       target_sub: 'auth0|target',
     });
+  });
+
+  const put = () => fetch(`${baseUrl}/api/committees/c1/weekly-briefs/current`, { method: 'PUT' });
+
+  it('PUT current reaches the controller while impersonating and logs both people', async () => {
+    isImpersonating.mockReturnValue(true);
+
+    const res = await put();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ saved: true });
+    expect(saveBrief).toHaveBeenCalledOnce();
+    expect(info).toHaveBeenCalledWith(expect.anything(), 'impersonation_write', expect.any(String), {
+      route: '/api/committees/:committeeId/weekly-briefs/current',
+      method: 'PUT',
+      action: 'current',
+      outcome: 'allowed',
+      impersonator_sub: 'auth0|staff',
+      target_sub: 'auth0|target',
+    });
+  });
+
+  it('PUT current logs nothing extra otherwise', async () => {
+    isImpersonating.mockReturnValue(false);
+
+    const res = await put();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ saved: true });
+    expect(saveBrief).toHaveBeenCalledOnce();
+    expect(info).not.toHaveBeenCalled();
   });
 
   it.each([
