@@ -15,6 +15,7 @@ import {
   MarketingOsRunStatus,
   MarketingOsTranscriptState,
 } from '@lfx-one/shared/interfaces';
+import { reduceMarketingOsEvent } from '@lfx-one/shared/utils';
 import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -460,9 +461,21 @@ describe('MarketingOsChatComponent', () => {
     transcript.update((state) => ({ ...state, settled: true, notice: 'Source unavailable.' }));
     await click(find('marketing-os-library-button'));
     expect(find('marketing-os-library-item')?.textContent).toContain('Here it is');
-    transcript.update((state) => ({ ...state, cancelled: true, notice: 'Reply stopped.' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_FINISHED', outcome: { type: 'cancelled' } }));
     await fixture.whenStable();
     expect(find('marketing-os-library-item')).toBeNull();
+
+    transcript.update((state) => ({
+      ...state,
+      entries: [...state.entries, { kind: 'message', id: 'next', role: 'user', text: 'Next request', streaming: false }],
+    }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_STARTED', runId: 'next-run' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_START', messageId: 'next-reply', role: 'assistant' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'next-reply', delta: 'Completed answer' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_FINISHED' }));
+    await fixture.whenStable();
+    expect(find('marketing-os-library-item')?.textContent).toContain('Completed answer');
+    expect(find('marketing-os-library-drawer')?.textContent).not.toContain('Here it is');
   });
 
   describe('an open drawer', () => {

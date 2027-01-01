@@ -552,6 +552,8 @@ export interface MarketingOsTranscriptState {
   settled: boolean;
   /** The last run was stopped, independently of any informational notice. */
   cancelled?: boolean;
+  /** Stopped replies in this conversation stay out of the Library when the next run starts. */
+  cancelledTurnIds?: readonly string[];
   notice: string | null;
   error: { code: string; message: string } | null;
 }

@@ -29,13 +29,18 @@ export class MarketingOsChatLibraryComponent {
 
   public readonly turns = input.required<readonly MarketingOsTurn[]>();
   public readonly busy = input.required<boolean>();
+  public readonly cancelledTurnIds = input<readonly string[] | undefined>();
   public readonly canReuse = input.required<boolean>();
   public readonly reuse = output<string>();
 
   protected readonly maxLength = MARKETING_OS_MAX_MESSAGE_LENGTH;
   protected readonly expanded = signal<string | null>(null);
   protected readonly feedback = signal('');
-  private readonly finished = computed(() => (this.busy() ? this.turns().slice(0, -1) : this.turns()));
+  private readonly finished = computed(() => {
+    const turns = this.busy() ? this.turns().slice(0, -1) : this.turns();
+    const cancelled = new Set(this.cancelledTurnIds());
+    return turns.filter((turn) => !cancelled.has(turn.id));
+  });
   protected readonly replies = this.initReplies();
   protected readonly documents = computed(
     () =>

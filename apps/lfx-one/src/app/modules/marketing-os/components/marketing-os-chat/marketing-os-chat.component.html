@@ -299,6 +299,7 @@
 <ng-template #libraryDrawer>
   <lfx-ui-drawer heading="Library" data-testid="marketing-os-library-drawer">
     <lfx-marketing-os-chat-library
+      [cancelledTurnIds]="transcript().cancelledTurnIds"
       [turns]="turns()"
       [busy]="status() !== 'idle' || !!transcript().error || !!transcript().cancelled"
       [canReuse]="!draft() && status() === 'idle' && !preparingBuild()"
