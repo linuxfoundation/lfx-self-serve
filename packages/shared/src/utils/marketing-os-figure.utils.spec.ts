@@ -55,6 +55,36 @@ describe('Marketing OS figures in a reply', () => {
     expect(after.entries).toEqual([{ kind: 'message', role: 'assistant', id: 'a', text: '', streaming: false, figure: { status: 'revoked' } }]);
     expect(marketingOsReplyText(marketingOsTurns(after.entries)[0].items)).toBe('');
   });
+  it('keeps a revoked answer out of history and copy text when the same assistant message omits its figure', () => {
+    const after = read(
+      custom,
+      { ...custom, value: { status: 'revoked' } },
+      { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant' }] },
+      { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'assistant', content: value.answer }] }
+    );
+    expect(after.entries).toEqual([{ kind: 'message', role: 'assistant', id: 'a', text: '', streaming: false, figure: { status: 'revoked' } }]);
+    expect(marketingOsReplyText(marketingOsTurns(after.entries)[0].items)).toBe('');
+  });
+  it('preserves a ready figure only for its own assistant message and allows explicit replacements', () => {
+    const history: MarketingOsAgUiEvent = {
+      type: 'MESSAGES_SNAPSHOT',
+      messages: [
+        { id: 'b', role: 'assistant', content: 'Ordinary reply' },
+        { id: 'a', role: 'assistant', content: 'Stale text' },
+      ],
+    };
+    expect(read(custom, history).entries).toEqual([
+      { kind: 'message', role: 'assistant', id: 'b', text: 'Ordinary reply', streaming: false },
+      ...read(custom).entries,
+    ]);
+    const replace = (figure: unknown): MarketingOsAgUiEvent => ({
+      type: 'MESSAGES_SNAPSHOT',
+      messages: [{ id: 'a', role: 'assistant', content: 'Stale text', figure }],
+    });
+    expect(read(custom, replace(null)).entries[0]).toMatchObject({ text: '', figure: { status: 'invalid' } });
+    expect(read(custom, replace({ status: 'revoked' }), replace(value)).entries).toEqual(read(custom).entries);
+    expect(read(custom, { type: 'MESSAGES_SNAPSHOT', messages: [] }).entries).toEqual([]);
+  });
   it('does not chart user content, markdown, unrelated events, or events without an answer id', () => {
     const result = read(
       { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'a', role: 'user', content: 'Hello', figure: value }] },

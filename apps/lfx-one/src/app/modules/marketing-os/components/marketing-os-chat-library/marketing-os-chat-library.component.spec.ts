@@ -74,6 +74,16 @@ describe('MarketingOsChatLibraryComponent', () => {
     await fixture.whenStable();
     expect(find('item')).toBeNull();
     expect(find('preview')).toBeNull();
+
+    const reconnected = reduceMarketingOsEvent(revoked, {
+      type: 'MESSAGES_SNAPSHOT',
+      messages: [{ id: event.messageId, role: 'assistant', content: answer }],
+    });
+    fixture.componentRef.setInput('turns', marketingOsTurns(reconnected.entries));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).not.toContain(answer);
+    expect(find('item')).toBeNull();
+    expect(find('copy')).toBeNull();
   });
 
   it('previews a card without any steps, copies its content and inserts only when the composer is ready', async () => {

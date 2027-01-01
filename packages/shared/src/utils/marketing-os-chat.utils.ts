@@ -29,8 +29,12 @@ export function marketingOsMessageText(content: MarketingOsChatMessage['content'
     .join('\n');
 }
 
-/** The transcript lines of a saved conversation. */
-export function marketingOsTranscript(messages: MarketingOsChatMessage[]): MarketingOsTranscriptEntry[] {
+/** Rebuild the saved conversation in snapshot order, using only the current thread's prior figures. */
+export function marketingOsTranscript(messages: MarketingOsChatMessage[], previous: readonly MarketingOsTranscriptEntry[] = []): MarketingOsTranscriptEntry[] {
+  const figures = new Map<string, MarketingOsTranscriptEntry>();
+  for (const entry of previous) {
+    if (entry.kind === 'message' && entry.role === 'assistant' && entry.figure) figures.set(entry.id, entry);
+  }
   const results = new Map<string, string>();
   for (const message of messages) {
     if (message.role === 'tool' && message.toolCallId) results.set(message.toolCallId, marketingOsMessageText(message.content));
@@ -39,9 +43,16 @@ export function marketingOsTranscript(messages: MarketingOsChatMessage[]): Marke
   const entries: MarketingOsTranscriptEntry[] = [];
   for (const message of messages) {
     if (message.role !== 'user' && message.role !== 'assistant') continue;
-    const text = marketingOsMessageText(message.content);
-    if (message.role === 'assistant' && Object.hasOwn(message, 'figure')) entries.push(figureEntry(message.id, message.figure));
-    else if (text) entries.push({ kind: 'message', id: message.id, role: message.role, text, streaming: false });
+    // History can repeat stale text without the figure. Only an explicit figure can supersede a revocation.
+    const known = message.role === 'assistant' ? figures.get(message.id) : undefined;
+    if (message.role === 'assistant' && Object.hasOwn(message, 'figure')) {
+      entries.push(figureEntry(message.id, message.figure));
+    } else if (known) {
+      entries.push(known);
+    } else {
+      const text = marketingOsMessageText(message.content);
+      if (text) entries.push({ kind: 'message', id: message.id, role: message.role, text, streaming: false });
+    }
     for (const call of message.toolCalls ?? []) {
       const result = results.get(call.id);
       entries.push({
@@ -84,7 +95,7 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
   const events = MARKETING_OS_AG_UI_EVENTS;
   switch (event.type) {
     case events.messagesSnapshot:
-      return { ...state, entries: marketingOsTranscript(event.messages ?? []), settled: !state.running };
+      return { ...state, entries: marketingOsTranscript(event.messages ?? [], state.entries), settled: !state.running };
     case events.runStarted:
       return { ...state, runId: event.runId ?? null, running: true, settled: false, cancelled: false, notice: null, error: null };
     case events.textStart:

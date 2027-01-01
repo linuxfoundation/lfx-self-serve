@@ -62,7 +62,7 @@ With checkpoint history enabled upstream, the reply can show dated cumulative ob
 
 When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. A single checkpoint matching the latest date and count shows the meter without a comparison. An empty or inconsistent history suppresses the figure. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
 
-The Angular client also accepts a proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a snapshot in `value`. Saved assistant messages use `figure` for the same snapshot. A replacement updates the answer and figure together. Invalid or revoked snapshots clear both, and reconnecting text cannot restore them. An explicit snapshot takes precedence over the event meter. The gateway must check access on every read. Weekly comparisons and channel breakdowns currently use Storybook samples only.
+The Angular client also accepts a proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a snapshot in `value`. Saved assistant messages use `figure` for the same snapshot. A replacement updates the answer and figure together. Invalid or revoked snapshots clear both. When a history refresh omits `figure` for the same assistant message, the client keeps its current figure state, including any revocation. Only an explicit replacement can change that state. An explicit snapshot takes precedence over the event meter. The gateway must check access on every read. Weekly comparisons and channel breakdowns currently use Storybook samples only.
 
 ## Approvals
 
