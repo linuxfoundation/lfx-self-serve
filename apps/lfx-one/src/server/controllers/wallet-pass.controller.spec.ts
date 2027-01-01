@@ -435,6 +435,13 @@ describe('WalletPassController', () => {
       expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: { coverUrl: cover, color: '#112d48' } }, SLUG);
     });
 
+    it('reads the page by the event id when the registration carries one, which the event service also serves it under', async () => {
+      const { controller, events } = build({ registrations: { [JANE]: { ...registration, eventUid: 'evt_123' } } });
+      await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, `${SLUG}:evt_123`), eventId: 'evt_123' });
+
+      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), 'evt_123', 3000);
+    });
+
     it('says an event the website does not have has no look, which differs from not knowing', async () => {
       const { controller, passes } = build({ event: async () => ({ slug: SLUG, name: 'Test Summit' }) });
       await run(controller.getGooglePass.bind(controller), { token: token() });

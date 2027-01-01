@@ -257,7 +257,8 @@ export class WalletPassService {
    */
   private async ensureGoogleClass(token: string, classId: string, registration: WalletPassRegistration, brand: WalletPassBrand): Promise<void> {
     const owned = this.googleClassFields(registration, brand);
-    const fingerprint = JSON.stringify(owned);
+    // The look is part of the key: the same fields can ask for different things of a stored class (a banner to keep, or to take off).
+    const fingerprint = JSON.stringify([owned, registration.look ?? null]);
     if (this.syncedGoogleClasses.get(classId) === fingerprint) {
       return;
     }
@@ -266,7 +267,11 @@ export class WalletPassService {
     if (existing.status === 404) {
       const created = await this.googleRequest(token, 'POST', 'eventTicketClass', { id: classId, reviewStatus: 'UNDER_REVIEW', ...owned });
       // 409: another request created it between our read and write.
-      if (!created.ok && created.status !== 409) {
+      if (created.status === 409) {
+        // The other request may have had another look: not recorded, so the next pass compares.
+        return;
+      }
+      if (!created.ok) {
         throw new GoogleWalletError(created.status);
       }
     } else if (!existing.ok) {

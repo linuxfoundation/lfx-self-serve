@@ -478,6 +478,35 @@ describe('WalletPassService', () => {
         expect(patches(google)[0].body).toMatchObject({ heroImage: null });
       });
 
+      it('checks the class again once the look can be read, after a pass built without it', async () => {
+        const google = fakeGoogle();
+        await build(google, { coverUrl: cover, color: '#112d48' });
+        const service = new WalletPassService(() => config, google.fetchImpl);
+        await service.buildGoogleSaveUrl(undefined, { ...detailed, look: undefined }, 'test-summit', NOW);
+        // Read now: no banner, and a colour the pass text cannot be read on, so the class fields match the unread pass.
+        await service.buildGoogleSaveUrl(undefined, { ...detailed, look: { color: '#fad2e3' } }, 'test-summit', NOW + 1000);
+        expect(patches(google)[0]?.body).toMatchObject({ heroImage: null });
+      });
+
+      it('does not record a class another request created as synced, so the next pass brings it up to date', async () => {
+        const google = fakeGoogle();
+        let raced = false;
+        const racing = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          if (!raced && init?.method === 'POST' && String(input).endsWith('/eventTicketClass')) {
+            raced = true;
+            // The winner, which could not read the look, writes its class first.
+            await build(google, undefined);
+            return new Response('{}', { status: 409 });
+          }
+          return google.fetchImpl(input, init);
+        }) as unknown as typeof fetch;
+        const service = new WalletPassService(() => config, racing);
+        const pass = { ...detailed, look: { coverUrl: cover } };
+        await service.buildGoogleSaveUrl(undefined, pass, 'test-summit', NOW);
+        await service.buildGoogleSaveUrl(undefined, pass, 'test-summit', NOW + 1000);
+        expect(patches(google)[0]?.body).toMatchObject({ heroImage: { sourceUri: { uri: cover } } });
+      });
+
       it('gives the pass without the banner when Google refuses it', async () => {
         const google = fakeGoogle();
         const refusing = vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
