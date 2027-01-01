@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mirrors committee-engagement.service.spec.ts: the
 // `@lfx-one/shared/utils` barrel transitively pulls in Angular (form.utils.ts, meeting.utils.ts,
@@ -48,6 +48,23 @@ function member(uid: string, overrides: Partial<import('@lfx-one/shared/interfac
 const ROSTER = Array.from({ length: 8 }, (_, i) => member(`m${i}`));
 
 describe('generateMockEngagementRows', () => {
+  // The `ytd` window is as long as the year so far, so the clock is held where it is longer than the 90-day one.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never counts more ytd invites than the committee has met, on the first day of a year', () => {
+    vi.setSystemTime(new Date('2027-01-01T00:30:00Z'));
+    const rows = generateMockEngagementRows('committee-1', ROSTER);
+    expect(rows[1]).toMatchObject({ INVITED_COUNT_30D: 5, INVITED_COUNT_90D: 5, INVITED_COUNT_YTD: 1, ATTENDED_COUNT_YTD: 1 });
+    expect(rows.every((r) => (r.INVITED_COUNT_YTD ?? 0) <= (r.COMMITTEE_MEETINGS_YTD ?? 0))).toBe(true);
+  });
+
   it('is deterministic: the same committee + roster produces identical rows on repeated calls', () => {
     const first = generateMockEngagementRows('committee-1', ROSTER);
     const second = generateMockEngagementRows('committee-1', ROSTER);

@@ -32,6 +32,7 @@ import {
   buildGroupsIoMessageUrl,
   capMailingListMaterials,
   getMailingListMaterialsWindow,
+  getNamedMeetingDate,
   latestMailingListSend,
   matchMailingListArtifact,
   parseMinutesDate,
@@ -57,8 +58,8 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * Nothing is copied or stored: each call reads the `groupsio_artifact` records of the mailing lists the board committees
  * have now, and keeps those emailed after the previous occurrence of the series and up to this one. A meeting with nothing
  * earlier in its series, as when a board schedules each meeting on its own, starts after the board's previous meeting
- * instead, each board's lists going by that board's own meetings. Minutes are the exception to the dates: those naming the date of a board meeting show with that meeting,
- * whenever they were emailed. The lists are what
+ * instead, each board's lists going by that board's own meetings. A name can override the dates: minutes, and other files
+ * emailed around the date they give, show with the board meeting held on the one date in their name. The lists are what
  * is asked because an artifact's own committee is set when it is created and does not follow the list. Access is the query service's: an artifact is
  * returned only to someone who can view its mailing list, and the caller has already been allowed to read the meeting
  * by the meeting read that supplies the committees and dates. Every failure to learn something degrades to less data
@@ -83,14 +84,15 @@ export class MailingListMaterialsService {
     }
 
     const occurrences = meeting.occurrences ?? [];
-    const startIso = this.resolveStart(meeting, occurrenceId);
+    const requested = this.resolveOccurrence(meeting, occurrenceId);
+    const startIso = requested?.start_time;
     if (!startIso) {
       return this.none();
     }
 
     // A cancelled date never happened, so it does not end the previous window: what arrived before it belongs to the next held one.
     const held = occurrences.filter((o) => !this.isCancelled(o, meeting.cancelled_occurrences));
-    const source = { meetingId: meetingUid, committees: meeting.committees, startIso, timezone: meeting.timezone };
+    const source = { meetingId: meetingUid, title: requested.title || meeting.title, committees: meeting.committees, startIso, timezone: meeting.timezone };
     return this.collect(req, source, [...held.map((o) => o.start_time), ...pastStarts]);
   }
 
@@ -120,6 +122,7 @@ export class MailingListMaterialsService {
     const starts = [...pastStarts, ...scheduled.map((o) => o.start_time)];
     const source = {
       meetingId: pastMeeting.meeting_id,
+      title: pastMeeting.title,
       committees: pastMeeting.committees,
       startIso,
       timezone: pastMeeting.timezone,
@@ -129,19 +132,19 @@ export class MailingListMaterialsService {
   }
 
   /**
-   * The start the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
+   * The date the section is built for. A requested occurrence must exist and not be cancelled; with none requested a
    * recurring meeting uses its next upcoming occurrence and a one-time meeting, which has no occurrences, its own start.
    */
-  private resolveStart(meeting: Meeting, occurrenceId?: string): string | undefined {
+  private resolveOccurrence(meeting: Meeting, occurrenceId?: string): { start_time: string; title?: string } | undefined {
     const list = meeting.occurrences ?? [];
     if (occurrenceId) {
       const occurrence = list.find((o) => isSameOccurrenceId(o.occurrence_id, occurrenceId));
-      return occurrence && !this.isCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence.start_time : undefined;
+      return occurrence && !this.isCancelled(occurrence, meeting.cancelled_occurrences) ? occurrence : undefined;
     }
     if (list.length === 0) {
-      return meeting.start_time || undefined;
+      return meeting;
     }
-    return this.nextUpcomingOccurrence(list, meeting.cancelled_occurrences)?.start_time;
+    return this.nextUpcomingOccurrence(list, meeting.cancelled_occurrences);
   }
 
   /**
@@ -202,23 +205,27 @@ export class MailingListMaterialsService {
 
     const mailingLists = await this.boardMailingLists(req, boardUids);
     const artifacts = await this.listArtifacts(req, [...mailingLists.keys()]);
-    const minutesDates = new Map<string, string>();
+    const namedDates = new Map<string, string>();
     for (const artifact of artifacts) {
-      const date = parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      const date = getNamedMeetingDate(getArtifactDisplayName(artifact, ''), artifact);
       if (date) {
-        minutesDates.set(artifact.artifact_id, date);
+        namedDates.set(artifact.artifact_id, date);
       }
     }
 
+    // Minutes go by any date of this meeting's series; other files only by a board meeting's, not by that of a planning call.
+    const isBoardMeeting = this.isBoardMeetingTitle(source.title);
+    const goesBySeriesDates = (artifact: GroupsIOArtifactQueryResult): boolean => isBoardMeeting || !!parseMinutesDate(getArtifactDisplayName(artifact, ''));
     const seriesDates = new Set(occurrenceStarts.map((start) => toMeetingDate(start, timezone)));
     const firstOfSeries = !occurrenceStarts.some((start) => Date.parse(start) < Date.parse(startIso));
-    // Minutes can only be taken off this meeting if the series' own dates would put them on it.
+    // A file can only be taken off this meeting by its name if the series' own dates would put it there.
     const seriesWindow = getMailingListMaterialsWindow(startIso, occurrenceStarts);
     const namesAnotherDate =
       !!seriesWindow &&
       artifacts.some((artifact) => {
-        const date = minutesDates.get(artifact.artifact_id);
-        return !!date && date !== meetingDate && !seriesDates.has(date) && !!matchMailingListArtifact(artifact, seriesWindow);
+        const date = namedDates.get(artifact.artifact_id);
+        const isSeriesDate = goesBySeriesDates(artifact) && (date === meetingDate || seriesDates.has(date ?? null));
+        return !!date && !isSeriesDate && !!matchMailingListArtifact(artifact, seriesWindow);
       });
     // Read only when it can change the answer. A failed read gives nothing, as a guess could show another meeting's files.
     const boardMeetings = artifacts.length > 0 && (firstOfSeries || namesAnotherDate) ? await this.otherBoardMeetings(req, boardUids, source) : [];
@@ -233,7 +240,7 @@ export class MailingListMaterialsService {
         // Another session held the same day does not end the window of this one.
         const previousStarts = firstOfSeries ? others.filter((m) => m.date < meetingDate).map((m) => m.start) : [];
         const window = getMailingListMaterialsWindow(startIso, [...occurrenceStarts, ...previousStarts]);
-        return [groupId, { window, meetingDates: new Set([...seriesDates, ...others.map((m) => m.date)]) }];
+        return [groupId, { window, otherDates: new Set(others.map((m) => m.date)) }];
       })
     );
 
@@ -244,12 +251,16 @@ export class MailingListMaterialsService {
       if (!timeline?.window) {
         continue;
       }
-      const named = minutesDates.get(artifact.artifact_id);
-      // With the series unread, a date still to come may be a later one of its own; its held ones are past records.
-      if (named && named !== meetingDate && ((source.seriesUnread && named >= today) || timeline.meetingDates.has(named))) {
+      const named = namedDates.get(artifact.artifact_id);
+      // With the series unread, minutes of a date still to come may be of a later one of its own; its held ones are past
+      // records. Other files often name a date that is not a meeting's, such as an event's, so they go by their emails.
+      const mayBeLaterMinutes = !!source.seriesUnread && !!named && named >= today && !!parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      const bySeries = goesBySeriesDates(artifact);
+      const namesThisMeeting = bySeries && named === meetingDate;
+      if (named && !namesThisMeeting && (mayBeLaterMinutes || (bySeries && seriesDates.has(named)) || timeline.otherDates.has(named))) {
         continue;
       }
-      const match = named === meetingDate ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, timeline.window);
+      const match = namesThisMeeting ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, timeline.window);
       if (match) {
         matched.set(artifact.artifact_id, { ...match, type: artifact.type, artifact });
       }
@@ -314,7 +325,7 @@ export class MailingListMaterialsService {
       const held = new Set(past);
       const meetings = [...past, ...scheduled].filter((m) => {
         const id = m.meeting_id || m.id;
-        return String(id) !== String(meetingId) && BOARD_MEETING_TITLE_PATTERN.test(m.title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(m.title);
+        return String(id) !== String(meetingId) && this.isBoardMeetingTitle(m.title);
       });
       const starts = meetings.flatMap((m) => {
         const boards = this.boardsAmong(m.committees, boardUids);
@@ -358,6 +369,10 @@ export class MailingListMaterialsService {
     const next = firstValidTimestamp(meeting.next_occurrence_start_time);
     const isHeld = !!next && !this.isCancelled({ occurrence_id: String(Date.parse(next)) }, meeting.cancelled_occurrences);
     return isHeld ? [...starts, next] : starts;
+  }
+
+  private isBoardMeetingTitle(title: string | undefined): boolean {
+    return !!title && BOARD_MEETING_TITLE_PATTERN.test(title) && !BOARD_MEETING_TITLE_EXCLUDE_PATTERN.test(title);
   }
 
   /** The boards among a record's committees; all of them when it names none, which narrows rather than widens a window. */

@@ -14,19 +14,31 @@ import type {
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 
+/** How long after the date in its name a file can first be emailed and still be taken to belong to that date's meeting (180 days). */
+const NAMED_DATE_MAX_DELAY_MS = 180 * 24 * 60 * 60 * 1000;
+
 const MONTH_NAME =
   '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MINUTES_PATTERN = /(?<![a-z])minutes(?![a-z])/i;
+const WORKING_COPY_PATTERN = /(?<![a-z])(?:drafts?|redlined?|redlines)(?![a-z])/i;
 const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/g;
 const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
 const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
 const DAY_MONTH_YEAR_PATTERN = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[- ]*${MONTH_NAME}\\.?,?[- ]*(20\\d\\d)(?!\\d)`, 'gi');
-// A range of days joined by a dash ("2026 October 1-2") names no single date, so it is left unread.
-const YEAR_MONTH_DAY_PATTERN = new RegExp(
-  `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–—]\\s*\\d{1,2}(?!\\d))`,
-  'gi'
-);
+const YEAR_MONTH_DAY_PATTERN = new RegExp(`(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d])`, 'gi');
+const MONTH_WORD = MONTH_NAME.replace('(', '(?:');
+const DAY = '\\d{1,2}(?:st|nd|rd|th)?';
+const RANGE_JOIN = '\\s*(?:[-–—/&]|\\band\\b|\\bto\\b)\\s*';
+/** Ways a name writes several days together, which gives no single date. */
+const DAY_RANGE_PATTERNS = [
+  // "15-16 September", "30 September - 1 October"
+  new RegExp(`(?<![a-z\\d]|\\d[-./])${DAY}(?:[- ]*${MONTH_WORD}\\.?)?${RANGE_JOIN}${DAY}[- ]*${MONTH_WORD}(?![a-z])`, 'i'),
+  // "September 15-16", "September 30 - October 1"
+  new RegExp(`(?<![a-z])${MONTH_WORD}\\.?[- ]*${DAY}${RANGE_JOIN}(?:${MONTH_WORD}\\.?[- ]*)?${DAY}(?![a-z\\d])`, 'i'),
+  // "2026-09-15–16"; after a plain hyphen only two digits that end the run, as one digit is usually a copy number
+  /(?<!\d)20\d\d([-. ]?)(?:0[1-9]|1[0-2])\1(?:[0-2]\d|3[01])(?:\s*[–—]\s*\d{1,2}(?!\d)|-(?:[0-2]\d|3[01])(?![-\d]))/,
+];
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -106,9 +118,29 @@ export function parseMinutesDate(name: string): string | null {
   }
   // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
   const fileName = /^https?:/i.test(name) ? toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, '')) : '';
-  const fileDates = MINUTES_PATTERN.test(fileName) ? findDates(fileName) : [];
-  const dates = new Set(fileDates.length ? fileDates : findDates(text));
-  return dates.size === 1 ? [...dates][0] : null;
+  const isDated = hasDayRange(fileName) || findDates(fileName).length > 0;
+  return findOnlyDate(MINUTES_PATTERN.test(fileName) && isDated ? fileName : text);
+}
+
+/**
+ * The meeting date (`YYYY-MM-DD`) an artifact's name places it on, or null when only its emails can place it.
+ *
+ * Minutes go by {@link parseMinutesDate}, whenever they were emailed. Any other file, such as a deck or an agenda, goes by
+ * the one full date in its name, with two exceptions: on a draft or redline the date is usually that of the version, and
+ * a file first emailed long after its date is an old one shared again for a later meeting. A link that is not of minutes
+ * never goes by its name, as its address is not written for the meeting it is sent for.
+ */
+export function getNamedMeetingDate(name: string, artifact: Pick<GroupsIOArtifactQueryResult, 'type' | 'created_at' | 'last_posted_at'>): string | null {
+  const text = toReadableName(name);
+  if (MINUTES_PATTERN.test(text)) {
+    return parseMinutesDate(name);
+  }
+  if (artifact.type === 'link' || WORKING_COPY_PATTERN.test(text)) {
+    return null;
+  }
+  const date = findOnlyDate(text);
+  const firstSend = Date.parse((isImported(artifact) ? artifact.last_posted_at : artifact.created_at) ?? '');
+  return date && firstSend - Date.parse(date) <= NAMED_DATE_MAX_DELAY_MS ? date : null;
 }
 
 /** The calendar date (`YYYY-MM-DD`) of an instant where the meeting is held, in UTC when its zone is missing or unknown. */
@@ -149,6 +181,19 @@ function toReadableName(name: string): string {
     }
   });
   return decoded.replace(/[_\s]/g, ' ');
+}
+
+/** The full date (`YYYY-MM-DD`) written in the text, or null when it holds none, different ones or a range of days. */
+function findOnlyDate(text: string): string | null {
+  if (hasDayRange(text)) {
+    return null;
+  }
+  const dates = new Set(findDates(text));
+  return dates.size === 1 ? [...dates][0] : null;
+}
+
+function hasDayRange(text: string): boolean {
+  return DAY_RANGE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /** Every full date (`YYYY-MM-DD`) written in the text. */
