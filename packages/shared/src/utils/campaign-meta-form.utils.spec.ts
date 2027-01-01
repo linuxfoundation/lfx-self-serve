@@ -210,6 +210,12 @@ describe('pixel', () => {
   ] as const)('%s with pixel %j sends %j', (objective, pixelId, expected) => {
     expect(metaPixelField(objective, pixelId)).toEqual(expected);
   });
+
+  it('neither needs nor sends a pixel under conversions once a custom conversion takes its place (#7979)', () => {
+    expect(metaRequiresPixel('conversions', true)).toBe(false);
+    expect(metaPixelValid('conversions', '', true)).toBe(true);
+    expect(metaPixelField('conversions', '111', true)).toEqual({});
+  });
 });
 
 describe('metaInstagramUserIdError', () => {

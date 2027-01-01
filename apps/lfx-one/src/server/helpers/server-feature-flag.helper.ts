@@ -1282,9 +1282,10 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaValueBidding = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VALUE_BIDDING',
 
   /**
-   * Open the Meta custom conversion read (`GET /api/campaigns/meta/custom-conversions`, #7978), for the picker that offers
-   * `metaConfig.customConversionId`. A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
-   * (lfx-v2-campaign-service#1138, #1139) with its `META_CUSTOM_CONVERSION_ENABLED` on. Off (the default), the read answers 404.
+   * Offer a Meta custom conversion on the Implement tab (#7979), `metaConfig.customConversionId`, and open the read its picker
+   * lists (`GET /api/campaigns/meta/custom-conversions`, #7978). A capability flag like the ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1138, #1139) with its `META_CUSTOM_CONVERSION_ENABLED` on. Off (the default), the picker
+   * is hidden, the read answers 404 and the create route refuses the field.
    */
   CampaignServiceMetaCustomConversion = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CUSTOM_CONVERSION',
 

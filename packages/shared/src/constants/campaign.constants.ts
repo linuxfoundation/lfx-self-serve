@@ -1515,9 +1515,10 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form or a custom conversion only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
-  // LEAD_GENERATION and the form on the ad's call to action.
+  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
+  // website leads campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
 } as const;
@@ -1585,13 +1586,14 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form or a custom conversion it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
- * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one.
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
+ * conversion in its place (#7979).
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
- * persisted `leads` brief without a form still dispatches — as traffic — and still renders a name.
+ * persisted `leads` brief without either still dispatches — as traffic — and still renders a name.
  */
 export const META_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'engagement', 'conversions'] as const satisfies readonly SelectableMetaObjective[];
 
@@ -1928,7 +1930,7 @@ export const META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS = {
   restricted: { code: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE, message: META_PUBLISHER_BLOCK_LISTS_RESTRICTED_MESSAGE },
   unavailable: { code: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE, message: META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_MESSAGE },
 } as const;
-/** The coded 403 and 503 of the Meta custom conversion read (#7978). */
+/** The coded 403 and 503 of the Meta custom conversion read (#7978), and of a create that names one (#7979). */
 export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
   restricted: {
     code: 'META_CUSTOM_CONVERSIONS_RESTRICTED',
@@ -1938,6 +1940,12 @@ export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
     code: 'META_CUSTOM_CONVERSIONS_ACCESS_UNAVAILABLE',
     message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
   },
+} as const;
+export const META_CUSTOM_CONVERSIONS_LOADING = "Loading the Meta ad account's custom conversions…";
+export const META_CUSTOM_CONVERSIONS_REASONS = {
+  restricted: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.message,
+  failed: "Couldn't load the Meta ad account's custom conversions. Reload the page to try again.",
+  empty: 'The Meta ad account has no custom conversion to use. Make one in Meta Events Manager, then reload.',
 } as const;
 
 /**
@@ -1953,6 +1961,7 @@ export const META_CREATE_CONTROL_OFF_MESSAGES: Readonly<Record<MetaCreateControl
   advantagePlus: 'A Meta Advantage+ campaign is not available on this deployment. Turn it off to create the campaign.',
   specialAdCategories: 'Meta special ad categories are not available on this deployment. Create this campaign in Meta Ads Manager.',
   valueBidding: 'Aiming for purchase value is not available for Meta on this deployment. Turn it off to create the campaign.',
+  customConversionId: 'A Meta custom conversion is not available on this deployment. Clear it to create the campaign.',
 };
 /** Held while the page has not yet heard whether the deployment takes a control the draft holds (a re-read or a failed one). */
 export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1964,6 +1973,7 @@ export const META_CREATE_CONTROL_PENDING_MESSAGES: Readonly<Record<MetaCreateCon
   advantagePlus: 'Checking whether a Meta Advantage+ campaign can be created.',
   specialAdCategories: 'Checking whether a Meta special ad category can be sent.',
   valueBidding: 'Checking whether Meta can aim for purchase value.',
+  customConversionId: 'Checking whether a Meta custom conversion can be sent.',
 };
 /** Held while the brief is unsaved, since the check reads the saved brief. */
 export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1975,6 +1985,7 @@ export const META_CREATE_CONTROL_UNSAVED_MESSAGES: Readonly<Record<MetaCreateCon
   advantagePlus: "A Meta Advantage+ campaign can't be checked until this brief is saved. Save the brief, or turn it off.",
   specialAdCategories: "A Meta special ad category can't be checked until this brief is saved. Save the brief first.",
   valueBidding: "Aiming for purchase value on Meta can't be checked until this brief is saved. Save the brief, or turn it off.",
+  customConversionId: "A Meta custom conversion can't be checked until this brief is saved. Save the brief, or clear it.",
 };
 /** Held when that check failed, or was cleared with none in flight: the tab offers Retry, so the values entered stay. */
 export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateControlKey, string>> = {
@@ -1986,6 +1997,7 @@ export const META_CREATE_CONTROL_FAILED_MESSAGES: Readonly<Record<MetaCreateCont
   advantagePlus: 'Could not confirm that a Meta Advantage+ campaign can be created. Retry the check, or turn it off.',
   specialAdCategories: 'Could not confirm that a Meta special ad category can be sent. Retry the check.',
   valueBidding: 'Could not confirm that Meta can aim for purchase value. Retry the check, or turn it off.',
+  customConversionId: 'Could not confirm that a Meta custom conversion can be sent. Retry the check, or clear it.',
 };
 
 /**

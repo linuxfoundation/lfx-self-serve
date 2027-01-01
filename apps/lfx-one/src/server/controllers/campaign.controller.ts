@@ -12633,6 +12633,7 @@ export class CampaignController {
     delete rest.advantagePlus;
     delete rest.specialAdCategories;
     delete rest.valueBidding;
+    delete rest.customConversionId;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12727,15 +12728,17 @@ export class CampaignController {
 
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
-   * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975) and `valueBidding` (#7976) a create sends:
+   * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976) and
+   * `customConversionId` (#7979) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
-   *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
+   *   `canSetMetaCustomConversion`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
-   *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
-   *   relation (lfx-v2-campaign-service#848);
+   * - excluded block lists or a custom conversion from a caller without `global_marketing_ops` on the project: 403; a check
+   *   that cannot be made: 503. Both belong to the ad account every foundation shares, and campaign-service checks the same
+   *   relation (lfx-v2-campaign-service#848, #1139);
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
@@ -12752,6 +12755,7 @@ export class CampaignController {
       advantagePlus: canSetMetaAdvantagePlus(),
       specialAdCategories: canSetMetaSpecialAdCategories(),
       valueBidding: canSetMetaValueBidding(),
+      customConversionId: canSetMetaCustomConversion(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12759,7 +12763,11 @@ export class CampaignController {
     if (metaCreateControlsNameBlockLists(meta)) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta block lists', META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS);
     }
-    return compactMetaCreateControls(meta);
+    const controls = compactMetaCreateControls(meta);
+    if (controls.customConversionId !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+    }
+    return controls;
   }
 
   /**

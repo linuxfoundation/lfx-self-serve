@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import type { MetaPublisherBlockListsResult } from '@lfx-one/shared/interfaces';
+import type { MetaCustomConversionsResult, MetaPublisherBlockListsResult } from '@lfx-one/shared/interfaces';
 import { emptyMetaCreateControlsDraft } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { Observable, of } from 'rxjs';
@@ -19,6 +19,7 @@ const LISTS: MetaPublisherBlockListsResult = { accountId: 'act_1', blockLists: [
 describe('MetaCreateControlsComponent', () => {
   let fixture: ComponentFixture<MetaCreateControlsComponent>;
   let getMetaPublisherBlockLists: ReturnType<typeof vi.fn<(slug: string) => Observable<MetaPublisherBlockListsResult>>>;
+  let getMetaCustomConversions: ReturnType<typeof vi.fn<(slug: string) => Observable<MetaCustomConversionsResult>>>;
 
   const query = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const emit = (testId: string, event: string, value: unknown): void => {
@@ -35,6 +36,7 @@ describe('MetaCreateControlsComponent', () => {
     advantagePlus: boolean;
     specialAdCategories: boolean;
     valueBidding: boolean;
+    customConversionId: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -43,10 +45,11 @@ describe('MetaCreateControlsComponent', () => {
   }
 
   beforeEach(async () => {
+    getMetaCustomConversions = vi.fn(() => of({ accountId: 'act_1', customConversions: [{ id: '11', name: 'Registration' }] }));
     getMetaPublisherBlockLists = vi.fn(() => of(LISTS));
     await TestBed.configureTestingModule({
       imports: [MetaCreateControlsComponent],
-      providers: [{ provide: CampaignService, useValue: { getMetaPublisherBlockLists } }],
+      providers: [{ provide: CampaignService, useValue: { getMetaPublisherBlockLists, getMetaCustomConversions } }],
     }).compileComponents();
     fixture = TestBed.createComponent(MetaCreateControlsComponent);
   });
@@ -61,6 +64,7 @@ describe('MetaCreateControlsComponent', () => {
       advantagePlus: true,
       specialAdCategories: true,
       valueBidding: true,
+      customConversionId: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -75,6 +79,7 @@ describe('MetaCreateControlsComponent', () => {
     emit('meta-create-controls-value-bidding-toggle', 'checkedChange', true);
     fixture.detectChanges();
     emit('meta-create-controls-min-roas', 'valueChange', '2');
+    emit('meta-create-controls-custom-conversion', 'customConversionIdChange', '11');
     expect(fixture.componentInstance.controls()).toEqual({
       spendCap: '500',
       contentFilterLevels: { FEED: 'STRICT' },
@@ -86,6 +91,7 @@ describe('MetaCreateControlsComponent', () => {
       specialAdCategories: ['HOUSING'],
       valueBidding: true,
       minRoas: '2',
+      customConversionId: '11',
     });
     emit('meta-create-controls-level-FEED', 'valueChange', '');
     expect(fixture.componentInstance.controls().contentFilterLevels).toEqual({});
@@ -101,6 +107,7 @@ describe('MetaCreateControlsComponent', () => {
       advantagePlus: false,
       specialAdCategories: false,
       valueBidding: false,
+      customConversionId: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
@@ -112,5 +119,6 @@ describe('MetaCreateControlsComponent', () => {
     expect(query('meta-create-controls-advantage-plus')).toBeNull();
     expect(query('meta-create-controls-special-ad-categories')).toBeNull();
     expect(query('meta-create-controls-value-bidding')).toBeNull();
+    expect(query('meta-create-controls-custom-conversion')).toBeNull();
   });
 });

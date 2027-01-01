@@ -40,11 +40,12 @@ import type {
   MetaPublisherBlockListsResult,
   MetaValueBidding,
 } from '../interfaces/campaign.interface';
+import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -107,6 +108,7 @@ export function metaCreateCapabilities(
     | 'metaAdvantagePlusEnabled'
     | 'metaSpecialAdCategoriesEnabled'
     | 'metaValueBiddingEnabled'
+    | 'metaCustomConversionEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -119,10 +121,11 @@ export function metaCreateCapabilities(
     advantagePlus: result?.metaAdvantagePlusEnabled ?? null,
     specialAdCategories: result?.metaSpecialAdCategoriesEnabled ?? null,
     valueBidding: result?.metaValueBiddingEnabled ?? null,
+    customConversionId: result?.metaCustomConversionEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -135,6 +138,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     specialAdCategories: [],
     valueBidding: false,
     minRoas: '',
+    customConversionId: '',
   };
 }
 
@@ -187,7 +191,7 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
 
 /**
  * The first setting that keeps Meta from counting `meta` as an Advantage+ sales or leads campaign, or `null`, as
- * campaign-service's `CheckAdvantagePlus` has it. For leads that rule also takes a conversion event, which no create here sends.
+ * campaign-service's `CheckAdvantagePlus` has it. For leads that rule also takes a conversion event, which no Leads create here sends.
  */
 function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -198,7 +202,9 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   };
   const objective = text(meta['objective']).toLowerCase();
   if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions or Leads objective';
-  if (objective === 'leads' && text(meta['leadFormId']) === '') return 'a lead form for Leads';
+  if (objective === 'leads' && text(meta['leadFormId']) === '' && text(meta['customConversionId']) === '') {
+    return 'a lead form or a custom conversion for Leads';
+  }
   if (Array.isArray(meta['specialAdCategories']) && meta['specialAdCategories'].length > 0) return 'no special ad category';
   if (meta['campaignBudget'] !== true) return 'the budget on the campaign';
   if (meta['advantagePlacements'] !== true) return 'Advantage+ placements';
@@ -239,7 +245,8 @@ function specialAdCategoriesRefusal(value: unknown, targeting: Record<string, un
 
 /**
  * Why value bidding cannot be sent beside the rest of `meta`, or `null`, as campaign-service has it: only conversions aims for
- * value, it counts the Purchase event (its default when none is sent), and a manual bid is a bid per link click.
+ * value, it counts the Purchase event (its default when none is sent) and not a custom conversion, and a manual bid is a bid per
+ * link click.
  */
 function valueBiddingRefusal(value: unknown, meta: Record<string, unknown>): MetaConfigRefusal | null {
   const field = 'metaConfig.valueBidding';
@@ -249,6 +256,7 @@ function valueBiddingRefusal(value: unknown, meta: Record<string, unknown>): Met
   const text = (key: string): string => (typeof meta[key] === 'string' ? (meta[key] as string).trim().toUpperCase() : '');
   let need: string | null = null;
   if (text('objective') !== 'CONVERSIONS') need = 'the Conversions objective';
+  else if (text('customConversionId') !== '') need = 'no custom conversion';
   else if (text('conversionEvent') !== '' && text('conversionEvent') !== 'PURCHASE') need = 'the Purchase conversion event';
   else if (plainRecord(meta['bidding'])?.['strategy'] === 'manual') need = 'automatic bidding';
   if (need !== null) return { field, message: `Aiming for purchase value needs ${need}. Change that, or turn off the purchase value switch.` };
@@ -264,7 +272,7 @@ function valueBiddingRefusal(value: unknown, meta: Record<string, unknown>): Met
 }
 
 /**
- * Why `raw`'s spend cap, brand safety, special ad categories, value bidding or switches cannot be sent, or `null`. Typed runtime checks, since the
+ * Why `raw`'s Meta create controls (`MetaCreateControlKey`) cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
  * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
  * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with and what Advantage+ needs.
@@ -292,6 +300,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   }
   if (meta['specialAdCategories'] !== undefined && meta['specialAdCategories'] !== null) {
     const refusal = specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(meta['targeting']));
+    if (refusal !== null) return refusal;
+  }
+  if (meta['customConversionId'] !== undefined && meta['customConversionId'] !== null) {
+    const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
   }
   if (meta['valueBidding'] !== undefined && meta['valueBidding'] !== null) {
@@ -329,7 +341,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion trimmed, a blank one left out; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -349,6 +361,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (categories.length > 0) out.specialAdCategories = [...new Set(categories)];
   const valueBidding = plainRecord(meta['valueBidding']);
   if (valueBidding) out.valueBidding = typeof valueBidding['minRoas'] === 'number' ? { minRoas: valueBidding['minRoas'] } : {};
+  const customConversionId = typeof meta['customConversionId'] === 'string' ? meta['customConversionId'].trim() : '';
+  if (customConversionId !== '') out.customConversionId = customConversionId;
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
@@ -390,6 +404,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   }
   if (draft.specialAdCategories.length > 0) out.specialAdCategories = [...draft.specialAdCategories];
   if (draft.valueBidding) out.valueBidding = draftValueBidding(draft.minRoas);
+  if (draft.customConversionId.trim() !== '') out.customConversionId = draft.customConversionId.trim();
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -402,6 +417,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.brandSafety !== undefined && enabled.brandSafety === true) out.brandSafety = requested.brandSafety;
   if (requested.specialAdCategories !== undefined && enabled.specialAdCategories === true) out.specialAdCategories = requested.specialAdCategories;
   if (requested.valueBidding !== undefined && enabled.valueBidding === true) out.valueBidding = requested.valueBidding;
+  if (requested.customConversionId !== undefined && enabled.customConversionId === true) out.customConversionId = requested.customConversionId;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -415,7 +431,7 @@ export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, ena
 }
 
 /**
- * Why the draft's spend cap, brand safety, special ad categories, value bidding or switches hold Create, or `null`: one the page is still checking, one this
+ * Why the draft's Meta create controls (`MetaCreateControlKey`) hold Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  * `rest` is what else the same create carries that those rules read.
  */
@@ -439,6 +455,7 @@ export function metaCreateControlsDraftRefusal(
     advantagePlus: enabled.advantagePlus === true,
     specialAdCategories: enabled.specialAdCategories === true,
     valueBidding: enabled.valueBidding === true,
+    customConversionId: enabled.customConversionId === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -455,6 +472,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     advantagePlus: enabled.advantagePlus === true || requested.advantagePlus === true,
     specialAdCategories: enabled.specialAdCategories === true || requested.specialAdCategories !== undefined,
     valueBidding: enabled.valueBidding === true || requested.valueBidding !== undefined,
+    customConversionId: enabled.customConversionId === true || requested.customConversionId !== undefined,
   };
 }
 

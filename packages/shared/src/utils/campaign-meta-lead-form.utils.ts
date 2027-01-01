@@ -80,13 +80,13 @@ export function metaLeadFormRefusal(raw: unknown, manualBidding: boolean): MetaC
 /**
  * The objectives the Implement tab offers, in `META_OBJECTIVE_LABELS` order: the always-selectable ones, plus
  * `leads` only when this caller may send a lead form. Without a form `leads` would run as a traffic campaign,
- * which is why it stays hidden otherwise.
+ * which is why it stays hidden otherwise. A carousel carries no lead form (#6331), so it takes `leads` only with a
+ * custom conversion in the form's place (#7979).
  */
-export function metaObjectiveChoices(leadFormsEnabled: boolean): MetaObjective[] {
+export function metaObjectiveChoices(leadFormsEnabled: boolean, carousel = false, customConversion = false): MetaObjective[] {
+  const leads = leadFormsEnabled && (!carousel || customConversion);
   const selectable = META_SELECTABLE_OBJECTIVES as readonly MetaObjective[];
-  return (Object.keys(META_OBJECTIVE_LABELS) as MetaObjective[]).filter(
-    (objective) => selectable.includes(objective) || (leadFormsEnabled && objective === 'leads')
-  );
+  return (Object.keys(META_OBJECTIVE_LABELS) as MetaObjective[]).filter((objective) => selectable.includes(objective) || (leads && objective === 'leads'));
 }
 
 /** The picker rows for the Page's forms, in the read's (name) order: a form that is not ACTIVE, or whose id campaign-service would refuse, shows its status and cannot be picked. */
@@ -105,7 +105,7 @@ export function metaLeadFormForObjective(objective: MetaObjective, leadFormId: s
 
 /**
  * The objective to keep after a foundation switch: `leads` falls back to the default, because whether this caller
- * may send a lead form is re-read for the new foundation, and `leads` without a form would go out as traffic.
+ * may send a lead form is re-read for the new foundation, and `leads` without a form or a custom conversion would go out as traffic.
  */
 export function metaObjectiveAfterFoundationSwitch(objective: MetaObjective): MetaObjective {
   return objective === 'leads' ? DEFAULT_META_OBJECTIVE : objective;
@@ -118,13 +118,15 @@ export function metaCallToActionAllowedWithLeadForm(callToAction: string, withLe
 
 /**
  * Why the Implement tab's Meta draft cannot be created with its lead form, or `null`. `leads` is only ever sent with
- * a form, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
+ * a form or a custom conversion, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
  * one that passes the create route's own rules ({@link metaLeadFormRefusal}); while they are off (or not yet read) no
- * form can be sent, so any `leads` draft, with or without a form, is held until another objective is chosen.
+ * form can be sent, so any `leads` draft, with or without a form, is held until another objective is chosen. A custom conversion
+ * takes the form's place (#7979), and campaign-service then runs a website leads campaign.
  */
 export function metaLeadFormDraftRefusal(draft: MetaLeadFormDraft): MetaConfigRefusal | null {
   if (draft.objective !== 'leads') return null;
   if (!draft.leadFormsEnabled) return { field: 'metaConfig.leadFormId', message: META_LEAD_FORM_UNAVAILABLE_REFUSAL };
+  if (draft.customConversion) return null;
   const leadFormId = draft.leadFormId.trim();
   if (leadFormId === '') return { field: 'metaConfig.leadFormId', message: 'Choose a lead form for the Leads objective.' };
   return metaLeadFormRefusal({ leadFormId, objective: draft.objective, callToAction: draft.callToAction }, draft.manualBidding);

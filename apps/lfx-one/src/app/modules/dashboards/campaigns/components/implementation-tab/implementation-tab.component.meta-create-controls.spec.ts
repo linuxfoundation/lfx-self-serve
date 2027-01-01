@@ -36,6 +36,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     advantagePlus: true,
     specialAdCategories: true,
     valueBidding: true,
+    customConversionId: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -87,6 +88,7 @@ describe('ImplementationTabComponent meta create controls', () => {
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
             getMetaPixels: () => of({ accountId: 'act_1', pixels: [{ id: '111', name: 'Events site' }], pixelCount: 1 }),
             getMetaPublisherBlockLists: () => of({ accountId: 'act_1', blockLists: [], blockListCount: 0 }),
+            getMetaCustomConversions: () => of({ accountId: 'act_1', customConversions: [] }),
           },
         },
       ],
@@ -112,6 +114,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       advantagePlus: null,
       specialAdCategories: null,
       valueBidding: null,
+      customConversionId: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
@@ -192,6 +195,65 @@ describe('ImplementationTabComponent meta create controls', () => {
 
     c(f)['metaAdOptions'].set({ conversionEvent: 'PURCHASE' });
     expect(c(f)['metaCreateControlsError']()).toBeNull();
+  });
+
+  it('sends a custom conversion in place of the pixel and its event, and brings both back when it is cleared (#7979)', async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['metaAdOptions'].set({ conversionEvent: 'LEAD' });
+    const chosen = { ...emptyMetaCreateControlsDraft(), customConversionId: '11' };
+    c(f)['onMetaCreateControlsChange'](chosen);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
+    c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).not.toBeNull();
+    expect(c(f)['metaAdOptionsField']()).toEqual({ conversionEvent: 'LEAD' });
+
+    c(f)['onMetaCreateControlsChange'](chosen);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    await f.whenStable();
+    const sent = createCampaign.mock.calls.at(-1)?.[0]['metaConfig'];
+    expect(sent).toMatchObject({ customConversionId: '11' });
+    expect(sent).not.toHaveProperty('pixelId');
+    expect(sent).not.toHaveProperty('conversionEvent');
+  });
+
+  it('pauses the events objective seed while a custom conversion is held, so clearing it brings the clicks warning back (#7979)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    f.componentRef.setInput('briefData', { ...brief(), programType: 'events' });
+    TestBed.tick();
+    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11' });
+    expect(c(f)['metaPixelShown']()).toBe(false);
+
+    c(f)['onMetaCreateControlsChange'](emptyMetaCreateControlsDraft());
+    expect(c(f)['metaPixelShown']()).toBe(true);
+    expect(c(f)['metaEventClicksNote']()).not.toBeNull();
+  });
+
+  it('takes a custom conversion in place of the lead form, and clears it on a foundation switch (#7979)', STATE_ONLY, async () => {
+    const f = await mount(ALL_ON);
+    f.componentRef.setInput('metaLeadFormsEnabled', true);
+    c(f)['onMetaObjectiveChange']({ target: { value: 'leads' } });
+    expect(c(f)['metaLeadFormError']()).not.toBeNull();
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), customConversionId: '11', spendCap: '500' });
+    expect(c(f)['metaLeadFormRequested']()).toBe(false);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    // A carousel keeps Leads on offer then, since there is no lead form for it to lack.
+    f.componentRef.setInput('metaCarouselEnabled', true);
+    f.componentRef.setInput('metaCreativeEnabled', true);
+    c(f)['metaFormat'].set('carousel');
+    expect(c(f)['metaCarouselSelected']()).toBe(true);
+    expect(c(f)['metaObjectiveIsUnavailable']()).toBe(false);
+    c(f)['metaFormat'].set('single');
+
+    TestBed.inject(ProjectContextService).setFoundation({ uid: 'uid-cncf', slug: 'cncf', name: 'cncf' } as ProjectContext, false);
+    TestBed.tick();
+    expect(c(f)['metaCreateControls']()).toEqual({ ...emptyMetaCreateControlsDraft(), spendCap: '500' });
   });
 
   it('holds Create for a control this deployment does not send', STATE_ONLY, async () => {
