@@ -93,6 +93,7 @@ export class MarketingOsChatLibraryComponent {
             return [
               {
                 id: item.kind + item.id,
+                hasFigure: item.kind === 'message' && !!item.figure,
                 title: title?.trim() || 'Agent reply',
                 body,
                 excerpt: stripMarkdown(body.slice(0, 320)).slice(0, 160),

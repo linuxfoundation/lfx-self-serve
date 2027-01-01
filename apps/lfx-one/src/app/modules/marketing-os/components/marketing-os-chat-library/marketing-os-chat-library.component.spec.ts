@@ -3,8 +3,9 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MARKETING_OS_MAX_MESSAGE_LENGTH } from '@lfx-one/shared/constants';
+import { MARKETING_OS_EMPTY_TRANSCRIPT, MARKETING_OS_MAX_MESSAGE_LENGTH } from '@lfx-one/shared/constants';
 import { MarketingOsToolCall, MarketingOsTurn } from '@lfx-one/shared/interfaces';
+import { marketingOsTurns, reduceMarketingOsEvent } from '@lfx-one/shared/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MarketingOsChatLibraryComponent } from './marketing-os-chat-library.component';
@@ -38,6 +39,41 @@ describe('MarketingOsChatLibraryComponent', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it('keeps the figure excerpt and expanded answer out of replay and interaction names', async () => {
+    const answer = 'Summit has 42 registrations';
+    const data = {
+      kind: 'headline',
+      title: 'Summit',
+      source: 'Sample registrations',
+      asOf: '2026-11-15',
+      period: { start: '2026-11-15', end: '2026-11-15' },
+      coverage: 'complete',
+      unit: { one: 'registration', many: 'registrations' },
+      value: 42,
+      goal: 100,
+      previous: null,
+    };
+    const event = { type: 'CUSTOM', name: 'lfx.chat-data', messageId: 'summit' } as const;
+    const state = reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, { ...event, value: { status: 'ready', answer, data } });
+    fixture.componentRef.setInput('turns', marketingOsTurns(state.entries));
+    await fixture.whenStable();
+    const item = find('item')!;
+    expect(item.textContent).toContain(answer);
+    const row = item.closest('[data-dd-privacy="hidden"]');
+    expect(row?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library figure');
+    await click('item');
+    const preview = find('preview')!;
+    expect(preview.textContent).toContain(answer);
+    expect(preview.closest('[data-dd-privacy="hidden"]')).toBe(row);
+    expect(find('copy')?.closest('[data-dd-action-name]')).toBe(row);
+
+    const revoked = reduceMarketingOsEvent(state, { ...event, value: { status: 'revoked' } });
+    fixture.componentRef.setInput('turns', marketingOsTurns(revoked.entries));
+    await fixture.whenStable();
+    expect(find('item')).toBeNull();
+    expect(find('preview')).toBeNull();
   });
 
   it('previews a card without any steps, copies its content and inserts only when the composer is ready', async () => {

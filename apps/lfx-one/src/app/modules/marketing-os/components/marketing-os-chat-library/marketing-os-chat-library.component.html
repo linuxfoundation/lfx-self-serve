@@ -7,7 +7,10 @@
     <ul class="flex min-w-0 flex-col divide-y divide-ui-neutral-alpha-200">
       @for (reply of replies(); track reply.id; let index = $index) {
         @let open = expanded() === reply.id;
-        <li class="flex min-w-0 flex-col py-[4px]">
+        <li
+          class="flex min-w-0 flex-col py-[4px]"
+          [attr.data-dd-privacy]="reply.hasFigure ? 'hidden' : null"
+          [attr.data-dd-action-name]="reply.hasFigure ? 'Marketing OS Library figure' : null">
           <button
             type="button"
             class="flex w-full min-w-0 items-center gap-[12px] rounded-ui-xs p-[8px] text-left hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none"
