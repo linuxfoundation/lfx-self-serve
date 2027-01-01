@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MetaAudienceDimension } from './campaign-meta-audience.interface';
 import type { LINKEDIN_AUDIENCE_WINDOWS, TWITTER_AUDIENCE_WINDOWS } from '../constants/campaign-optimize.constants';
 import type {
   CampaignAdReviewBadge,
@@ -38,11 +39,13 @@ export type RedditAudienceWindow = MicrosoftKeywordsWindow;
 
 /** One Meta audience bucket (`meta-ads-audience-bucket`). Age/gender fields and placement fields are exclusive by `dimension`. */
 export interface CampaignServiceMetaAdsAudienceBucket {
-  dimension: 'age_gender' | 'placement';
+  dimension: MetaAudienceDimension;
   age?: string;
   gender?: string;
   publisher_platform?: string;
   platform_position?: string;
+  /** Country, region, device and hour buckets only, as Meta sent it. An hour is in the ad account's time zone. */
+  value?: string;
   impressions: number;
   clicks: number;
   /** Micro-units of `account_currency`; no FX conversion anywhere. */
@@ -50,7 +53,7 @@ export interface CampaignServiceMetaAdsAudienceBucket {
   ctr: number;
 }
 
-/** `meta-ads-audience`: both breakdowns, or a 503 — never one without the other. */
+/** `meta-ads-audience`: every breakdown asked for, or a 503 — never some without the others. */
 export interface CampaignServiceMetaAdsAudience {
   window: CampaignMetricsWindow;
   buckets: CampaignServiceMetaAdsAudienceBucket[];

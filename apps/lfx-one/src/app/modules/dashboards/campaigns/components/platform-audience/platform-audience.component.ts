@@ -9,19 +9,17 @@ import {
   PLATFORM_AUDIENCE_DEFAULT_WINDOWS,
   PLATFORM_AUDIENCE_NOT_MEASURED_LABEL,
   PLATFORM_AUDIENCE_WINDOW_OPTIONS,
-  REDDIT_AUDIENCE_BREAKDOWN_OPTIONS,
 } from '@lfx-one/shared/constants';
 import type {
   CampaignServicePlatformAudienceMap,
   CampaignServiceRedditAdsAudience,
+  PlatformAudienceBreakdownOption,
   PlatformAudienceErrorKind,
   PlatformAudiencePanelPlatform,
   PlatformAudienceView,
   PlatformAudienceWindowOption,
-  RedditAudienceBreakdown,
-  RedditAudienceBreakdownOption,
 } from '@lfx-one/shared/interfaces';
-import { linkedInSpendUnit, redditAudienceBreakdownDimensions, redditAudienceBreakdownOptions, toPlatformAudienceView } from '@lfx-one/shared/utils';
+import { linkedInSpendUnit, platformAudienceBreakdownDimensions, platformAudienceBreakdownOptions, toPlatformAudienceView } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CampaignService } from '@services/campaign.service';
 import { platformAudienceErrorKind, platformAudienceErrorMessage } from '@shared/utils/campaign-audience-error.utils';
@@ -58,8 +56,8 @@ export class PlatformAudienceComponent {
   protected readonly pickedWindow = signal<string | null>(null);
   protected readonly state = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   protected readonly errorKind = signal<PlatformAudienceErrorKind | null>(null);
-  /** The Reddit breakdown set the operator picked (#866, #879); the first is campaign-service's default. */
-  protected readonly pickedBreakdown = signal<RedditAudienceBreakdown>(REDDIT_AUDIENCE_BREAKDOWN_OPTIONS[0].value);
+  /** The breakdown set picked (Reddit #866, #879; Meta #7962); `audience` is every platform's first, campaign-service's default. */
+  protected readonly pickedBreakdown = signal('audience');
   /** Whether a Reddit read said this deployment reads results by ad group and by ad (#7494); kept across reads. */
   protected readonly redditAdResultsEnabled = signal(false);
   /** Bumped by Refresh and Retry. */
@@ -70,12 +68,11 @@ export class PlatformAudienceComponent {
 
   protected readonly windowOptions: Signal<readonly PlatformAudienceWindowOption[]> = computed(() => PLATFORM_AUDIENCE_WINDOW_OPTIONS[this.platform()]);
   protected readonly selectedWindow: Signal<string> = computed(() => this.pickedWindow() ?? PLATFORM_AUDIENCE_DEFAULT_WINDOWS[this.platform()]);
-  /** Reddit alone reads breakdowns on request (#866, #879, #7494); other platforms offer no choice. */
-  protected readonly breakdownOptions: Signal<readonly RedditAudienceBreakdownOption[]> = computed(() =>
-    this.platform() === 'reddit-ads' ? redditAudienceBreakdownOptions(this.redditAdResultsEnabled()) : []
+  protected readonly breakdownOptions: Signal<readonly PlatformAudienceBreakdownOption[]> = computed(() =>
+    platformAudienceBreakdownOptions(this.platform(), this.redditAdResultsEnabled())
   );
   protected readonly selectedDimensions: Signal<readonly string[]> = computed(() =>
-    this.platform() === 'reddit-ads' ? redditAudienceBreakdownDimensions(this.pickedBreakdown()) : []
+    platformAudienceBreakdownDimensions(this.platform(), this.pickedBreakdown())
   );
   protected readonly view: Signal<PlatformAudienceView | null> = this.initView();
   protected readonly errorMessage: Signal<string> = computed(() => {
@@ -105,7 +102,7 @@ export class PlatformAudienceComponent {
     this.pickedWindow.set(window);
   }
 
-  protected selectBreakdown(value: RedditAudienceBreakdown): void {
+  protected selectBreakdown(value: string): void {
     this.pickedBreakdown.set(value);
   }
 
@@ -114,7 +111,7 @@ export class PlatformAudienceComponent {
   }
 
   /**
-   * One read per (project, platform, window, Reddit breakdown set, reload). `switchMap`, so a read for an abandoned
+   * One read per (project, platform, window, breakdown set, reload). `switchMap`, so a read for an abandoned
    * window is cancelled rather than landing over the new one; errors are caught inside the switch
    * so one failed read does not end the stream.
    */
