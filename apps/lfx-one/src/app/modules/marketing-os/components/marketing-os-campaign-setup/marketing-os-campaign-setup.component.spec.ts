@@ -64,6 +64,7 @@ describe('MarketingOsCampaignSetupComponent', () => {
     fetchedAt: '2026-12-30',
   };
   const base = '/foundation/marketing-os/spaces';
+  const runId = '00000000-0000-4000-8000-000000000001';
   const api = { overview: vi.fn(), ingest: vi.fn(), create: vi.fn(), run: vi.fn() };
   let harness: RouterTestingHarness;
   const root = () => harness.routeNativeElement as HTMLElement;
@@ -201,9 +202,9 @@ describe('MarketingOsCampaignSetupComponent', () => {
     expect(await TestBed.inject(Router).navigateByUrl(base + '/campaigns/another?project=example')).toBe(false);
     expect(await TestBed.inject(Router).navigateByUrl(base + '/playbooks/start/inbound-campaign?project=example')).toBe(false);
     expect(api.run).not.toHaveBeenCalled();
-    save.next({ id: 'saved' });
+    save.next({ id: runId });
     await harness.fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe(base + '/campaigns/saved?project=example');
+    expect(TestBed.inject(Router).url).toBe(base + '/campaigns/' + runId + '?project=example');
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
     expect(api.create).toHaveBeenCalledOnce();
   });
@@ -282,15 +283,34 @@ describe('MarketingOsCampaignSetupComponent', () => {
     expect(api.create).toHaveBeenCalledTimes(1);
   });
 
+  it.each([{ id: 'saved' }, { id: [runId] }, { id: '00000000-0000-4000-0000-000000000001' }])(
+    'keeps the brief when the returned run ID cannot be opened (%j)',
+    async (result) => {
+      api.create.mockReturnValue(of(result));
+      api.run.mockReturnValue(throwError(() => new Error('Invalid campaign address')));
+      await show();
+      fill();
+      const setupUrl = TestBed.inject(Router).url;
+      click('start');
+      await harness.fixture.whenStable();
+      expect(TestBed.inject(Router).url).toBe(setupUrl);
+      expect(api.run).not.toHaveBeenCalled();
+      expect(input('description').value).toBe('Goals');
+      expect(root().textContent).toContain('Check Active Playbook Runs');
+      expect(button('start')).toBeNull();
+      expect(api.create).toHaveBeenCalledOnce();
+    }
+  );
+
   it('opens the returned run in the current lens and refreshes the overview', async () => {
-    api.create.mockReturnValue(of({ id: 'saved' }));
+    api.create.mockReturnValue(of({ id: runId }));
     api.run.mockReturnValue(of({ title: 'Forum', template: event, inputs: { event_date: '2027-01-23' }, deliverables: [] }));
     await show();
     fill();
     click('start');
     await harness.fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe(base + '/campaigns/saved?project=example');
-    expect(api.run).toHaveBeenCalledWith('saved');
+    expect(TestBed.inject(Router).url).toBe(base + '/campaigns/' + runId + '?project=example');
+    expect(api.run).toHaveBeenCalledWith(runId);
     expect(api.overview).toHaveBeenCalledTimes(2);
     expect(root().textContent).toContain('Scheduled Routines');
   });

@@ -35,8 +35,9 @@ export const MARKETING_OS_REQUEST_VALUE = '1';
 /** Codes that say the person has no access left, in an HTTP refusal or in a stream's `RUN_ERROR`. */
 export const MARKETING_OS_ACCESS_ENDED_CODES: readonly string[] = ['MEMBERSHIP_REQUIRED', 'ACCESS_ENDED'];
 
-/** A project UID as the service matches it: lowercase, and by its version digit neither the nil nor the max UUID. */
-export const MARKETING_OS_PROJECT_UID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** Lowercase UUID with a valid version and variant, as required by the gateway. */
+export const MARKETING_OS_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const MARKETING_OS_PROJECT_UID_PATTERN = MARKETING_OS_UUID_PATTERN;
 
 /** Tells the service this client draws every chapter of the Brand Book. */
 export const MARKETING_OS_BRAND_SCHEMA_HEADER = 'MOS-Brand-Schema';

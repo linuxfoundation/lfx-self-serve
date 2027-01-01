@@ -5,6 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { MARKETING_OS_UUID_PATTERN } from '@lfx-one/shared/constants';
 import { MarketingOsCampaignSetup, MarketingOsPlaybook } from '@lfx-one/shared/interfaces';
 import { marketingOsCampaignIntake, marketingOsCampaignSetup, marketingOsPrefillCampaign } from '@lfx-one/shared/utils';
 import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
@@ -162,7 +163,7 @@ export class MarketingOsCampaignSetupComponent {
       .pipe(takeUntil(this.reset), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {
-          if (!result?.id) {
+          if (typeof result?.id !== 'string' || !MARKETING_OS_UUID_PATTERN.test(result.id.toLowerCase())) {
             this.unconfirmed();
             return;
           }
