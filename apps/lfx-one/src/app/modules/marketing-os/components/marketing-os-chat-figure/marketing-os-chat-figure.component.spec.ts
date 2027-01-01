@@ -52,6 +52,16 @@ describe('MarketingOsChatFigureComponent', () => {
     expect(host.querySelector('[aria-pressed="true"]')?.getAttribute('aria-label')).toContain('· 15');
     expect(host.textContent).not.toContain('Not reported');
   });
+  it('hides the answer and plot from replay while keeping accessible week labels out of action names', () => {
+    render({ ...trend, values: [...trend.values] });
+    const answer = host.querySelector('p');
+    const week = host.querySelector('button[aria-label]');
+    expect(answer?.textContent).toContain('Sample answer');
+    expect(answer?.closest('[data-dd-privacy="hidden"]')).toBe(host);
+    expect(host.querySelector('svg')?.closest('[data-dd-privacy="hidden"]')).toBe(host);
+    expect(week?.getAttribute('aria-label')).toContain('· 0');
+    expect(week?.closest('[data-dd-action-name]')?.getAttribute('data-dd-action-name')).toBe('Marketing OS chat figure');
+  });
   it('marks measured zeros in either bar series and reserves dashes for missing values', () => {
     render({
       ...shared,

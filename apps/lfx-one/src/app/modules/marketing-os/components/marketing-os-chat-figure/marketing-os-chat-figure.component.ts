@@ -12,7 +12,12 @@ import { UiButtonComponent } from '../../../../shared/uikit/button/button.compon
   imports: [UiButtonComponent],
   templateUrl: './marketing-os-chat-figure.component.html',
   styleUrl: './marketing-os-chat-figure.component.scss',
-  host: { class: 'block min-w-0' },
+  // The plot itself reveals counts even if the answer and labels are masked.
+  host: {
+    class: 'block min-w-0',
+    'data-dd-privacy': 'hidden',
+    'data-dd-action-name': 'Marketing OS chat figure',
+  },
 })
 export class MarketingOsChatFigureComponent {
   public readonly snapshot = input.required<MarketingOsFigure>();
