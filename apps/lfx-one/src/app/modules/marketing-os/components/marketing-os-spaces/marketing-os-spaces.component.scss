@@ -1,0 +1,32 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(296px, 1fr);
+  align-items: start;
+  gap: clamp(24px, 4cqw, 48px);
+}
+
+@container (max-width: 820px) {
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

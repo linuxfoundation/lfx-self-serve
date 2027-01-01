@@ -23,6 +23,7 @@ import { CdpCompanyContextService } from '@services/cdp-company-context.service'
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
@@ -45,8 +46,10 @@ describe('SidebarNavService', () => {
   const mktgOsEnabled = signal(false);
   const marketingOsNativeEnabled = signal(false);
   const marketingOsPending = signal(0);
-  const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean } } | null>(null);
-  const menuAccess = vi.fn<() => Observable<{ admin: boolean; plans: boolean }>>(() => of({ admin: false, plans: false }));
+  const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean; playbooks?: boolean } } | null>(null);
+  const menuAccess = vi.fn<() => Observable<{ admin: boolean; plans: boolean; playbooks: boolean }>>(() =>
+    of({ admin: false, plans: false, playbooks: false })
+  );
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
@@ -114,7 +117,7 @@ describe('SidebarNavService', () => {
     marketingOsNativeEnabled.set(false);
     marketingOsPending.set(0);
     workspace.set(null);
-    menuAccess.mockReset().mockReturnValue(of({ admin: false, plans: false }));
+    menuAccess.mockReset().mockReturnValue(of({ admin: false, plans: false, playbooks: false }));
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
     lfStaff.set(false);
@@ -201,6 +204,10 @@ describe('SidebarNavService', () => {
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
           },
+        },
+        {
+          provide: MarketingOsPlaybooksService,
+          useValue: { sidebar: () => ({ visible: [{ id: 'a', title: 'Forum' }], toggle: 'More (1)' }) },
         },
         {
           provide: MarketingOsService,
@@ -371,12 +378,6 @@ describe('SidebarNavService', () => {
                   routerLink: `/${lens}/marketing-os/spaces/brand-manager`,
                   testId: `sidebar-${lens}-marketing-os-spaces-brand-manager`,
                 },
-                {
-                  label: 'Agntcon Event',
-                  icon: 'fa-light fa-calendar-days',
-                  routerLink: `/${lens}/marketing-os/spaces/agntcon-event`,
-                  testId: `sidebar-${lens}-marketing-os-spaces-agntcon-event`,
-                },
               ],
             },
             expect.objectContaining({ label: 'Files', icon: 'fa-light fa-folder-open', routerLink: `/${lens}/marketing-os/files` }),
@@ -396,15 +397,17 @@ describe('SidebarNavService', () => {
       authenticated.set(true);
       marketingOsNativeEnabled.set(true);
       grantParticipatingOrgs();
-      const answer = new Subject<{ admin: boolean; plans: boolean }>();
+      const answer = new Subject<{ admin: boolean; plans: boolean; playbooks: boolean }>();
       menuAccess.mockReturnValueOnce(answer);
       const service = TestBed.inject(SidebarNavService);
       const adminItem = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
+      const spaces = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Spaces')?.items ?? [];
       TestBed.tick();
       expect(adminItem()).toBeUndefined();
       const plans = () => findByLink(sections(service, 'project')[0].items ?? [], '/project/marketing-os/plans');
       expect(plans()).toBeUndefined();
-      answer.next({ admin: true, plans: true });
+      answer.next({ admin: true, plans: true, playbooks: true });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeDefined();
       expect(plans()?.label).toBe('Plans');
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true, usage: true } };
@@ -415,6 +418,14 @@ describe('SidebarNavService', () => {
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       workspace.set(session);
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeUndefined();
+      workspace.set({ ...session, features: { modelSettings: true, playbooks: true } });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')).toMatchObject({
+        label: 'Forum',
+        maskedActionName: 'Marketing OS open campaign',
+      });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')?.maskedActionName).toBeUndefined();
+      expect(adminItem()).toBeDefined();
       impersonating.set(true);
       expect(adminItem()).toBeUndefined();
       impersonating.set(false);

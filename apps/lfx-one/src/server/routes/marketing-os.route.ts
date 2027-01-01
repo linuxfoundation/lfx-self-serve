@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MARKETING_OS_DOCUMENT_BYTES } from '@lfx-one/shared/constants';
+import { MARKETING_OS_DOCUMENT_BYTES, MARKETING_OS_FILE_LIMIT } from '@lfx-one/shared/constants';
 import { raw, Router } from 'express';
 
 import { MarketingOsController } from '../controllers/marketing-os.controller';
@@ -18,6 +18,25 @@ const write = [marketingOsWriteRateLimiter, requireMarketingOsNative, requireMar
 const project = '/projects/:projectUid';
 
 router.get(`${project}/session`, read, controller.getSession);
+
+router.get(`${project}/journeys`, read, controller.getEvents);
+router.get(`${project}/files`, read, controller.getFiles);
+router.get(`${project}/files/:fileId/text`, read, controller.getFileText);
+router.get(`${project}/files/:fileId`, read, controller.downloadFile);
+router.post(`${project}/files`, write, raw({ type: 'application/octet-stream', limit: MARKETING_OS_FILE_LIMIT, inflate: false }), controller.uploadFile);
+router.get(`${project}/conversations/:conversationId/files`, read, controller.getConversationFiles);
+router.get(`${project}/creative-work`, read, controller.getCreativeWork);
+router.get(`${project}/artifacts`, read, controller.getArtifacts);
+router.get(`${project}/artifacts/:artifactId`, read, controller.getArtifact);
+router.get(`${project}/artifacts/:artifactId/content`, read, controller.getArtifactContent);
+router.put(`${project}/artifacts/:artifactId/content`, write, controller.saveArtifact);
+router.get(`${project}/brand-decks/:deckId`, read, controller.getDeck);
+router.post(`${project}/brand-decks/:deckId/revisions`, write, controller.saveDeck);
+
+router.get(`${project}/playbooks/overview`, read, controller.getPlaybookOverview);
+router.get(`${project}/playbooks/runs/:runId`, read, controller.getPlaybookRun);
+router.post(`${project}/playbooks/ingest-url`, write, controller.ingestPlaybookUrl);
+router.post(`${project}/playbooks/runs`, write, controller.createPlaybookRun);
 
 router.get(`${project}/plans`, read, controller.listPlans);
 router.post(`${project}/plans`, write, controller.createPlan);

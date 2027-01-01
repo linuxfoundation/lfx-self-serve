@@ -1,6 +1,6 @@
 # Native Marketing OS
 
-`/project/marketing-os` and `/foundation/marketing-os` show the CMO Agent (`/chat`), the Inbox (`/approvals`, also `/inbox`) and Brand Book (`/spaces/brand-manager`, also `/brand-book`), as LFX One pages. `/spaces/agntcon-event` and `/files` are previews of what comes later: they make no request and save nothing. The sidebar has a Marketing OS section that links to each, with the Spaces in a group that opens and closes; the shell has no tabs or heading of its own. The chat's Library is an empty drawer for now, and its Bot Computer button is off. The LFX One server relays each call to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
+The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`), Brand Book (`/spaces/brand-manager`, also `/brand-book`) and Files (`/files`) as LFX One pages. The sidebar groups these links under Marketing OS. The Agent Computer button is off. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
 ## Turning it on
 
@@ -50,6 +50,16 @@ The page also reads the session again when it gets focus or becomes visible, and
 
 A broken stream is followed with `connect`, never by sending the message again. After three waits without anything new, the page shows the saved messages and offers to reconnect.
 
+### Figures in replies
+
+The [event picker](marketing-os-preview/event-questions.md) reads the current project’s `GET /journeys` through the existing project relay. Only the event ID, title and date reach the picker. The picker and each option in its separate popup mask event details in Session Replay and use fixed action names. An explicit selection for a CMO Agent question supplies `forwardedProps.page` with kind `initiative-event`, the selected UUID and section `briefing`. The gateway checks access again. The browser sends no registration figures. Changes to the project or account end the selection.
+
+With checkpoint history enabled upstream, the reply can show dated cumulative observations or an exact comparison of the available dates. These observations do not measure registrations per week. The horizontal category chart and its sortable table require validated category rows. No channel attribution is inferred from the question or answer.
+
+When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. A single checkpoint matching the latest date and count shows the meter without a comparison. An empty or inconsistent history suppresses the figure. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
+
+The Angular client also accepts a proposed AG-UI `CUSTOM` event named `lfx.chat-data` with an assistant `messageId` and a snapshot in `value`. Saved assistant messages use `figure` for the same snapshot. A replacement updates the answer and figure together. Invalid or revoked snapshots clear both, and reconnecting text cannot restore them. An explicit snapshot takes precedence over the event meter. The gateway must check access on every read. Weekly comparisons and channel breakdowns currently use Storybook samples only.
+
 ## Approvals
 
 `GET …/approvals` lists only requests that wait for an answer, 100 at most. `?threadId=` lists every request of one conversation. Inbox lists pending requests in a compact queue. Opening a row shows the complete request in a drawer. The service has no list of answered requests, so Reviewed shows what the person answered since the session opened. Those receipts are kept in memory and cleared with the session.
@@ -89,7 +99,13 @@ Approved materials refresh at UTC midnight and when the browser returns to the p
 
 The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
 
-Library shows completed replies in the open conversation, including saved chats opened from History. You can preview, copy or download the text, or insert it into an empty message box for editing. Document names from tool receipts are labels only. The service supplies no file content in those receipts.
+## Files and saved work
+
+Library shows completed replies in the open conversation, including saved chats opened from History. The conversation files endpoint supplies authorized saved outputs independently of the text of a reply. Details is available for outputs even if there were no tool steps.
+
+The [Files page](marketing-os-preview/files.md) sends private uploads as raw bytes with an idempotency key. Express restores the permitted media type and forwards the bytes to the gateway. The size limit is 20,000,000 bytes. A download requires an attachment response and is served as a private, non-cacheable binary file. Text previews use a separate endpoint.
+
+The [document and presentation editor](marketing-os-preview/artifacts.md) opens from Files. Documents use `/artifacts` and a versioned PUT with `If-Match` and an idempotency key. Presentations use `/presentations/:deckId` and save a revision through `/brand-decks/:deckId/revisions`. The document grant and the manager-only presentation grant are independent. Listing presentations also needs creative work access. The service remains responsible for individual read and edit rights. A stale save requires reviewing the current version.
 
 ## Magazine Preview
 
@@ -101,6 +117,16 @@ Click the left or right page, use Prev or Next, press the left or right arrow ke
 
 Before a first approval, **Print draft** uses a document-only frame so the open event stream in the main window does not block Safari printing.
 
+## Spaces and campaign playbooks
+
+My Day and Playbooks require the session to report `features.playbooks === true` and the `admin` or `marketing_admin` role. Brand Book access is independent. For campaign managers, `/spaces` opens My Day and the former `/spaces/agntcon-event` placeholder redirects to `/spaces/playbooks`. For Brand Book readers without playbook access, both saved links open Brand Book. Choose a template to open `/spaces/playbooks/start/:slug`. A saved campaign reopens at `/spaces/campaigns/:runId`.
+
+The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/playbooks` routes. The gateway checks the manager grant and requires migration `0078_journey_playbook_runs`. Concurrent overview requests share one read. The sidebar retains only campaign IDs and titles until the session ends. Switching projects or losing access clears those labels.
+
+URL extraction is optional. Clear cancels any pending fetch and removes the extract while keeping the answers already filled in. Extracted titles allow up to 300 characters and excerpts up to 4,000. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. While creation is pending, the form blocks navigation and asks the browser to warn before unloading. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
+
+The gateway calculates milestone dates from the campaign's anchor date and the template offsets. Use the arrow keys to select the calendar tab among the campaign deliverables. The workspace renders the saved milestones as read-only Markdown. Individual dates cannot be selected or edited there.
+
 ## Plans
 
 The sidebar and the `plans` route require `features.plans` in the current project session. The same default-off native flag covers both the page and Express. Every request carries the current account grant. The gateway checks the person's project, role, plan ownership and revision. The browser discards the editor on loss of access.
@@ -111,4 +137,4 @@ The owner can inspect existing suggestions through GET `/:planId/conversation`, 
 
 ## Not in this slice
 
-Websites, campaigns, Playbooks, files, attachments, the cross-conversation Library, the Agent Computer and agent settings stay in the Marketing OS app.
+Website management, the Agent Computer and agent settings stay in the Marketing OS app.

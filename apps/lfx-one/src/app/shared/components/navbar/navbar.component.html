@@ -455,6 +455,8 @@
 
 <ng-template #menuItem let-item>
   @if (item.routerLink) {
+    @let accessibleLabel = item.badge && item.badgeLabel ? item.label + ', ' + item.badgeLabel : item.label;
+    <!-- Private links get their accessible name from the visible text without copying it into an attribute. -->
     <a
       [routerLink]="item.routerLink"
       [queryParams]="carriedQueryParams()[item.trackKey] ?? projectQueryParams()"
@@ -465,7 +467,9 @@
       class="lfxn__item"
       [ngClass]="{ 'is-disabled': item.disabled, 'is-active': aliasHighlightedKeys()[item.trackKey] }"
       [attr.data-testid]="item.testId"
-      [attr.aria-label]="item.badge && item.badgeLabel ? item.label + ', ' + item.badgeLabel : item.label">
+      [attr.data-dd-privacy]="item.maskedActionName ? 'mask' : null"
+      [attr.data-dd-action-name]="item.maskedActionName ?? null"
+      [attr.aria-label]="item.maskedActionName ? null : accessibleLabel">
       <span class="lfxn__item-icon"><i [ngClass]="item.icon" aria-hidden="true"></i></span>
       <span class="lfxn__item-label">{{ item.label }}</span>
       @if (item.badge) {

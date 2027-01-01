@@ -39,8 +39,9 @@ import {
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsCanAccessAdmin } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -73,6 +74,7 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly playbooks = inject(MarketingOsPlaybooksService);
   private readonly marketingOs = inject(MarketingOsService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
@@ -164,7 +166,7 @@ export class SidebarNavService {
     }
     const session = this.marketingOs.session();
     if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
-    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true };
+    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1402,7 +1404,8 @@ export class SidebarNavService {
       label,
       icon,
       routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/${page}`,
-      testId: `${testId}-${page.replace('/', '-')}`,
+      testId: `${testId}-${page === 'spaces' ? 'spaces-day' : page.replace('/', '-')}`,
+      ...(page === 'spaces/playbooks' && { activeOnSubpaths: true }),
       ...(page === 'approvals' && pending > 0 && { badge: String(pending), badgeLabel: `${pending} waiting for your review` }),
     });
     return [
@@ -1418,7 +1421,22 @@ export class SidebarNavService {
         }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
-          return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items: pages.map(pageItem) };
+          const items = pages.filter(({ page }) => (page !== 'spaces' && page !== 'spaces/playbooks') || this.menuAccess()?.playbooks).map(pageItem);
+          if (group === 'spaces' && this.menuAccess()?.playbooks && this.marketingOs.status() === 'ready') {
+            const rows = this.playbooks.sidebar();
+            for (const run of rows.visible) {
+              items.push({
+                label: run.title,
+                maskedActionName: 'Marketing OS open campaign',
+                icon: 'fa-light fa-hashtag',
+                routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
+                testId: `${testId}-run-${run.id}`,
+              });
+            }
+            if (rows.toggle)
+              items.push({ label: rows.toggle, icon: 'fa-light fa-ellipsis', command: () => this.playbooks.toggle(), testId: `${testId}-toggle-runs` });
+          }
+          return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items };
         }),
       },
     ];

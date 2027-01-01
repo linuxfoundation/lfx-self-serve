@@ -1,0 +1,73 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[32px]">
+  @if (service.documents()) {
+    <section class="flex flex-col items-start gap-[12px]" aria-label="Documents" data-testid="marketing-os-documents">
+      <h2 class="heading-16">Documents</h2>
+      @for (row of documents(); track row.id) {
+        <div class="flex w-full flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[12px]">
+          <div class="min-w-0 flex-[1_1_180px]">
+            <h3 class="heading-14">{{ row.title }}</h3>
+            <p class="copy-13 text-ui-neutral-600">Version {{ row.currentVersion }} · {{ row.canEdit ? 'Private' : 'View only' }}</p>
+          </div>
+          <lfx-ui-button
+            variant="secondary"
+            [link]="[row.id]"
+            linkQueryParamsHandling="preserve"
+            [ariaLabel]="'Open ' + row.title"
+            data-testid="marketing-os-open-document"
+            >Open</lfx-ui-button
+          >
+        </div>
+      }
+      @if (documentState() === 'loading') {
+        <p role="status">Loading documents…</p>
+      } @else if (documentState() === 'error') {
+        <p role="alert">Couldn’t load documents.</p>
+        <lfx-ui-button variant="secondary" (click)="loadDocuments()" data-testid="marketing-os-documents-retry">Try again</lfx-ui-button>
+      } @else if (cursor()) {
+        <lfx-ui-button variant="secondary" (click)="loadDocuments()" data-testid="marketing-os-documents-more">Show more documents</lfx-ui-button>
+      } @else if (!documents().length) {
+        <p class="text-ui-neutral-600">Your saved documents will appear here.</p>
+      }
+    </section>
+  }
+  @if (service.listPresentations()) {
+    <section class="flex flex-col items-start gap-[12px]" aria-label="Presentations" data-testid="marketing-os-presentations">
+      <h2 class="heading-16">Presentations</h2>
+      @if (deckFailed()) {
+        <p role="alert">Couldn’t load presentations.</p>
+        <lfx-ui-button variant="secondary" (click)="loadPresentations()" data-testid="marketing-os-presentations-retry">Try again</lfx-ui-button>
+      } @else if (decks(); as page) {
+        @for (row of page.work; track row.id) {
+          <div class="flex w-full flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[12px]">
+            <div class="min-w-0 flex-[1_1_180px]">
+              <h3 class="heading-14">{{ row.title }}</h3>
+              <p class="copy-13 text-ui-neutral-600">Version {{ row.revision }}</p>
+            </div>
+            <lfx-ui-button
+              variant="secondary"
+              [link]="['../presentations', row.id]"
+              linkQueryParamsHandling="preserve"
+              [ariaLabel]="'Open ' + row.title"
+              data-testid="marketing-os-open-presentation"
+              >Open</lfx-ui-button
+            >
+          </div>
+        } @empty {
+          <p class="text-ui-neutral-600">No presentations in your recent work.</p>
+        }
+        @if (page.more) {
+          <p class="copy-13 text-ui-neutral-600">Only recent work is listed. Use a saved link to open an older presentation.</p>
+        }
+      } @else {
+        <p role="status">Loading presentations…</p>
+      }
+    </section>
+  } @else if (service.presentations()) {
+    <p>Use a saved link to open a presentation in this project.</p>
+  } @else if (!service.documents()) {
+    <p>Documents and presentations are unavailable in this project.</p>
+  }
+</div>

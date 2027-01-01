@@ -426,6 +426,59 @@ describe('MarketingOsChatService', () => {
     expect(chat.returnedText()).toBe('Hi');
     expect(chat.status()).toBe('idle');
   });
+
+  it('returns the event ID with an unsent question after thread creation fails or the briefing is refused', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    chat.reset();
+    post.mockReturnValueOnce(throwError(() => new Error('down'))).mockReturnValueOnce(throwError(() => new Error('down')));
+    chat.selectBot('general-assistant');
+    chat.outside.set(false);
+    await chat.send('Progress?', id);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    fetchMock.mockResolvedValueOnce(refused(409, 'PAGE_NOT_AVAILABLE'));
+    await chat.send('Progress?', id);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    fetchMock.mockResolvedValueOnce(stream(...reply('Confirmed')));
+    await chat.send('Progress?', id);
+    expect(call(1).body.forwardedProps.page.id).toBe(id);
+    expect(chat.returnedEventId()).toBeNull();
+    expect(chat.returnedText()).toBeNull();
+  });
+
+  it('discards a returned event when leaving its conversation', () => {
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    chat.newChat();
+    expect(chat.returnedEventId()).toBeNull();
+  });
+
+  it('forwards only the selected event ID and briefing scope to the CMO Agent for a single question', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const agents = { 'general-assistant': { name: 'CMO' } };
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    get.mockImplementation((path: string) => of(path === '/chat/info' ? { agents } : { outside: true, conversations: [] }));
+    chat.reset();
+    await chat.loadBots();
+    await vi.waitFor(() => expect(chat.outside()).toBe(true));
+    fetchMock.mockResolvedValueOnce(stream(...reply('Hello'))).mockResolvedValueOnce(stream(...reply('Next')));
+    await chat.send('Progress?', id);
+    expect(call(0).body.forwardedProps).toEqual({
+      outsideShown: true,
+      filesOutside: { message: false, chat: false },
+      page: { kind: 'initiative-event', id, section: 'briefing' },
+    });
+    await chat.send('Next question');
+    expect(call(1).body.forwardedProps.page).toBeUndefined();
+    session.set({ role: 'viewer', features: { journeys: true, askPane: true } });
+    await chat.send('Another event?', id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(chat.returnedText()).toBe('Another event?');
+    expect(chat.returnedEventId()).toBeNull();
+  });
 });
 
 describe('MarketingOsChatService between two foundations with the same Bots', () => {

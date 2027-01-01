@@ -11,6 +11,14 @@ import type {
   MarketingOsTranscriptState,
 } from '../interfaces/marketing-os.interface';
 
+import { readSnapshot } from './marketing-os-figure.utils';
+
+/** A figure owns its sentence. A replacement, including a refusal, clears both atomically. */
+function figureEntry(id: string, value: unknown): MarketingOsTranscriptEntry {
+  const figure = readSnapshot(value);
+  return { kind: 'message', id, role: 'assistant', text: figure.status === 'ready' ? (figure.answer ?? '') : '', streaming: false, figure };
+}
+
 /** The text of a message, whether its content is a string or a list of parts. */
 export function marketingOsMessageText(content: MarketingOsChatMessage['content']): string {
   if (typeof content === 'string') return content;
@@ -32,7 +40,8 @@ export function marketingOsTranscript(messages: MarketingOsChatMessage[]): Marke
   for (const message of messages) {
     if (message.role !== 'user' && message.role !== 'assistant') continue;
     const text = marketingOsMessageText(message.content);
-    if (text) entries.push({ kind: 'message', id: message.id, role: message.role, text, streaming: false });
+    if (message.role === 'assistant' && Object.hasOwn(message, 'figure')) entries.push(figureEntry(message.id, message.figure));
+    else if (text) entries.push({ kind: 'message', id: message.id, role: message.role, text, streaming: false });
     for (const call of message.toolCalls ?? []) {
       const result = results.get(call.id);
       entries.push({
@@ -91,6 +100,12 @@ export function reduceMarketingOsEvent(state: MarketingOsTranscriptState, event:
     case events.toolResult:
       return updateCall(state, event.toolCallId, (call) => ({ ...call, result: event.content ?? '', status: 'done' }));
     case events.custom: {
+      if (event.name === 'lfx.chat-data') {
+        const id = event.messageId;
+        if (typeof id !== 'string' || !id.trim() || state.entries.some((entry) => entry.kind === 'message' && entry.id === id && entry.role === 'user'))
+          return state;
+        return replaceOrAdd(state, figureEntry(id, event.value));
+      }
       const card = marketingOsCustomCard(event);
       if (!card) return state;
       return { ...state, entries: [...state.entries, { kind: 'card', id: `card-${state.entries.length}`, card }] };
@@ -164,6 +179,8 @@ function settle(state: MarketingOsTranscriptState): MarketingOsTranscriptState {
 
 /** A rejoined reply starts again from its first word, so an entry with this ID is emptied rather than added twice. */
 function startMessage(state: MarketingOsTranscriptState, id: string, role: 'user' | 'assistant'): MarketingOsTranscriptState {
+  // A text restart may race a snapshot. Only a replacement snapshot may change a figure.
+  if (state.entries.some((entry) => entry.kind === 'message' && entry.id === id && entry.figure)) return state;
   const fresh: MarketingOsTranscriptEntry = { kind: 'message', id, role, text: '', streaming: true };
   return replaceOrAdd(state, fresh);
 }
@@ -171,7 +188,7 @@ function startMessage(state: MarketingOsTranscriptState, id: string, role: 'user
 function appendText(state: MarketingOsTranscriptState, id: string, delta: string): MarketingOsTranscriptState {
   const known = state.entries.some((entry) => entry.kind === 'message' && entry.id === id);
   return updateEntry(known ? state : startMessage(state, id, 'assistant'), 'message', id, (entry) =>
-    entry.kind === 'message' ? { ...entry, text: entry.text + delta } : entry
+    entry.kind === 'message' && !entry.figure ? { ...entry, text: entry.text + delta } : entry
   );
 }
 

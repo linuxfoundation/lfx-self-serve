@@ -5,13 +5,17 @@
   class="flex min-w-0 flex-col gap-[12px]"
   [attr.aria-label]="'Reply from ' + bot().name"
   [attr.aria-busy]="!!activity()"
+  [attr.data-dd-privacy]="hasFigureSource() ? 'hidden' : null"
+  [attr.data-dd-action-name]="hasFigureSource() ? 'Marketing OS figure reply' : null"
   data-testid="marketing-os-reply">
   <p class="label-14 flex items-center gap-[8px] font-medium text-ui-neutral-900">
     <lfx-marketing-os-bot-mark [character]="bot().character" [size]="expression() ? 44 : 24" [expression]="expression() ?? 'idle'" />{{ bot().name }}
   </p>
 
   @for (item of turn().items; track item.kind + item.id) {
-    @if (item.kind === 'message') {
+    @if (item.kind === 'message' && item.figure) {
+      <lfx-marketing-os-chat-figure [snapshot]="item.figure" />
+    } @else if (item.kind === 'message') {
       <div class="copy-14 min-w-0 max-w-full overflow-x-auto text-ui-neutral-900" data-testid="marketing-os-message-assistant">
         <lfx-markdown-renderer [restricted]="true" [breaks]="true" [content]="item.text" [headingLevelOffset]="2" />
       </div>
@@ -23,6 +27,10 @@
     }
   }
 
+  @if (checkpoint(); as figure) {
+    <lfx-marketing-os-chat-figure [snapshot]="figure" />
+  }
+
   @if (activity()) {
     <!-- Said by the page's own status line. -->
     <p class="copy-14 flex items-center gap-[8px] text-ui-neutral-600" aria-hidden="true" data-testid="marketing-os-activity">
@@ -30,23 +38,26 @@
     </p>
   }
 
-  @if (record().steps.length; as count) {
+  @let count = record().steps.length;
+  @if (count || record().outputs.length) {
     <div class="flex flex-col gap-[8px]" data-testid="marketing-os-steps">
       <div class="label-13 flex flex-wrap items-center gap-[6px] text-ui-neutral-600">
-        <i class="ui-icon fa-light fa-circle-check text-ui-success-700" aria-hidden="true"></i>
-        <button
-          type="button"
-          class="inline-flex items-center gap-[6px] rounded-ui-xs hover:text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
-          [attr.aria-expanded]="stepsOpen()"
-          (click)="stepsOpen.set(!stepsOpen())"
-          data-testid="marketing-os-steps-toggle">
-          {{ count }} {{ count === 1 ? 'step' : 'steps' }} completed
-          <i
-            class="ui-icon fa-light fa-chevron-down text-[11px] transition-transform duration-ui-fast motion-reduce:transition-none"
-            [class.rotate-180]="stepsOpen()"
-            aria-hidden="true"></i>
-        </button>
-        <span aria-hidden="true">·</span>
+        @if (count) {
+          <i class="ui-icon fa-light fa-circle-check text-ui-success-700" aria-hidden="true"></i>
+          <button
+            type="button"
+            class="inline-flex items-center gap-[6px] rounded-ui-xs hover:text-ui-neutral-900 focus-visible:shadow-focus focus-visible:outline-none"
+            [attr.aria-expanded]="stepsOpen()"
+            (click)="stepsOpen.set(!stepsOpen())"
+            data-testid="marketing-os-steps-toggle">
+            {{ count }} {{ count === 1 ? 'step' : 'steps' }} completed
+            <i
+              class="ui-icon fa-light fa-chevron-down text-[11px] transition-transform duration-ui-fast motion-reduce:transition-none"
+              [class.rotate-180]="stepsOpen()"
+              aria-hidden="true"></i>
+          </button>
+          <span aria-hidden="true">·</span>
+        }
         <button
           type="button"
           class="rounded-ui-xs font-medium text-ui-accent-700 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
@@ -57,7 +68,7 @@
           Details
         </button>
       </div>
-      @if (stepsOpen()) {
+      @if (count && stepsOpen()) {
         <ul class="copy-13 flex flex-col gap-[6px] pl-[20px] text-ui-neutral-600" data-testid="marketing-os-steps-list">
           @for (step of record().steps; track step.id) {
             <li class="break-words">{{ step.label }}</li>

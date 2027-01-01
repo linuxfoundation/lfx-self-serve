@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { ReadSnapshot } from './marketing-os-figure.interface';
 import type { UiBadgeTone } from './uikit.interface';
 
 /** What the signed-in person may do in one project's Marketing OS. */
@@ -12,7 +13,8 @@ export type MarketingOsPage =
   | 'plans'
   | 'approvals'
   | 'spaces/brand-manager'
-  | 'spaces/agntcon-event'
+  | 'spaces'
+  | 'spaces/playbooks'
   | 'files'
   | 'connections'
   | 'admin'
@@ -62,22 +64,19 @@ export interface MarketingOsAdminMenuSection {
   }[];
 }
 
-/** One step of the sample playbook on the Spaces preview. */
-export interface MarketingOsPlaybookStep {
-  timing: string;
-  title: string;
-  description: string;
-}
-
 /** Parts of Marketing OS turned on for a project. The service may send more names than are listed here. */
 export interface MarketingOsSessionFeatures {
   plans?: boolean;
+  playbooks?: boolean;
   modelSettings?: boolean;
   usage?: boolean;
   approvals?: boolean;
   brand?: boolean;
   brandChat?: boolean;
   files?: boolean;
+  documents?: boolean;
+  creativeWork?: boolean;
+  brandDecks?: boolean;
   [feature: string]: boolean | undefined;
 }
 
@@ -453,6 +452,8 @@ export interface MarketingOsChatMessage {
   role: 'user' | 'assistant' | 'tool' | 'system' | 'developer' | 'activity';
   name?: string;
   content?: string | MarketingOsMessagePart[] | null;
+  /** Only accepted on assistant snapshots, after runtime validation. */
+  figure?: unknown;
   toolCalls?: { id: string; type?: string; function: { name: string; arguments: string } }[];
   toolCallId?: string;
 }
@@ -474,14 +475,22 @@ export interface MarketingOsCustomCard {
 
 /** One line of the transcript on screen. */
 export type MarketingOsTranscriptEntry =
-  | { kind: 'message'; id: string; role: 'user' | 'assistant'; text: string; streaming: boolean }
+  | { kind: 'message'; id: string; role: 'user' | 'assistant'; text: string; streaming: boolean; figure?: ReadSnapshot }
   | { kind: 'tool'; id: string; call: MarketingOsToolCall }
   | { kind: 'card'; id: string; card: MarketingOsCustomCard };
+
+/** Minimal event choice. The model receives the saved briefing from the gateway only. */
+export interface MarketingOsChatEvent {
+  id: string;
+  title: string;
+  date: string;
+}
 
 /** What the person had been told about where the message goes. The service checks it again. */
 export interface MarketingOsChatForwardedProps {
   outsideShown: boolean;
   filesOutside: { message: boolean; chat: boolean };
+  page?: { kind: 'initiative-event'; id: string; section: 'briefing' };
 }
 
 /** `POST .../run`. The service reads only the last message and keeps the history itself. */
@@ -1029,6 +1038,7 @@ export interface MarketingOsUpstreamRequest {
   /** Below `/projects/{uid}/marketing-os`, starting with `/`. */
   path: string;
   method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  rawBody?: Uint8Array<ArrayBuffer>;
   search?: Record<string, string | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
@@ -1044,7 +1054,7 @@ export interface RawProxyRequestOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   search?: Record<string, string | undefined>;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 }
 

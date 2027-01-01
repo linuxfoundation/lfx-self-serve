@@ -5,10 +5,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { MARKETING_OS_ACCOUNT_HEADER, MARKETING_OS_APPROVALS_REFRESH_MS } from '@lfx-one/shared/constants';
 import { MarketingOsSession, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { EMPTY } from 'rxjs';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -53,12 +55,24 @@ describe('MarketingOsShellComponent', () => {
           {
             path: 'marketing-os',
             component: MarketingOsShellComponent,
-            children: ['chat', 'approvals', 'spaces/brand-manager', 'spaces/agntcon-event', 'files', 'admin/model-settings'].map((path) => ({
+            children: [
+              'chat',
+              'approvals',
+              'spaces/brand-manager',
+              'spaces/agntcon-event',
+              'spaces/playbooks/start/:slug',
+              'spaces/campaigns/:runId',
+              'spaces/playbooks',
+              'spaces',
+              'files',
+              'admin/model-settings',
+            ].map((path) => ({
               path,
               component: PageComponent,
             })),
           },
         ]),
+        { provide: MarketingOsPlaybooksService, useValue: { overview: () => EMPTY } },
         { provide: MarketingOsService, useValue: marketingOs },
         { provide: ProjectContextService, useValue: { activeContextUid: projectUid, activeContext: signal({ name: 'Example' }) } },
         { provide: UserService, useValue: { impersonating } },
@@ -162,12 +176,46 @@ describe('MarketingOsShellComponent', () => {
     ready({ brand: false });
     const { harness, find } = await show('spaces/brand-manager');
     expect(find('marketing-os-page-unavailable')).not.toBeNull();
-    for (const path of ['spaces/agntcon-event', 'files']) {
+    for (const path of ['files']) {
       await harness.navigateByUrl(`/marketing-os/${path}`);
       await harness.fixture.whenStable();
       expect(find('page-content')).not.toBeNull();
     }
   });
+
+  it.each(['spaces', 'spaces/agntcon-event'])('preserves %s bookmarks for Brand Book readers after the session opens', async (path) => {
+    const { harness, find } = await show(path + '?project=example');
+    expect(find('page-content')).toBeNull();
+    ready({ brand: true, playbooks: true });
+    session.update((value) => ({ ...value, role: 'viewer' }));
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/marketing-os/spaces/brand-manager?project=example');
+    expect(find('page-content')).not.toBeNull();
+  });
+
+  it('opens Playbooks from the former event link for campaign managers', async () => {
+    ready({ playbooks: true });
+    session.update((value) => ({ ...value, role: 'marketing_admin' }));
+    const { find } = await show('spaces/agntcon-event?project=example');
+    expect(TestBed.inject(Router).url).toBe('/marketing-os/spaces/playbooks?project=example');
+    expect(find('page-content')).not.toBeNull();
+  });
+
+  it.each(['spaces', 'spaces/playbooks', 'spaces/playbooks/start/event-launch-campaign', 'spaces/campaigns/a'])(
+    'requires enabled campaign access at %s',
+    async (path) => {
+      ready({ playbooks: true });
+      session.update((value) => ({ ...value, role: 'viewer' }));
+      const { harness, find } = await show(path);
+      expect(find('page-content')).toBeNull();
+      session.set({ role: 'admin', features: {} });
+      await harness.fixture.whenStable();
+      expect(find('page-content')).toBeNull();
+      session.set({ role: 'marketing_admin', features: { playbooks: true } });
+      await harness.fixture.whenStable();
+      expect(find('page-content')).not.toBeNull();
+    }
+  );
 
   it('keeps the pending count current and stops when the page closes', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

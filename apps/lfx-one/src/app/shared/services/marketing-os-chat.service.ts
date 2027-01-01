@@ -32,12 +32,14 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   isMarketingOsRevisionReviewable,
+  isUuid,
   marketingOsSafeUrl,
   marketingOsBotCharacter,
   marketingOsHasApprovals,
   parseMarketingOsStream,
   reduceMarketingOsEvent,
 } from '@lfx-one/shared/utils';
+import { marketingOsCanAskAboutEvent } from '@lfx-one/shared/utils/marketing-os-event-access.utils';
 import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 
 import { MarketingOsService } from './marketing-os.service';
@@ -77,6 +79,8 @@ export class MarketingOsChatService {
   public readonly pendingApprovals = signal<MarketingOsApproval[]>([]);
   /** A message that was not sent, for the composer to take back. */
   public readonly returnedText = signal<string | null>(null);
+  /** Only the ID travels with an unsent question. The picker must check the current list again. */
+  public readonly returnedEventId = signal<string | null>(null);
   public readonly stopping = signal(false);
 
   public readonly transcript = this.transcriptState.asReadonly();
@@ -164,12 +168,16 @@ export class MarketingOsChatService {
   }
 
   /** Sends one message. Returns when its reply ended, or when the page gave up following it. */
-  public async send(text: string): Promise<void> {
+  public async send(text: string, eventId?: string): Promise<void> {
     const botId = this.botId();
     const content = text.trim();
     if (!this.isBrowser || !botId || !content || this.status() !== 'idle') return;
 
     const intent = this.build();
+    if (eventId !== undefined && (intent || !isUuid(eventId) || !this.canUseBriefing())) {
+      this.refuseBriefing(content);
+      return;
+    }
     if (intent) {
       if (marketingOsBotCharacter(botId) !== 'brand' || this.threadId()) return;
       return this.sendBuild(content, intent);
@@ -180,15 +188,20 @@ export class MarketingOsChatService {
     const filesTold = this.filesOutside();
     this.failure.set(null);
     this.returnedText.set(null);
+    this.returnedEventId.set(null);
     this.status.set('sending');
 
     const threadId = this.threadId() ?? (await this.takeThread(signal));
     if (signal.aborted) return;
     if (!threadId) {
-      this.returnedText.set(content);
+      this.returnMessage(content, eventId);
       return;
     }
 
+    if (eventId !== undefined && (!this.canUseBriefing() || this.outside() !== told)) {
+      this.refuseBriefing(content, eventId);
+      return;
+    }
     const messageId = crypto.randomUUID();
     const before = this.transcriptState();
     this.transcriptState.set({
@@ -203,7 +216,11 @@ export class MarketingOsChatService {
       threadId,
       runId: crypto.randomUUID(),
       messages: [{ id: messageId, role: 'user', content }],
-      forwardedProps: { outsideShown: told, filesOutside: { message: false, chat: filesTold } },
+      forwardedProps: {
+        outsideShown: told,
+        filesOutside: { message: false, chat: filesTold },
+        ...(eventId && { page: { kind: 'initiative-event', id: eventId, section: 'briefing' } }),
+      },
     };
     const result = await this.stream(`/chat/agent/${encodeURIComponent(botId)}/run`, body, signal);
     if (signal.aborted) return;
@@ -211,7 +228,7 @@ export class MarketingOsChatService {
     if (result !== 'streamed' && result !== 'lost') {
       // Refused before anything was saved: the message goes back to the composer.
       this.transcriptState.set({ ...before, settled: true });
-      this.returnedText.set(content);
+      this.returnMessage(content, eventId);
       this.failure.set(result);
       if (result.code === 'CHAT_GOES_OUTSIDE' || result.code === 'FILES_GO_OUTSIDE') this.outside.set(true);
       if (result.code === 'FILES_GO_OUTSIDE') this.filesOutside.set(true);
@@ -223,7 +240,7 @@ export class MarketingOsChatService {
     if (!this.transcriptState().settled) await this.rejoin(signal);
     if (signal.aborted) return;
     if (this.status() === 'idle' && result === 'lost' && !this.hasUserMessage(content)) {
-      this.returnedText.set(content);
+      this.returnMessage(content, eventId);
       this.failure.set({ code: 'NOT_SENT', message: 'Your message wasn’t sent. Check your connection and send it again.', status: 0 });
     }
     void this.loadConversations();
@@ -407,6 +424,21 @@ export class MarketingOsChatService {
     return generation !== this.marketingOs.generation();
   }
 
+  private canUseBriefing(): boolean {
+    return this.outside() !== null && marketingOsCanAskAboutEvent(this.marketingOs.session(), this.botId());
+  }
+
+  private returnMessage(text: string, eventId?: string): void {
+    this.returnedEventId.set(eventId && this.canUseBriefing() ? eventId : null);
+    this.returnedText.set(text);
+  }
+
+  private refuseBriefing(text: string, eventId?: string): void {
+    this.returnMessage(text, eventId);
+    this.failure.set({ status: 0, code: 'EVENT_CONTEXT_CHANGED', message: 'Message not sent. Check your access and choose the event again.' });
+    this.status.set('idle');
+  }
+
   private leaveThread(): void {
     this.active?.abort();
     this.active = null;
@@ -420,6 +452,7 @@ export class MarketingOsChatService {
     this.filesOutside.set(false);
     this.pendingApprovals.set([]);
     this.returnedText.set(null);
+    this.returnedEventId.set(null);
     this.stopping.set(false);
   }
 
