@@ -52,6 +52,9 @@ export const WALLET_PASS_DEFAULT_BRAND: WalletPassBrand = {
   codeOfConductUrl: 'https://events.linuxfoundation.org/about/code-of-conduct/',
 };
 
+/** WCAG AA contrast the pass text must keep on an event's colour for the pass to take it (#8049). */
+export const WALLET_PASS_MIN_CONTRAST = 4.5;
+
 /** Google Wallet save-link base; the skinny JWT is appended. */
 export const WALLET_GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
 

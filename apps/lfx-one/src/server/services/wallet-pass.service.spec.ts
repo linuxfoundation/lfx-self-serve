@@ -410,6 +410,52 @@ describe('WalletPassService', () => {
       expect(classCall(google, 'POST')).toBeUndefined();
     });
 
+    describe('event look (#8049)', () => {
+      const cover = 'https://events.linuxfoundation.org/wp-content/uploads/cover.jpg';
+      const created = async (look: WalletPassRegistration['look']) => {
+        const google = fakeGoogle();
+        await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, look }, 'test-summit', NOW);
+        return { google, body: classCall(google, 'POST')?.body as Record<string, unknown> };
+      };
+
+      it("puts the event's banner and colour on the class, and keeps the LF logo", async () => {
+        const { body } = await created({ coverUrl: cover, color: '#112d48' });
+        expect(body).toMatchObject({
+          heroImage: { sourceUri: { uri: cover }, contentDescription: { defaultValue: { value: detailed.eventName } } },
+          hexBackgroundColor: '#112d48',
+          logo: { sourceUri: { uri: 'https://app.lfx.dev/images/logo_lf_icon.png' } },
+        });
+      });
+
+      it('keeps the LF colour when the pass text would not meet AA on the event colour, or there is none', async () => {
+        // White passes on #6a6a6a (5.4:1); the label colour does not (3.1:1).
+        for (const color of ['#fad2e3', '#6a6a6a', 'red', undefined]) {
+          expect((await created({ coverUrl: cover, color })).body['hexBackgroundColor']).toBe('#003778');
+        }
+      });
+
+      it('has no banner without one, and leaves the QR as the confirmation number alone', async () => {
+        const { google, body } = await created(undefined);
+        expect(body).not.toHaveProperty('heroImage');
+        expect(body['hexBackgroundColor']).toBe('#003778');
+        const object = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketObject'))?.body;
+        expect(object?.['barcode']).toEqual({ type: 'QR_CODE', value: detailed.confirmationNumber, alternateText: detailed.confirmationNumber });
+      });
+
+      it('updates a saved class with the look, asking for review again, and never takes the look off when it cannot be read', async () => {
+        const google = fakeGoogle();
+        const first = new WalletPassService(() => config, google.fetchImpl);
+        await first.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+        await first.buildGoogleSaveUrl(undefined, { ...detailed, look: { coverUrl: cover, color: '#112d48' } }, 'test-summit', NOW + 1000);
+        const patch = classCall(google, 'PATCH');
+        expect(patch?.body).toMatchObject({ reviewStatus: 'UNDER_REVIEW', hexBackgroundColor: '#112d48', heroImage: { sourceUri: { uri: cover } } });
+
+        const patches = google.calls.filter((c) => c.method === 'PATCH').length;
+        await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW + 2000);
+        expect(google.calls.filter((c) => c.method === 'PATCH')).toHaveLength(patches);
+      });
+    });
+
     it('re-syncs a class within a running process when the event changes, and leaves an unchanged one alone', async () => {
       const google = fakeGoogle();
       const service = new WalletPassService(() => config, google.fetchImpl);

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import { PublicEvent, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,8 +42,16 @@ const registration: WalletPassRegistration = {
   venue: 'Test Hall, Test City',
 };
 
-function build(options: { enabled?: boolean; canServe?: boolean; registrations?: Record<string, WalletPassRegistration | null> } = {}) {
-  const { enabled = true, canServe = true, registrations = { [JANE]: registration } } = options;
+function build(
+  options: {
+    enabled?: boolean;
+    canServe?: boolean;
+    registrations?: Record<string, WalletPassRegistration | null>;
+    event?: () => Promise<PublicEvent | null>;
+  } = {}
+) {
+  const { enabled = true, canServe = true, registrations = { [JANE]: registration }, event = async () => null } = options;
+  const events = { getPublicEvent: vi.fn(event) };
   const lookup = {
     canServe: vi.fn(async () => canServe),
     findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null),
@@ -55,7 +63,7 @@ function build(options: { enabled?: boolean; canServe?: boolean; registrations?:
     buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
   } as unknown as WalletPassService;
   const flags = { isFlagEnabled: vi.fn(async () => enabled) } as never;
-  return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
+  return { controller: new WalletPassController(lookup, passes, flags, events), lookup, passes, events };
 }
 
 function run(
@@ -409,6 +417,38 @@ describe('WalletPassController', () => {
       const { controller } = build({ registrations: { [JANE]: { ...registration, eventUid: EVENT_UID } } });
       const { next } = await run(controller.getApplePass.bind(controller), { byEvent: EVENT_UID, token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+  });
+
+  describe("the Google pass takes the event's look from its public page (#8049)", () => {
+    const token = () => signWalletPassToken(JANE, SLUG);
+    const cover = 'https://events.linuxfoundation.org/wp-content/uploads/cover.jpg';
+
+    it('passes the banner and colour on', async () => {
+      const { controller, passes, events } = build({
+        event: async () => ({ slug: SLUG, name: 'Test Summit', cover_url: cover, menu_color: '#112d48' }),
+      });
+      await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), SLUG);
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: { coverUrl: cover, color: '#112d48' } }, SLUG);
+    });
+
+    it.each([
+      ['the event has no public page', async () => null],
+      ['the website does not have the event', async () => ({ slug: SLUG, name: 'Test Summit' })],
+      [
+        'the read fails',
+        async () => {
+          throw new Error('down');
+        },
+      ],
+    ])('still gives the pass when %s', async (_case, event) => {
+      const { controller, passes } = build({ event });
+      const { next } = await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), registration, SLUG);
     });
   });
 });

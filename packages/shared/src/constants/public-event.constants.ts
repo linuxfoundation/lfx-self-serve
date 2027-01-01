@@ -38,6 +38,9 @@ export const PUBLIC_EVENT_URL_FIELDS = ['website_url', 'registration_url'] as co
 /** The event service's image fields, copied only when https on the events website (#8006). */
 export const PUBLIC_EVENT_IMAGE_FIELDS = ['cover_url', 'share_image_url', 'logo_url'] as const;
 
+/** The one form an event's colour is taken in. */
+export const PUBLIC_EVENT_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
 /**
  * Width over height from which a cover takes the name, logo and dates on it (#8044). The website's banners are about 3.2:1 and hold no
  * text; its narrower social cards often have the event's name and dates drawn in.

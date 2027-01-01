@@ -13,8 +13,10 @@ import {
   WALLET_PASS_DEFAULT_BRAND,
   WALLET_PASS_ENV,
   WALLET_PASS_GOOGLE_LINK_TTL_SECONDS,
+  WALLET_PASS_MIN_CONTRAST,
 } from '@lfx-one/shared/constants';
 import { WalletPassBrand, WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared/interfaces';
+import { shareKitContrastRatio } from '@lfx-one/shared/utils/share-kit.utils';
 import { Request } from 'express';
 import { createHash, createSign } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
@@ -241,8 +243,10 @@ export class WalletPassService {
 
   /**
    * One EventTicketClass per event. Created on the first pass for the event; when it already exists, the fields this service owns (issuer
-   * name, event name, dates with offset, venue, logo, colour, links) are compared and the class is PATCHed when they differ, so a class
-   * created before a branding, time-zone or Cvent change does not keep the old values.
+   * name, event name, dates with offset, venue, logo, banner, colour, links) are compared and the class is PATCHed when they differ, so a class
+   * created before a branding, time-zone or Cvent change does not keep the old values. Passes already saved change with it.
+   *
+   * A pass built without the event's look (its public page could not be read) leaves a stored banner and colour as they are.
    */
   private async ensureGoogleClass(token: string, classId: string, registration: WalletPassRegistration, brand: WalletPassBrand): Promise<void> {
     const owned = this.googleClassFields(registration, brand);
@@ -262,13 +266,21 @@ export class WalletPassService {
       throw new GoogleWalletError(existing.status);
     } else {
       const stored = await readJsonBody(existing);
+      // A stored banner with no look known now: its colour is the event's too, so neither is overwritten.
+      const keepColor = !registration.look && hasValue(stored, 'heroImage');
+      const wanted = keepColor ? Object.fromEntries(Object.entries(owned).filter(([field]) => field !== 'hexBackgroundColor')) : owned;
       // An owned field that is absent from the new data but still on the stored class (a venue or dates that became empty) is cleared with an
       // explicit null: a PATCH that merely omits it leaves the old value in place.
       const cleared = Object.fromEntries(
         GOOGLE_CLEARABLE_CLASS_FIELDS.filter((field) => !(field in owned) && hasValue(stored, field)).map((field) => [field, null])
       );
-      if (!isSubset(owned, stored) || Object.keys(cleared).length > 0) {
-        const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, { ...owned, ...cleared });
+      if (!isSubset(wanted, stored) || Object.keys(cleared).length > 0) {
+        // Google asks that a change to an approved class is sent for review again, which it does itself.
+        const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, {
+          ...wanted,
+          ...cleared,
+          reviewStatus: 'UNDER_REVIEW',
+        });
         if (!patched.ok) {
           throw new GoogleWalletError(patched.status);
         }
@@ -291,7 +303,10 @@ export class WalletPassService {
         ? { dateTime: { start: toLocalIso(registration.startDate, registration.timezone), end: toLocalIso(registration.endDate, registration.timezone) } }
         : {}),
       logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
-      hexBackgroundColor: brand.backgroundColor,
+      ...(registration.look?.coverUrl
+        ? { heroImage: { sourceUri: { uri: registration.look.coverUrl }, contentDescription: text(registration.eventName) } }
+        : {}),
+      hexBackgroundColor: passColor(brand, registration.look?.color),
       linksModuleData: {
         uris: [
           { uri: brand.codeOfConductUrl, description: 'Code of conduct' },
@@ -375,6 +390,12 @@ class GoogleWalletError extends Error {
 /** The brand for a foundation slug, or the default (AAIF) brand when the foundation is unknown or not given. */
 export function resolveWalletPassBrand(foundation?: string): WalletPassBrand {
   return (foundation && WALLET_PASS_BRANDS[foundation.toLowerCase()]) || WALLET_PASS_DEFAULT_BRAND;
+}
+
+/** The event's colour when the pass text meets AA on it, else the brand's. */
+function passColor(brand: WalletPassBrand, color: string | undefined): string {
+  const readable = !!color && [brand.labelColor, brand.valueColor].every((text) => shareKitContrastRatio(text, color) >= WALLET_PASS_MIN_CONTRAST);
+  return readable ? color : brand.backgroundColor;
 }
 
 /** "Apr 28\u201329, 2027", "Apr 30 \u2013 May 2, 2027", "Dec 30, 2027 \u2013 Jan 2, 2028" or a single day, as calendar days in `timeZone` (UTC when none). */

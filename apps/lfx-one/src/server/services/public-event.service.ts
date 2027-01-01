@@ -3,6 +3,7 @@
 
 import {
   EVENT_SERVICE_REGISTRATION_SERVICE,
+  PUBLIC_EVENT_COLOR_PATTERN,
   PUBLIC_EVENT_IMAGE_FIELDS,
   PUBLIC_EVENT_IMAGE_HOST,
   PUBLIC_EVENT_SLUG_MAX_LENGTH,
@@ -67,6 +68,8 @@ export function toPublicEvent(slug: string, body: unknown): PublicEvent | null {
     const value = websiteImageUrl(source[field]);
     if (value) event[field] = value;
   }
+  const color = text(source['menu_color']);
+  if (PUBLIC_EVENT_COLOR_PATTERN.test(color)) event.menu_color = color;
   const preferred = text(source['preferred_slug']);
   if (preferred.length <= PUBLIC_EVENT_SLUG_MAX_LENGTH && PUBLIC_EVENT_SLUG_PATTERN.test(preferred)) event.preferred_slug = preferred;
   const price = source['price_from'];

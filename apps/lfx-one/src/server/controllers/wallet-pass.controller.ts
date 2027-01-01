@@ -7,6 +7,7 @@ import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { logger } from '../services/logger.service';
+import { PublicEventService } from '../services/public-event.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassAvailability } from '../services/wallet-pass-availability.service';
 import { WalletPassService } from '../services/wallet-pass.service';
@@ -29,7 +30,8 @@ export class WalletPassController {
   public constructor(
     private readonly lookup?: RegistrationLookup,
     private readonly passes: WalletPassService = new WalletPassService(),
-    flags?: WalletPassFlags
+    flags?: WalletPassFlags,
+    private readonly events: Pick<PublicEventService, 'getPublicEvent'> = new PublicEventService()
   ) {
     this.availability = new WalletPassAvailability(flags, () => this.resolveLookup());
   }
@@ -115,7 +117,7 @@ export class WalletPassController {
       }
 
       const registration = await this.requireRegistration(req, slug, email, eventUid, operation);
-      const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
+      const saveUrl = await this.passes.buildGoogleSaveUrl(req, await this.withEventLook(req, registration, slug), slug);
       if (!saveUrl) {
         throw new ResourceNotFoundError('Pass', slug || eventUid, { operation, service: 'wallet_pass', path: req.path });
       }
@@ -126,6 +128,22 @@ export class WalletPassController {
       res.json({ url: saveUrl });
     } catch (error) {
       next(error);
+    }
+  }
+
+  /**
+   * The registration with its event's banner and colour, from the event's public page (#8049). Only that read is used, so it alone chooses
+   * where images come from. The pass is given without them when the page cannot be read.
+   */
+  private async withEventLook(req: Request, registration: WalletPassRegistration, slug: string): Promise<WalletPassRegistration> {
+    try {
+      const event = await this.events.getPublicEvent(req, registration.eventUid ?? slug);
+      const look = { ...(event?.cover_url ? { coverUrl: event.cover_url } : {}), ...(event?.menu_color ? { color: event.menu_color } : {}) };
+      return Object.keys(look).length > 0 ? { ...registration, look } : registration;
+    } catch (error) {
+      const status = (error as { statusCode?: unknown } | null)?.statusCode;
+      logger.warning(req, 'wallet_pass_event_look', "The event's look could not be read", { status: typeof status === 'number' ? status : null });
+      return registration;
     }
   }
 

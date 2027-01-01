@@ -113,6 +113,18 @@ describe('PublicEventController.getPublicEvent', () => {
     expect(second.res.json).toHaveBeenCalledWith({ slug, name: 'Test Event' });
   });
 
+  it("passes on the event's colour only as a #rrggbb value", async () => {
+    for (const [sent, expected] of [
+      ['#112d48', { menu_color: '#112d48' }],
+      ['red;background:url(x)', {}],
+    ] as const) {
+      proxyRequest.mockResolvedValueOnce({ name: 'Test Event', menu_color: sent });
+      const { req, res, next } = buildReqRes();
+      await controller.getPublicEvent(req, res, next);
+      expect(res.json).toHaveBeenCalledWith({ slug, name: 'Test Event', ...expected });
+    }
+  });
+
   it('passes on a preferred slug only when it is a slug', async () => {
     proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: 'test-summit-europe' });
     proxyRequest.mockResolvedValueOnce({ name: 'Test Event', preferred_slug: '../admin' });
