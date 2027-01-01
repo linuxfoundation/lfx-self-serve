@@ -1547,7 +1547,7 @@
           [label]="saveProceedLabel()"
           icon="fa-light fa-arrow-right"
           severity="primary"
-          [disabled]="mustChooseSavedBrief()"
+          [disabled]="proceedHeld()"
           (onClick)="onProceedToImplementation()"
           [ariaLabel]="saveProceedAriaLabel()"
           data-testid="planning-save-proceed-btn" />
@@ -1885,7 +1885,7 @@
           [label]="proceedLabel()"
           icon="fa-light fa-arrow-right"
           severity="primary"
-          [disabled]="mustChooseSavedBrief()"
+          [disabled]="proceedHeld()"
           (onClick)="onProceedToImplementation()"
           [ariaLabel]="proceedAriaLabel()"
           data-testid="planning-proceed-btn" />

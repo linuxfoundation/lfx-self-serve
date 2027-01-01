@@ -34,6 +34,7 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     eventDetails(): { slug: string } | null;
     savedBrief(): CampaignBriefOutput | null;
     mustChooseSavedBrief(): boolean;
+    proceedHeld(): boolean;
     reviewSavedBriefAnnouncement(): string;
     onUrlInput(): void;
     handleSSEEvent(event: SSEEvent): void;
@@ -46,14 +47,14 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
   const internals = (): Internals => fixture.componentInstance as unknown as Internals;
   const all = (testId: string): HTMLElement[] => [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
 
-  const match = (eventSlug: string): CampaignEventBriefMatch => ({ eventSlug, name: 'Tofu Day', dates: DATES, platforms: [] });
-  const stored = (slug: string): CampaignBriefLoadResult => ({
+  const match = (eventSlug: string, dates = DATES): CampaignEventBriefMatch => ({ eventSlug, name: 'Tofu Day', dates, platforms: [] });
+  const stored = (slug: string, dates = DATES, eventPageUrl = PAGE): CampaignBriefLoadResult => ({
     status: 'loaded',
     briefId: `id-${slug}`,
     etag: 'W/"1"',
     approved: true,
     brief: {
-      eventDetails: { name: 'Tofu Day', dates: DATES, slug, eventPageUrl: PAGE },
+      eventDetails: { name: 'Tofu Day', dates, slug, eventPageUrl },
       structuredCopy: null,
       keywords: [],
       selectedPlatforms: ['google-ads'],
@@ -136,7 +137,13 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     listEventBriefs.mockReturnValue(of({ briefs: [] }));
     await enterPage(PAGE.replace('events.', 'other.'));
     expect(internals().savedBrief()).toBeNull();
+    const asked = new Subject<{ briefs: CampaignEventBriefMatch[] }>();
+    listEventBriefs.mockReturnValue(asked);
     await generate('tofu-day');
+    expect(internals().proceedHeld()).toBe(true);
+    asked.next({ briefs: [] });
+    asked.complete();
+    expect(internals().proceedHeld()).toBe(false);
     expect(internals().savedBrief()).toBeNull();
 
     // A site's home page names no key, and is still asked for.
@@ -163,6 +170,16 @@ describe('PlanningTabComponent saved briefs of an event page', () => {
     await generate('tofu-day', 'March 20, 2028');
     expect(internals().mustChooseSavedBrief()).toBe(false);
     expect(internals().reviewSavedBriefAnnouncement()).toBe('');
+
+    // One brief of the list is this edition's: with the page out of reach, it is offered rather than dropped with the rest.
+    listEventBriefs.mockReturnValue(of({ briefs: [match('tofu-day-europe-2027'), match('tofu-summit-2028', 'March 20, 2028')] }));
+    await enterPage(`${PAGE}?id=7`);
+    expect(internals().mustChooseSavedBrief()).toBe(true);
+    listEventBriefs.mockReturnValue(throwError(() => new Error('502')));
+    const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+    vi.spyOn(service, 'loadBrief').mockImplementation((slug) => of(slug === 'tofu-summit-2028' ? stored(slug, 'March 20, 2028', `${PAGE}?id=7`) : none));
+    await generate('tofu-day', 'March 20, 2028');
+    expect(internals().savedBrief()?.eventDetails.slug).toBe('tofu-summit-2028');
   });
 
   it('lists several briefs of the page, and holds Proceed until one is chosen, which a late lookup does not undo', async () => {

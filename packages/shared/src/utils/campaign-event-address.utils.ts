@@ -35,7 +35,7 @@ export function campaignEventAddressParts(url: string): CampaignEventAddressPart
 /** {@link campaignEventAddressParts} as one comparable string, or `null` when there is no address. */
 export function campaignEventAddress(url: string): string | null {
   const parts = campaignEventAddressParts(url);
-  return parts === null ? null : `${parts.host}/${parts.segments.join('/')}?${parts.query}`;
+  return parts === null ? null : `${parts.host}/${parts.segments.map(encodeURIComponent).join('/')}?${parts.query}`;
 }
 
 /** Whether two stored page addresses name different events. An address missing on either side decides nothing. */
