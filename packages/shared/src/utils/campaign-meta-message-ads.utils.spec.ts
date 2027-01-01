@@ -40,6 +40,7 @@ describe('metaMessageAppRefusal (#7982)', () => {
     ['a carousel', 'messenger', { ...ENGAGEMENT, format: 'carousel' }, "can't use a carousel"],
     ['a call to action', 'messenger', { ...ENGAGEMENT, callToAction: 'SIGN_UP' }, "can't use a call to action"],
     ['a lead form', 'messenger', { objective: 'leads', leadFormId: '222' }, "can't use a lead form"],
+    ['a lead form that is not text', 'messenger', { objective: 'leads', leadFormId: { toString: null } }, "can't use a lead form"],
     ['a custom conversion', 'messenger', { objective: 'conversions', customConversionId: '11' }, "can't use a custom conversion"],
     ['value bidding', 'messenger', { objective: 'conversions', valueBidding: {} }, "can't use the purchase value switch"],
     ['Advantage+ sales', 'messenger', { objective: 'conversions', advantagePlus: true }, "can't use the Advantage+ sales or leads switch"],

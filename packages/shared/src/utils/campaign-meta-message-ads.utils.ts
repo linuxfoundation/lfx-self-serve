@@ -3,17 +3,13 @@
 
 import { META_DEFAULT_PLACEMENTS, META_MESSAGE_APPS } from '../constants/campaign.constants';
 import type { MetaConfigRefusal, MetaMessageApp, MetaPlacement } from '../interfaces/campaign.interface';
-import { metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { metaConfigRecord, metaValueHeld as held } from './campaign-meta-ad-options.utils';
 import { metaUsesInstagram } from './campaign-meta-form.utils';
 
 /**
  * Meta ads whose button opens a chat (#7982), as campaign-service's `NormalizeMessageAd` and `CheckMessageCreatives` have it
  * (lfx-v2-campaign-service#1228).
  */
-
-function held(value: unknown): boolean {
-  return value !== undefined && value !== null && String(value).trim() !== '';
-}
 
 /** The app a create sends for `value`, matched ignoring case as campaign-service does, or `null` for none or an unknown one. */
 export function metaMessageAppToSend(value: unknown): MetaMessageApp | null {
