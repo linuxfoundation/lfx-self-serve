@@ -284,8 +284,9 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       startDate,
       endDate,
       budgetDay: row.budget_day,
-      // The legacy path's figure: the daily budget over the window, which is what pacing is measured against.
-      totalBudget: row.budget_day * days,
+      // The legacy path's figure: the daily budget over the window, which is what pacing is measured against. A campaign
+      // total budget has no daily one (`budget_day` 0), so its own whole-flight amount is shown instead (#7951).
+      totalBudget: row.budget_day > 0 ? row.budget_day * days : row.total_budget,
       spend: row.spend,
       impressions: row.impressions,
       clicks: row.clicks,
