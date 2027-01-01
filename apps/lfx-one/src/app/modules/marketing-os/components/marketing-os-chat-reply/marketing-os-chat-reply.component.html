@@ -5,6 +5,8 @@
   class="flex min-w-0 flex-col gap-[12px]"
   [attr.aria-label]="'Reply from ' + bot().name"
   [attr.aria-busy]="!!activity()"
+  [attr.data-dd-privacy]="hasFigureSource() ? 'hidden' : null"
+  [attr.data-dd-action-name]="hasFigureSource() ? 'Marketing OS figure reply' : null"
   data-testid="marketing-os-reply">
   <p class="label-14 flex items-center gap-[8px] font-medium text-ui-neutral-900">
     <lfx-marketing-os-bot-mark [character]="bot().character" [size]="expression() ? 44 : 24" [expression]="expression() ?? 'idle'" />{{ bot().name }}

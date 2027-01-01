@@ -205,7 +205,7 @@
             [(draft)]="draft"
             [character]="current.character"
             [botName]="current.name"
-            [ready]="status() === 'idle'"
+            [ready]="readyToSend()"
             [running]="transcript().running"
             [stopping]="stopping()"
             [suggestion]="suggestion()"

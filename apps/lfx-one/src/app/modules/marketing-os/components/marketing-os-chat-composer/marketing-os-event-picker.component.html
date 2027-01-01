@@ -21,7 +21,9 @@
     } @else {
       <p class="copy-13 text-ui-neutral-600" role="status">No events available for this project.</p>
     }
-    <lfx-ui-button variant="tertiary" (click)="clear()" data-testid="marketing-os-event-remove">{{ selected() ? 'Remove event' : 'Cancel' }}</lfx-ui-button>
+    @if (retryId() && !selected() && events.length) {
+      <p class="copy-13 text-ui-neutral-600" role="status">That event is unavailable. Choose another or remove it.</p>
+    }
   } @else {
     <lfx-ui-button
       variant="tertiary"
@@ -31,10 +33,17 @@
       [loading]="busy()"
       (click)="load()"
       data-testid="marketing-os-event-load"
-      >{{ failed() ? 'Try again' : 'Add event' }}</lfx-ui-button
+      >{{ loadLabel() }}</lfx-ui-button
     >
     @if (failed()) {
-      <p role="alert" class="copy-13 text-ui-neutral-600">Couldn’t load events. You can still send a message without one.</p>
+      <p role="alert" class="copy-13 text-ui-neutral-600">
+        {{ retryId() ? 'Couldn’t check the event. Try again or remove it.' : 'Couldn’t load events. You can still send a message without one.' }}
+      </p>
     }
+  }
+  @if (rows() || retryId()) {
+    <lfx-ui-button variant="tertiary" (click)="clear()" data-testid="marketing-os-event-remove">{{
+      selected() || retryId() ? 'Remove event' : 'Cancel'
+    }}</lfx-ui-button>
   }
 </div>

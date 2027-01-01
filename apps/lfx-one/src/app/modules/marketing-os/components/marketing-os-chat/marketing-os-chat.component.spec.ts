@@ -49,6 +49,7 @@ describe('MarketingOsChatComponent', () => {
     outside,
     filesOutside,
     returnedText,
+    returnedEventId: signal<string | null>(null),
     failure,
     pendingApprovals,
     brandBuild: signal<MarketingOsBrandBuildIntent | null>(null),
@@ -98,6 +99,7 @@ describe('MarketingOsChatComponent', () => {
     outside.set(null);
     filesOutside.set(false);
     returnedText.set(null);
+    chat.returnedEventId.set(null);
     chat.brandBuild.set(null);
     chat.buildProgress.set('');
     chat.draftSaved.set(false);
@@ -472,6 +474,78 @@ describe('MarketingOsChatComponent', () => {
     expect(scroller.querySelector('[data-latest-reply]')).toBeNull();
   });
 
+  it('follows the end of a tall figure through updates until the reader leaves or a new turn starts', async () => {
+    const figure = (id: string) =>
+      reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [
+          { id, role: 'user', content: 'Registrations?' },
+          { id: 'answer', role: 'assistant', figure: { status: 'loading' } },
+        ],
+      });
+    transcript.set(figure('first'));
+    await fixture.whenStable();
+    const scroller = find('marketing-os-transcript')!;
+    const reply = scroller.querySelector<HTMLElement>('[data-latest-reply]')!;
+    expect(reply.querySelector('lfx-marketing-os-chat-figure')).toBeTruthy();
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000, writable: true }, clientHeight: { value: 300 } });
+    Object.defineProperty(reply, 'clientHeight', { value: 800 });
+    vi.spyOn(reply, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 100 - scroller.scrollTop, 350, 800));
+    transcript.update((state) => ({ ...state, notice: 'Reading records' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(100);
+    scroller.dispatchEvent(new Event('scroll'));
+    await fixture.whenStable();
+    await click(find('marketing-os-scroll-end'));
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1200 });
+    transcript.update((state) => ({ ...state, notice: 'More records' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(1200);
+    scroller.scrollTop = 140;
+    scroller.dispatchEvent(new Event('scroll'));
+    transcript.update((state) => ({ ...state, notice: null }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(140);
+    await click(find('marketing-os-scroll-end'));
+    transcript.set(figure('second'));
+    await fixture.whenStable();
+    const next = scroller.querySelector<HTMLElement>('[data-latest-reply]')!;
+    Object.defineProperty(next, 'clientHeight', { value: 800 });
+    vi.spyOn(next, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 300 - scroller.scrollTop, 350, 800));
+    transcript.update((state) => ({ ...state, notice: 'Another reply' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(300);
+  });
+
+  it('hides event tool answers and their Library excerpts and previews from replay', async () => {
+    const answer = 'The sample summit has 312 registrations.';
+    const result = JSON.stringify({ event: 'Sample summit', goal: 400, lastCount: { on: '2026-12-13', confirmed: 312 } });
+    transcript.set(
+      reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [
+          { id: 'question', role: 'user', content: 'Registrations?' },
+          { id: 'read', role: 'assistant', toolCalls: [{ id: 'event', function: { name: 'read_initiative_event', arguments: '{}' } }] },
+          { id: 'result', role: 'tool', toolCallId: 'event', content: result },
+          { id: 'answer', role: 'assistant', content: answer },
+        ],
+      })
+    );
+    await fixture.whenStable();
+    const message = find('marketing-os-message-assistant')!;
+    expect(message.textContent).toContain(answer);
+    const reply = message.closest('[data-dd-privacy="hidden"]');
+    expect(reply?.getAttribute('data-dd-action-name')).toBe('Marketing OS figure reply');
+    expect(reply?.querySelector('lfx-marketing-os-chat-figure')).toBeTruthy();
+    await click(find('marketing-os-library-button'));
+    const item = find('marketing-os-library-item')!;
+    expect(item.textContent).toContain(answer);
+    const row = item.closest('[data-dd-privacy="hidden"]');
+    expect(row?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library figure');
+    await click(item);
+    expect(find('marketing-os-library-preview')?.closest('[data-dd-privacy="hidden"]')).toBe(row);
+  });
+
   it('lets me reuse a finished reply without sending it or replacing a draft', async () => {
     await conversation();
     await click(find('marketing-os-library-button'));
@@ -634,6 +708,50 @@ describe('MarketingOsChatComponent', () => {
     await fixture.whenStable();
     expect(find('marketing-os-event-select')).toBeNull();
     expect(find('marketing-os-outside-note')).toBeNull();
+  });
+
+  it('rechecks a returned question’s event before an explicit retry and clears it on success', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const response = new Subject<unknown>();
+    const get = vi.fn(() => response);
+    Object.assign(TestBed.inject(MarketingOsService), { get, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    outside.set(true);
+    status.set('sending');
+    await fixture.whenStable();
+    chat.returnedEventId.set(id);
+    returnedText.set('How many?');
+    status.set('idle');
+    await fixture.whenStable();
+    expect(composer().value).toBe('How many?');
+    expect(get).toHaveBeenCalledExactlyOnceWith('/journeys');
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    response.next({ events: [{ id, title: 'Updated summit', date: '2027-04-01' }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Updated summit');
+    expect(find('marketing-os-outside-note')?.textContent).toContain('OpenRouter');
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?', id);
+    status.set('idle');
+    await fixture.whenStable();
+    expect(chat.returnedEventId()).toBeNull();
+    expect(find('marketing-os-event-select')).toBeNull();
+  });
+
+  it('requires removal or a new choice if a returned event is no longer available', async () => {
+    Object.assign(TestBed.inject(MarketingOsService), {
+      get: () => of({ events: [] }),
+      session: signal({ role: 'admin', features: { journeys: true, askPane: true } }),
+    });
+    outside.set(false);
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-remove'));
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?');
   });
 
   it('allows an ordinary message when the project has no events', async () => {

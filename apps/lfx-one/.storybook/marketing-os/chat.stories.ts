@@ -137,12 +137,14 @@ function answer(): MarketingOsTranscriptEntry[] {
 }
 
 // A new service per canvas. No HTTP, account state, file access, timers or model calls.
-function chatFixture(scene: Scene) {
+function chatFixture(scene: Scene, refuseFirstEvent: boolean) {
   const botId = signal(scene === 'brand' ? 'brand-manager' : MARKETING_OS_CMO_BOT_ID);
   const threadId = signal<string | null>(null);
   const transcript = signal<MarketingOsTranscriptState>(MARKETING_OS_EMPTY_TRANSCRIPT);
   const status = signal<MarketingOsRunStatus>('idle');
   const failure = signal<MarketingOsFailure | null>(null);
+  const returnedText = signal<string | null>(null);
+  const returnedEventId = signal<string | null>(null);
   const pendingApprovals = signal<{ title: string }[]>([]);
   const question = 'Draft a short invitation for first-time contributors using the forum brief.';
 
@@ -238,7 +240,8 @@ function chatFixture(scene: Scene) {
     ]),
     outside: signal(false),
     filesOutside: signal(false),
-    returnedText: signal<string | null>(null),
+    returnedText,
+    returnedEventId,
     brandBuild: signal(null),
     buildProgress: signal(''),
     draftSaved: signal(false),
@@ -250,7 +253,16 @@ function chatFixture(scene: Scene) {
     },
     newChat: () => show('welcome'),
     openThread: () => show('answer'),
-    send: (text: string, eventId?: string) => show(eventId ? 'history' : 'working', text),
+    send: (text: string, eventId?: string) => {
+      if (refuseFirstEvent && eventId) {
+        refuseFirstEvent = false;
+        failure.set({ code: 'NOT_SENT', status: 0, message: 'Your message wasn’t sent. Check your connection and send it again.' });
+        returnedEventId.set(eventId);
+        returnedText.set(text);
+        return;
+      }
+      show(eventId ? 'history' : 'working', text);
+    },
     stop: () => {
       status.set('idle');
       transcript.update((value) => ({ ...value, running: false, settled: true, notice: 'Stopped.' }));
@@ -275,14 +287,14 @@ const meta: Meta<MarketingOsChatComponent> = {
 export default meta;
 type Story = StoryObj<MarketingOsChatComponent>;
 
-function chat(scene: Scene): Story {
+function chat(scene: Scene, refuseFirstEvent = false): Story {
   return {
     decorators: [
       applicationConfig({
         providers: [
           provideRouter([{ path: '**', children: [] }]),
           provideLocationMocks(),
-          { provide: MarketingOsChatService, useFactory: () => chatFixture(scene) },
+          { provide: MarketingOsChatService, useFactory: () => chatFixture(scene, refuseFirstEvent) },
           {
             provide: MarketingOsService,
             useFactory: () => ({
@@ -456,6 +468,8 @@ export const SortChannels: Story = {
 
 /** Select the sample event and send a question to see its saved registration counts. */
 export const AskAboutEvent: Story = chat('pickEvent');
+/** The first send returns the question. The next explicit send uses the rechecked event. */
+export const RetryEventQuestion: Story = chat('pickEvent', true);
 export const CheckpointHistory: Story = chat('history');
 
 async function checkHistoryPosition(canvasElement: HTMLElement, message: string) {

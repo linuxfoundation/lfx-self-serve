@@ -135,6 +135,7 @@ export class MarketingOsChatComponent {
       !this.preparingBuild() &&
       marketingOsCanAskAboutEvent(this.marketingOs.session(), this.chat.botId())
   );
+  protected readonly readyToSend = computed(() => this.status() === 'idle' && (!this.chat.returnedEventId() || !!this.eventPicker()?.selected()));
   protected readonly disclosure: Signal<string> = computed(() => {
     const build = this.chat.brandBuild();
     if (build) {
@@ -164,6 +165,8 @@ export class MarketingOsChatComponent {
   private readonly libraryDrawer = viewChild.required<TemplateRef<unknown>>('libraryDrawer');
   private readonly dockQuery = this.isBrowser ? window.matchMedia?.(MARKETING_OS_DETAILS_DOCK_QUERY) : undefined;
   private drawer: DialogRef | null = null;
+  /** A reader who chose the end of this reply should keep seeing new text as it streams in. */
+  private followEndFor?: string;
 
   public constructor() {
     void this.chat.loadBots();
@@ -254,7 +257,7 @@ export class MarketingOsChatComponent {
 
   protected send(): void {
     const text = this.draft();
-    if (this.status() !== 'idle' || !text.trim()) return;
+    if (!this.readyToSend() || !text.trim()) return;
     this.draft.set('');
     this.away.set(false);
     const event = this.eventPicker()?.selected();
@@ -273,10 +276,14 @@ export class MarketingOsChatComponent {
 
   protected onScroll(): void {
     const element = this.scroller()?.nativeElement;
-    if (element) this.away.set(element.scrollHeight - element.scrollTop - element.clientHeight > 48);
+    if (!element) return;
+    const remaining = element.scrollHeight - element.scrollTop - element.clientHeight;
+    if (this.away() && remaining <= 1) this.followEndFor = this.turns().at(-1)?.id;
+    this.away.set(remaining > 48);
   }
 
   protected scrollToEnd(): void {
+    this.followEndFor = this.turns().at(-1)?.id;
     this.away.set(false);
     const element = this.scroller()?.nativeElement;
     if (element) element.scrollTop = element.scrollHeight;
@@ -284,6 +291,7 @@ export class MarketingOsChatComponent {
 
   /** Nothing opened for one conversation stays for the next. */
   private startOver(): void {
+    this.followEndFor = undefined;
     this.eventPicker()?.clear();
     if (this.chat.brandBuild()) this.draft.set('');
     this.closeDetails();
@@ -328,7 +336,7 @@ export class MarketingOsChatComponent {
       if (!element || untracked(this.away)) return;
       // Long figures can fill the entire phone viewport. Start with the reply and keep its controls in the scroll flow.
       const reply = element.querySelector('lfx-marketing-os-chat-reply[data-latest-reply]');
-      if (reply?.querySelector('lfx-marketing-os-chat-figure') && reply.clientHeight > element.clientHeight) {
+      if (this.followEndFor !== this.turns().at(-1)?.id && reply?.querySelector('lfx-marketing-os-chat-figure') && reply.clientHeight > element.clientHeight) {
         element.scrollTop += reply.getBoundingClientRect().top - element.getBoundingClientRect().top;
         return;
       }

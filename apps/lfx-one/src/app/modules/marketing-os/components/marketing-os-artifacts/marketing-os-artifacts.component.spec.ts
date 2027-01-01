@@ -43,14 +43,9 @@ describe('Marketing OS artifacts', () => {
     element.dispatchEvent(new Event('input', { bubbles: true }));
     harness.detectChanges();
   };
-  const start = async (path: string, role = 'marketing_admin') => {
+  const start = async (path: string, role = 'marketing_admin', features = { documents: true, brandDecks: true, creativeWork: true }) => {
     workspace.open('example');
-    http
-      .expectOne(base + '/session')
-      .flush(
-        { role, project: { uid: 'example' }, features: { documents: true, brandDecks: true, creativeWork: true } },
-        { headers: { 'MOS-Account': 'sample-grant' } }
-      );
+    http.expectOne(base + '/session').flush({ role, project: { uid: 'example' }, features }, { headers: { 'MOS-Account': 'sample-grant' } });
     harness = await RouterTestingHarness.create(path + '?project=example');
   };
   const openDocument = async (canEdit = true) => {
@@ -124,6 +119,19 @@ describe('Marketing OS artifacts', () => {
     expect(root().querySelector('iframe, img')).toBeNull();
     expect(find('artifact-edit')).toBeNull();
     expect(root().textContent).toContain('View only');
+  });
+
+  it.each([
+    [false, false, 'Files', '/files'],
+    [true, false, 'Documents and presentations', '/artifacts'],
+    [false, true, 'Documents and presentations', '/artifacts'],
+  ] as const)('returns to an available page for documents=%s and creativeWork=%s', async (documents, creativeWork, label, path) => {
+    await start('/presentations/' + deckId, 'marketing_admin', { brandDecks: true, documents, creativeWork });
+    http.expectOne(deckPath).flush({ revision: { deckId, number: 7, outline } });
+    harness.detectChanges();
+    const back = root().querySelector('[data-testid="marketing-os-artifacts-back"] a');
+    expect(back?.textContent?.trim()).toBe(label);
+    expect(back?.getAttribute('href')).toBe(path + '?project=example');
   });
 
   it('refuses a viewer’s direct presentation link before reading its content', async () => {

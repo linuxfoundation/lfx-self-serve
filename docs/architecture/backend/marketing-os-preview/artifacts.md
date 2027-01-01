@@ -11,7 +11,7 @@ intercom_collection: Dashboards
 In Marketing OS, go to **Files** and open the list of documents and presentations. Choose **Open** next to the item you want. The title and version number identify the copy you’re viewing.
 
 - **Documents** lists your saved documents when the project has documents enabled. Select **Show more documents** to see older entries. A **View only** document has no **Edit** button.
-- **Presentations** requires administrator or marketing administrator access and presentations enabled for the project. If the list only shows recent work or is unavailable, you can still use a saved presentation link if you have access.
+- **Presentations** requires administrator or marketing administrator access and presentations enabled for the project. If the list only shows recent work or is unavailable, you can still use a saved presentation link if you have access. When you don’t have access to either list, select **Files** above the presentation to return to your files.
 
 ## Edit and save
 

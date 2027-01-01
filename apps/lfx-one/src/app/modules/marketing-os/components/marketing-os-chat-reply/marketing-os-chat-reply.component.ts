@@ -6,7 +6,7 @@ import { Component, computed, DestroyRef, inject, input, output, signal, Signal 
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MarketingOsAgentExpression, MarketingOsBotIdentity, MarketingOsFigure, MarketingOsReplyRecord, MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import { marketingOsReplyRecord, marketingOsReplyText } from '@lfx-one/shared/utils';
-import { marketingOsEventFigure } from '@lfx-one/shared/utils/marketing-os-figure.utils';
+import { marketingOsEventFigure, marketingOsHasFigureSource } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
@@ -37,6 +37,7 @@ export class MarketingOsChatReplyComponent {
   protected readonly copyLabel = signal<'Copy' | 'Copied' | 'Not copied'>('Copy');
 
   protected readonly checkpoint = this.initCheckpoint();
+  protected readonly hasFigureSource = computed(() => marketingOsHasFigureSource(this.turn()));
   protected readonly record: Signal<MarketingOsReplyRecord> = computed(() => marketingOsReplyRecord(this.turn()));
   protected readonly text: Signal<string> = computed(() => marketingOsReplyText(this.turn().items));
 

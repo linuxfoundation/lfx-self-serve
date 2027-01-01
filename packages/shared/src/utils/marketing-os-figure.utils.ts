@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 import type { ChatDataPayload, Day, Figure, Period, ReadSnapshot, TableRowData, Sort, SortBy } from '../interfaces/marketing-os-figure.interface';
-import type { MarketingOsToolCall } from '../interfaces/marketing-os.interface';
+import type { MarketingOsToolCall, MarketingOsTurn } from '../interfaces/marketing-os.interface';
 
 const limits = { weeks: 12, rows: 20, title: 120, answer: 280, name: 80, unit: 40, decimals: 6 };
 
@@ -138,6 +138,11 @@ function checkpointSeries(input: unknown, on: Day, confirmed: number) {
   const length = (time(on) - time(start)) / (7 * DAY) + 1;
   const values = Array.from({ length }, (_, i) => counts.get(weekStart(start, i)) ?? null);
   return { previous, trend: { period: { start, end: on }, values } };
+}
+
+/** Protect the whole reply, including prose streamed before an event read produces a valid chart. */
+export function marketingOsHasFigureSource(turn: MarketingOsTurn): boolean {
+  return turn.steps.some((step) => step.name === 'read_initiative_event') || turn.items.some((item) => item.kind === 'message' && !!item.figure);
 }
 
 /** Only the service's selected event briefing carries confirmed cumulative registrations.

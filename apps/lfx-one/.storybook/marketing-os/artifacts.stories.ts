@@ -18,7 +18,7 @@ import type {} from '../../src/types/window';
 const startPath = new InjectionToken<string>('Artifact story path');
 const documentId = 'sample-document-001';
 const deckId = '00000000-0000-4000-8000-000000000001';
-type Scene = 'ready' | 'loading' | 'partial' | 'empty' | 'reader' | 'conflict';
+type Scene = 'ready' | 'loading' | 'partial' | 'empty' | 'reader' | 'conflict' | 'deckOnly';
 
 @Component({
   selector: 'lfx-artifacts-story',
@@ -76,8 +76,8 @@ function fixtures(scene: Scene) {
   let partial = scene === 'partial';
   let conflict = scene === 'conflict';
   return {
-    documents: () => true,
-    listPresentations: () => scene !== 'reader',
+    documents: () => scene !== 'deckOnly',
+    listPresentations: () => scene !== 'reader' && scene !== 'deckOnly',
     presentations: () => scene !== 'reader',
     documentsPage: () => of({ artifacts: scene === 'empty' ? [] : [{ ...document, currentVersion: document.number }], nextCursor: null }),
     decks: () => {
@@ -146,6 +146,7 @@ export const Loading = canvas('/artifacts/' + documentId, 'loading');
 export const ViewOnly = canvas('/artifacts/' + documentId, 'reader');
 export const DocumentPreview = canvas('/artifacts/' + documentId);
 export const Presentation = canvas('/presentations/' + deckId);
+export const PresentationWithoutCollection = canvas('/presentations/' + deckId, 'deckOnly');
 export const EditSlide: Story = {
   ...Presentation,
   play: async ({ canvasElement }) => {

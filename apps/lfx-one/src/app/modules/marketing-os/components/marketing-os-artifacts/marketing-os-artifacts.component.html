@@ -14,11 +14,11 @@
       <div>
         <lfx-ui-button
           variant="tertiary"
-          link="../../artifacts"
+          [link]="canList() ? '../../artifacts' : '../../files'"
           linkQueryParamsHandling="preserve"
           icon="fa-light fa-arrow-left"
           data-testid="marketing-os-artifacts-back"
-          >Documents and presentations</lfx-ui-button
+          >{{ canList() ? 'Documents and presentations' : 'Files' }}</lfx-ui-button
         >
       </div>
       @if (draft(); as item) {

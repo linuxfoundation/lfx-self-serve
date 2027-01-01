@@ -384,6 +384,35 @@ describe('MarketingOsChatService', () => {
     expect(chat.status()).toBe('idle');
   });
 
+  it('returns the event ID with an unsent question after thread creation fails or the briefing is refused', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    chat.reset();
+    post.mockReturnValueOnce(throwError(() => new Error('down'))).mockReturnValueOnce(throwError(() => new Error('down')));
+    chat.selectBot('general-assistant');
+    chat.outside.set(false);
+    await chat.send('Progress?', id);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    fetchMock.mockResolvedValueOnce(refused(409, 'PAGE_NOT_AVAILABLE'));
+    await chat.send('Progress?', id);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    fetchMock.mockResolvedValueOnce(stream(...reply('Confirmed')));
+    await chat.send('Progress?', id);
+    expect(call(1).body.forwardedProps.page.id).toBe(id);
+    expect(chat.returnedEventId()).toBeNull();
+    expect(chat.returnedText()).toBeNull();
+  });
+
+  it('discards a returned event when leaving its conversation', () => {
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    chat.newChat();
+    expect(chat.returnedEventId()).toBeNull();
+  });
+
   it('forwards only the selected event ID and briefing scope to the CMO Agent for a single question', async () => {
     const id = '00e33680-64b5-4d00-9842-adec74197e91';
     const agents = { 'general-assistant': { name: 'CMO' } };
@@ -405,6 +434,7 @@ describe('MarketingOsChatService', () => {
     await chat.send('Another event?', id);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(chat.returnedText()).toBe('Another event?');
+    expect(chat.returnedEventId()).toBeNull();
   });
 });
 

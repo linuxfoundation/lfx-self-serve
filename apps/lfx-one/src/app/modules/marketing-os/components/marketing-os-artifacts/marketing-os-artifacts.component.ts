@@ -41,6 +41,7 @@ export class MarketingOsArtifactsComponent {
   protected dialog?: DialogRef<boolean>;
   protected readonly active = signal(true);
   protected readonly listing = computed(() => !this.target());
+  protected readonly canList = computed(() => this.service.documents() || this.service.listPresentations());
   protected readonly draft = signal<MarketingOsArtifact | null>(null);
   protected readonly index = signal(0);
   protected readonly editing = signal(false);
