@@ -151,9 +151,13 @@ export function redactMeetingPasswordInText(text: string): string {
   return withUrlsRedacted.replace(MEETING_PASSWORD_IN_TEXT_PATTERN, `$1${CREDENTIAL_REDACTION_MARKER}`);
 }
 
-/** A param value worth recursing into: a path or http(s) URL that has a query string of its own. */
+/** A nested path can itself contain a person identifier, even without a query. */
+function isNestedUrl(value: string): boolean {
+  return value.startsWith('/') || /^https?:\/\//i.test(value);
+}
+
 function isNestedUrlWithQuery(value: string): boolean {
-  return (value.startsWith('/') || /^https?:\/\//i.test(value)) && value.includes('?');
+  return isNestedUrl(value) && value.includes('?');
 }
 
 /**
@@ -277,9 +281,9 @@ function redactSearchTextUrl(url: string, base: string, depth = 0): string {
       if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
       }
-      if (isNestedUrlWithQuery(value) || (key === RETURN_TO_QUERY_PARAM && value)) {
+      if (isNestedUrl(value) || (key === RETURN_TO_QUERY_PARAM && value)) {
         return changedOrNull(value, (nested) =>
-          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : CREDENTIAL_REDACTION_MARKER
         );
       }
       return null;

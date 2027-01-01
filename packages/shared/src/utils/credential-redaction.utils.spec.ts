@@ -230,6 +230,22 @@ describe('redactMeetingPasswordInText', () => {
 describe('nested URL depth', () => {
   const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
+  it.each(['', '?search=test%40example.org'])('masks a person at the log depth cap and replaces the entire URL beyond it (%s)', (query) => {
+    const people = '/api/marketing-os/projects/project-a/admin/org/people/';
+    const operation = people + 'example.user/remove' + query;
+    const atCap = redactLoggedUrl(nested(operation, CAP), 'http://localhost');
+    expect(unwrap(atCap, CAP)).toBe(people + 'redacted/remove' + (query ? '?search=redacted' : ''));
+    const pastCap = redactLoggedUrl(nested(operation, CAP + 1), 'http://localhost');
+    expect(unwrap(pastCap, CAP + 1)).toBe('redacted');
+    expect(pastCap).not.toContain('example.user');
+  });
+
+  it('redacts a queryless person path carried by another URL parameter', () => {
+    const nestedPath = '/api/marketing-os/projects/project-a/admin/org/people/example.user/remove';
+    const result = redactLoggedUrl('/login?next=' + encodeURIComponent(nestedPath), 'http://localhost');
+    expect(new URL(result, 'http://localhost').searchParams.get('next')).toBe(nestedPath.replace('example.user', 'redacted'));
+  });
+
   it.each([
     ['a meeting passcode', '/meetings/m-1?password=SECRET', redactMeetingPassword, '/meetings/m-1?password=redacted'],
     ['an invite token', '/invite?token=SECRET', redactInviteToken, '/invite?token=redacted'],
@@ -294,12 +310,12 @@ describe('people-search URL redaction', () => {
     expect(unwrap(redacted, CAP)).toBe('/api/search/users?name=redacted&tags=redacted&type=committee_member');
   });
 
-  it('drops the query of a people search nested deeper than the cap', () => {
+  it('replaces the whole people search URL nested deeper than the cap', () => {
     const redacted = redactLoggedUrl(nested(search, CAP + 1), 'http://localhost');
 
     expect(redacted).not.toContain('ada');
     expect(redacted).not.toContain('name=');
-    expect(unwrap(redacted, CAP + 1)).toBe('/api/search/users');
+    expect(unwrap(redacted, CAP + 1)).toBe('redacted');
   });
 
   it('leaves name and tags on other paths untouched', () => {

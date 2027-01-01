@@ -410,6 +410,19 @@ describe('MarketingOsChatComponent', () => {
     expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('brand-manager');
   });
 
+  it('shows the saved title and relative time, with a fallback title and no time for an undated chat', async () => {
+    const recent = new Date(Date.now() - 10 * 60_000).toISOString();
+    conversations.set([
+      { id: 'c1', threadId: 't1', name: 'First', summary: '  Launch plan  ', lastMessageAt: recent, botIds: ['general-assistant'] },
+      { id: 'c2', threadId: 't2', name: 'Second', summary: '  ', lastMessageAt: null, botIds: ['general-assistant'] },
+    ]);
+    await click(find('marketing-os-history-button'));
+    const [dated, undated] = all('marketing-os-history-item');
+    expect(dated.textContent).toContain('Launch plan');
+    expect(dated.textContent).toContain('10 min ago');
+    expect(undated.textContent?.trim()).toBe('New chat');
+  });
+
   it('masks the History overlay and keeps search active when loading older chats', async () => {
     chat.historyCursor.set('next');
     await click(find('marketing-os-history-button'));

@@ -31,7 +31,7 @@ const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/m
 // Wallet pass downloads (/api/events/:slug/my-pass/apple and /google): their `?token=` is a signed, user-bound credential (#6561).
 // Mirrors WALLET_PASS_DOWNLOAD_PATH_PATTERN in packages/shared/src/utils/credential-redaction.utils.ts.
 const WALLET_PASS_CREDENTIAL_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)$/i;
-// Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
+// Levels of nested URLs followed. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
 const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
 export const MENTOR_INVITE_UPSTREAM_PATH = '/mentorship/v1/mentor-invites/';
@@ -127,7 +127,7 @@ function routedPath(pathname) {
 
 /**
  * Redacts credentials, upload filenames and search terms from inbound span URLs,
- * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
+ * including nested URLs. Beyond {@link MAX_RETURN_TO_DEPTH}, replace the whole URL because its path can contain an LFID.
  */
 export function redactCredentialUrl(rawUrl) {
   return redactCredentialUrlAt(rawUrl, 0);
@@ -163,8 +163,8 @@ function redactCredentialUrlAt(rawUrl, depth) {
         redacted = true;
         return [key, 'redacted'];
       }
-      if ((key === 'returnTo' && value) || isNestedUrlWithQuery(value)) {
-        const next = depth < MAX_RETURN_TO_DEPTH ? redactCredentialUrlAt(value, depth + 1) : value.split('?')[0];
+      if ((key === 'returnTo' && value) || isNestedUrl(value)) {
+        const next = depth < MAX_RETURN_TO_DEPTH ? redactCredentialUrlAt(value, depth + 1) : 'redacted';
         if (next !== value) {
           redacted = true;
           return [key, next];
@@ -182,10 +182,10 @@ function redactCredentialUrlAt(rawUrl, depth) {
   }
 }
 
-// A query value that is itself a root-relative or absolute URL with a query. Mirrors isNestedUrlWithQuery in
+// A query value that is itself a root-relative or absolute URL. Mirrors isNestedUrl in
 // packages/shared/src/utils/credential-redaction.utils.ts.
-function isNestedUrlWithQuery(value) {
-  return (value.startsWith('/') || /^https?:\/\//i.test(value)) && value.includes('?');
+function isNestedUrl(value) {
+  return value.startsWith('/') || /^https?:\/\//i.test(value);
 }
 
 // Minimal JSON logger for otel.mjs — serverLogger is not available here since

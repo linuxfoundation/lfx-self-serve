@@ -73,7 +73,23 @@ describe('otel.mjs invite-token redaction', () => {
     expect(new URL(redacted, 'http://localhost').searchParams.get('next')).toBe('/invite?token=redacted');
   });
 
-  it('drops the query of a returnTo nested past the depth cap, its output bounded', () => {
+  it.each(['returnTo', 'next'])('masks the person path at four levels and replaces the entire fifth URL in %s', (key) => {
+    const people = '/api/marketing-os/projects/project-a/admin/org/people/';
+    const wrap = (url: string) => '/login?' + key + '=' + encodeURIComponent(url);
+    const unwrap = (url: string) => new URL(url, 'http://localhost').searchParams.get(key) as string;
+    let url = people + 'example.user/remove';
+    for (let level = 0; level < 4; level++) url = wrap(url);
+    let atCap = redactCredentialUrl(url);
+    let pastCap = redactCredentialUrl(wrap(url));
+    for (let level = 0; level < 4; level++) {
+      atCap = unwrap(atCap);
+      pastCap = unwrap(pastCap);
+    }
+    expect(atCap).toBe(people + 'redacted/remove');
+    expect(unwrap(pastCap)).toBe('redacted');
+  });
+
+  it('replaces a returnTo nested past the depth cap, keeping the output bounded', () => {
     const url = `${'/a?returnTo='.repeat(1_400)}/invite?token=SECRET`;
     expect(url.length).toBeGreaterThan(16_000);
 

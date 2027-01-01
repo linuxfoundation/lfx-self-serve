@@ -1,8 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output, signal, Signal } from '@angular/core';
-import { MarketingOsConversation, MarketingOsConversationGroup } from '@lfx-one/shared/interfaces';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { formatRelativeTime, marketingOsConversationGroups, marketingOsConversationTitle } from '@lfx-one/shared/utils';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 
@@ -34,17 +33,21 @@ export class MarketingOsChatHistoryComponent {
   protected readonly historyLoading = this.chat.historyLoading;
   protected readonly historyFailed = this.chat.historyFailed;
   protected readonly query = signal('');
-  protected readonly emptyDescription = computed(() =>
-    this.query().trim() ? 'Try a different word, or start a new chat.' : 'What you start here is just yours.'
+  protected readonly hasQuery = computed(() => this.query().trim().length > 0);
+  protected readonly emptyDescription = computed(() => (this.hasQuery() ? 'Try a different word, or start a new chat.' : 'What you start here is just yours.'));
+  protected readonly groups = computed(() =>
+    marketingOsConversationGroups(this.chat.conversations(), this.query()).map((group) => ({
+      key: group.key,
+      label: group.label,
+      items: group.items.map((item) => ({
+        threadId: item.threadId,
+        title: marketingOsConversationTitle(item),
+        time: item.lastMessageAt ? formatRelativeTime(new Date(item.lastMessageAt)) : '',
+      })),
+    }))
   );
-  protected readonly groups: Signal<MarketingOsConversationGroup[]> = computed(() => marketingOsConversationGroups(this.chat.conversations(), this.query()));
-  protected readonly titleOf = marketingOsConversationTitle;
 
   protected loadMore(): void {
     void this.chat.loadMoreConversations();
-  }
-
-  protected timeOf(item: MarketingOsConversation): string {
-    return item.lastMessageAt ? formatRelativeTime(new Date(item.lastMessageAt)) : '';
   }
 }

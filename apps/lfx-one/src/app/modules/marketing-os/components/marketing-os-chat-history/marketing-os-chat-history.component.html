@@ -32,8 +32,8 @@
                   <i class="ui-icon fa-light fa-message"></i>
                 </span>
                 <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
-                  <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ titleOf(item) }}</span>
-                  <span class="copy-13 text-ui-neutral-600">{{ timeOf(item) }}</span>
+                  <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ item.title }}</span>
+                  <span class="copy-13 text-ui-neutral-600">{{ item.time }}</span>
                 </span>
                 @if (item.threadId === openId()) {
                   <lfx-ui-badge tone="accent" data-testid="marketing-os-history-open">Open</lfx-ui-badge>
@@ -50,7 +50,7 @@
         <lfx-ui-empty-state
           size="small"
           icon="fa-light fa-comments"
-          [heading]="query().trim() ? 'No chats found' : 'No chats yet'"
+          [heading]="hasQuery() ? 'No chats found' : 'No chats yet'"
           [description]="historyCursor() ? 'Load more chats to search older conversations.' : emptyDescription()"
           data-testid="marketing-os-history-empty" />
       }
