@@ -39,6 +39,9 @@ describe('MarketingOsChatComponent', () => {
   const botId = signal('general-assistant');
   const releaseFooter = vi.fn();
   const ended$ = new Subject<void>();
+  const generation = signal(1);
+  const access = signal('ready');
+  const canUnload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   const chat = {
     bots,
     botId,
@@ -93,6 +96,8 @@ describe('MarketingOsChatComponent', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    generation.set(1);
+    access.set('ready');
     chat.send.mockImplementation(() => status.set('sending'));
     bots.set([{ id: 'general-assistant', name: 'Assistant', description: 'Plans' }]);
     botId.set('general-assistant');
@@ -116,7 +121,10 @@ describe('MarketingOsChatComponent', () => {
       providers: [
         provideRouter([]),
         { provide: MarketingOsChatService, useValue: chat },
-        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true, files: true, documents: false } }), ended$ } },
+        {
+          provide: MarketingOsService,
+          useValue: { generation, status: access, session: signal({ features: { brand: true, files: true, documents: false } }), ended$ },
+        },
         { provide: UserService, useValue: { user: signal({ given_name: 'Sam', name: 'Sam Example' }) } },
         { provide: AppService, useValue: { claimFooter: () => releaseFooter } },
       ],
@@ -274,10 +282,103 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-brand-draft-saved')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
   });
 
+  it('keeps a draft on cancel and allows leaving only after confirmation without sending', async () => {
+    expect(fixture.componentInstance.canLeave()).toBe(true);
+    expect(canUnload()).toBe(true);
+    await type('Private notes');
+    expect(canUnload()).toBe(false);
+    const first = fixture.componentInstance.canLeave();
+    await fixture.whenStable();
+    expect(await fixture.componentInstance.canLeave()).toBe(false);
+    await click(find('marketing-os-keep-writing'));
+    expect(await first).toBe(false);
+    expect(composer().value).toBe('Private notes');
+    const second = fixture.componentInstance.canLeave();
+    await fixture.whenStable();
+    await click(find('marketing-os-discard-message'));
+    expect(await second).toBe(true);
+    expect(chat.send).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(canUnload()).toBe(true);
+  });
+
+  it('does not carry a draft into another agent, new conversation or saved chat', async () => {
+    await type('Keep me');
+    const page = fixture.componentInstance;
+    await page['selectBot'](botId());
+    expect(find('marketing-os-discard-message')).toBeNull();
+    for (const go of [() => page['selectBot']('brand-manager'), () => page['newChat'](), () => page['openThread']('other')]) {
+      const opening = go();
+      await fixture.whenStable();
+      await click(find('marketing-os-keep-writing'));
+      await opening;
+      expect(composer().value).toBe('Keep me');
+    }
+    expect(chat.newChat).not.toHaveBeenCalled();
+    expect(chat.openThread).not.toHaveBeenCalled();
+    expect(chat.selectBot).not.toHaveBeenCalled();
+    const switching = page['selectBot']('brand-manager');
+    await fixture.whenStable();
+    await click(find('marketing-os-discard-message'));
+    await switching;
+    expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('brand-manager');
+    expect(composer().value).toBe('');
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('does not discard a returned question or act after the session changes', async () => {
+    await type('Next');
+    const leave = fixture.componentInstance.canLeave();
+    await fixture.whenStable();
+    returnedText.set('Unsent');
+    await fixture.whenStable();
+    await click(find('marketing-os-discard-message'));
+    expect(await leave).toBe(false);
+    expect(composer().value).toBe('Unsent\n\nNext');
+    const switching = fixture.componentInstance['newChat']();
+    await fixture.whenStable();
+    generation.set(2);
+    ended$.next();
+    await switching;
+    await fixture.whenStable();
+    expect(find('marketing-os-discard-message')).toBeNull();
+    expect(chat.newChat).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.canLeave()).toBe(true);
+    expect(canUnload()).toBe(true);
+  });
+
+  it('drops the returned event on confirmed departure only', async () => {
+    await type('Returned question');
+    chat.returnedEventId.set('event');
+    const leaving = fixture.componentInstance.canLeave();
+    await fixture.whenStable();
+    await click(find('marketing-os-discard-message'));
+    expect(await leaving).toBe(true);
+    expect(chat.returnedEventId()).toBe('event');
+    fixture.destroy();
+    expect(chat.returnedEventId()).toBeNull();
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a discarded Brand Manager setup on a different page', async () => {
+    const prompt = 'Build the brand book from https://example.org/';
+    chat.brandBuild.set({ prompt, provider: 'openrouter', model: 'example/model', expectedCurrentId: null });
+    await type(prompt);
+    const leaving = fixture.componentInstance.canLeave(false);
+    await fixture.whenStable();
+    await click(find('marketing-os-discard-message'));
+    expect(await leaving).toBe(true);
+    fixture.destroy();
+    expect(chat.newChat).toHaveBeenCalledOnce();
+    expect(chat.returnedText()).toBeNull();
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
   it('retains unsent setup edits when returning to the Brand Book within the session', async () => {
     const prompt = 'Build the brand book from https://example.org/';
     chat.brandBuild.set({ prompt, provider: 'openrouter', model: 'example/model', expectedCurrentId: null });
     await type(prompt + 'about');
+    expect(fixture.componentInstance.canLeave(true)).toBe(true);
     fixture.destroy();
     expect(chat.returnedText()).toBe(prompt + 'about');
     expect(chat.send).not.toHaveBeenCalled();

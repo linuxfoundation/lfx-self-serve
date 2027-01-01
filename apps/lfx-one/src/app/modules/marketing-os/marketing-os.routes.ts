@@ -8,6 +8,7 @@ import type { MarketingOsArtifactsComponent } from './components/marketing-os-ar
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
 
 import type { MarketingOsCampaignSetupComponent } from './components/marketing-os-campaign-setup/marketing-os-campaign-setup.component';
+import type { MarketingOsChatComponent } from './components/marketing-os-chat/marketing-os-chat.component';
 import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
@@ -20,6 +21,20 @@ export const MARKETING_OS_ROUTES: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'chat' },
       {
         path: 'chat',
+        data: { deferProjectSwitch: true },
+        canDeactivate: [
+          (component: MarketingOsChatComponent | null, route, _current, next) => {
+            if (!component) return true;
+            // The setup can return to the same project's Brand Book without losing its edits.
+            let target = next?.root;
+            while (target?.firstChild) target = target.firstChild;
+            const backToBook =
+              target?.routeConfig?.path === 'spaces/brand-manager' &&
+              target.parent?.routeConfig === route.parent?.routeConfig &&
+              target.queryParams['project'] === route.queryParams['project'];
+            return component.canLeave(backToBook);
+          },
+        ],
         loadComponent: () => import('./components/marketing-os-chat/marketing-os-chat.component').then((m) => m.MarketingOsChatComponent),
       },
       {

@@ -17,6 +17,11 @@ class ClosedShellComponent {}
 @Component({ selector: 'lfx-test-elsewhere', template: '' })
 class ElsewhereComponent {}
 
+@Component({ selector: 'lfx-test-chat-setup', template: '' })
+class ChatSetupComponent {
+  public readonly canLeave = vi.fn((backToBook: boolean) => backToBook);
+}
+
 describe('MARKETING_OS_ROUTES', () => {
   const brandBook = MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'spaces/brand-manager');
   const guard = brandBook?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
@@ -44,7 +49,7 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
-  it.each(['plans', 'spaces/brand-manager', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
+  it.each(['chat', 'plans', 'spaces/brand-manager', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
     'defers project switches on %s until the page allows leaving',
     (path) => {
       const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
@@ -55,6 +60,30 @@ describe('MARKETING_OS_ROUTES', () => {
       expect(leave(null, null!, null!, null!)).toBe(true);
     }
   );
+
+  it('only treats the same project’s Brand Book as a return to an edited chat setup', async () => {
+    const chat = MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'chat');
+    const router = TestBed.inject(Router);
+    router.resetConfig([
+      {
+        path: 'marketing-os',
+        children: [
+          { path: 'chat', component: ChatSetupComponent, canDeactivate: chat?.canDeactivate },
+          { path: 'spaces/brand-manager', component: ElsewhereComponent },
+          { path: 'approvals', component: ElsewhereComponent },
+        ],
+      },
+    ]);
+    const harness = await RouterTestingHarness.create();
+    const start = '/marketing-os/chat?project=example';
+    const setup = await harness.navigateByUrl(start, ChatSetupComponent);
+    await harness.navigateByUrl('/marketing-os/approvals?project=example');
+    expect(router.url).toBe(start);
+    await harness.navigateByUrl('/marketing-os/spaces/brand-manager?project=other');
+    expect(router.url).toBe(start);
+    await harness.navigateByUrl('/marketing-os/spaces/brand-manager?project=example', ElsewhereComponent);
+    expect(setup.canLeave.mock.calls).toEqual([[false], [false], [true]]);
+  });
 
   it('has a page for each address in the sidebar', async () => {
     const paths = (MARKETING_OS_ROUTES[0].children ?? []).flatMap((route) => {

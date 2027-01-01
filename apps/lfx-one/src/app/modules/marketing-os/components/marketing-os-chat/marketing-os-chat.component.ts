@@ -36,7 +36,7 @@ import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UserService } from '@services/user.service';
-import { fromEvent } from 'rxjs';
+import { firstValueFrom, fromEvent } from 'rxjs';
 
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
 import { UiDrawerComponent } from '../../../../shared/uikit/drawer/drawer.component';
@@ -44,6 +44,8 @@ import { UiDrawerService } from '../../../../shared/uikit/drawer/drawer.service'
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
 import { UiMenuItemComponent } from '../../../../shared/uikit/menu/menu-item.component';
 import { UiMenuComponent } from '../../../../shared/uikit/menu/menu.component';
+import { UiModalComponent } from '../../../../shared/uikit/modal/modal.component';
+import { UiModalService } from '../../../../shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
 import { UiTooltipDirective } from '../../../../shared/uikit/tooltip/tooltip.directive';
@@ -60,6 +62,7 @@ import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/market
 /** The CMO Agent page: a welcome with one message box, then the conversation as it arrives, with its history and details at hand. */
 @Component({
   selector: 'lfx-marketing-os-chat',
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   imports: [
     NgTemplateOutlet,
     RouterLink,
@@ -77,6 +80,7 @@ import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/market
     UiEmptyStateComponent,
     UiMenuComponent,
     UiMenuItemComponent,
+    UiModalComponent,
     UiNoteComponent,
     UiSpinnerComponent,
     UiTooltipDirective,
@@ -89,6 +93,11 @@ export class MarketingOsChatComponent {
   private readonly marketingOs = inject(MarketingOsService);
   private readonly userService = inject(UserService);
   private readonly drawers = inject(UiDrawerService);
+  private readonly modal = inject(UiModalService);
+  private readonly generation = this.marketingOs.generation();
+  private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
+  private confirmation: DialogRef<boolean> | null = null;
+  private discardOnExit = false;
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   protected readonly bots = this.chat.bots;
@@ -185,35 +194,62 @@ export class MarketingOsChatComponent {
         .pipe(takeUntilDestroyed())
         .subscribe(() => this.closeDetails());
     }
-    this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeDrawer());
+    this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeOverlays());
     this.destroyRef.onDestroy(() => {
       // Leave an edited setup in this session's Brand Manager chat when navigating back to the book.
-      if (this.chat.brandBuild() && this.status() === 'idle' && this.chat.returnedText() === null) {
-        this.chat.returnedText.set(this.draft());
+      if (this.current() && this.status() === 'idle' && this.chat.returnedText() === null) {
+        if (this.discardOnExit) {
+          this.chat.returnedEventId.set(null);
+          if (this.chat.brandBuild()) this.chat.newChat();
+        } else if (this.chat.brandBuild()) {
+          this.chat.returnedText.set(this.draft());
+        }
       }
       releaseFooter();
-      this.removeDrawer();
+      this.removeOverlays();
     });
+  }
+
+  public canLeave(backToBook = false): boolean | Promise<boolean> {
+    if (!this.current()) return true;
+    this.discardOnExit = false;
+    if (backToBook && this.chat.brandBuild() && this.status() === 'idle') return true;
+    if (!this.hasDraft()) return true;
+    return this.askToDiscard().then((discard) => {
+      this.discardOnExit = discard;
+      return discard;
+    });
+  }
+
+  protected beforeUnload(event: Event): void {
+    if (this.current() && this.hasDraft()) event.preventDefault();
+  }
+
+  protected closeConfirmation(discard: boolean): void {
+    this.confirmation?.close(discard);
   }
 
   protected retryBots(): void {
     void this.chat.loadBots();
   }
 
-  protected selectBot(id: string): void {
+  protected async selectBot(id: string): Promise<void> {
     if (id === this.chat.botId()) return;
+    if (this.hasDraft() && !(await this.askToDiscard())) return;
     this.startOver();
     this.chat.selectBot(id);
   }
 
-  protected newChat(): void {
+  protected async newChat(): Promise<void> {
+    if (this.hasDraft() && !(await this.askToDiscard())) return;
     this.drawer?.close();
     this.startOver();
     this.chat.newChat();
     this.composer()?.focus();
   }
 
-  protected openThread(threadId: string): void {
+  protected async openThread(threadId: string): Promise<void> {
+    if (threadId !== this.chat.threadId() && this.hasDraft() && !(await this.askToDiscard())) return;
     this.drawer?.close();
     if (threadId === this.chat.threadId()) return;
     this.startOver();
@@ -294,11 +330,30 @@ export class MarketingOsChatComponent {
     if (element) element.scrollTop = element.scrollHeight;
   }
 
+  private current(): boolean {
+    return this.isBrowser && this.marketingOs.status() === 'ready' && this.generation === this.marketingOs.generation();
+  }
+
+  private hasDraft(): boolean {
+    return !!this.draft().trim() || !!this.chat.returnedText()?.trim();
+  }
+
+  private async askToDiscard(): Promise<boolean> {
+    if (this.confirmation || !this.current()) return false;
+    const draft = this.draft();
+    const returned = this.chat.returnedText();
+    this.confirmation = this.modal.open<boolean>(this.leaveDialog());
+    const discard = await firstValueFrom(this.confirmation.closed, { defaultValue: false });
+    this.confirmation = null;
+    // A failed send can return a different question while the dialog is open.
+    return discard === true && this.current() && draft === this.draft() && returned === this.chat.returnedText();
+  }
+
   /** Nothing opened for one conversation stays for the next. */
   private startOver(): void {
     this.followEndFor = undefined;
     this.eventPicker()?.clear();
-    if (this.chat.brandBuild()) this.draft.set('');
+    this.draft.set('');
     this.closeDetails();
     this.away.set(false);
     this.chatCount.update((count) => count + 1);
@@ -317,7 +372,8 @@ export class MarketingOsChatComponent {
    * A drawer is drawn outside this component, and closing it slides it out first. What it holds may not stay on the page
    * that long once the access ended, so it is taken off at once.
    */
-  private removeDrawer(): void {
+  private removeOverlays(): void {
+    this.confirmation?.close(false);
     this.drawer?.overlayRef.dispose();
     this.drawer = null;
   }

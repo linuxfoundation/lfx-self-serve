@@ -94,6 +94,17 @@ describe('MarketingOsApprovalsComponent', () => {
     await fixture.whenStable();
   };
 
+  it('updates the relative time in a reused approval card when its input changes', async () => {
+    const now = Date.now();
+    const label = () => find('marketing-os-approval-a1')?.querySelector('time')?.textContent;
+    approvals.set([item({ createdAt: new Date(now - 600_000).toISOString() })]);
+    await fixture.whenStable();
+    expect(label()).toBe('10 min ago');
+    approvals.set([item({ createdAt: new Date(now - 7_200_000).toISOString() })]);
+    await fixture.whenStable();
+    expect(label()).toBe('2 hr ago');
+  });
+
   it('uses the shared Inbox count and links to current Brand Book reviews without fetching a second copy', async () => {
     marketingOs.session.set({ features: { approvals: true, brand: true } });
     approvals.set([]);

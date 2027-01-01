@@ -133,6 +133,19 @@ describe('MarketingOsBrandBookComponent', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps draft ages and approved version numbers distinct in history', async () => {
+    const createdAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const state = book({ privateDraft: { ...mine, updatedAt: createdAt } });
+    state.revisions.push(revision('older', { createdAt, declinedAt: createdAt }));
+    await show(state);
+    expect(find('marketing-os-draft-card')?.textContent).toContain('Saved · 2 hr ago');
+    await startFromSource();
+    const history = document.querySelector('[data-dd-action-name="Marketing OS brand history"]');
+    expect(history?.textContent).toContain('Version 1');
+    expect(history?.textContent).toContain('Draft · 2 hr ago');
+    expect(history?.textContent).toContain('Declined');
+  });
+
   it('shows the approved book with its colors, and nothing to change for a reader', async () => {
     await show(book({ canManage: false }));
     expect(find('marketing-os-brand-name')?.textContent?.trim()).toBe('Example');

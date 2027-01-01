@@ -4,7 +4,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal, TemplateRef, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MARKETING_OS_LF_LOGOS, MARKETING_OS_BRAND_STATUS, MARKETING_OS_BRAND_TABS, MARKETING_OS_SECTION_DESCRIPTIONS } from '@lfx-one/shared/constants';
 import {
@@ -34,7 +34,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { catchError, concatMap, EMPTY, finalize, firstValueFrom, from, map, Observable, switchMap, takeUntil } from 'rxjs';
+import { catchError, concatMap, EMPTY, finalize, firstValueFrom, from, interval, map, Observable, switchMap, takeUntil } from 'rxjs';
 
 import { UiAvatarComponent } from '../../../../shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
@@ -201,10 +201,41 @@ export class MarketingOsBrandBookComponent {
       .map((change) => change.label)
       .join(', ')
   );
+  // The book can stay open between saves. Refresh ages independently of unrelated editor changes.
+  private readonly ageTick = toSignal(this.isBrowser ? interval(30_000) : EMPTY);
+  protected readonly savedAgo = computed(() => {
+    const saved = this.book()?.privateDraft?.updatedAt;
+    return saved && this.ageOf(saved);
+  });
+  protected readonly approvedAgo = computed(() => {
+    const approved = this.book()?.current?.approvedAt;
+    return approved && this.ageOf(approved);
+  });
+  private readonly revisionNumbers = computed(() => {
+    const state = this.book();
+    const revisions = state?.revisions ?? [];
+    const approved = revisions.filter((row) => row.approvedAt).sort((a, b) => b.approvedAt!.localeCompare(a.approvedAt!));
+    const current = state?.current?.version ?? approved.length;
+    const numbers = new Map(approved.map((row, index) => [row.id, current - index]));
+    const pending = this.pending();
+    if (pending.length === 1) numbers.set(pending[0].id, current + 1);
+    return numbers;
+  });
+  protected readonly revisionLabels = computed(() => {
+    const numbers = this.revisionNumbers();
+    const revisions = this.book()?.revisions ?? [];
+    return Object.fromEntries(
+      revisions.map((row) => {
+        const age = this.ageOf(row.createdAt);
+        const number = numbers.get(row.id) ?? 0;
+        return [row.id, { age, name: number > 0 ? 'Version ' + number : 'Draft · ' + age, status: this.revisionStatus(row) }] as const;
+      })
+    );
+  });
   protected readonly decisionHeading = computed(() => {
     const item = this.revision();
     if (!item) return 'Brand Book';
-    if (this.restoring()) return 'Restore ' + this.revisionName(item).toLowerCase() + '?';
+    if (this.restoring()) return 'Restore ' + this.revisionLabels()[item.id].name.toLowerCase() + '?';
     if (item.approvedAt) return 'Brand Book approved';
     return 'Brand book draft';
   });
@@ -296,24 +327,6 @@ export class MarketingOsBrandBookComponent {
     this.openSheet(this.decisionSheet(), 574);
   }
 
-  protected revisionName(item: MarketingOsBrandBookRevision): string {
-    const state = this.book();
-    if (!state) return 'Brand book draft';
-    const approved = state.revisions.filter((row) => row.approvedAt).sort((a, b) => b.approvedAt!.localeCompare(a.approvedAt!));
-    const current = state.current?.version ?? approved.length;
-    const index = approved.findIndex((row) => row.id === item.id);
-    if (index >= 0 && current > index) return 'Version ' + (current - index);
-    if (isMarketingOsRevisionReviewable(item, state.current) && this.pending().length === 1) return 'Version ' + (current + 1);
-    return 'Draft · ' + this.timeOf(item.createdAt);
-  }
-
-  protected revisionStatus(item: MarketingOsBrandBookRevision): string {
-    if (item.id === this.book()?.current?.id) return 'Current';
-    if (item.approvedAt) return 'Superseded';
-    if (item.declinedAt) return 'Declined';
-    return this.pending().some((r) => r.id === item.id) ? 'Awaiting review' : 'Out of date';
-  }
-
   protected overview(): void {
     this.studio()?.tab.set('overview');
   }
@@ -329,10 +342,6 @@ export class MarketingOsBrandBookComponent {
 
   protected statusOf(version: MarketingOsBrandVersionOption): MarketingOsStatusTone {
     return MARKETING_OS_BRAND_STATUS[version.status];
-  }
-
-  protected timeOf(value: string): string {
-    return formatRelativeTime(new Date(value));
   }
 
   protected askBrandManager(): void {
@@ -519,6 +528,18 @@ export class MarketingOsBrandBookComponent {
 
   protected closeDialog(confirmed: boolean): void {
     this.dialog?.close(confirmed);
+  }
+
+  private ageOf(value: string): string {
+    this.ageTick();
+    return formatRelativeTime(new Date(value));
+  }
+
+  private revisionStatus(item: MarketingOsBrandBookRevision): string {
+    if (item.id === this.book()?.current?.id) return 'Current';
+    if (item.approvedAt) return 'Superseded';
+    if (item.declinedAt) return 'Declined';
+    return isMarketingOsRevisionReviewable(item, this.book()?.current ?? null) ? 'Awaiting review' : 'Out of date';
   }
 
   private openSheet(template: TemplateRef<unknown>, width: number, editing = false): void {

@@ -99,7 +99,7 @@
                       >
                     </h2>
                     <p class="copy-13 text-ui-neutral-600" data-testid="marketing-os-draft-basis">{{ draftBasis() }} · Only you can see it</p>
-                    <p class="copy-13 text-ui-neutral-600">{{ mine.origin === 'restore' ? 'Version history' : 'Saved' }} · {{ timeOf(mine.updatedAt) }}</p>
+                    <p class="copy-13 text-ui-neutral-600">{{ mine.origin === 'restore' ? 'Version history' : 'Saved' }} · {{ savedAgo() }}</p>
                   </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -130,7 +130,7 @@
           @for (item of pending(); track item.id) {
             <section class="edge rounded-ui-md p-4 flex items-center justify-between flex-wrap gap-2" aria-label="Review proposal">
               <div role="status">
-                <h2 class="heading-14">{{ revisionName(item) }} is awaiting review</h2>
+                <h2 class="heading-14">{{ revisionLabels()[item.id].name }} is awaiting review</h2>
                 <p class="copy-13 text-ui-neutral-600">
                   {{ state.current ? versionName(versions()[0]) + ' remains active until approval.' : 'The book becomes active after approval.' }}
                 </p>
@@ -211,10 +211,10 @@
           @for (row of state.revisions; track row.id) {
             <div class="edge rounded-ui-md flex flex-col gap-2 p-3">
               <div class="flex justify-between flex-wrap items-center">
-                <strong class="heading-14">{{ revisionName(row) }}</strong
-                ><span class="copy-13">{{ revisionStatus(row) }}</span>
+                <strong class="heading-14">{{ revisionLabels()[row.id].name }}</strong
+                ><span class="copy-13">{{ revisionLabels()[row.id].status }}</span>
               </div>
-              <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ timeOf(row.createdAt) }}</p>
+              <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ revisionLabels()[row.id].age }}</p>
               @if (row.declineNote) {
                 <p class="copy-14 break-words">{{ row.declineNote }}</p>
               }
@@ -233,7 +233,7 @@
           }
         </section>
       } @else if (state.current) {
-        <p>Version {{ state.current.version }} · Approved {{ timeOf(state.current.approvedAt) }}</p>
+        <p>Version {{ state.current.version }} · Approved {{ approvedAgo() }}</p>
       }
     }
   </lfx-ui-drawer>
@@ -349,7 +349,7 @@
           <p>Each field this draft would change is shown below. Existing materials stay unchanged.</p>
           <dl class="edge rounded-ui-sm grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 p-3">
             <dt>Draft</dt>
-            <dd>{{ revisionName(row) }}</dd>
+            <dd>{{ revisionLabels()[row.id].name }}</dd>
             @if (book()?.current) {
               <dt>Replaces</dt>
               <dd>{{ versionName(versions()[0]) }}</dd>
@@ -362,10 +362,10 @@
         } @else {
           <div class="edge rounded-ui-sm flex flex-col gap-2 p-3">
             <p class="flex justify-between gap-2">
-              <span>{{ revisionName(row) }}</span
-              ><strong>{{ revisionStatus(row) }}</strong>
+              <span>{{ revisionLabels()[row.id].name }}</span
+              ><strong>{{ revisionLabels()[row.id].status }}</strong>
             </p>
-            <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ timeOf(row.createdAt) }}</p>
+            <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ revisionLabels()[row.id].age }}</p>
           </div>
         }
         @if (row.declineNote) {
@@ -376,7 +376,7 @@
         }
         <ng-container
           [ngTemplateOutlet]="changeList"
-          [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], before: comparison()?.name, after: revisionName(row) }" />
+          [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], before: comparison()?.name, after: revisionLabels()[row.id].name }" />
         @if (comparison()?.unchanged?.length) {
           <details data-testid="marketing-os-review-unchanged">
             <summary class="cursor-pointer heading-14">Unchanged fields</summary>
@@ -395,7 +395,7 @@
               <h3 class="heading-16 my-3">{{ comparison()?.name }}</h3>
               <lfx-marketing-os-brand-book-view [draft]="original" />
             }
-            <h3 class="heading-16 my-3">{{ revisionName(row) }}</h3>
+            <h3 class="heading-16 my-3">{{ revisionLabels()[row.id].name }}</h3>
             <lfx-marketing-os-brand-book-view [draft]="row.draft" />
           </details>
         }

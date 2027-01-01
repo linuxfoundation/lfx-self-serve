@@ -310,6 +310,8 @@ function chat(scene: Scene, refuseFirstEvent = false): Story {
             provide: MarketingOsService,
             useFactory: () => ({
               session: signal({ role: 'admin', features: { brand: true, journeys: scene === 'pickEvent', askPane: scene === 'pickEvent' } }),
+              generation: signal(1),
+              status: signal('ready'),
               ended$: NEVER,
               get: (path: string) =>
                 path === '/journeys'

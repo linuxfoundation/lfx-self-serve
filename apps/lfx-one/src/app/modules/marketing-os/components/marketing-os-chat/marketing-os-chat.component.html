@@ -369,3 +369,12 @@
     </div>
   </lfx-ui-drawer>
 </ng-template>
+
+<ng-template #leaveDialog>
+  <lfx-ui-modal heading="Discard unsent message?" subtitle="Your message will be lost if you leave this chat.">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="closeConfirmation(false)" data-testid="marketing-os-keep-writing">Keep writing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="closeConfirmation(true)" data-testid="marketing-os-discard-message">Discard message</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

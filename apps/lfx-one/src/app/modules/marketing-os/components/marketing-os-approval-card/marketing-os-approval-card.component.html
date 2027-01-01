@@ -13,7 +13,7 @@
   <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
     <span class="label-14 line-clamp-2 break-words text-ui-neutral-900">{{ item().title }}</span>
     <span class="copy-13 truncate text-ui-neutral-600"
-      >{{ bot()?.name ?? 'Your agent' }} · <time [attr.datetime]="item().createdAt">{{ timeOf(item().createdAt) }}</time></span
+      >{{ bot()?.name ?? 'Your agent' }} · <time [attr.datetime]="item().createdAt">{{ requestedAgo() }}</time></span
     >
   </span>
   @if (!canDecide()) {
@@ -34,7 +34,7 @@
           <lfx-marketing-os-bot-mark [character]="bot()?.character ?? 'other'" [size]="20" />
           <span>{{ bot()?.name ?? 'Your agent' }}</span>
           <span aria-hidden="true">·</span>
-          <time [attr.datetime]="item().createdAt">{{ timeOf(item().createdAt) }}</time>
+          <time [attr.datetime]="item().createdAt">{{ requestedAgo() }}</time>
           @if (bot()) {
             <span aria-hidden="true">·</span>
             <button

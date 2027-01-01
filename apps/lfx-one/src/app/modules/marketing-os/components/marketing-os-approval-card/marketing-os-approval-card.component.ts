@@ -76,6 +76,7 @@ export class MarketingOsApprovalCardComponent {
   protected readonly deciding = signal<'approve' | 'decline' | null>(null);
   protected readonly problem = signal<string | null>(null);
 
+  protected readonly requestedAgo = computed(() => formatRelativeTime(new Date(this.item().createdAt)));
   protected readonly status: Signal<MarketingOsStatusTone> = computed(() => {
     const { status } = this.item();
     if (status === 'pending') return { label: 'Open', tone: 'accent' };
@@ -150,10 +151,6 @@ export class MarketingOsApprovalCardComponent {
     this.chat.selectBot(bot.id);
     void this.chat.openThread(threadId);
     void this.router.navigate(['../chat'], { relativeTo: this.route, queryParamsHandling: 'preserve' });
-  }
-
-  protected timeOf(value: string): string {
-    return formatRelativeTime(new Date(value));
   }
 
   private approve(): void {
