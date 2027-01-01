@@ -404,3 +404,4 @@ export * from './campaign-capability-read.utils';
 export * from './campaign-google-search-terms.utils';
 export * from './campaign-google-conversions-by-action.utils';
 export * from './confirm-company.utils';
+export * from './campaign-meta-spending-limit.utils';

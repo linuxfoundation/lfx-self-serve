@@ -7599,6 +7599,22 @@ describe('CampaignServiceClient.listMetaPixels', () => {
   });
 });
 
+describe('CampaignServiceClient.getMetaSpendingLimit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's spending limit read, the project encoded, and refuses an empty project", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().getMetaSpendingLimit(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/spending-limit', 'GET');
+    await expect(new CampaignServiceClient().getMetaSpendingLimit(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CampaignServiceClient.listMetaPublisherBlockLists', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -36,6 +36,7 @@ import {
   requireMetaLeadFormsAccess,
   requireMetaPixelsAccess,
   requireMetaPublisherBlockListsAccess,
+  requireMetaSpendingLimitAccess,
   requireRedditCustomAudiencesAccess,
   requireRedditPixelsAccess,
 } from '../middleware/require-marketing-access.middleware';
@@ -178,6 +179,9 @@ router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaign
 router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
   campaignController.getMetaPublisherBlockLists(req, res, next)
 );
+// That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
+// on `global_marketing_ops` like the two above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
+router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));
 
 // The ad segments on the LinkedIn ad account a create uses, for the Implement tab's targeting editor (#5764 rows 8–11).
 // The ad account is shared, so the list names every foundation's audiences: answered only to `global_marketing_ops` on

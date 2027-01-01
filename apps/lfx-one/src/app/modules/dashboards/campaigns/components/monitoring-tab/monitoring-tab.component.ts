@@ -120,11 +120,12 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { AudienceDemographicsComponent } from '../audience-demographics/audience-demographics.component';
 import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-dialog.component';
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
+import { MetaSpendingLimitComponent } from '../meta-spending-limit/meta-spending-limit.component';
 import { PaidAudienceInsightsComponent } from '../paid-audience-insights/paid-audience-insights.component';
 
 @Component({
   selector: 'lfx-monitoring-tab',
-  imports: [AudienceDemographicsComponent, ButtonComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
+  imports: [AudienceDemographicsComponent, ButtonComponent, MetaSpendingLimitComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
   templateUrl: './monitoring-tab.component.html',
   styleUrl: './monitoring-tab.component.scss',
 })
@@ -248,6 +249,8 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly metaSystemAccountNote = computed(() =>
     this.metaView()?.emptyListNote ? null : this.systemAccountNote('meta', this.metaData()?.systemAccountRead)
   );
+  /** How many times Refresh was pressed on the Meta panel: the spending limit line reads again with it (#7967). */
+  protected readonly metaRefreshes = signal(0);
   protected readonly metaPulledAt = computed(() => {
     const pulledAt = this.metaData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -1026,6 +1029,11 @@ export class MonitoringTabComponent implements OnInit {
 
   protected onMetaAccountChange(event: Event): void {
     this.setMetaAccount((event.target as HTMLSelectElement).value);
+  }
+
+  protected refreshMeta(): void {
+    this.metaRefreshes.update((count) => count + 1);
+    this.fetchMetaData();
   }
 
   protected fetchMetaData(): void {
