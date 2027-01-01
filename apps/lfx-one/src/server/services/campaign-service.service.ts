@@ -1323,6 +1323,10 @@ export function canSetMetaStoryImage(): boolean {
 export function canSetMetaStoredStoryImage(): boolean {
   return canUseMetaCreativeAssets() && canSetMetaStoryImage();
 }
+/** The same for `metaConfig.adSets` (#7996). */
+export function canSetMetaAdSets(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdSets);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2135,6 +2139,7 @@ export class CampaignServiceClient {
         metaCostCapEnabled: canSetMetaCostCap(),
         metaMorePlacementsEnabled: canSetMetaMorePlacements(),
         metaStoryImageEnabled: canSetMetaStoryImage(),
+        metaAdSetsEnabled: canSetMetaAdSets(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2304,6 +2309,7 @@ export class CampaignServiceClient {
       metaCostCapEnabled: canSetMetaCostCap(),
       metaMorePlacementsEnabled: canSetMetaMorePlacements(),
       metaStoryImageEnabled: canSetMetaStoryImage(),
+      metaAdSetsEnabled: canSetMetaAdSets(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

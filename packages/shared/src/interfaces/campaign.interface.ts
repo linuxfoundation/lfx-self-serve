@@ -4904,6 +4904,20 @@ export interface MetaCampaignCreateRequest {
   storyImageUrl?: string;
   /** The same second image as one stored for the brief (#7992), in place of `storyImageUrl`: one or the other. Same gate, and `metaAssetUploadEnabled`. */
   storyImageAssetId?: string;
+  /**
+   * 2 to 5 ad sets in the one campaign, all running the same ads (#7996; campaign-service #1161), in place of `budgetUsd` (then 0),
+   * `geoTargets` (then empty) and `targeting`. With `campaignBudget` the campaign's `budgetUsd` stays and no ad set has its own. Sent
+   * ONLY when `CampaignListResult.metaAdSetsEnabled` is a yes; the create route refuses it with a 400 otherwise.
+   */
+  adSets?: MetaAdSet[];
+}
+
+/** One of a Meta campaign's several ad sets (#7996). `budgetUsd` is daily or lifetime as the campaign's `lifetimeBudget` says. */
+export interface MetaAdSet {
+  name: string;
+  budgetUsd?: number;
+  geoTargets?: string[];
+  targeting?: MetaTargeting;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6214,7 +6228,8 @@ export type MetaCreateControlKey =
   | 'costCap'
   | 'morePlacements'
   | 'storyImageUrl'
-  | 'storyImageAssetId';
+  | 'storyImageAssetId'
+  | 'adSets';
 /** A Meta placement offered beyond the main ones (#7990), as `metaConfig.placements` spells it. */
 export type MetaMorePlacement =
   | 'facebookRightColumn'
@@ -12674,6 +12689,8 @@ export interface CampaignListResult {
   metaMorePlacementsEnabled?: boolean;
   /** The same for `metaConfig.storyImageUrl` (#7991) and `storyImageAssetId` (#7992), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_STORY_IMAGE`. */
   metaStoryImageEnabled?: boolean;
+  /** The same for `metaConfig.adSets` (#7996), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SETS`. */
+  metaAdSetsEnabled?: boolean;
   /**
    * Whether THIS caller may name a partner on a Meta create (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`: on
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS` and `global_marketing_ops`. `null` when that check cannot be made.

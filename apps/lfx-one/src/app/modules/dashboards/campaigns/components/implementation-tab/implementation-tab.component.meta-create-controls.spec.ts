@@ -48,6 +48,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     morePlacements: true,
     storyImageUrl: true,
     storyImageAssetId: true,
+    adSets: true,
   };
 
   const brief = (): CampaignBriefOutput =>
@@ -138,6 +139,7 @@ describe('ImplementationTabComponent meta create controls', () => {
       morePlacements: null,
       storyImageUrl: null,
       storyImageAssetId: null,
+      adSets: null,
     });
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();

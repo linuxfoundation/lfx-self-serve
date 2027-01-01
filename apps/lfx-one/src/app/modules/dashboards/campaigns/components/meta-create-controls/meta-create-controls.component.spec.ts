@@ -48,6 +48,7 @@ describe('MetaCreateControlsComponent', () => {
     morePlacements: boolean;
     storyImageUrl: boolean;
     storyImageAssetId: boolean;
+    adSets: boolean;
   }): void {
     fixture.componentRef.setInput('projectSlug', 'tlf');
     fixture.componentRef.setInput('shown', shown);
@@ -87,6 +88,7 @@ describe('MetaCreateControlsComponent', () => {
       morePlacements: true,
       storyImageUrl: true,
       storyImageAssetId: true,
+      adSets: true,
     });
 
     expect(getMetaPublisherBlockLists).toHaveBeenCalledWith('tlf');
@@ -172,6 +174,7 @@ describe('MetaCreateControlsComponent', () => {
       morePlacements: false,
       storyImageUrl: false,
       storyImageAssetId: false,
+      adSets: false,
     });
 
     expect(getMetaPublisherBlockLists).not.toHaveBeenCalled();
