@@ -5377,7 +5377,7 @@
           <div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             @if (metaBudgetOnAdSets()) {
               <p class="text-xs text-gray-500" data-testid="implementation-meta-budget-total">
-                Each ad set below has its own budget: {{ metaTotalBudget() | number: '1.0-2' }} USD in all{{ metaLifetimeBudget() ? '' : ' a day' }}.
+                Each ad set below has its own budget: {{ metaTotalBudget() | number: '1.0-2' }} USD{{ metaLifetimeBudget() ? '' : ' a day' }} in all.
               </p>
             } @else {
               <div class="flex flex-col gap-1">
