@@ -1,0 +1,87 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[920px] flex-col gap-[20px]" data-testid="marketing-os-admin-invites">
+  <header class="flex flex-col gap-[6px]">
+    <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Pending invites</h1>
+    <p class="copy-14 text-ui-neutral-600">Invitations waiting to be accepted for this foundation.</p>
+  </header>
+  <nav aria-label="People and access sections" class="flex flex-wrap items-center gap-[20px] border-b border-ui-neutral-200">
+    <a
+      routerLink="../people"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'people'"
+      [class.font-medium]="activeTab === 'people'"
+      [class.text-ui-neutral-900]="activeTab === 'people'"
+      [class.border-transparent]="activeTab !== 'people'"
+      [class.text-ui-neutral-600]="activeTab !== 'people'"
+      >People</a
+    >
+    <a
+      routerLink="../invites"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'invites'"
+      [class.font-medium]="activeTab === 'invites'"
+      [class.text-ui-neutral-900]="activeTab === 'invites'"
+      [class.border-transparent]="activeTab !== 'invites'"
+      [class.text-ui-neutral-600]="activeTab !== 'invites'"
+      >Pending invites</a
+    >
+    <a
+      routerLink="../roles"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'roles'"
+      [class.font-medium]="activeTab === 'roles'"
+      [class.text-ui-neutral-900]="activeTab === 'roles'"
+      [class.border-transparent]="activeTab !== 'roles'"
+      [class.text-ui-neutral-600]="activeTab !== 'roles'"
+      >Roles</a
+    >
+    <a
+      routerLink="../access-log"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'access-log'"
+      [class.font-medium]="activeTab === 'access-log'"
+      [class.text-ui-neutral-900]="activeTab === 'access-log'"
+      [class.border-transparent]="activeTab !== 'access-log'"
+      [class.text-ui-neutral-600]="activeTab !== 'access-log'"
+      >Roles & access log</a
+    >
+  </nav>
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+  @if (loading() && !invites()) {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading invites" /></div>
+  } @else if (invites(); as rows) {
+    @if (rows.length === 0) {
+      <lfx-ui-empty-state icon="fa-light fa-user-plus" heading="No pending invites" description="Use Invite person on the People tab to invite a teammate." />
+    } @else {
+      <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+        @for (invite of rows; track invite.id) {
+          <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-invite-row">
+            <div>
+              <div class="flex items-center gap-[8px]">
+                <span class="label-14 font-semibold text-ui-neutral-900">{{ invite.displayName }}</span>
+                <lfx-ui-badge tone="warning">Pending</lfx-ui-badge>
+              </div>
+              <p class="copy-13 mt-[2px] text-ui-neutral-600">
+                LFID: {{ invite.lfid }} · {{ invite.email }} · Expires {{ invite.expiresAt | date: 'mediumDate' }}
+              </p>
+            </div>
+            <div class="flex gap-[8px]">
+              <lfx-ui-button size="small" [disabled]="isBusy(invite.id)" (click)="accept(invite.id)" data-testid="marketing-os-invite-accept"
+                >Activate</lfx-ui-button
+              >
+              <lfx-ui-button size="small" variant="secondary" [disabled]="isBusy(invite.id)" (click)="revoke(invite.id)">Revoke</lfx-ui-button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  }
+</section>

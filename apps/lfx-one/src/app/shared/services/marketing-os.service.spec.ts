@@ -32,7 +32,7 @@ describe('MarketingOsService', () => {
 
   afterEach(() => http.verify());
 
-  it('checks model administration for the menu without using or replacing another account', () => {
+  it('checks admin access for the menu without using or replacing another account', () => {
     open();
     const answer = vi.fn();
     service.menuAccess('project-b').subscribe(answer);
@@ -40,7 +40,7 @@ describe('MarketingOsService', () => {
     expect(probe.request.headers.get('MOS-Account')).toBeNull();
     expect(probe.request.headers.get('X-MOS-Request')).toBe('1');
     probe.flush({ ...session, project: { uid: 'project-b' }, features: { modelSettings: true } }, { headers: { 'MOS-Account': 'grant-b' } });
-    expect(answer).toHaveBeenCalledWith({ models: true, plans: false });
+    expect(answer).toHaveBeenCalledWith({ admin: true, plans: false });
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
   });
 

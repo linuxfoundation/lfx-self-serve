@@ -40,7 +40,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -164,7 +164,7 @@ export class SidebarNavService {
     }
     const session = this.marketingOs.session();
     if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
-    return { models: marketingOsHasModelSettings(session), plans: session.features?.plans === true };
+    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1411,8 +1411,9 @@ export class SidebarNavService {
         expanded: true,
         testId,
         items: MARKETING_OS_NAV.filter((entry) => {
-          if ('page' in entry) return entry.page !== 'plans' || this.menuAccess()?.plans;
-          return entry.group !== 'admin' || this.menuAccess()?.models;
+          if (!('page' in entry)) return true;
+          if (entry.page === 'plans') return this.menuAccess()?.plans;
+          return entry.page !== 'admin' || this.menuAccess()?.admin;
         }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;

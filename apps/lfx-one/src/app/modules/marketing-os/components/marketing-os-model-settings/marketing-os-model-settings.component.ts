@@ -3,6 +3,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { MARKETING_OS_ERROR_MESSAGES } from '@lfx-one/shared/constants';
 import {
   MarketingOsModelChoice,
@@ -25,7 +26,7 @@ import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.com
 /** MOS-139. The password field owns its value until the administrator explicitly tests or saves the selection. */
 @Component({
   selector: 'lfx-marketing-os-model-settings',
-  imports: [UiButtonComponent, UiInputComponent, UiNoteComponent, UiOptionComponent, UiSelectComponent, UiSpinnerComponent],
+  imports: [RouterLink, UiButtonComponent, UiInputComponent, UiNoteComponent, UiOptionComponent, UiSelectComponent, UiSpinnerComponent],
   templateUrl: './marketing-os-model-settings.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

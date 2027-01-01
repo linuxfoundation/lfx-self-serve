@@ -4,10 +4,16 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
-import { MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
+import { ActivatedRoute, ActivatedRouteSnapshot, NavigationCancel, NavigationEnd, NavigationError, ResolveEnd, Router, RouterOutlet } from '@angular/router';
+import { MARKETING_OS_ADMIN_SECTIONS, MARKETING_OS_APPROVALS_REFRESH_MS, MARKETING_OS_PAGES } from '@lfx-one/shared/constants';
 import { MarketingOsPage, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
-import { marketingOsHasApprovals, marketingOsHasBrandBook, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import {
+  marketingOsCanAccessAdmin,
+  marketingOsHasApprovals,
+  marketingOsHasBrandBook,
+  marketingOsHasModelSettings,
+  marketingOsHasModelUsage,
+} from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -38,14 +44,22 @@ export class MarketingOsShellComponent {
   );
   protected readonly projectUid = this.projectContext.activeContextUid;
   private readonly page: Signal<MarketingOsPage> = this.initPage();
-  protected readonly pageIsAdmin = computed(() => this.page() === 'admin/model-settings');
+  protected readonly pageIsModelSettings = computed(() => this.page() === 'admin/model-settings' || this.page() === 'admin/models');
+  protected readonly pageIsAdmin = computed(() => this.page() === 'admin' || this.page().startsWith('admin/'));
   /** The sidebar lists every page, so one this project has not turned on says so here. */
   protected readonly pageAvailable: Signal<boolean> = computed(() => {
     const session = this.marketingOs.session();
-    if (this.pageIsAdmin()) return marketingOsHasModelSettings(session);
-    if (this.page() === 'plans') return session?.features?.plans === true;
-    if (this.page() === 'approvals') return marketingOsHasApprovals(session);
-    return this.page() !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
+    const current = this.page();
+    if (this.pageIsModelSettings()) return marketingOsHasModelSettings(session);
+    if (current === 'admin/model-usage') return marketingOsHasModelUsage(session);
+    if (this.pageIsAdmin()) {
+      const item = MARKETING_OS_ADMIN_SECTIONS.flatMap((section) => section.items).find((entry) => entry.page === current);
+      if (item?.adminOnly) return session?.role === 'admin';
+      return marketingOsCanAccessAdmin(session);
+    }
+    if (current === 'plans') return session?.features?.plans === true;
+    if (current === 'approvals') return marketingOsHasApprovals(session);
+    return current !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
   });
 
   public constructor() {
@@ -97,16 +111,41 @@ export class MarketingOsShellComponent {
   }
 
   private initPage(): Signal<MarketingOsPage> {
+    const readFromSnapshot = (root: ActivatedRouteSnapshot): MarketingOsPage => {
+      const segments: string[] = [];
+      let current = root.firstChild;
+      while (current) {
+        segments.push(...current.url.map((segment) => segment.path));
+        current = current.firstChild;
+      }
+      const path = segments.join('/');
+      return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
+    };
+    const findShellSnapshot = (node: ActivatedRouteSnapshot): ActivatedRouteSnapshot | null => {
+      if (node.component === MarketingOsShellComponent) return node;
+      for (const child of node.children) {
+        const match = findShellSnapshot(child);
+        if (match) return match;
+      }
+      return null;
+    };
     return toSignal(
       this.router.events.pipe(
-        filter((event) => event instanceof NavigationEnd),
+        filter(
+          (event) => event instanceof ResolveEnd || event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError
+        ),
         startWith(null),
-        map(() => {
-          const path = this.route.snapshot.firstChild?.url.map((segment) => segment.path).join('/');
-          return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
+        map((event) => {
+          // ResolveEnd runs AFTER canDeactivate/canActivate guards pass (preserving Brand Book leave prompts)
+          // and BEFORE the next child component is instantiated (blocking adminOnly constructor fetches).
+          if (event instanceof ResolveEnd) {
+            const shell = findShellSnapshot(event.state.root);
+            if (shell) return readFromSnapshot(shell);
+          }
+          return readFromSnapshot(this.route.snapshot);
         })
       ),
-      { initialValue: 'chat' as MarketingOsPage }
+      { initialValue: readFromSnapshot(this.route.snapshot) }
     );
   }
 }
