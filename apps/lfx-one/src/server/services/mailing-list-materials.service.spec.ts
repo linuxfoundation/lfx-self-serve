@@ -585,6 +585,29 @@ describe('MailingListMaterialsService', () => {
 
     describe('other files that name a date', () => {
       const deck = (name: string, sent: string) => artifact('deck', sent, { filename: name });
+      const meeting = (title: string) => ({ title, committees: [{ uid: BOARD }], start_time: '2099-01-30T17:00:00Z', occurrences: [] });
+
+      beforeEach(() => {
+        getMeetingByIdMock.mockResolvedValue(meeting('Acme Governing Board Meeting'));
+      });
+
+      it('places a deck by when it was emailed on a planning call held on the date it names', async () => {
+        getMeetingByIdMock.mockResolvedValue(meeting('Acme Board Planning Call'));
+        fetchArtifactsMock.mockResolvedValue([
+          artifact('in-window', '2099-01-20T09:00:00Z', { filename: 'Board Deck 2099-01-30.pdf' }),
+          artifact('later', '2099-02-02T09:00:00Z', { filename: 'Board Deck 2099-01-30 v2.pdf' }),
+        ]);
+
+        expect(await ids()).toEqual(['in-window']);
+      });
+
+      it('leaves a deck out of a planning call when a board meeting was held on the same date', async () => {
+        getMeetingByIdMock.mockResolvedValue(meeting('Acme Board Planning Call'));
+        boardMeetingsMock.mockImplementation(async (type: string) => (type === 'v1_past_meeting' ? [{ ...october, start_time: '2099-01-30T20:00:00Z' }] : []));
+        fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2099-01-30.pdf', '2099-01-20T09:00:00Z')]);
+
+        expect(await ids()).toEqual([]);
+      });
 
       it('shows a deck emailed after the meeting with the meeting it names', async () => {
         fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2099-01-30.pdf', '2099-02-02T09:00:00Z')]);

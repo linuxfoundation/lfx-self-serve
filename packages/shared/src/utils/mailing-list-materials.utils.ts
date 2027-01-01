@@ -31,6 +31,13 @@ const YEAR_MONTH_DAY_PATTERN = new RegExp(
   `(?<!\\d)(20\\d\\d)[- ]+${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?(?![a-z\\d]|\\s*[-–—]\\s*\\d{1,2}(?!\\d))`,
   'gi'
 );
+// A range of days ("15-16 September", "30 September - 1 October", "September 30 - October 1") names no single date either.
+const MONTH_WORD = MONTH_NAME.replace('(', '(?:');
+const DAY_RANGE_PATTERN = new RegExp(
+  `(?<![a-z\\d]|\\d[-./])\\d{1,2}(?:st|nd|rd|th)?(?:[- ]*${MONTH_WORD}\\.?)?\\s*[-–—]\\s*\\d{1,2}(?:st|nd|rd|th)?[- ]*${MONTH_WORD}(?![a-z])` +
+    `|(?<![a-z])${MONTH_WORD}\\.?[- ]*\\d{1,2}(?:st|nd|rd|th)?\\s*[-–—]\\s*${MONTH_WORD}\\.?[- ]*\\d{1,2}(?!\\d)`,
+  'gi'
+);
 const HOSTNAME_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 const GROUP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -180,8 +187,9 @@ function findOnlyDate(text: string): string | null {
   return dates.size === 1 ? [...dates][0] : null;
 }
 
-/** Every full date (`YYYY-MM-DD`) written in the text. */
-function findDates(text: string): string[] {
+/** Every full date (`YYYY-MM-DD`) written in the text, leaving out ranges of days. */
+function findDates(name: string): string[] {
+  const text = name.replace(DAY_RANGE_PATTERN, ' ');
   const found = [
     ...[...text.matchAll(YEAR_FIRST_PATTERN)].map((m) => toDateString(Number(m[1]), Number(m[3]), Number(m[4]))),
     ...[...text.matchAll(MONTH_DAY_YEAR_PATTERN)].map((m) => toDateString(Number(m[3]), toMonth(m[1]), Number(m[2]))),

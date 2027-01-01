@@ -302,6 +302,7 @@ export interface MailingListMaterialsWindow {
 /** The occurrence the mailing-list materials are collected for. */
 export interface MailingListMaterialsMeeting {
   meetingId: string;
+  title?: string;
   committees: MeetingCommittee[] | undefined;
   startIso: string;
   timezone?: string;
