@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { RedditSpendCapBudget } from '../interfaces/campaign.interface';
+
 import { redditSpendCapFromDraft } from './campaign-reddit-create-controls-draft.utils';
 import { redditSpendCapDraftRefusal, redditSpendCapField, redditAmountFromInput, redditSpendCapRefusal } from './campaign-reddit-spend-cap.utils';
 
@@ -12,9 +14,11 @@ describe('redditSpendCapRefusal (create route)', () => {
   it.each<[string, unknown, boolean]>([
     ['not an object', null, true],
     ['absent, without the flag', { budgetUsd: 100 }, false],
-    ['a whole amount', { spendCap: 500 }, true],
-    ['six decimal places', { spendCap: 12.345678 }, true],
-    ['the most Reddit takes', { spendCap: 1e9 }, true],
+    ['a whole amount', { spendCap: 500, budgetType: 'daily' }, true],
+    ['six decimal places', { spendCap: 12.345678, budgetType: 'daily' }, true],
+    ['the most Reddit takes', { spendCap: 1e9, budgetType: 'daily' }, true],
+    ['a daily budget in any case', { spendCap: 500, budgetType: ' Daily ' }, true],
+    ['a lifetime budget with per-ad-group budgets', { spendCap: 500, budgetType: 'lifetime', adGroupBudgets: { adGroup: 50 } }, true],
   ])('accepts %s', (_name, raw, enabled) => {
     expect(redditSpendCapRefusal(raw, enabled)).toBeNull();
   });
@@ -27,6 +31,8 @@ describe('redditSpendCapRefusal (create route)', () => {
     ['zero', { spendCap: 0 }, true, 'more than 0'],
     ['over 1e9', { spendCap: 1e9 + 1 }, true, 'at most'],
     ['seven decimal places, refused rather than rounded', { spendCap: 1.0000001 }, true, '6 decimal places'],
+    ['one lifetime budget, the default (cs#1176)', { spendCap: 500 }, true, 'one lifetime budget'],
+    ['one lifetime budget, sent', { spendCap: 500, budgetType: 'lifetime', adGroupBudgets: null }, true, 'one lifetime budget'],
   ])('refuses %s', (_name, raw, enabled, message) => {
     const refusal = redditSpendCapRefusal(raw, enabled);
     expect(refusal?.field).toBe(FIELD);
@@ -49,9 +55,26 @@ describe('the spend cap box', () => {
     ['an unreadable box', Number.NaN, true, 'not a number'],
     ['an unreadable box held while the flag is off', Number.NaN, false, 'cannot send now'],
   ])('holds Create for %s', (_name, cap, enabled, expected) => {
-    const refusal = redditSpendCapDraftRefusal(cap, enabled);
+    const refusal = redditSpendCapDraftRefusal(cap, enabled, { budgetType: 'daily', adGroupBudgets: false, dailyOffered: true, adGroupBudgetsOffered: true });
     if (expected === null) expect(refusal).toBeNull();
     else expect(refusal).toContain(expected);
+  });
+
+  const LIFETIME: RedditSpendCapBudget = { budgetType: 'lifetime', adGroupBudgets: false, dailyOffered: true, adGroupBudgetsOffered: true };
+
+  // The refusal names only the budgets this deployment offers.
+  it.each<[string, Partial<RedditSpendCapBudget>, string | null]>([
+    ['one lifetime budget', {}, 'Choose a daily budget or per-ad-group budgets, or clear the cap.'],
+    ['one lifetime budget, only daily offered', { adGroupBudgetsOffered: false }, 'Choose a daily budget, or clear the cap.'],
+    ['one lifetime budget, only per-ad-group offered', { dailyOffered: false }, 'Choose per-ad-group budgets, or clear the cap.'],
+    ['one lifetime budget, neither offered', { dailyOffered: false, adGroupBudgetsOffered: false }, 'can send now. Clear the cap.'],
+    ['one daily budget', { budgetType: 'daily' }, null],
+    ['lifetime per-ad-group budgets', { adGroupBudgets: true }, null],
+  ])('with %s: %j', (_name, change, expected) => {
+    const refusal = redditSpendCapDraftRefusal(250, true, { ...LIFETIME, ...change });
+    if (expected === null) expect(refusal).toBeNull();
+    else expect(refusal).toContain(expected);
+    expect(redditSpendCapDraftRefusal(null, true, { ...LIFETIME, ...change })).toBeNull();
   });
 
   it.each<[string, string, number | null]>([

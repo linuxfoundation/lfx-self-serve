@@ -481,6 +481,7 @@ import type {
   RedditCallToAction,
   RedditBidStrategyDraft,
   RedditBidStrategyInput,
+  RedditBidStrategyOption,
   RedditConversionEvent,
   RedditCustomAudiencesDraft,
   RedditBudgetCopy,
@@ -756,6 +757,8 @@ import {
   redditSubCountryGeoDraftRefusal,
   redditCreatePreview,
   redditSubCountryGeoField,
+  redditBidStrategyForObjective,
+  redditBidStrategyOptions,
   redditBidStrategyRefusal,
   redditBidStrategyShown,
   redditBiddingView,
@@ -1531,14 +1534,11 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditAllowCommentsEnabled = input<boolean | null>(null);
   public readonly redditDisplayUrlEnabled = input<boolean | null>(null);
   public readonly redditAttributionWindowEnabled = input<boolean | null>(null);
-  /** Whether a Reddit traffic create may carry a traffic goal (`CampaignListResult.redditTrafficGoalEnabled`, #7560); `null` as above. */
-  public readonly redditTrafficGoalEnabled = input<boolean | null>(null);
-  /** All four, as the post option rules read them: only an explicit yes counts. */
+  /** All three, as the post option rules read them: only an explicit yes counts. */
   protected readonly redditPostOptionsCapabilities = computed<RedditPostOptionsCapabilities>(() => ({
     allowComments: this.redditAllowCommentsEnabled(),
     displayUrl: this.redditDisplayUrlEnabled(),
     attributionWindow: this.redditAttributionWindowEnabled(),
-    trafficGoal: this.redditTrafficGoalEnabled(),
   }));
   /**
    * Whether a Reddit create may carry third-party trackers (`CampaignListResult.redditEventTrackersEnabled`, D14) and
@@ -3297,9 +3297,9 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
-  /** The Reddit comments, display URL, attribution window (#7477) and traffic goal (#7560), kept whatever the capabilities say; only the request is gated. */
+  /** The Reddit comments, display URL and attribution window (#7477), kept whatever the capabilities say; only the request is gated. */
   protected readonly redditPostOptions = signal<RedditPostOptionsDraft>(redditBriefReset().postOptions);
-  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions, the goal for traffic. */
+  /** Which post options are offered: comments and the display URL for an authored post, the window for conversions. */
   protected readonly redditPostOptionsOffered = computed<RedditPostOptionsOffered>(() =>
     redditPostOptionsOffered(this.redditPostOptionsCapabilities(), { postUrl: this.redditPostUrl(), objective: this.redditObjective() })
   );
@@ -3445,8 +3445,23 @@ export class ImplementationTabComponent implements OnInit {
       nowMs: Date.now(),
     });
   });
+  /** Whether the create sends per-ad-group budgets, which a manual bid needs and a spend cap accepts instead of a daily budget. */
+  private readonly redditSendsAdGroupBudgets = computed<boolean>(
+    () => redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined
+  );
   /** Why the spend cap would be refused, or is held (`redditSpendCapDraftRefusal`), or `null`; holds Create. */
-  protected readonly redditSpendCapRefusal = computed<string | null>(() => redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled()));
+  protected readonly redditSpendCapRefusal = computed<string | null>(() =>
+    redditSpendCapDraftRefusal(this.redditSpendCapUsd(), this.redditSpendCapEnabled(), {
+      budgetType: redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities()).budgetType,
+      adGroupBudgets: this.redditSendsAdGroupBudgets(),
+      dailyOffered: this.redditBudgetTypeEnabled() === true,
+      adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
+    })
+  );
+  /** The strategies Reddit takes on the chosen objective, plus a held one (`redditBidStrategyOptions`). */
+  protected readonly redditBidStrategyOptions = computed<readonly RedditBidStrategyOption[]>(() =>
+    redditBidStrategyOptions(this.redditObjective(), this.redditBidStrategy().strategy)
+  );
   /** Whether the strategy picker is shown: offered, or a strategy is held so it can be cleared (`redditBidStrategyShown`). */
   protected readonly redditBidStrategyShown = computed<boolean>(() => redditBidStrategyShown(this.redditBidStrategyInput()));
   /** Why the held strategy cannot be sent, or `null`; holds Create (`redditBidStrategyRefusal`). */
@@ -8055,8 +8070,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The objective, and a target cost or cost cap Reddit does not take on the new one cleared (`redditBidStrategyForObjective`). */
   protected onRedditObjectiveChange(event: Event): void {
-    this.redditObjective.set((event.target as HTMLSelectElement).value as RedditObjective);
+    const objective = (event.target as HTMLSelectElement).value as RedditObjective;
+    this.redditObjective.set(objective);
+    this.redditBidStrategy.update((draft) => redditBidStrategyForObjective(draft, objective));
     this.emitDraft();
   }
 
@@ -10938,7 +10956,7 @@ export class ImplementationTabComponent implements OnInit {
               ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
               // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
               ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
-              // The comments, display URL, attribution window (#7477) and traffic goal (#7560), each offered and other than its default.
+              // The comments, display URL and attribution window (#7477), each offered and other than its default.
               ...redditPostOptionsField(this.redditPostOptions(), this.redditPostOptionsCapabilities(), {
                 postUrl: this.redditPostUrl(),
                 objective: this.redditObjective(),
@@ -19234,12 +19252,13 @@ export class ImplementationTabComponent implements OnInit {
     switch (platform) {
       case 'meta-ads':
         return { objective: this.metaObjective(), dailyBudget: this.metaLifetimeBudget() ? null : this.metaBudgetUsd() };
-      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise the max CPC on Traffic.
+      // A manual CPM or CPV15 bid with per-ad-group budgets, while offered (#7562); otherwise a max CPC on Traffic, which needs them too.
       case 'reddit-ads':
         return redditManualBidContext({
           objective: this.redditObjective(),
           videoGoal: this.redditVideoGoalPayload().videoGoal ?? null,
-          adGroupBudgets: redditAdGroupBudgetsField(this.redditAdGroupBudgets(), this.redditAdGroupBudgetsContext()).adGroupBudgets !== undefined,
+          adGroupBudgets: this.redditSendsAdGroupBudgets(),
+          adGroupBudgetsOffered: this.redditAdGroupBudgetsEnabled() === true,
           enabled: this.redditManualCpmCpvEnabled(),
         });
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).

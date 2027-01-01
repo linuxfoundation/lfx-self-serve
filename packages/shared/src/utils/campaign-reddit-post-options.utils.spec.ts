@@ -23,7 +23,8 @@ import {
 
 const ALL_ON = { allowComments: true, displayUrl: true, attributionWindow: true, trafficGoal: true };
 const ALL_OFF = { allowComments: false, displayUrl: false, attributionWindow: false, trafficGoal: false };
-const CAN: RedditPostOptionsCapabilities = { allowComments: true, displayUrl: true, attributionWindow: true, trafficGoal: true };
+const CAN: RedditPostOptionsOffered = { allowComments: true, displayUrl: true, attributionWindow: true };
+const NONE_OFFERED = { allowComments: false, displayUrl: false, attributionWindow: false };
 const TRAFFIC: RedditPostOptionsContext = { postUrl: '', objective: 'traffic' };
 const AUTHORED: RedditPostOptionsContext = { postUrl: '', objective: 'conversions' };
 const draft = (change: Partial<RedditPostOptionsDraft> = {}): RedditPostOptionsDraft => ({ ...DEFAULT_REDDIT_POST_OPTIONS, ...change });
@@ -57,7 +58,9 @@ describe('redditPostOptionsRefusal', () => {
     ['a null window', { attributionWindow: null }, ALL_ON, 'redditConfig.attributionWindow'],
     ['a window on traffic', { attributionWindow: 'SEVEN_DAY_CLICKS', objective: 'traffic' }, ALL_ON, 'redditConfig.attributionWindow'],
     ['a window with a case variant of objective', { attributionWindow: 'SEVEN_DAY_CLICKS', Objective: 'traffic' }, ALL_ON, 'redditConfig.attributionWindow'],
-    ['a traffic goal, any case, on traffic', { trafficGoal: ' landing_page_visit ', objective: 'traffic' }, ALL_ON, null],
+    ['a traffic goal, any case, on traffic', { trafficGoal: ' clicks ', objective: 'traffic' }, ALL_ON, null],
+    // Reddit refuses it on every traffic campaign (cs#1175).
+    ['landing-page visits, any case', { trafficGoal: ' landing_page_visit ', objective: 'traffic' }, ALL_ON, 'redditConfig.trafficGoal'],
     ['CLICKS while off', { trafficGoal: 'CLICKS', objective: 'traffic' }, ALL_OFF, 'redditConfig.trafficGoal'],
     ['a traffic goal with no objective (conversions)', { trafficGoal: 'CLICKS' }, ALL_ON, 'redditConfig.trafficGoal'],
     ['a traffic goal on awareness', { trafficGoal: 'CLICKS', objective: 'awareness' }, ALL_ON, 'redditConfig.trafficGoal'],
@@ -114,16 +117,10 @@ describe('redditDisplayUrlShapeRefusal and redditDisplayUrlOnDestinationDomain',
 
 describe('the Implement tab rules', () => {
   it.each<[string, RedditPostOptionsCapabilities, RedditPostOptionsContext, RedditPostOptionsOffered]>([
-    ['all on, an authored conversions post', CAN, AUTHORED, { ...ALL_ON, trafficGoal: false }],
-    ['unanswered', { allowComments: null, displayUrl: null, attributionWindow: null, trafficGoal: null }, TRAFFIC, ALL_OFF],
-    [
-      'an existing post',
-      CAN,
-      { ...AUTHORED, postUrl: 'https://redd.it/x' },
-      { allowComments: false, displayUrl: false, attributionWindow: true, trafficGoal: false },
-    ],
-    ['traffic', CAN, TRAFFIC, { allowComments: true, displayUrl: true, attributionWindow: false, trafficGoal: true }],
-    ['traffic, the goal off', { ...CAN, trafficGoal: false }, TRAFFIC, { allowComments: true, displayUrl: true, attributionWindow: false, trafficGoal: false }],
+    ['all on, an authored conversions post', CAN, AUTHORED, CAN],
+    ['unanswered', { allowComments: null, displayUrl: null, attributionWindow: null }, TRAFFIC, NONE_OFFERED],
+    ['an existing post', CAN, { ...AUTHORED, postUrl: 'https://redd.it/x' }, { allowComments: false, displayUrl: false, attributionWindow: true }],
+    ['traffic', CAN, TRAFFIC, { allowComments: true, displayUrl: true, attributionWindow: false }],
   ])('offers: %s', (_name, can, context, offered) => {
     expect(redditPostOptionsOffered(can, context)).toEqual(offered);
   });
@@ -145,11 +142,6 @@ describe('the Implement tab rules', () => {
       {},
     ],
     ['nothing for the post beside a postUrl', draft({ allowComments: true }), CAN, { ...AUTHORED, postUrl: 'https://redd.it/x' }, {}],
-    // #7560: only a picked goal other than CLICKS, only with the flag on, only on traffic.
-    ['landing-page visits on traffic', draft({ trafficGoal: 'LANDING_PAGE_VISIT' }), CAN, TRAFFIC, { trafficGoal: 'LANDING_PAGE_VISIT' }],
-    ['CLICKS, the default, on traffic', draft({ trafficGoal: 'CLICKS' }), CAN, TRAFFIC, {}],
-    ['landing-page visits with the flag off', draft({ trafficGoal: 'LANDING_PAGE_VISIT' }), { ...CAN, trafficGoal: false }, TRAFFIC, {}],
-    ['landing-page visits on conversions', draft({ trafficGoal: 'LANDING_PAGE_VISIT' }), CAN, AUTHORED, {}],
   ])('sends: %s', (_name, value, can, context, field) => {
     expect(redditPostOptionsField(value, can, context)).toEqual(field);
   });
@@ -171,13 +163,12 @@ describe('the Implement tab rules', () => {
   it('round-trips the draft, carried only once changed', () => {
     expect(redditPostOptionsHeld(draft())).toBe(false);
     expect(redditPostOptionsHeld(draft({ allowComments: true }))).toBe(true);
-    expect(redditPostOptionsHeld(draft({ trafficGoal: 'LANDING_PAGE_VISIT' }))).toBe(true);
     expect(redditPostOptionsFromDraft({ allowComments: true, displayUrl: 7, attributionWindow: 'NOPE', trafficGoal: 'NOPE' })).toEqual(
       draft({ allowComments: true })
     );
-    // A draft saved before the traffic goal existed restores it at its default; a saved goal restores as saved.
+    // A saved traffic goal is dropped (#7861), so the campaign optimizes for clicks.
     expect(redditPostOptionsFromDraft({ allowComments: true })).toEqual(draft({ allowComments: true }));
-    expect(redditPostOptionsFromDraft({ trafficGoal: 'LANDING_PAGE_VISIT' })).toEqual(draft({ trafficGoal: 'LANDING_PAGE_VISIT' }));
+    expect(redditPostOptionsFromDraft({ trafficGoal: 'LANDING_PAGE_VISIT' })).toEqual(draft({}));
     expect(redditPostOptionsFromDraft(undefined)).toBeUndefined();
   });
 });

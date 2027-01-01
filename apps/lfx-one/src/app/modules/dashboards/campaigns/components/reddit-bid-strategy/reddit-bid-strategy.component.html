@@ -9,7 +9,7 @@
     (valueChange)="onStrategyChange($event)"
     data-testid="reddit-bid-strategy-select">
     <lfx-ui-option value="" label="No target" />
-    @for (option of options; track option.value) {
+    @for (option of options(); track option.value) {
       <lfx-ui-option [value]="option.value" [label]="option.label" />
     }
   </lfx-ui-select>
