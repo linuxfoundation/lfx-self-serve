@@ -112,6 +112,7 @@ describe('MarketingOsSpacesComponent', () => {
     overview.mockReturnValue(of({ templates: [template], events: [], runs }));
     await show();
     expect(titles('run')).toEqual(runs.slice(0, 6).map((run) => run.title));
+    expect(all('run')[0].closest('[data-dd-privacy="mask"]')?.getAttribute('data-dd-action-name')).toBe('Marketing OS Spaces');
     expect(all('run')[0].textContent).toContain('0/6 deliverables');
     expect(all('run')[0].textContent).toContain('Jan 12, 2027');
     expect(href('open')).toBe('/project/marketing-os/spaces/campaigns/campaign-0?project=example');

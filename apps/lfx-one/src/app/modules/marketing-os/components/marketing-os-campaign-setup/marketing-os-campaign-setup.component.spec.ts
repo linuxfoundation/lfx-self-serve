@@ -11,6 +11,7 @@ import { MarketingOsService } from '@services/marketing-os.service';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MARKETING_OS_ROUTES } from '../../marketing-os.routes';
 import { MarketingOsCampaignWorkspaceComponent } from '../marketing-os-campaign-workspace/marketing-os-campaign-workspace.component';
 import { MarketingOsCampaignSetupComponent } from './marketing-os-campaign-setup.component';
 
@@ -66,7 +67,9 @@ describe('MarketingOsCampaignSetupComponent', () => {
   const api = { overview: vi.fn(), ingest: vi.fn(), create: vi.fn(), run: vi.fn() };
   let harness: RouterTestingHarness;
   const root = () => harness.routeNativeElement as HTMLElement;
-  const input = (id: string) => root().querySelector<HTMLInputElement>(`[name="${id}"], [data-testid="${id}"]`) as HTMLInputElement;
+  const input = (id: string) =>
+    root().querySelector<HTMLInputElement>(`:is([data-field="${id}"], [data-testid="${id}"]) :is(input, textarea)`) as HTMLInputElement;
+  const picker = () => root().querySelector<HTMLElement>('[data-testid="campaign-template"] [role="combobox"]')!;
   const button = (id: string) => root().querySelector<HTMLButtonElement>(`[data-testid="campaign-${id}"] button`) as HTMLButtonElement;
   const show = async (slug = event.slug) => {
     harness = await RouterTestingHarness.create(`${base}/playbooks/start/${slug}?project=example`);
@@ -75,11 +78,14 @@ describe('MarketingOsCampaignSetupComponent', () => {
   const edit = (id: string, value: string) => {
     const control = input(id);
     control.value = value;
-    control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    control.dispatchEvent(new Event('input', { bubbles: true }));
     harness.detectChanges();
   };
   const chooseTemplate = async (slug: string) => {
-    edit('campaign-template', slug);
+    picker().click();
+    await harness.fixture.whenStable();
+    const options = document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]');
+    options[templates.findIndex((choice) => choice.slug === slug)].click();
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe(`${base}/playbooks/start/${slug}?project=example`);
   };
@@ -102,7 +108,11 @@ describe('MarketingOsCampaignSetupComponent', () => {
           {
             path: 'foundation/marketing-os',
             children: [
-              { path: 'spaces/playbooks/start/:slug', component: MarketingOsCampaignSetupComponent },
+              {
+                path: 'spaces/playbooks/start/:slug',
+                component: MarketingOsCampaignSetupComponent,
+                canDeactivate: MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'spaces/playbooks/start/:slug')?.canDeactivate,
+              },
               { path: 'spaces/campaigns/:runId', component: MarketingOsCampaignWorkspaceComponent },
             ],
           },
@@ -113,12 +123,12 @@ describe('MarketingOsCampaignSetupComponent', () => {
     });
   });
 
-  it('falls back to the first playbook with ordered native fields, defaults and a scoped cancel link', async () => {
+  it('falls back to the first playbook with ordered fields, defaults and a scoped cancel link', async () => {
     await show('missing');
-    expect(input('campaign-template').value).toBe(event.slug);
-    expect([...root().querySelectorAll('[name]')].map((el) => el.getAttribute('name'))).toEqual(event.inputs.map((field) => field.id));
+    expect(picker().textContent).toContain(event.title);
+    expect([...root().querySelectorAll('[data-field]')].map((el) => el.getAttribute('data-field'))).toEqual(event.inputs.map((field) => field.id));
     expect(input('early_bird_cutoff').required).toBe(false);
-    expect(input('source_url_mode').value).toBe('none');
+    expect(root().querySelector('[data-field="source_url_mode"] [role="combobox"]')?.textContent).toContain('None');
     expect(button('fetch').disabled).toBe(true);
     expect(root().querySelectorAll('[data-testid="campaign-fetch"]')).toHaveLength(1);
     expect(root().textContent).toContain('Stage 1 · Target Personas');
@@ -149,6 +159,8 @@ describe('MarketingOsCampaignSetupComponent', () => {
     expect(input('event_name').value).toBe('My forum');
     expect(input('description').value).toBe('Agenda');
     expect(input('registration_url').value).toBe(source.registrationLinks[0]);
+    expect(input('campaign-extract-title').maxLength).toBe(300);
+    expect(input('campaign-extract-excerpt').maxLength).toBe(4000);
     edit('campaign-extract-title', 'Revised');
     edit('campaign-extract-excerpt', 'Reviewed');
     edit('event_date', '2027-01-23');
@@ -159,6 +171,51 @@ describe('MarketingOsCampaignSetupComponent', () => {
     click('clear');
     expect(input('campaign-extract-title')).toBeNull();
     expect(input('description').value).toBe('Agenda');
+  });
+
+  it('cancels a replacement fetch on Clear and ignores a late response', async () => {
+    const pending = new Subject<MarketingOsPlaybookSource>();
+    api.ingest.mockReturnValueOnce(of(source)).mockReturnValueOnce(pending);
+    await show();
+    edit('source_url', source.url);
+    click('fetch');
+    click('fetch');
+    expect(pending.observed).toBe(true);
+    click('clear');
+    expect(pending.observed).toBe(false);
+    pending.next(source);
+    harness.detectChanges();
+    expect(input('campaign-extract-title')).toBeNull();
+    expect(input('event_name').value).toBe(source.title);
+    expect(button('fetch').disabled).toBe(false);
+  });
+
+  it('blocks navigation and warns on unload only until creation is confirmed', async () => {
+    const save = new Subject<{ id: string }>();
+    api.create.mockReturnValue(save);
+    api.run.mockReturnValue(of({ title: 'Forum', template: event, inputs: {}, deliverables: [] }));
+    await show();
+    fill();
+    click('start');
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+    expect(await TestBed.inject(Router).navigateByUrl(base + '/campaigns/another?project=example')).toBe(false);
+    expect(await TestBed.inject(Router).navigateByUrl(base + '/playbooks/start/inbound-campaign?project=example')).toBe(false);
+    expect(api.run).not.toHaveBeenCalled();
+    save.next({ id: 'saved' });
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe(base + '/campaigns/saved?project=example');
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    expect(api.create).toHaveBeenCalledOnce();
+  });
+
+  it('focuses a required shared control and connects its error to the field', async () => {
+    await show();
+    click('start');
+    const name = input('event_name');
+    expect(document.activeElement).toBe(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toContain('Event name');
+    expect(api.create).not.toHaveBeenCalled();
   });
 
   it('resets paste, failure, answers and in-flight requests on template changes', async () => {

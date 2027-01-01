@@ -420,7 +420,11 @@ describe('SidebarNavService', () => {
       expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
       expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeUndefined();
       workspace.set({ ...session, features: { modelSettings: true, playbooks: true } });
-      expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')?.label).toBe('Forum');
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')).toMatchObject({
+        label: 'Forum',
+        maskedActionName: 'Marketing OS open campaign',
+      });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')?.maskedActionName).toBeUndefined();
       expect(adminItem()).toBeDefined();
       impersonating.set(true);
       expect(adminItem()).toBeUndefined();

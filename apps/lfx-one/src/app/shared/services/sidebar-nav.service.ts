@@ -1426,6 +1426,7 @@ export class SidebarNavService {
             for (const run of rows.visible) {
               items.push({
                 label: run.title,
+                maskedActionName: 'Marketing OS open campaign',
                 icon: 'fa-light fa-hashtag',
                 routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
                 testId: `${testId}-run-${run.id}`,

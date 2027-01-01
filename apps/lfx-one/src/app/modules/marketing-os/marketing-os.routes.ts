@@ -6,6 +6,7 @@ import { authGuard } from '@shared/guards/auth.guard';
 
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
 
+import type { MarketingOsCampaignSetupComponent } from './components/marketing-os-campaign-setup/marketing-os-campaign-setup.component';
 import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
@@ -43,6 +44,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       { path: 'spaces/agntcon-event', pathMatch: 'full', children: [] },
       {
         path: 'spaces/playbooks/start/:slug',
+        canDeactivate: [(component: MarketingOsCampaignSetupComponent | null) => component?.canLeave() ?? true],
         loadComponent: () =>
           import('./components/marketing-os-campaign-setup/marketing-os-campaign-setup.component').then((m) => m.MarketingOsCampaignSetupComponent),
       },

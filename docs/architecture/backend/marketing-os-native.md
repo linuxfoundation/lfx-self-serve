@@ -99,7 +99,7 @@ My Day and Playbooks require the session to report `features.playbooks === true`
 
 The four project-scoped `/playbooks` calls map to the gateway's `/api/journeys/playbooks` routes. The gateway checks the manager grant and requires migration 0077. Concurrent overview requests share one read. The sidebar retains only campaign IDs and titles until the session ends. Switching projects or losing access clears those labels.
 
-URL extraction is optional. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
+URL extraction is optional. Clear cancels any pending fetch and removes the extract while keeping the answers already filled in. Extracted titles allow up to 300 characters and excerpts up to 4,000. If the approved page reader is unavailable, paste the source or fill in the form manually. Only starting a campaign saves the intake, template, deliverables and dated calendar. While creation is pending, the form blocks navigation and asks the browser to warn before unloading. A lost response may still mean the campaign was saved. Check Active Playbook Runs before trying again. The workspace displays that snapshot without scheduling routines, publishing content or running connectors.
 
 ## Plans
 

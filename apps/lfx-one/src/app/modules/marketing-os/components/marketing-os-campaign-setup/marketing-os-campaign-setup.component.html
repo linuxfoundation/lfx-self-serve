@@ -18,70 +18,77 @@
       <form #brief class="split" novalidate (submit)="$event.preventDefault(); submit(brief)">
         <div class="flex min-w-0 flex-col gap-[16px]">
           <fieldset class="flex min-w-0 flex-col gap-[16px]" [disabled]="locked">
-            <label for="campaign-template"
-              >Playbook
-              <select #picker id="campaign-template" data-testid="campaign-template" (change)="changeTemplate(picker.value)">
-                @for (choice of templates(); track choice.slug) {
-                  <option [value]="choice.slug" [selected]="choice.slug === template.slug">{{ choice.title }} ({{ choice.category }})</option>
-                }
-              </select>
-            </label>
+            <lfx-ui-select label="Playbook" [value]="template.slug" [disabled]="locked" (valueChange)="changeTemplate($event)" data-testid="campaign-template">
+              @for (choice of templates(); track choice.slug) {
+                <lfx-ui-option [value]="choice.slug" [label]="choice.title + ' (' + choice.category + ')'" />
+              }
+            </lfx-ui-select>
             <p class="copy-13 text-ui-neutral-600">{{ template.summary }}</p>
             @for (field of template.inputs; track field.id) {
               @let value = draft.values[field.id] ?? '';
               @let invalid = invalidField() === field.id;
               @let help = field.helpText ? 'help-' + field.id : null;
-              <div class="flex min-w-0 flex-col gap-[8px]" [attr.data-testid]="'campaign-field-' + field.id">
-                <label [for]="'campaign-' + field.id">{{ field.label }}</label>
-                @switch (field.type) {
-                  @case ('textarea') {
-                    <textarea
-                      #copy
-                      rows="3"
-                      maxlength="4000"
-                      [id]="'campaign-' + field.id"
-                      [name]="field.id"
-                      [required]="!!field.required"
-                      [attr.aria-invalid]="invalid"
-                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
-                      [placeholder]="field.placeholder ?? ''"
-                      [value]="value"
-                      (input)="edit(field.id, copy.value)"></textarea>
+              <div class="flex min-w-0 flex-col gap-[8px]" [attr.data-field]="field.id" [attr.data-testid]="'campaign-field-' + field.id">
+                @if (field.type === 'date' || field.type === 'number') {
+                  <label class="label-13 text-ui-neutral-600" [for]="'campaign-' + field.id"
+                    >{{ field.label }}
+                    @if (field.required) {
+                      <span class="text-ui-danger-600" aria-hidden="true"> *</span>
+                    }
+                  </label>
+                  <input
+                    #answer
+                    [id]="'campaign-' + field.id"
+                    [name]="field.id"
+                    [type]="field.type"
+                    [required]="!!field.required"
+                    [attr.aria-invalid]="invalid"
+                    [attr.aria-describedby]="invalid ? 'campaign-error' : help"
+                    [attr.step]="field.type === 'number' ? 'any' : null"
+                    [placeholder]="field.placeholder ?? ''"
+                    [value]="value"
+                    (input)="edit(field.id, answer.value)" />
+                  @if (invalid) {
+                    <p role="alert" id="campaign-error">{{ error() }}</p>
+                  } @else if (help) {
+                    <p [id]="help" class="copy-13 text-ui-neutral-600">{{ field.helpText }}</p>
                   }
-                  @case ('select') {
-                    <select
-                      #select
-                      [id]="'campaign-' + field.id"
-                      [name]="field.id"
-                      [required]="!!field.required"
-                      [attr.aria-invalid]="invalid"
-                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
-                      (change)="edit(field.id, select.value)">
-                      @for (option of field.options; track option.value) {
-                        <option [value]="option.value" [selected]="option.value === value">{{ option.label }}</option>
-                      }
-                    </select>
-                  }
-                  @default {
-                    <input
-                      #answer
-                      [id]="'campaign-' + field.id"
-                      [name]="field.id"
-                      [type]="field.type"
-                      [required]="!!field.required"
-                      [attr.aria-invalid]="invalid"
-                      [attr.aria-describedby]="invalid ? 'campaign-error' : help"
-                      [attr.step]="field.type === 'number' ? 'any' : null"
-                      maxlength="4000"
-                      [placeholder]="field.placeholder ?? ''"
-                      [value]="value"
-                      (input)="edit(field.id, answer.value)" />
-                  }
-                }
-                @if (invalid) {
-                  <p role="alert" id="campaign-error">{{ error() }}</p>
-                } @else if (help) {
-                  <p [id]="help" class="copy-13 text-ui-neutral-600">{{ field.helpText }}</p>
+                } @else if (field.type === 'select') {
+                  <lfx-ui-select
+                    [label]="field.label"
+                    [hint]="field.helpText ?? ''"
+                    [required]="!!field.required"
+                    [disabled]="locked"
+                    [error]="invalid ? error() : ''"
+                    [value]="value"
+                    (valueChange)="edit(field.id, $event ?? '')">
+                    @for (option of field.options; track option.value) {
+                      <lfx-ui-option [value]="option.value" [label]="option.label" />
+                    }
+                  </lfx-ui-select>
+                } @else if (field.type === 'textarea') {
+                  <lfx-ui-textarea
+                    [label]="field.label"
+                    [placeholder]="field.placeholder ?? ''"
+                    [hint]="field.helpText ?? ''"
+                    [required]="!!field.required"
+                    [disabled]="locked"
+                    [maxlength]="4000"
+                    [error]="invalid ? error() : ''"
+                    [value]="value"
+                    (valueChange)="edit(field.id, $event)" />
+                } @else {
+                  <lfx-ui-input
+                    [label]="field.label"
+                    [type]="field.type"
+                    [placeholder]="field.placeholder ?? ''"
+                    [hint]="field.helpText ?? ''"
+                    [required]="!!field.required"
+                    [disabled]="locked"
+                    [maxlength]="4000"
+                    [error]="invalid ? error() : ''"
+                    [value]="value"
+                    (valueChange)="edit(field.id, $event)" />
                 }
                 @if (field.type === 'url' && field.id === 'source_url') {
                   <div class="flex flex-wrap gap-[8px]">
@@ -113,41 +120,37 @@
               <section class="flex min-w-0 flex-col gap-[16px] rounded-ui-sm border border-ui-neutral-alpha-200 p-[16px]" data-testid="campaign-extract">
                 <div class="flex flex-wrap items-center justify-between gap-[8px]">
                   <h2 class="text-[17px] font-semibold">Extracted page review</h2>
-                  <lfx-ui-button size="small" variant="tertiary" (click)="clearExtract()" data-testid="campaign-clear">Clear</lfx-ui-button>
+                  <lfx-ui-button size="small" variant="tertiary" [disabled]="locked" (click)="clearExtract()" data-testid="campaign-clear">Clear</lfx-ui-button>
                 </div>
                 <p class="copy-13 text-ui-neutral-600" role="status">
                   Fetched from {{ source.finalUrl }}. Review or edit the text before starting your campaign.
                 </p>
-                <label for="extract-title"
-                  >Extracted title
-                  <input #title id="extract-title" data-testid="campaign-extract-title" [value]="source.title" (input)="editExtract('title', title.value)" />
-                </label>
-                <label for="extract-excerpt"
-                  >Extracted summary / excerpt
-                  <textarea
-                    #excerpt
-                    id="extract-excerpt"
-                    data-testid="campaign-extract-excerpt"
-                    rows="4"
-                    [value]="source.excerpt"
-                    (input)="editExtract('excerpt', excerpt.value)"></textarea>
-                </label>
+                <lfx-ui-input
+                  label="Extracted title"
+                  data-testid="campaign-extract-title"
+                  [maxlength]="300"
+                  [disabled]="locked"
+                  [value]="source.title"
+                  (valueChange)="editExtract('title', $event)" />
+                <lfx-ui-textarea
+                  label="Extracted summary / excerpt"
+                  data-testid="campaign-extract-excerpt"
+                  [maxlength]="4000"
+                  [disabled]="locked"
+                  [value]="source.excerpt"
+                  (valueChange)="editExtract('excerpt', $event)" />
               </section>
             }
             @if (showPaste()) {
-              <label for="campaign-paste"
-                >Pasted landing page copy (fallback)
-                <textarea
-                  #paste
-                  id="campaign-paste"
-                  name="pasted_source_text"
-                  rows="4"
-                  maxlength="4000"
-                  data-testid="campaign-paste"
-                  placeholder="Paste key copy, agenda, or details from a private or past page…"
-                  [value]="draft.values['pasted_source_text'] ?? ''"
-                  (input)="edit('pasted_source_text', paste.value)"></textarea>
-              </label>
+              <lfx-ui-textarea
+                label="Pasted landing page copy (fallback)"
+                data-field="pasted_source_text"
+                [disabled]="locked"
+                [maxlength]="4000"
+                data-testid="campaign-paste"
+                placeholder="Paste key copy, agenda, or details from a private or past page…"
+                [value]="draft.values['pasted_source_text'] ?? ''"
+                (valueChange)="edit('pasted_source_text', $event)" />
             }
           </fieldset>
           @if (error() && (!invalidField() || invalidField() === 'pasted_source_text')) {
