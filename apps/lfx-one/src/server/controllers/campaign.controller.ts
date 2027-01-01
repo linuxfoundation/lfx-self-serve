@@ -536,6 +536,7 @@ import {
   META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_CALL_ADS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -12750,9 +12751,10 @@ export class CampaignController {
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`,
    *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists or a custom conversion from a caller without `global_marketing_ops` on the project: 403; a check
-   *   that cannot be made: 503. Both belong to the ad account every foundation shares, and campaign-service checks the same
-   *   relation (lfx-v2-campaign-service#848, #1139);
+   * - excluded block lists, a custom conversion or a phone number from a caller without `global_marketing_ops` on the project:
+   *   403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, and campaign-service
+   *   checks the same relation (lfx-v2-campaign-service#848, #1139). It does not for a phone number, whose Leads objective this
+   *   application offers only to those callers, and only where lead forms are on (`canSetMetaLeadForm`);
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
@@ -12773,7 +12775,8 @@ export class CampaignController {
       dynamicCreative: canSetMetaDynamicCreative(),
       boostPost: canSetMetaBoostPost(),
       messageApp: canSetMetaMessageApp(),
-      callPhoneNumber: canSetMetaCallPhoneNumber(),
+      // The Leads objective it needs is offered only where lead forms are, as the tab has it (`metaCreateCapabilities`).
+      callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12784,6 +12787,9 @@ export class CampaignController {
     const controls = compactMetaCreateControls(meta);
     if (controls.customConversionId !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+    }
+    if (controls.callPhoneNumber !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta phone number', META_CALL_ADS_ACCESS_ERRORS);
     }
     return controls;
   }

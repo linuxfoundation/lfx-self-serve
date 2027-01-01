@@ -1941,6 +1941,14 @@ export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
     message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
   },
 } as const;
+/** The coded 403 and 503 of a create whose ads call a phone number (#7984): its Leads objective is offered only to that team. */
+export const META_CALL_ADS_ACCESS_ERRORS = {
+  restricted: { code: 'META_CALL_ADS_RESTRICTED', message: 'Only the LF marketing team can create Meta ads that call a phone number.' },
+  unavailable: {
+    code: 'META_CALL_ADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to Meta ads that call a phone number could not be verified. Try again in a few minutes.',
+  },
+} as const;
 export const META_CUSTOM_CONVERSIONS_LOADING = "Loading the Meta ad account's custom conversions…";
 export const META_CUSTOM_CONVERSIONS_REASONS = {
   restricted: META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.message,

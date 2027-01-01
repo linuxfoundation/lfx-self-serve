@@ -54,6 +54,7 @@ import {
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_CALL_ADS_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
@@ -3206,6 +3207,22 @@ describe('CampaignController.createCampaign cutover', () => {
       const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
       expect(await sendWith({ objective: 'leads', callPhoneNumber: ' +14155550100 ', geoTargets: ['US'] })).toMatchObject({ callPhoneNumber: '+14155550100' });
+    });
+
+    it('sends a phone number only where lead forms are on and for a caller with global_marketing_ops (#7984)', async () => {
+      const meta = { objective: 'leads', callPhoneNumber: '+14155550100', geoTargets: ['US'] };
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: META_CALL_ADS_ACCESS_ERRORS.restricted.code });
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[1]?.[0]).toMatchObject({ code: META_CALL_ADS_ACCESS_ERRORS.unavailable.code });
+
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaLeadForms);
+      expect(await sendWith(meta)).toBeNull();
+      const error = vi.mocked(next).mock.calls[2]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.callPhoneNumber');
     });
 
     it('answers block lists with the coded 503 when the access check cannot be made, creating nothing', async () => {
