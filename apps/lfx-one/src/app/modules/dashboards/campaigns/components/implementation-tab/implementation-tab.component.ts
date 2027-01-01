@@ -853,6 +853,7 @@ import {
   emptyMetaCreateControlsDraft,
   metaCreateCapabilities,
   metaBoostPostChosen,
+  metaCallAdChosen,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
   metaCreateControlsShown,
@@ -2439,7 +2440,7 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
-   * form or a custom conversion would run as traffic. See that constant for why.
+   * form, a custom conversion or a phone number would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
     // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
@@ -2790,6 +2791,10 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
   /** Whether a custom conversion takes the place of the pixel and its event, or of the lead form (#7979). */
   protected readonly metaCustomConversion = computed<boolean>(() => metaCustomConversionChosen(this.metaCreateControls(), this.metaObjective()));
+  /** Whether something takes the place of the lead form under Leads: a custom conversion (#7979) or a phone number the ads call (#7984). */
+  private readonly metaLeadFormReplaced = computed<boolean>(
+    () => this.metaCustomConversion() || metaCallAdChosen(this.metaCreateControls(), this.metaObjective())
+  );
   /** Whether the campaign promotes an existing Page post (#7981), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
   /** Which of those controls show: each on its explicit yes, or while it still holds a value, so it can be cleared. */
@@ -2808,6 +2813,8 @@ export class ImplementationTabComponent implements OnInit {
       ...this.metaCreativesField(),
       placements: this.metaPlacementOverrides(),
       instagramUserId: this.metaInstagramDsaFields().instagramUserId,
+      // With the countries of the region and city picks, which a phone number's one country also covers (#7984).
+      geoTargets: [...this.metaEffectiveGeoTargets(), ...metaLocationPickCountries(this.metaLocationPicksSent())],
     })
   );
   /**
@@ -5636,12 +5643,13 @@ export class ImplementationTabComponent implements OnInit {
    * by an operator change of the objective or the conversion event.
    */
   private readonly metaEventObjectiveSeedPending = signal(false);
-  /** Whether that seed decides now: it waits while a custom conversion (#7979), a promoted post (#7981) or a chat app (#7982) is held, and decides again once it is cleared. */
+  /** Whether that seed decides now: it waits while a custom conversion (#7979), a promoted post (#7981), a chat app (#7982) or a phone number (#7984) is held, and decides again once it is cleared. */
   private readonly metaEventObjectiveSeedActive = computed<boolean>(
     () =>
       this.metaEventObjectiveSeedPending() &&
       this.metaCreateControls().customConversionId === '' &&
       this.metaCreateControls().messageApp === '' &&
+      this.metaCreateControls().callPhoneNumber.trim() === '' &&
       !this.metaBoostPost()
   );
   /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
@@ -5794,11 +5802,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaAdOptionsError = computed<string | null>(
     () => metaAdOptionsRefusal(this.metaAdOptions(), this.metaObjective(), this.metaManualBidding())?.message ?? null
   );
-  /** Whether the create carries a lead form (#5940): only `leads` without a custom conversion, and only for a caller who may send one. */
+  /** Whether the create carries a lead form (#5940): only `leads` without a custom conversion or a phone number, and only for a caller who may send one. */
   protected readonly metaLeadFormRequested = computed<boolean>(
-    () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaCustomConversion()
+    () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
   );
-  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form or a custom conversion, and the form the create route's own rules (#5940). */
+  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, a custom conversion or a phone number, and the form the create route's own rules (#5940). */
   protected readonly metaLeadFormError = computed<string | null>(
     () =>
       metaLeadFormDraftRefusal({
@@ -5807,7 +5815,7 @@ export class ImplementationTabComponent implements OnInit {
         leadFormId: this.metaLeadFormId(),
         manualBidding: this.metaManualBidding(),
         callToAction: this.metaAdOptions().callToAction,
-        customConversion: this.metaCustomConversion(),
+        formReplaced: this.metaLeadFormReplaced(),
       })?.message ??
       // A held form the Page now lists as inactive (#6107): refused here rather than at create.
       (this.metaLeadFormRequested() ? this.metaLeadFormHeldRefusal() : null)
@@ -7860,8 +7868,8 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979) and the promoted post (#7981), which belong to the previous foundation's ad account and Page.
-        this.metaCreateControls.update((controls) => ({ ...controls, customConversionId: '', boostPost: '' }));
+        // And the custom conversion (#7979), the promoted post (#7981) and the phone number (#7984), which belong to the previous foundation.
+        this.metaCreateControls.update((controls) => ({ ...controls, customConversionId: '', boostPost: '', callPhoneNumber: '' }));
         this.emitDraft();
       });
   }

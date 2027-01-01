@@ -536,6 +536,7 @@ import {
   META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_CALL_ADS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -647,6 +648,7 @@ import {
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaBoostPost,
+  canSetMetaCallPhoneNumber,
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
   canSetMetaMessageApp,
@@ -12642,6 +12644,7 @@ export class CampaignController {
     delete rest.dynamicCreative;
     delete rest.boostPost;
     delete rest.messageApp;
+    delete rest.callPhoneNumber;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
     return {
@@ -12739,18 +12742,19 @@ export class CampaignController {
   /**
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
-   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981) and
-   * `messageApp` (#7982) a create sends:
+   * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981),
+   * `messageApp` (#7982) and `callPhoneNumber` (#7984) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`,
-   *   `canSetMetaMessageApp`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists or a custom conversion from a caller without `global_marketing_ops` on the project: 403; a check
-   *   that cannot be made: 503. Both belong to the ad account every foundation shares, and campaign-service checks the same
-   *   relation (lfx-v2-campaign-service#848, #1139);
+   * - excluded block lists, a custom conversion or a phone number from a caller without `global_marketing_ops` on the project:
+   *   403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, and campaign-service
+   *   checks the same relation (lfx-v2-campaign-service#848, #1139). It does not for a phone number, whose Leads objective this
+   *   application offers only to those callers, and only where lead forms are on (`canSetMetaLeadForm`);
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
@@ -12771,6 +12775,8 @@ export class CampaignController {
       dynamicCreative: canSetMetaDynamicCreative(),
       boostPost: canSetMetaBoostPost(),
       messageApp: canSetMetaMessageApp(),
+      // The Leads objective it needs is offered only where lead forms are, as the tab has it (`metaCreateCapabilities`).
+      callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12781,6 +12787,9 @@ export class CampaignController {
     const controls = compactMetaCreateControls(meta);
     if (controls.customConversionId !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta custom conversion', META_CUSTOM_CONVERSIONS_ACCESS_ERRORS);
+    }
+    if (controls.callPhoneNumber !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta phone number', META_CALL_ADS_ACCESS_ERRORS);
     }
     return controls;
   }

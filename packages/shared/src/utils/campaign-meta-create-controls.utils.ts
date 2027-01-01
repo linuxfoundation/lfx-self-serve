@@ -42,6 +42,7 @@ import type {
 } from '../interfaces/campaign.interface';
 import { metaConfigText } from './campaign-meta-ad-options.utils';
 import { metaBoostPostRefusal } from './campaign-meta-boost.utils';
+import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
@@ -49,7 +50,7 @@ import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-mes
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982); ads that call a phone number (#7984). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -100,6 +101,15 @@ function filterLevelTier(raw: string): MetaBrandSafetyTier | null {
   return null;
 }
 
+/**
+ * Whether this caller may send a phone number (#7984): the deployment sends one, and the Leads objective it needs is offered to them,
+ * which takes the lead form's own yes (`metaObjectiveChoices`). Either no is a no; anything else is unanswered.
+ */
+function callAdsCapability(callAds: boolean | null | undefined, leadForms: boolean | null | undefined): boolean | null {
+  if (callAds === false || leadForms === false) return false;
+  return callAds === true && leadForms === true ? true : null;
+}
+
 /** The #7418 capabilities of a list read, each `null` (unanswered) when the read is absent or predates it. */
 export function metaCreateCapabilities(
   result: Pick<
@@ -117,6 +127,8 @@ export function metaCreateCapabilities(
     | 'metaDynamicCreativeEnabled'
     | 'metaBoostPostEnabled'
     | 'metaMessageAppEnabled'
+    | 'metaCallAdsEnabled'
+    | 'metaLeadFormsEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -133,10 +145,11 @@ export function metaCreateCapabilities(
     dynamicCreative: result?.metaDynamicCreativeEnabled ?? null,
     boostPost: result?.metaBoostPostEnabled ?? null,
     messageApp: result?.metaMessageAppEnabled ?? null,
+    callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -153,6 +166,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     dynamicCreative: false,
     boostPost: '',
     messageApp: '',
+    callPhoneNumber: '',
   };
 }
 
@@ -324,6 +338,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaMessageAppRefusal(meta['messageApp'], meta);
     if (refusal !== null) return refusal;
   }
+  if (meta['callPhoneNumber'] !== undefined && meta['callPhoneNumber'] !== null) {
+    const refusal = metaCallPhoneNumberRefusal(meta['callPhoneNumber'], meta);
+    if (refusal !== null) return refusal;
+  }
   if (meta['customConversionId'] !== undefined && meta['customConversionId'] !== null) {
     const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
@@ -367,7 +385,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion and the promoted post trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion, the promoted post and the phone number trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -393,6 +411,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (boostPost !== '') out.boostPost = boostPost;
   const messageApp = metaMessageAppToSend(meta['messageApp']);
   if (messageApp !== null) out.messageApp = messageApp;
+  const callPhoneNumber = typeof meta['callPhoneNumber'] === 'string' ? meta['callPhoneNumber'].trim() : '';
+  if (callPhoneNumber !== '') out.callPhoneNumber = callPhoneNumber;
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
@@ -445,6 +465,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.customConversionId.trim() !== '') out.customConversionId = draft.customConversionId.trim();
   if (draft.boostPost.trim() !== '') out.boostPost = draft.boostPost.trim();
   if (draft.messageApp !== '') out.messageApp = draft.messageApp;
+  if (draft.callPhoneNumber.trim() !== '') out.callPhoneNumber = draft.callPhoneNumber.trim();
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -460,6 +481,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.customConversionId !== undefined && enabled.customConversionId === true) out.customConversionId = requested.customConversionId;
   if (requested.boostPost !== undefined && enabled.boostPost === true) out.boostPost = requested.boostPost;
   if (requested.messageApp !== undefined && enabled.messageApp === true) out.messageApp = requested.messageApp;
+  if (requested.callPhoneNumber !== undefined && enabled.callPhoneNumber === true) out.callPhoneNumber = requested.callPhoneNumber;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -501,6 +523,7 @@ export function metaCreateControlsDraftRefusal(
     dynamicCreative: enabled.dynamicCreative === true,
     boostPost: enabled.boostPost === true,
     messageApp: enabled.messageApp === true,
+    callPhoneNumber: enabled.callPhoneNumber === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -521,6 +544,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     dynamicCreative: enabled.dynamicCreative === true || requested.dynamicCreative === true,
     boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
     messageApp: enabled.messageApp === true || requested.messageApp !== undefined,
+    callPhoneNumber: enabled.callPhoneNumber === true || requested.callPhoneNumber !== undefined,
   };
 }
 

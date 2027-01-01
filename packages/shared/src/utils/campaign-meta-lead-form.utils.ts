@@ -105,7 +105,7 @@ export function metaLeadFormForObjective(objective: MetaObjective, leadFormId: s
 
 /**
  * The objective to keep after a foundation switch: `leads` falls back to the default, because whether this caller
- * may send a lead form is re-read for the new foundation, and `leads` without a form or a custom conversion would go out as traffic.
+ * may send a lead form is re-read for the new foundation, and `leads` without a form, a custom conversion or a phone number would go out as traffic.
  */
 export function metaObjectiveAfterFoundationSwitch(objective: MetaObjective): MetaObjective {
   return objective === 'leads' ? DEFAULT_META_OBJECTIVE : objective;
@@ -118,15 +118,15 @@ export function metaCallToActionAllowedWithLeadForm(callToAction: string, withLe
 
 /**
  * Why the Implement tab's Meta draft cannot be created with its lead form, or `null`. `leads` is only ever sent with
- * a form or a custom conversion, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
+ * a form, a custom conversion or a phone number, so self-serve never sends the traffic-mapped `leads`. While lead forms are enabled for this caller it needs
  * one that passes the create route's own rules ({@link metaLeadFormRefusal}); while they are off (or not yet read) no
  * form can be sent, so any `leads` draft, with or without a form, is held until another objective is chosen. A custom conversion
- * takes the form's place (#7979), and campaign-service then runs a website leads campaign.
+ * (#7979) or a phone number (#7984) takes the form's place, and campaign-service then runs a website leads or phone call campaign.
  */
 export function metaLeadFormDraftRefusal(draft: MetaLeadFormDraft): MetaConfigRefusal | null {
   if (draft.objective !== 'leads') return null;
   if (!draft.leadFormsEnabled) return { field: 'metaConfig.leadFormId', message: META_LEAD_FORM_UNAVAILABLE_REFUSAL };
-  if (draft.customConversion) return null;
+  if (draft.formReplaced) return null;
   const leadFormId = draft.leadFormId.trim();
   if (leadFormId === '') return { field: 'metaConfig.leadFormId', message: 'Choose a lead form for the Leads objective.' };
   return metaLeadFormRefusal({ leadFormId, objective: draft.objective, callToAction: draft.callToAction }, draft.manualBidding);

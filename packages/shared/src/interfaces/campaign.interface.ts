@@ -4695,7 +4695,7 @@ export type MetaObjective = 'awareness' | 'traffic' | 'engagement' | 'leads' | '
 /**
  * Objectives withheld from the objective selector unless a condition holds.
  *
- * `leads` dispatches as a website-traffic campaign without a lead form or a custom conversion (see `META_OBJECTIVE_PARAMS`),
+ * `leads` dispatches as a website-traffic campaign without a lead form, a custom conversion or a phone number (see `META_OBJECTIVE_PARAMS`),
  * so it is offered only to a caller who may send a lead form (`metaObjectiveChoices`, #5940).
  *
  * Declared as a type so `SelectableMetaObjective` can be DERIVED rather than restated: a new member
@@ -4870,6 +4870,11 @@ export interface MetaCampaignCreateRequest {
    * connection's Page, or Instagram with `instagramUserId`. Same gate, on `metaMessageAppEnabled`.
    */
   messageApp?: MetaMessageApp;
+  /**
+   * The number the ads' button calls (#7984; campaign-service #1226), with its country code, on the Leads objective in place of a
+   * lead form or a custom conversion. Same gate, on `metaCallAdsEnabled`.
+   */
+  callPhoneNumber?: string;
 }
 
 /** A chat app a Meta ad's button can open. */
@@ -6152,8 +6157,8 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
-  /** Whether a custom conversion takes the form's place (#7979, `metaCustomConversionChosen`). */
-  customConversion?: boolean;
+  /** Whether a custom conversion (#7979, `metaCustomConversionChosen`) or a phone number (#7984, `metaCallAdChosen`) takes the form's place. */
+  formReplaced?: boolean;
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
@@ -6172,7 +6177,8 @@ export type MetaCreateControlKey =
   | 'customConversionId'
   | 'dynamicCreative'
   | 'boostPost'
-  | 'messageApp';
+  | 'messageApp'
+  | 'callPhoneNumber';
 /** Whether this deployment sends each #7418 control: `CampaignListResult.metaSpendCapEnabled` and its siblings. `null` is unanswered. */
 export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | null>;
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
@@ -6202,7 +6208,7 @@ export interface MetaBrandSafety {
 }
 /** The #7418 fields a Meta create sends: only the ones set, each only on its explicit yes. */
 export type MetaCreateControls = Pick<MetaCampaignCreateRequest, MetaCreateControlKey>;
-/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post or a chat app depends on. */
+/** The rest of a Meta create that the controls' rules read: what a campaign budget, an Advantage+ campaign, a special ad category, value bidding, dynamic creative, a promoted post, a chat app or a phone number depends on. */
 export type MetaCreateControlsContext = Partial<
   Pick<
     MetaCampaignCreateRequest,
@@ -6218,6 +6224,7 @@ export type MetaCreateControlsContext = Partial<
     | 'callToAction'
     | 'placements'
     | 'instagramUserId'
+    | 'geoTargets'
   >
 >;
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
@@ -6250,6 +6257,8 @@ export interface MetaCreateControlsDraft {
   boostPost: string;
   /** The app the ads open a chat in (#7982); blank is none, so they lead to the registration page. */
   messageApp: MetaMessageApp | '';
+  /** The number the ads call as typed (#7984); blank is none. */
+  callPhoneNumber: string;
 }
 
 /** One pixel of the Meta ad account (#7418, brief E6), camel-cased from campaign-service's `meta-pixel`. */
@@ -12581,6 +12590,8 @@ export interface CampaignListResult {
   metaBoostPostEnabled?: boolean;
   /** The same for `metaConfig.messageApp` (#7982), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MESSAGE_ADS`. */
   metaMessageAppEnabled?: boolean;
+  /** The same for `metaConfig.callPhoneNumber` (#7984), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS`. */
+  metaCallAdsEnabled?: boolean;
   /**
    * Whether THIS caller may send Google audience segments (`audienceSegments` or
    * `campaignAudienceSegments`) on a create.

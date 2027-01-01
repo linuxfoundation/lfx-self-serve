@@ -1295,6 +1295,10 @@ export function canSetMetaBoostPost(): boolean {
 export function canSetMetaMessageApp(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMessageAds);
 }
+/** The same for `metaConfig.callPhoneNumber` (#7984). */
+export function canSetMetaCallPhoneNumber(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCallAds);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2103,6 +2107,7 @@ export class CampaignServiceClient {
         metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
         metaBoostPostEnabled: canSetMetaBoostPost(),
         metaMessageAppEnabled: canSetMetaMessageApp(),
+        metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2268,6 +2273,7 @@ export class CampaignServiceClient {
       metaDynamicCreativeEnabled: canSetMetaDynamicCreative(),
       metaBoostPostEnabled: canSetMetaBoostPost(),
       metaMessageAppEnabled: canSetMetaMessageApp(),
+      metaCallAdsEnabled: canSetMetaCallPhoneNumber(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,

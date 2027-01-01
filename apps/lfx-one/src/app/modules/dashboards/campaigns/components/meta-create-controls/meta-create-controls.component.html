@@ -58,6 +58,18 @@
     </lfx-ui-select>
   }
 
+  @if (shown().callPhoneNumber) {
+    <lfx-ui-input
+      class="md:w-96"
+      label="Call a phone number (optional)"
+      size="small"
+      placeholder="e.g. +14155550100"
+      hint="The ads' button calls this number instead of opening the registration page, so calls aren't tracked as sign-ups. It needs the Leads objective, takes the lead form's place, and shows only on phones, in the one country the number is from."
+      [value]="controls().callPhoneNumber"
+      (valueChange)="onCallPhoneNumber($event)"
+      data-testid="meta-create-controls-call-phone-number" />
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"
