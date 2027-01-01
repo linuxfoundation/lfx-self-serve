@@ -44,14 +44,17 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
-  it.each(['plans', 'spaces/playbooks/start/:slug'])('defers project switches on %s until the page allows leaving', (path) => {
-    const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
-    expect(route?.data?.['deferProjectSwitch']).toBe(true);
-    const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
-    expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
-    expect(leave({ canLeave: () => true }, null!, null!, null!)).toBe(true);
-    expect(leave(null, null!, null!, null!)).toBe(true);
-  });
+  it.each(['plans', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
+    'defers project switches on %s until the page allows leaving',
+    (path) => {
+      const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
+      expect(route?.data?.['deferProjectSwitch']).toBe(true);
+      const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
+      expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
+      expect(leave({ canLeave: () => true }, null!, null!, null!)).toBe(true);
+      expect(leave(null, null!, null!, null!)).toBe(true);
+    }
+  );
 
   it('has a page for each address in the sidebar', async () => {
     const paths = (MARKETING_OS_ROUTES[0].children ?? []).flatMap((route) => {
@@ -74,9 +77,6 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(await load('files')).toContain('MarketingOsFilesComponent');
     for (const path of ['artifacts', 'artifacts/:artifactId', 'presentations/:deckId']) {
       expect(await load(path)).toContain('MarketingOsArtifactsComponent');
-      const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
-      const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
-      expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
     }
   });
 

@@ -156,6 +156,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       ...['artifacts', 'artifacts/:artifactId', 'presentations/:deckId'].map((path) => ({
         path,
+        data: { deferProjectSwitch: true },
         runGuardsAndResolvers: 'paramsChange' as const,
         loadComponent: () => import('./components/marketing-os-artifacts/marketing-os-artifacts.component').then((m) => m.MarketingOsArtifactsComponent),
         canDeactivate: [(component: MarketingOsArtifactsComponent | null) => component?.canLeave() ?? true],
