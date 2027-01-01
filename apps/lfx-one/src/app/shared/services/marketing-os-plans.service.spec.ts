@@ -11,7 +11,34 @@ import { MarketingOsService } from './marketing-os.service';
 
 describe('MarketingOsPlansService', () => {
   const id = '0a8a45a7-bd33-488a-ad24-a186e0865216';
-  const doc = { plan: { id }, owner: true, canEdit: true, sources: { materials: [] } } as unknown as MarketingOsPlanDocument;
+  const blank = { state: 'unanswered', text: '' } as const;
+  const doc: MarketingOsPlanDocument = {
+    owner: true,
+    canEdit: true,
+    sharedRevision: null,
+    plan: {
+      id,
+      name: 'Community launch',
+      period: { kind: 'Open-ended', start: null, end: null },
+      status: 'Draft',
+      revision: 1,
+      summary: '',
+      costs: [],
+      decisions: [],
+      milestones: [],
+      answers: {
+        objective: blank,
+        audience: blank,
+        measures: blank,
+        campaigns: blank,
+        channels: blank,
+        budget: blank,
+        team: blank,
+        calendar: blank,
+      },
+    },
+    sources: { brief: '', materials: [], references: [] },
+  };
   function setup(data: unknown) {
     const get = vi.fn(() => of(data));
     TestBed.configureTestingModule({ providers: [{ provide: MarketingOsService, useValue: { get } }] });
