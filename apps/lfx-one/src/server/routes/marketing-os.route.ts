@@ -23,6 +23,61 @@ router.get(`${project}/model-settings`, read, controller.getModelSettings);
 router.post(`${project}/model-settings/test`, write, controller.testModelSettings);
 router.post(`${project}/model-settings`, write, controller.saveModelSettings);
 
+router.get(`${project}/admin/usage`, read, controller.getModelUsage);
+router.get(`${project}/admin/audit-events`, read, controller.getAuditEvents);
+router.get(`${project}/admin/audit-events/export`, read, controller.exportAuditCsv);
+router.get(`${project}/admin/people`, read, controller.getAdminPeople);
+router.get(`${project}/admin/bot-summary`, read, controller.getBotAdminSummary);
+
+router.get(`${project}/admin/controls/credentials`, read, controller.getCredentials);
+router.post(`${project}/admin/controls/credentials`, write, controller.addCredential);
+router.post(`${project}/admin/controls/credentials/:id/revoke`, write, controller.revokeCredential);
+
+router.get(`${project}/admin/controls/boundaries`, read, controller.getBoundaries);
+router.put(`${project}/admin/controls/boundaries/mode`, write, controller.setBoundariesMode);
+router.post(`${project}/admin/controls/boundaries/rules`, write, controller.addBoundaryRule);
+router.post(`${project}/admin/controls/boundaries/rules/:id/remove`, write, controller.removeBoundaryRule);
+router.post(`${project}/admin/controls/boundaries/test`, write, controller.testBoundary);
+
+router.get(`${project}/admin/controls/approvals`, read, controller.getApprovalRules);
+router.post(`${project}/admin/controls/approvals`, write, controller.addApprovalRule);
+router.patch(`${project}/admin/controls/approvals/:id`, write, controller.patchApprovalRule);
+
+router.get(`${project}/admin/controls/email`, read, controller.getEmailSettings);
+router.put(`${project}/admin/controls/email`, write, controller.saveEmailSettings);
+router.post(`${project}/admin/controls/email/test`, write, controller.testEmailSettings);
+
+router.get(`${project}/admin/controls/computers`, read, controller.getComputers);
+router.post(`${project}/admin/controls/computers`, write, controller.addComputer);
+router.patch(`${project}/admin/controls/computers/:id`, write, controller.patchComputer);
+router.post(`${project}/admin/controls/computers/:id/remove`, write, controller.removeComputer);
+router.post(`${project}/admin/controls/computers/:id/probe`, write, controller.probeComputer);
+
+router.get(`${project}/admin/controls/plugins`, read, controller.getPlugins);
+router.post(`${project}/admin/controls/plugins`, write, controller.addPlugin);
+router.patch(`${project}/admin/controls/plugins/:key`, write, controller.patchPlugin);
+router.post(`${project}/admin/controls/plugins/:key/probe`, write, controller.probePlugin);
+
+router.get(`${project}/admin/controls/skills`, read, controller.getSkills);
+router.post(`${project}/admin/controls/skills`, write, controller.addSkill);
+router.patch(`${project}/admin/controls/skills/:id`, write, controller.patchSkill);
+router.post(`${project}/admin/controls/skills/:id/remove`, write, controller.removeSkill);
+
+router.get(`${project}/admin/org/roles`, read, controller.getOrgRoles);
+router.get(`${project}/admin/org/people`, read, controller.getOrgPeople);
+router.put(`${project}/admin/org/people/:personId/assignments`, write, controller.saveOrgAssignments);
+router.post(`${project}/admin/org/people/:personId/remove`, write, controller.removeOrgPerson);
+router.post(`${project}/admin/org/people/:personId/reactivate`, write, controller.reactivateOrgPerson);
+router.get(`${project}/admin/org/invites`, read, controller.getOrgInvites);
+router.post(`${project}/admin/org/invites`, write, controller.createOrgInvite);
+router.post(`${project}/admin/org/invites/:id/revoke`, write, controller.revokeOrgInvite);
+router.post(`${project}/admin/org/invites/:id/accept`, write, controller.acceptOrgInvite);
+router.get(`${project}/admin/org/access-log`, read, controller.getOrgAccessLog);
+
+router.get(`${project}/connections`, read, controller.getConnections);
+router.post(`${project}/connections/:key/toggle`, write, controller.toggleConnection);
+router.post(`${project}/connections/:key/test`, write, controller.testConnection);
+
 router.get(`${project}/chat/info`, read, controller.getChatInfo);
 router.get(`${project}/chat/conversations`, read, controller.getConversations);
 router.get(`${project}/chat/disclosure`, read, controller.getDisclosure);

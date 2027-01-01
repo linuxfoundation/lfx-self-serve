@@ -40,7 +40,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsHasModelSettings } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -146,7 +146,7 @@ export class SidebarNavService {
     toObservable(this.pendingAdminScope).pipe(
       switchMap((uid) =>
         uid
-          ? this.marketingOs.canConfigureModels(uid).pipe(
+          ? this.marketingOs.canAccessAdmin(uid).pipe(
               map((allowed) => (allowed ? uid : '')),
               startWith('')
             )
@@ -155,12 +155,12 @@ export class SidebarNavService {
     ),
     { initialValue: '' }
   );
-  private readonly showModelSettings = computed(() => {
+  private readonly showAdminGroup = computed(() => {
     const uid = this.marketingAdminScope();
     if (!uid) return false;
     if (this.marketingOs.status() === 'idle') return this.adminMenuUid() === uid;
     const session = this.marketingOs.session();
-    return this.marketingOs.status() === 'ready' && session?.project.uid === uid && marketingOsHasModelSettings(session);
+    return this.marketingOs.status() === 'ready' && session?.project.uid === uid && marketingOsCanAccessAdmin(session);
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1406,7 +1406,7 @@ export class SidebarNavService {
         isSection: true,
         expanded: true,
         testId,
-        items: MARKETING_OS_NAV.filter((entry) => !('group' in entry) || entry.group !== 'admin' || this.showModelSettings()).map((entry) => {
+        items: MARKETING_OS_NAV.filter((entry) => !('page' in entry) || entry.page !== 'admin' || this.showAdminGroup()).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
           return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items: pages.map(pageItem) };

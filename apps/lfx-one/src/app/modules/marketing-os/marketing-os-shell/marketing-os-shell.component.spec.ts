@@ -192,7 +192,7 @@ describe('MarketingOsShellComponent', () => {
 
 /** The real pages and the real service, so every request they make is seen. */
 describe('MarketingOsShellComponent, moving to a page that is turned off', () => {
-  const open = async (features: MarketingOsSession['features']) => {
+  const open = async (features: MarketingOsSession['features'], role: MarketingOsSession['role'] = 'viewer') => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -206,7 +206,7 @@ describe('MarketingOsShellComponent, moving to a page that is turned off', () =>
     const harness = await RouterTestingHarness.create('/marketing-os/files');
     http
       .expectOne('/api/marketing-os/projects/project-a/session')
-      .flush({ foundation: { id: 'tlf', name: 'Example Foundation' }, features }, { headers: { [MARKETING_OS_ACCOUNT_HEADER]: 'account-a' } });
+      .flush({ foundation: { id: 'tlf', name: 'Example Foundation' }, role, features }, { headers: { [MARKETING_OS_ACCOUNT_HEADER]: 'account-a' } });
     await harness.fixture.whenStable();
     expect(harness.routeNativeElement?.querySelector('[data-testid="marketing-os-files-preview"]')).not.toBeNull();
     const go = async (path: string) => {
@@ -214,7 +214,8 @@ describe('MarketingOsShellComponent, moving to a page that is turned off', () =>
       await harness.fixture.whenStable();
     };
     const unavailable = () => harness.routeNativeElement?.querySelector('[data-testid="marketing-os-page-unavailable"]') ?? null;
-    return { go, unavailable, requests: (part: string) => http.match(({ url }) => url.includes(part)) };
+    const adminUnavailable = () => harness.routeNativeElement?.querySelector('[data-testid="marketing-os-admin-unavailable"]') ?? null;
+    return { go, unavailable, adminUnavailable, requests: (part: string) => http.match(({ url }) => url.includes(part)) };
   };
 
   it.each([
@@ -254,5 +255,12 @@ describe('MarketingOsShellComponent, moving to a page that is turned off', () =>
     await go('approvals');
     expect(unavailable()).not.toBeNull();
     expect(requests('/approvals')).toEqual([]);
+  });
+
+  it('refuses marketing_admin on admin-only routes like Credentials with generic Admin denial copy', async () => {
+    const { go, adminUnavailable, requests } = await open({ approvals: true, brand: true, modelSettings: true, usage: true }, 'marketing_admin');
+    await go('admin/credentials');
+    expect(adminUnavailable()).not.toBeNull();
+    expect(requests('/admin/controls/credentials')).toEqual([]);
   });
 });

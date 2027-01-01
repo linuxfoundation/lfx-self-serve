@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type {
+  MarketingOsAdminMenuSection,
   MarketingOsApprovalStatus,
   MarketingOsBrandEditorField,
   MarketingOsBrandEditorList,
@@ -11,6 +12,7 @@ import type {
   MarketingOsBrandVersionOption,
   MarketingOsNavGroup,
   MarketingOsNavPage,
+  MarketingOsPage,
   MarketingOsPlaybookStep,
   MarketingOsPromptStarter,
   MarketingOsStatusTone,
@@ -135,16 +137,96 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
     ],
   },
   { page: 'files', label: 'Files', icon: 'fa-light fa-folder-open' },
+  { page: 'connections', label: 'Connections', icon: 'fa-light fa-plug' },
+  { page: 'admin', label: 'Admin', icon: 'fa-light fa-shield' },
+];
+
+/** Secondary Admin sidebar & Overview cards matching the v2 Admin hierarchy (excluding Brand, Events, Playground, UI components, Websites, IdP, Enterprise). */
+export const MARKETING_OS_ADMIN_SECTIONS: readonly MarketingOsAdminMenuSection[] = [
   {
-    group: 'admin',
-    label: 'Admin',
-    icon: 'fa-light fa-gear',
-    pages: [{ page: 'admin/model-settings', label: 'Model settings', icon: 'fa-light fa-sliders' }],
+    id: 'reach',
+    title: 'What Bots can reach',
+    description: 'What a Bot can touch outside LFX Marketing OS, and the limits on it.',
+    items: [
+      { page: 'admin/credentials', title: 'Credentials', description: 'Keys and tokens for this deployment.', icon: 'fa-light fa-key', adminOnly: true },
+      { page: 'admin/boundaries', title: 'Boundaries', description: 'Things no Bot may ever do.', icon: 'fa-light fa-shield-check', adminOnly: true },
+      { page: 'admin/approvals', title: 'Approvals', description: 'What members’ Bots must ask before they act.', icon: 'fa-light fa-check-double' },
+      { page: 'admin/email', title: 'Email', description: 'Outgoing email for approval notices.', icon: 'fa-light fa-envelope', adminOnly: true },
+      { page: 'admin/computers', title: 'Computers', description: 'The machines Bots run tools on.', icon: 'fa-light fa-desktop', adminOnly: true },
+    ],
+  },
+  {
+    id: 'capabilities',
+    title: 'What Bots can do',
+    description: 'Models, connected services, and reusable skills every Bot can use.',
+    items: [
+      {
+        page: 'admin/models',
+        title: 'Models',
+        description: 'Choose the models Bots use for conversations and image generation.',
+        icon: 'fa-light fa-sparkles',
+        adminOnly: true,
+      },
+      {
+        page: 'admin/plugins',
+        title: 'Plugins',
+        description: 'The services LFX Marketing OS can reach, and which Bots can use them.',
+        icon: 'fa-light fa-puzzle-piece',
+        adminOnly: true,
+      },
+      { page: 'admin/skills', title: 'Skills', description: 'Named instructions anybody can run with /.', icon: 'fa-light fa-file-lines' },
+    ],
+  },
+  {
+    id: 'people',
+    title: 'Who can get in',
+    description: 'Members of this foundation, their roles and website scopes, and pending invites.',
+    items: [
+      { page: 'admin/people', title: 'People', description: 'Active members, foundation roles, and site scopes.', icon: 'fa-light fa-users' },
+      { page: 'admin/invites', title: 'Pending invites', description: 'Open invitations waiting to be accepted.', icon: 'fa-light fa-user-plus' },
+      { page: 'admin/roles', title: 'Roles', description: 'Role definitions, scopes, and technical boundaries.', icon: 'fa-light fa-id-badge' },
+    ],
+  },
+  {
+    id: 'history',
+    title: 'What happened',
+    description: 'Usage metrics, audit history, and role/access changes.',
+    items: [
+      {
+        page: 'admin/model-usage',
+        title: 'Model usage',
+        description: 'Check calls, tokens, spend caps, and reported cost by model, Bot, and person.',
+        icon: 'fa-light fa-chart-column',
+        adminOnly: true,
+      },
+      { page: 'admin/audit', title: 'Audit', description: 'Recorded foundation audit events and CSV export.', icon: 'fa-light fa-list-check' },
+      {
+        page: 'admin/access-log',
+        title: 'Roles & access log',
+        description: 'History of role edits, invites, removals, and boundary updates.',
+        icon: 'fa-light fa-clock-rotate-left',
+      },
+    ],
   },
 ];
 
-/** Every page of the section, in the order of the sidebar. */
-export const MARKETING_OS_PAGES: readonly MarketingOsNavPage[] = MARKETING_OS_NAV.flatMap((entry) => ('pages' in entry ? entry.pages : [entry]));
+export const MARKETING_OS_USAGE_TABS: readonly UiTabItem[] = [
+  { value: 'models', label: 'By model' },
+  { value: 'bots', label: 'By Bot' },
+  { value: 'people', label: 'By person' },
+  { value: 'days', label: 'By day' },
+];
+
+export const MARKETING_OS_ADMIN_DAYS_OPTIONS: readonly (7 | 30 | 90)[] = [7, 30, 90];
+export const MARKETING_OS_AUDIT_LIMIT_DEFAULT = 50;
+export const MARKETING_OS_MAX_AUDIT_EXPORT_BYTES = 16 * 1024 * 1024;
+
+/** Every page of the section, including secondary Admin pages. */
+export const MARKETING_OS_PAGES: readonly MarketingOsNavPage[] = [
+  ...MARKETING_OS_NAV.flatMap((entry) => ('pages' in entry ? entry.pages : [entry])),
+  { page: 'admin/model-settings', label: 'Model settings', icon: 'fa-light fa-sliders' },
+  ...MARKETING_OS_ADMIN_SECTIONS.flatMap((section) => section.items.map((item) => ({ page: item.page, label: item.title, icon: item.icon }))),
+];
 
 export const MARKETING_OS_SPACE_TABS: readonly UiTabItem[] = [
   { value: 'overview', label: 'Overview' },

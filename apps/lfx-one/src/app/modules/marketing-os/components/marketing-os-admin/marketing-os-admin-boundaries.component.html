@@ -1,0 +1,118 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[840px] flex-col gap-[20px]" data-testid="marketing-os-admin-boundaries">
+  <header class="flex flex-wrap items-start justify-between gap-[12px]">
+    <div class="flex flex-col gap-[6px]">
+      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Boundaries</h1>
+      <p class="copy-14 text-ui-neutral-600">
+        Things no Bot may do, whatever it’s asked. Every action a Bot takes on its computer or in a connected app is checked against these rules before it
+        happens.
+      </p>
+    </div>
+    <lfx-ui-button icon="fa-light fa-plus" (click)="adding.set(!adding())" data-testid="marketing-os-boundary-add-toggle">{{
+      adding() ? 'Close form' : 'Add rule'
+    }}</lfx-ui-button>
+  </header>
+
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+
+  @if (policy(); as p) {
+    <div class="flex flex-wrap items-center justify-between gap-[12px] rounded-[12px] border border-ui-neutral-200 bg-white px-[18px] py-[14px]">
+      <div>
+        <div class="flex items-center gap-[8px]">
+          <span class="label-14 font-semibold text-ui-neutral-900">Enforcement mode</span>
+          <lfx-ui-badge [tone]="p.mode === 'enforce' ? 'success' : 'warning'">{{ p.mode === 'enforce' ? 'Enforcing' : 'Dry-run' }}</lfx-ui-badge>
+        </div>
+        <p class="copy-13 mt-[2px] text-ui-neutral-600">
+          {{ p.mode === 'enforce' ? 'Blocked actions are stopped before they run.' : 'Blocked actions are logged for review without stopping Bots.' }}
+        </p>
+      </div>
+      <lfx-ui-button size="small" variant="secondary" [disabled]="busy()" (click)="toggleMode()" data-testid="marketing-os-boundary-mode">{{
+        p.mode === 'enforce' ? 'Switch to dry-run' : 'Switch to enforce'
+      }}</lfx-ui-button>
+    </div>
+
+    @if (adding()) {
+      <form
+        class="flex flex-col gap-[12px] rounded-[12px] border border-ui-neutral-200 bg-ui-neutral-50/70 p-[18px]"
+        (submit)="$event.preventDefault(); addRule()"
+        data-testid="marketing-os-boundary-form">
+        <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
+          <lfx-ui-input
+            label="Rule name"
+            placeholder="Never publish directly to WordPress production"
+            [value]="label()"
+            (valueChange)="label.set($event)"
+            data-testid="marketing-os-boundary-label" />
+          <lfx-ui-select label="Category" [value]="category()" (valueChange)="category.set($any($event ?? 'custom'))">
+            <lfx-ui-option value="websites" label="Websites" />
+            <lfx-ui-option value="email" label="Email" />
+            <lfx-ui-option value="files" label="Files" />
+            <lfx-ui-option value="network" label="Network" />
+            <lfx-ui-option value="custom" label="Custom" />
+          </lfx-ui-select>
+        </div>
+        <lfx-ui-input
+          label="Rule expression"
+          placeholder="action.tool == 'wordpress.publish'"
+          [value]="expression()"
+          (valueChange)="expression.set($event)"
+          data-testid="marketing-os-boundary-expr" />
+        <div class="flex justify-end gap-[8px]">
+          <lfx-ui-button type="button" variant="secondary" (click)="adding.set(false)">Cancel</lfx-ui-button>
+          <lfx-ui-button type="submit" [loading]="busy()" data-testid="marketing-os-boundary-save">Add rule</lfx-ui-button>
+        </div>
+      </form>
+    }
+
+    <div class="flex flex-col gap-[10px]">
+      <h2 class="label-14 font-semibold text-ui-neutral-900">Bots may never</h2>
+      @if (p.rules.length === 0) {
+        <lfx-ui-empty-state icon="fa-light fa-shield-check" heading="No rules yet" description="Bots can do anything their own permissions allow." />
+      } @else {
+        <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+          @for (rule of p.rules; track rule.id) {
+            <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-boundary-row">
+              <div>
+                <div class="flex items-center gap-[8px]">
+                  <span class="label-14 font-medium text-ui-neutral-900">{{ rule.label }}</span>
+                  <lfx-ui-badge tone="neutral" variant="outline">{{ rule.category }}</lfx-ui-badge>
+                </div>
+                <p class="copy-12 mt-[3px] font-mono text-ui-neutral-500">{{ rule.expression }}</p>
+              </div>
+              <lfx-ui-button size="small" variant="secondary" [disabled]="busy()" (click)="removeRule(rule.id)">Remove</lfx-ui-button>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <form
+      class="flex flex-wrap items-end gap-[10px] rounded-[12px] border border-ui-neutral-200 bg-ui-neutral-50/70 p-[14px]"
+      (submit)="$event.preventDefault(); runBoundaryTest()"
+      data-testid="marketing-os-boundary-tester">
+      <div class="min-w-[240px] flex-1">
+        <lfx-ui-input
+          label="Test action against live rules"
+          placeholder="wordpress.publish"
+          [value]="testTool()"
+          (valueChange)="testTool.set($event)"
+          data-testid="marketing-os-boundary-test-input" />
+      </div>
+      <lfx-ui-button type="submit" variant="secondary" [loading]="busy()" data-testid="marketing-os-boundary-test-run">Test rule</lfx-ui-button>
+    </form>
+    @if (testResult(); as res) {
+      <lfx-ui-note [variant]="res.allowed ? 'success' : 'warning'" data-testid="marketing-os-boundary-test-result">
+        {{ res.allowed ? 'Allowed' : 'Blocked' }} ({{ res.mode }})
+        @if (res.reason) {
+          — {{ res.reason }}
+        }
+      </lfx-ui-note>
+    }
+  } @else {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading boundaries" /></div>
+  }
+</section>

@@ -1,0 +1,81 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[920px] flex-col gap-[20px]" data-testid="marketing-os-admin-roles">
+  <header class="flex flex-col gap-[6px]">
+    <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Roles</h1>
+    <p class="copy-14 text-ui-neutral-600">Org-wide and site-scoped roles available in this foundation.</p>
+  </header>
+  <nav aria-label="People and access sections" class="flex flex-wrap items-center gap-[20px] border-b border-ui-neutral-200">
+    <a
+      routerLink="../people"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'people'"
+      [class.font-medium]="activeTab === 'people'"
+      [class.text-ui-neutral-900]="activeTab === 'people'"
+      [class.border-transparent]="activeTab !== 'people'"
+      [class.text-ui-neutral-600]="activeTab !== 'people'"
+      >People</a
+    >
+    <a
+      routerLink="../invites"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'invites'"
+      [class.font-medium]="activeTab === 'invites'"
+      [class.text-ui-neutral-900]="activeTab === 'invites'"
+      [class.border-transparent]="activeTab !== 'invites'"
+      [class.text-ui-neutral-600]="activeTab !== 'invites'"
+      >Pending invites</a
+    >
+    <a
+      routerLink="../roles"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'roles'"
+      [class.font-medium]="activeTab === 'roles'"
+      [class.text-ui-neutral-900]="activeTab === 'roles'"
+      [class.border-transparent]="activeTab !== 'roles'"
+      [class.text-ui-neutral-600]="activeTab !== 'roles'"
+      >Roles</a
+    >
+    <a
+      routerLink="../access-log"
+      queryParamsHandling="preserve"
+      class="copy-14 -mb-px border-b-2 pb-[10px]"
+      [class.border-blue-700]="activeTab === 'access-log'"
+      [class.font-medium]="activeTab === 'access-log'"
+      [class.text-ui-neutral-900]="activeTab === 'access-log'"
+      [class.border-transparent]="activeTab !== 'access-log'"
+      [class.text-ui-neutral-600]="activeTab !== 'access-log'"
+      >Roles & access log</a
+    >
+  </nav>
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+  @if (loading() && roles().length === 0) {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading roles" /></div>
+  } @else {
+    <div class="flex flex-col gap-[12px]">
+      @for (role of roles(); track role.id) {
+        <div class="rounded-[12px] border border-ui-neutral-200 bg-white p-[18px]" data-testid="marketing-os-role-card">
+          <div class="flex flex-wrap items-center gap-[8px]">
+            <h2 class="label-16 font-semibold text-ui-neutral-900">{{ role.name }}</h2>
+            @if (role.badge) {
+              <lfx-ui-badge [tone]="role.technical ? 'accent' : 'neutral'">{{ role.badge }}</lfx-ui-badge>
+            }
+            <lfx-ui-badge tone="neutral" variant="outline">{{ role.scopeType === 'org' ? 'Org-wide' : 'Per site' }}</lfx-ui-badge>
+          </div>
+          <p class="copy-14 mt-[6px] text-ui-neutral-600">{{ role.description }}</p>
+          <div class="mt-[10px] flex flex-wrap gap-[6px]">
+            @for (perm of role.permissions; track perm) {
+              <span class="rounded-[6px] bg-ui-neutral-100 px-[8px] py-[2px] font-mono text-[11px] text-ui-neutral-700">{{ perm }}</span>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  }
+</section>

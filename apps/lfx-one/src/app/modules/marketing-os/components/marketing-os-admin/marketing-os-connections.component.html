@@ -1,0 +1,115 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full max-w-[880px] flex-col gap-[24px]" aria-labelledby="connections-title" data-testid="marketing-os-connections">
+  <header class="flex flex-wrap items-start justify-between gap-[12px]">
+    <div class="flex flex-col gap-[6px]">
+      <h1 id="connections-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Connections</h1>
+      <p class="copy-14 text-ui-neutral-600">
+        Apps and MCP data sources available to your Bots in this foundation. Personal connections always run with your own permissions.
+      </p>
+    </div>
+    @if (isAdmin()) {
+      <lfx-ui-button variant="secondary" icon="fa-light fa-puzzle-piece" link="../admin/plugins" linkQueryParamsHandling="preserve"
+        >Manage Plugins</lfx-ui-button
+      >
+    }
+  </header>
+
+  @if (notice()) {
+    <lfx-ui-note variant="success" role="status" data-testid="marketing-os-connections-notice">{{ notice() }}</lfx-ui-note>
+  }
+
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning" [label]="connections() ? 'Out of date.' : 'Couldn’t load connections.'">
+      {{ err.message }}
+      <lfx-ui-button variant="secondary" size="small" class="ml-2" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  @if (loading() && !connections()) {
+    <div class="flex justify-center py-16"><lfx-ui-spinner [size]="24" label="Loading connections" /></div>
+  } @else if (connections()) {
+    <section class="flex flex-col gap-[10px]" aria-label="Connected apps">
+      <h2 class="label-14 font-semibold text-ui-neutral-900">Connected</h2>
+      @if (connectedList().length === 0) {
+        <lfx-ui-empty-state icon="fa-light fa-plug" heading="No active connections" description="Connect an account below to let Bots read from it." />
+      } @else {
+        <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+          @for (item of connectedList(); track item.key) {
+            <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-connection-row">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <span class="label-14 font-medium text-ui-neutral-900">{{ item.name }}</span>
+                  <lfx-ui-badge tone="success">Connected</lfx-ui-badge>
+                  <lfx-ui-badge tone="neutral" variant="outline">{{ authBadge(item.authKind) }}</lfx-ui-badge>
+                </div>
+                <p class="copy-13 mt-[2px] text-ui-neutral-600">{{ item.description }}</p>
+                @if (item.accountLabel || item.tools.length > 0) {
+                  <p class="copy-12 mt-[4px] text-ui-neutral-500">
+                    @if (item.accountLabel) {
+                      {{ item.accountLabel }} ·
+                    }
+                    {{ item.tools.length }} {{ item.tools.length === 1 ? 'tool' : 'tools' }}
+                  </p>
+                }
+              </div>
+              <div class="flex gap-[8px]">
+                <lfx-ui-button
+                  size="small"
+                  variant="secondary"
+                  [loading]="busyKey() === item.key"
+                  (click)="testConnection(item)"
+                  [attr.data-testid]="'marketing-os-connection-test-' + item.key"
+                  >Test</lfx-ui-button
+                >
+                @if (item.authKind === 'user-oauth') {
+                  <lfx-ui-button
+                    size="small"
+                    variant="secondary"
+                    [loading]="busyKey() === item.key"
+                    (click)="toggle(item)"
+                    [attr.data-testid]="'marketing-os-connection-toggle-' + item.key"
+                    >Disconnect</lfx-ui-button
+                  >
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    @if (availableList().length > 0) {
+      <section class="flex flex-col gap-[10px]" aria-label="Available apps">
+        <h2 class="label-14 font-semibold text-ui-neutral-900">Available</h2>
+        <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+          @for (item of availableList(); track item.key) {
+            <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-connection-available">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <span class="label-14 font-medium text-ui-neutral-900">{{ item.name }}</span>
+                  <lfx-ui-badge tone="neutral">{{ authBadge(item.authKind) }}</lfx-ui-badge>
+                </div>
+                <p class="copy-13 mt-[2px] text-ui-neutral-600">{{ item.description }}</p>
+              </div>
+              @if (item.authKind === 'user-oauth' && item.enabled) {
+                <lfx-ui-button
+                  size="small"
+                  [loading]="busyKey() === item.key"
+                  (click)="toggle(item)"
+                  [attr.data-testid]="'marketing-os-connection-toggle-' + item.key"
+                  >Connect</lfx-ui-button
+                >
+              } @else if (isAdmin()) {
+                <lfx-ui-button size="small" variant="secondary" link="../admin/plugins" linkQueryParamsHandling="preserve">Configure in Admin</lfx-ui-button>
+              } @else {
+                <lfx-ui-badge tone="neutral" variant="outline">Ask an admin to enable</lfx-ui-badge>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+  }
+</section>

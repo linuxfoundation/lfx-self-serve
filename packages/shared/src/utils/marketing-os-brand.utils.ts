@@ -528,6 +528,16 @@ export function marketingOsHasModelSettings(session: Partial<MarketingOsSession>
   return session?.role === 'admin' && session.features?.modelSettings === true;
 }
 
+/** Whether the caller can open foundation model usage and spend ceilings. */
+export function marketingOsHasModelUsage(session: Partial<MarketingOsSession> | null): boolean {
+  return session?.role === 'admin' && session.features?.usage === true;
+}
+
+/** Whether the caller holds an administrative Marketing OS role (`admin` or `marketing_admin`). */
+export function marketingOsCanAccessAdmin(session: Partial<MarketingOsSession> | null): boolean {
+  return session?.role === 'admin' || session?.role === 'marketing_admin';
+}
+
 /** A positive list, as in v2 approved-materials. Never search private input, source excerpts or discouraged wording. */
 export function marketingOsApprovedMaterials(book: MarketingOsBrandBookDraft, today: string) {
   const { kit, framework } = book;
