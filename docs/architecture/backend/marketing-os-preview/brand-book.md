@@ -4,7 +4,7 @@ description: Draft a Brand Book from your website or pasted text and save it for
 audience: [all]
 product_area: Dashboards
 tags: [marketing os, brand manager, brand book, website]
-last_updated: 2026-12-30
+last_updated: 2027-01-01
 intercom_collection: Dashboards
 ---
 
@@ -25,6 +25,8 @@ In **Manage**, expand **What the writing assistant uses** to see the approved de
 If a private draft or review already exists, finish reviewing it first. If the save fails after drafting, retry the save in the same conversation. If the website cannot be read, check that its address is public and supported for the project.
 
 ## Review a change
+
+If you reload or close the tab with unsaved edits or while a save is in progress, your browser may ask you to stay. Stay on the page and wait for the save to finish before leaving.
 
 1. Edit a section and select **Review changes**, then **Save private draft**. You can also edit the entire draft from **More actions**.
 2. Choose **Review changes** on the private draft. Keep the approved value for any fields you want to revert, then save your choices. **Keep draft** folds the preview and leaves your work private.

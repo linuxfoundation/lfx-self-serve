@@ -64,6 +64,7 @@ import { MarketingOsWordingComponent } from '../marketing-os-wording/marketing-o
  */
 @Component({
   selector: 'lfx-marketing-os-brand-book',
+  host: { '(window:beforeunload)': 'beforeUnload($event)' },
   imports: [
     NgTemplateOutlet,
     MarketingOsBrandBookEditorComponent,
@@ -246,6 +247,12 @@ export class MarketingOsBrandBookComponent {
     if (this.busy() === 'save') return false;
     if (!this.unsaved()) return true;
     return this.ask(this.leaveDialog());
+  }
+
+  /** Reload and tab close bypass the router. Only the browser can ask before leaving. */
+  protected beforeUnload(event: Event): void {
+    if (!this.isBrowser || this.marketingOs.status() !== 'ready' || this.drawnFor !== this.marketingOs.generation()) return;
+    if (this.unsaved() || this.busy() === 'save') event.preventDefault();
   }
 
   protected async load(): Promise<void> {

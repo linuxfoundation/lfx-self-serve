@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { OverlayContainer } from '@angular/cdk/overlay';
-import { signal } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { MarketingOsBrandBookDraft, MarketingOsBrandBookRevision, MarketingOsBrandBookState } from '@lfx-one/shared/interfaces';
@@ -77,6 +77,7 @@ describe('MarketingOsBrandBookComponent', () => {
 
   // Dialogs are drawn in the overlay, outside the component.
   const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const canUnload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   const press = async (id: string) => {
     if (['marketing-os-brand-edit', 'marketing-os-brand-pdf', 'marketing-os-brand-html'].includes(id) && !find(id)) {
       await press('marketing-os-brand-more');
@@ -190,6 +191,7 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
     expect(find('marketing-os-brand-problem')?.textContent).toContain('Your text is still here');
+    expect(canUnload()).toBe(false);
   });
 
   it('repeats the same request for a row that was just added', async () => {
@@ -227,6 +229,60 @@ describe('MarketingOsBrandBookComponent', () => {
     expect(await left).toBe(true);
   });
 
+  it('guards reload and tab close only until edits are saved or discarded', async () => {
+    marketingOs.saveDraft.mockReturnValue(of({ privateDraft: mine }));
+    await show(book());
+    expect(canUnload()).toBe(true);
+    await press('marketing-os-brand-edit');
+    expect(canUnload()).toBe(true);
+    await type('marketing-os-editor-chapter.summary', 'Rewritten');
+    expect(canUnload()).toBe(false);
+    expect(find('marketing-os-confirm-leave')).toBeNull();
+    expect(marketingOs.saveDraft).not.toHaveBeenCalled();
+    await press('marketing-os-editor-save');
+    expect(canUnload()).toBe(true);
+
+    await press('marketing-os-brand-edit');
+    await type('marketing-os-editor-chapter.summary', 'Another edit');
+    expect(canUnload()).toBe(false);
+    await press('marketing-os-editor-cancel');
+    await press('marketing-os-confirm-leave');
+    expect(canUnload()).toBe(true);
+  });
+
+  it('guards an in-flight comparison save even without a dirty editor', async () => {
+    const pending = new Subject<{ privateDraft: typeof mine }>();
+    marketingOs.saveDraft.mockReturnValue(pending);
+    await show(book({ privateDraft: { ...mine, baseId: 'old' } }));
+    await review();
+    expect(canUnload()).toBe(true);
+    await press('marketing-os-save-choices');
+    expect(canUnload()).toBe(false);
+    pending.next({ privateDraft: mine });
+    await fixture.whenStable();
+    expect(canUnload()).toBe(true);
+  });
+
+  it('never asks the browser to stay during server rendering', async () => {
+    TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
+    await show(book());
+    fixture.componentInstance['unsaved'].set(true);
+    expect(canUnload()).toBe(true);
+  });
+
+  it('releases the unload guard when the workspace changes or the page is destroyed', async () => {
+    await show(book());
+    await press('marketing-os-brand-edit');
+    await type('marketing-os-editor-chapter.summary', 'Rewritten');
+    expect(canUnload()).toBe(false);
+    generation.set(2);
+    expect(canUnload()).toBe(true);
+    generation.set(1);
+    expect(canUnload()).toBe(false);
+    fixture.destroy();
+    expect(canUnload()).toBe(true);
+  });
+
   it('lets go of the page when the access changed, whatever is unsaved or being saved', async () => {
     marketingOs.saveDraft.mockReturnValue(new Subject());
     await show(book());
@@ -234,8 +290,10 @@ describe('MarketingOsBrandBookComponent', () => {
     await type('marketing-os-editor-chapter.summary', 'Rewritten');
     await press('marketing-os-editor-save');
     expect(fixture.componentInstance.canLeave()).toBe(false);
+    expect(canUnload()).toBe(false);
     status.set('denied');
     expect(fixture.componentInstance.canLeave()).toBe(true);
+    expect(canUnload()).toBe(true);
   });
 
   it('shows nothing that was read in a session that has ended, and closes its open question', async () => {
