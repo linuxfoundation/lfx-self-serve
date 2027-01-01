@@ -189,11 +189,12 @@ describe('serverLogger credential scrubbing', () => {
 });
 
 describe('reqSerializer', () => {
-  it('removes Marketing OS filenames from logs without changing the upload URL', () => {
-    const originalUrl = '/api/marketing-os/projects/project-a/files?name=private%20brief.pdf';
+  it.each(['files', '%66iles'])('removes Marketing OS filenames from logs without changing the upload URL (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
+    const originalUrl = `${path}?name=private%20brief.pdf`;
     const req = { method: 'POST', originalUrl, headers: {}, socket: {} } as Parameters<typeof reqSerializer>[0];
 
-    expect(reqSerializer(req).url).toBe('/api/marketing-os/projects/project-a/files?name=redacted');
+    expect(reqSerializer(req).url).toBe(`${path}?name=redacted`);
     expect(req.originalUrl).toBe(originalUrl);
   });
 

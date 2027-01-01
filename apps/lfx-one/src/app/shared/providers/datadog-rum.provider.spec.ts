@@ -147,8 +147,8 @@ describe('gateReplayRecording', () => {
  * telemetry. The redactors themselves are covered in `credential-redaction.utils.spec.ts`.
  */
 describe('redactRumEvent', () => {
-  it('removes private Marketing OS filenames from upload resource and error URLs', () => {
-    const path = '/api/marketing-os/projects/project-a/files';
+  it.each(['files', '%66iles'])('removes private Marketing OS filenames from upload resource and error URLs (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
     const event = {
       resource: { url: `${ORIGIN}${path}?name=private%20brief.pdf` },
       error: { resource: { url: `${path}?name=private%20brief.pdf` } },

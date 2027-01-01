@@ -128,6 +128,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
+    const normalizedPath = routedPath(url.pathname);
     const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
@@ -135,12 +136,12 @@ function redactCredentialUrlAt(rawUrl, depth) {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
-        (MARKETING_OS_FILES_PATH.test(path) && key === 'name') ||
+        (MARKETING_OS_FILES_PATH.test(normalizedPath) && key === 'name') ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (ORG_AUDIT_LOG_SEARCH_PATH.test(path) && key === 'search') ||
-        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(normalizedPath) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;

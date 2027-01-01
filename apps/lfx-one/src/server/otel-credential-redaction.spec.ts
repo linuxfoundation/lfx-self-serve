@@ -136,6 +136,12 @@ describe('otel.mjs invite-token redaction', () => {
     );
   });
 
+  it.each(['%66iles', 'files;source=chat/', '%66iles;source=chat'])('redacts filenames on normalized Marketing OS upload routes (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
+    expect(redactCredentialUrl(`${path}?name=brief.pdf&keep=1&na%6De=other.pdf`)).toBe(`${path}?name=redacted&keep=1&name=redacted`);
+    expect(redactCredentialUrl(`${path}/file-id?name=keep`)).toBe(`${path}/file-id?name=keep`);
+  });
+
   it('redacts incoming Marketing OS filenames and skips only gateway spans carrying upload names', () => {
     expect(redactCredentialUrl('/api/marketing-os/projects/project-a/files?name=brief.pdf&keep=1')).toBe(
       '/api/marketing-os/projects/project-a/files?name=redacted&keep=1'
