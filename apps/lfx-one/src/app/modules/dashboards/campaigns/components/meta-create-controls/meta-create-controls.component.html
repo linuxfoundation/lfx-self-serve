@@ -2,6 +2,26 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <div class="flex flex-col gap-4" data-testid="meta-create-controls">
+  @if (shown().specialAdCategories) {
+    <div class="flex flex-col gap-1" data-testid="meta-create-controls-special-ad-categories">
+      <lfx-ui-multi-select
+        class="md:w-96"
+        label="Special ad category (optional)"
+        size="small"
+        [values]="controls().specialAdCategories"
+        (valuesChange)="onSpecialAdCategories($event)"
+        data-testid="meta-create-controls-special-ad-categories-select">
+        @for (category of specialAdCategories; track category.value) {
+          <lfx-ui-option [value]="category.value" [label]="category.label" />
+        }
+      </lfx-ui-multi-select>
+      <p class="text-xs text-gray-500">
+        Meta requires it for ads about housing, jobs or financial products, for example a job opening. It then allows no age or gender limits, interests,
+        behaviors, job titles, cities or Advantage+ audience, and refuses lookalike audiences.
+      </p>
+    </div>
+  }
+
   @if (shown().spendCap) {
     <lfx-ui-input
       class="md:w-64"
@@ -67,8 +87,8 @@
         data-testid="meta-create-controls-advantage-plus-toggle" />
       <p class="text-xs text-gray-500">
         Off by default. Meta decides this from the campaign's other settings, so turning it on only checks them before the campaign is created. It needs the
-        Conversions objective, or Leads with a lead form; the budget on the campaign; Advantage+ placements; Advantage+ audience; and no chosen devices or
-        operating systems.
+        Conversions objective, or Leads with a lead form; the budget on the campaign; Advantage+ placements; Advantage+ audience; no special ad category; and no
+        chosen devices or operating systems.
       </p>
     </div>
   }

@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { META_BRAND_SAFETY_LEVELS, META_BRAND_SAFETY_TIERS, META_PUBLISHER_BLOCK_LISTS_LOADING } from '@lfx-one/shared/constants';
+import { META_BRAND_SAFETY_LEVELS, META_BRAND_SAFETY_TIERS, META_PUBLISHER_BLOCK_LISTS_LOADING, META_SPECIAL_AD_CATEGORIES } from '@lfx-one/shared/constants';
 import type {
   MetaBrandSafetyLevel,
   MetaBrandSafetyTier,
@@ -24,8 +24,8 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * The Meta campaign spend cap, the ad set's brand safety (content filter level per placement group and excluded block
- * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973)
- * and Advantage+ sales or leads (#7974) on the Implement tab. Each shows only where the parent
+ * lists), Advantage+ creative (#7418, Meta brief E7 and E8), Advantage+ placements (#7972), the campaign budget (#7973),
+ * Advantage+ sales or leads (#7974) and special ad categories (#7975) on the Implement tab. Each shows only where the parent
  * says (`shown`); the parent owns the draft, sends it and holds Create. The rules live in
  * `campaign-meta-create-controls.utils.ts`. The block lists are read only while brand safety shows.
  */
@@ -46,6 +46,7 @@ export class MetaCreateControlsComponent {
 
   protected readonly tiers = META_BRAND_SAFETY_TIERS;
   protected readonly levels = META_BRAND_SAFETY_LEVELS;
+  protected readonly specialAdCategories = META_SPECIAL_AD_CATEGORIES;
   protected readonly blockListsLoading = META_PUBLISHER_BLOCK_LISTS_LOADING;
 
   private readonly blockListPicker: Signal<MetaPublisherBlockListPickerState> = this.initBlockListPicker();
@@ -66,6 +67,10 @@ export class MetaCreateControlsComponent {
 
   protected onBlockLists(ids: string[]): void {
     this.update({ excludedPublisherListIds: [...ids] });
+  }
+
+  protected onSpecialAdCategories(values: string[]): void {
+    this.update({ specialAdCategories: [...values] });
   }
 
   protected onAdvantageCreative(on: boolean): void {

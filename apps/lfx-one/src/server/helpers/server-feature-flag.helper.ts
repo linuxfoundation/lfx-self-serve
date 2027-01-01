@@ -1266,6 +1266,13 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaAdvantagePlus = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLUS',
 
   /**
+   * Meta special ad categories on the Implement tab (#7975), sent as `metaConfig.specialAdCategories`. A capability flag like the
+   * ones above: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1029) with its
+   * `META_SPECIAL_AD_CATEGORIES_ENABLED` on. Off (the default), the field is hidden and the create route refuses it.
+   */
+  CampaignServiceMetaSpecialAdCategories = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_SPECIAL_AD_CATEGORIES',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:

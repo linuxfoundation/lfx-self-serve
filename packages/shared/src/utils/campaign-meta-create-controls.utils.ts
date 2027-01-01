@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  META_AUDIENCE_MAX_AGE,
+  META_AUDIENCE_MIN_AGE,
   META_BRAND_SAFETY_KEYS,
   META_BRAND_SAFETY_LEVELS,
   META_BRAND_SAFETY_TIERS,
@@ -14,6 +16,7 @@ import {
   META_PUBLISHER_BLOCK_LISTS_REASONS,
   META_SPEND_CAP_MAX_MINOR_UNITS,
   META_SPEND_CAP_MIN_USD,
+  META_SPECIAL_AD_CATEGORIES,
 } from '../constants/campaign.constants';
 import type {
   MetaBrandSafety,
@@ -37,7 +40,7 @@ import type {
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -95,6 +98,7 @@ export function metaCreateCapabilities(
     | 'metaAdvantagePlacementsEnabled'
     | 'metaCampaignBudgetEnabled'
     | 'metaAdvantagePlusEnabled'
+    | 'metaSpecialAdCategoriesEnabled'
   > | null
 ): MetaCreateCapabilities {
   return {
@@ -105,10 +109,11 @@ export function metaCreateCapabilities(
     advantagePlacements: result?.metaAdvantagePlacementsEnabled ?? null,
     campaignBudget: result?.metaCampaignBudgetEnabled ?? null,
     advantagePlus: result?.metaAdvantagePlusEnabled ?? null,
+    specialAdCategories: result?.metaSpecialAdCategoriesEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -118,6 +123,7 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     advantagePlacements: false,
     campaignBudget: false,
     advantagePlus: false,
+    specialAdCategories: [],
   };
 }
 
@@ -182,6 +188,7 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   const objective = text(meta['objective']).toLowerCase();
   if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions or Leads objective';
   if (objective === 'leads' && text(meta['leadFormId']) === '') return 'a lead form for Leads';
+  if (Array.isArray(meta['specialAdCategories']) && meta['specialAdCategories'].length > 0) return 'no special ad category';
   if (meta['campaignBudget'] !== true) return 'the budget on the campaign';
   if (meta['advantagePlacements'] !== true) return 'Advantage+ placements';
   if (lists('devicePlatforms') || lists('userOs')) return 'every device and operating system, so none can be chosen';
@@ -190,7 +197,37 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
 }
 
 /**
- * Why `raw`'s spend cap, brand safety or switches cannot be sent, or `null`. Typed runtime checks, since the
+ * Why the special ad categories cannot be sent, or `null`: not a list of the known ones, or beside targeting a campaign in a
+ * category may not use, as campaign-service's `CheckSpecialAdCategoryTargeting` has it. A city is always refused: it needs a
+ * radius, which no create here sends.
+ */
+function specialAdCategoriesRefusal(value: unknown, targeting: Record<string, unknown> | null): MetaConfigRefusal | null {
+  const field = 'metaConfig.specialAdCategories';
+  if (!Array.isArray(value)) return { field, message: 'Special ad categories must be a list.' };
+  const known = (item: unknown): boolean => typeof item === 'string' && META_SPECIAL_AD_CATEGORIES.some((c) => c.value === item.trim().toUpperCase());
+  if (!value.every(known)) return { field, message: `Special ad categories must be ${META_SPECIAL_AD_CATEGORIES.map((c) => c.value).join(', ')}.` };
+  if (value.length === 0 || targeting === null) return null;
+  const list = (key: string): unknown[] => {
+    const items = targeting[key];
+    return Array.isArray(items) ? items : [];
+  };
+  const other = (key: string, age: number): boolean => targeting[key] !== undefined && targeting[key] !== null && targeting[key] !== age;
+  const rules: readonly [boolean, string][] = [
+    [other('ageMin', META_AUDIENCE_MIN_AGE), `leave the minimum age at ${META_AUDIENCE_MIN_AGE}`],
+    [other('ageMax', META_AUDIENCE_MAX_AGE), `leave the maximum age at ${META_AUDIENCE_MAX_AGE}`],
+    [new Set(list('genders').map((gender) => String(gender).trim().toLowerCase())).size === 1, 'reach every gender'],
+    [list('interests').length > 0, 'leave out interests'],
+    [list('behaviors').length > 0, 'leave out behaviors'],
+    [list('workPositions').length > 0, 'leave out job titles'],
+    [list('cities').length > 0, 'leave out cities'],
+    [targeting['advantageAudience'] === true, 'turn off Advantage+ audience'],
+  ];
+  const broken = rules.find(([isBroken]) => isBroken);
+  return broken ? { field, message: `Meta limits who a special ad category campaign can target: ${broken[1]}.` } : null;
+}
+
+/**
+ * Why `raw`'s spend cap, brand safety, special ad categories or switches cannot be sent, or `null`. Typed runtime checks, since the
  * create route has no body validator; absent or null is "not set". In this order: a control present while this
  * deployment does not send it (never a silent drop; a switch's `false` is the default and passes), then each
  * value against campaign-service's rules, including what Advantage+ placements and the campaign budget cannot be combined with and what Advantage+ needs.
@@ -210,6 +247,10 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
   }
   if (meta['brandSafety'] !== undefined && meta['brandSafety'] !== null) {
     const refusal = brandSafetyRefusal(meta['brandSafety']);
+    if (refusal !== null) return refusal;
+  }
+  if (meta['specialAdCategories'] !== undefined && meta['specialAdCategories'] !== null) {
+    const refusal = specialAdCategoriesRefusal(meta['specialAdCategories'], plainRecord(meta['targeting']));
     if (refusal !== null) return refusal;
   }
   for (const { key, refusal } of SWITCHES) {
@@ -242,7 +283,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
 /**
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
- * left out; each switch only when on, since off is campaign-service's default.
+ * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -258,6 +299,8 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
     if (ids.length > 0) brandSafety.excludedPublisherListIds = [...new Set(ids)];
     if (brandSafety.contentFilterLevels || brandSafety.excludedPublisherListIds) out.brandSafety = brandSafety;
   }
+  const categories = Array.isArray(meta['specialAdCategories']) ? (meta['specialAdCategories'] as string[]).map((c) => c.trim().toUpperCase()) : [];
+  if (categories.length > 0) out.specialAdCategories = [...new Set(categories)];
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
@@ -284,6 +327,7 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
       ...(draft.excludedPublisherListIds.length > 0 ? { excludedPublisherListIds: [...draft.excludedPublisherListIds] } : {}),
     };
   }
+  if (draft.specialAdCategories.length > 0) out.specialAdCategories = [...draft.specialAdCategories];
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -294,6 +338,7 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   const out: MetaCreateControls = {};
   if (requested.spendCap !== undefined && enabled.spendCap === true) out.spendCap = requested.spendCap;
   if (requested.brandSafety !== undefined && enabled.brandSafety === true) out.brandSafety = requested.brandSafety;
+  if (requested.specialAdCategories !== undefined && enabled.specialAdCategories === true) out.specialAdCategories = requested.specialAdCategories;
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -307,7 +352,7 @@ export function metaCreateControlsUnanswered(draft: MetaCreateControlsDraft, ena
 }
 
 /**
- * Why the draft's spend cap, brand safety or switches hold Create, or `null`: one the page is still checking, one this
+ * Why the draft's spend cap, brand safety, special ad categories or switches hold Create, or `null`: one the page is still checking, one this
  * deployment answered no to (never dropped; clear it), else the create route's own rules ({@link metaCreateControlsRefusal}).
  * `rest` is what else the same create carries that those rules read.
  */
@@ -329,6 +374,7 @@ export function metaCreateControlsDraftRefusal(
     advantagePlacements: enabled.advantagePlacements === true,
     campaignBudget: enabled.campaignBudget === true,
     advantagePlus: enabled.advantagePlus === true,
+    specialAdCategories: enabled.specialAdCategories === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -343,6 +389,7 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     advantagePlacements: enabled.advantagePlacements === true || requested.advantagePlacements === true,
     campaignBudget: enabled.campaignBudget === true || requested.campaignBudget === true,
     advantagePlus: enabled.advantagePlus === true || requested.advantagePlus === true,
+    specialAdCategories: enabled.specialAdCategories === true || requested.specialAdCategories !== undefined,
   };
 }
 

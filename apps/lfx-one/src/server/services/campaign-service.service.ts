@@ -1270,6 +1270,10 @@ export function canSetMetaCampaignBudget(): boolean {
 export function canSetMetaAdvantagePlus(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdvantagePlus);
 }
+/** The same for `metaConfig.specialAdCategories` (#7975). */
+export function canSetMetaSpecialAdCategories(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaSpecialAdCategories);
+}
 
 /**
  * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
@@ -2072,6 +2076,7 @@ export class CampaignServiceClient {
         metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
         metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
         metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
+        metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
         metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
@@ -2231,6 +2236,7 @@ export class CampaignServiceClient {
       metaAdvantagePlacementsEnabled: canSetMetaAdvantagePlacements(),
       metaCampaignBudgetEnabled: canSetMetaCampaignBudget(),
       metaAdvantagePlusEnabled: canSetMetaAdvantagePlus(),
+      metaSpecialAdCategoriesEnabled: canSetMetaSpecialAdCategories(),
       metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
