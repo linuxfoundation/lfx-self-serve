@@ -4676,7 +4676,9 @@ export interface MetaCreateRefusalInput {
   createControlsError?: string | null;
   /** Dynamic creative is on (#7980): its one ad pools the variants' texts, so no single variant has to be complete. */
   dynamicCreative?: boolean;
-  /** The Meta image notice holds Create (`metaImageAssetBlock`): with dynamic creative it is named before "needs an image", which it explains. */
+  /** The ads open an Instagram chat (#7982), which needs an image or a video in every ad. */
+  instagramChat?: boolean;
+  /** The Meta image notice holds Create (`metaImageAssetBlock`): where the ads need an image, it is named before that need, which it explains. */
   imageHeld?: boolean;
   /** A carousel is chosen but this deployment no longer offers it (#6331). */
   carouselUnavailable?: boolean;

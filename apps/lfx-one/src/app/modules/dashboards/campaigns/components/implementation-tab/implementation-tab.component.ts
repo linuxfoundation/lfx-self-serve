@@ -6496,6 +6496,7 @@ export class ImplementationTabComponent implements OnInit {
           leadFormError: this.metaLeadFormError(),
           createControlsError: this.metaCreateControlsError(),
           dynamicCreative: this.metaCreateControls().dynamicCreative,
+          instagramChat: this.metaCreateControls().messageApp === 'instagram',
           imageHeld: this.metaImageAssetBlock() !== null,
           boostPost: this.metaBoostPost(),
           // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.

@@ -277,8 +277,9 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
     // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
     return input.video;
   }
-  // Dynamic creative (#7980) asks for an image below, which would hide the notice saying why the chosen one is not sent.
-  if (input.dynamicCreative && input.imageHeld) return 'Meta Ads: resolve the image notice.';
+  // Dynamic creative (#7980) and an Instagram chat (#7982) ask for an image below, which would hide the notice saying why the
+  // chosen one is not sent.
+  if ((input.dynamicCreative || input.instagramChat) && input.imageHeld) return 'Meta Ads: resolve the image notice.';
   if (!input.hasPlacement) return 'Meta Ads: choose at least one placement.';
   // The create controls come before the fields an objective asks for: one can need another objective, which would make the
   // pixel or lead form asked for below one it cannot have (#7982).
