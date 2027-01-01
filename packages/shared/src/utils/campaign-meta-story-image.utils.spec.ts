@@ -60,6 +60,7 @@ describe('metaStoryImageRefusal (#7991)', () => {
       { ...OK, placements: { stories: true, facebookFeed: false, instagramFeed: false }, morePlacements: ['facebookVideoFeeds'] },
     ],
     ['an escaped path, a % in the query and an @ after the host', 'https://example.com/50%25/a@2x/b.png?w=50%&u=a@b', OK],
+    ['a host with an escaped letter outside ASCII', 'https://b%C3%BCcher.example/story.png', OK],
     ['stored images beside a video ad', URL, { ...OK, variants: [STORED, VIDEO] }],
   ])('takes %s', (_name, value, meta) => {
     expect(metaStoryImageRefusal({ ...meta, storyImageUrl: value })).toBeNull();
@@ -78,6 +79,8 @@ describe('metaStoryImageRefusal (#7991)', () => {
     ['a second host after a backslash', 'https://example.com\\@example.org/story.png', OK, 'full https address'],
     ['a control character', 'https://example.com/st\u0000ory.png', OK, 'full https address'],
     ['an escaped letter in the host', 'https://%65xample.com/story.png', OK, 'full https address'],
+    ['a brace in the host', 'https://exa{mple.com/story.png', OK, 'full https address'],
+    ['a backtick in the host', 'https://exa`mple.com/story.png', OK, 'full https address'],
     ['a bare % in the path', 'https://example.com/50%-off.png', OK, 'written as %25'],
     ['a promoted Facebook post', URL, { ...OK, boostPost: '1_2' }, 'existing post'],
     ['a promoted Instagram post', URL, { ...OK, boostInstagramMedia: '1' }, 'existing post'],
@@ -98,6 +101,7 @@ describe('metaStoryImageRefusal (#7991)', () => {
     ['only video ads', URL, { ...OK, variants: [VIDEO] }, 'image ads only'],
     ['no ads', URL, { placements: { stories: true } }, 'image ads only'],
     ['an ad without an image', URL, { ...OK, variants: [OWN, { headline: 'Go' }] }, 'an image of their own'],
+    ['an ad image under another spelling', URL, { ...OK, variants: [{ ...OWN, imageurl: URL }] }, 'imageUrl under exactly that name'],
     ["the ads' own image", URL, { ...OK, variants: [{ imageUrl: ` ${URL} ` }] }, "the ads' own image"],
   ])('refuses %s', (_name, value, meta, message) => {
     const refusal = metaStoryImageRefusal({ ...meta, storyImageUrl: value });

@@ -18,6 +18,9 @@ import { isHttpsUrl } from './url.utils';
 /** Its two keys: `metaConfig`'s own, and the ones campaign-service reads on a variant. */
 const KEYS = ['storyImageUrl', 'storyImageAssetId'] as const;
 
+/** The keys of an ad's own image. Go reads another spelling as the same key, so one could hide an image equal to the Stories one. */
+const IMAGE_KEYS = ['imageUrl', 'imageAssetId'] as const;
+
 /** The objectives Meta lists for ads with an image per placement, as campaign-service's `storyImageObjectives` has them. */
 const OBJECTIVES = ['traffic', 'awareness', 'conversions', 'leads'];
 
@@ -57,14 +60,17 @@ export function metaStoryImageVariantRefusal(variants: unknown): MetaConfigRefus
     : { field: `metaConfig.variants[${at}]`, message: 'Send the Stories image as metaConfig.storyImageUrl or metaConfig.storyImageAssetId.' };
 }
 
+/** https, a host of characters Go's `url.Parse` takes there (an escape only of a byte outside ASCII), then the rest. */
+const HOST_THEN_REST = /^https:\/\/(?:[^\s/?#@%{}|^`]|%[89a-f][0-9a-f])+([/?#]\S*)?$/i;
+
 /**
  * Whether `url` is an address campaign-service hands to Meta: https with a host, and no user name or password in it, not even an empty
- * one. Read from the text too, because Go's `url.Parse` refuses what a browser repairs: a backslash or control character, an
- * escape in the host, and outside the query a `%` that starts no escape.
+ * one. Read from the text too, because Go's `url.Parse` refuses what a browser repairs: a backslash or control character, a
+ * brace, backtick, `|`, `^` or escaped ASCII letter in the host, and outside the query a `%` that starts no escape.
  */
 function isImageAddress(url: string): boolean {
   // eslint-disable-next-line no-control-regex -- matching control characters is the point.
-  if (/[\\\u0000-\u001f\u007f]/.test(url) || !/^https:\/\/[^\s/?#@%]+([/?#]\S*)?$/i.test(url) || !isHttpsUrl(url)) return false;
+  if (/[\\\u0000-\u001f\u007f]/.test(url) || !HOST_THEN_REST.test(url) || !isHttpsUrl(url)) return false;
   const [address, ...fragment] = url.split('#');
   return !/%(?![0-9a-f]{2})/i.test([address.split('?')[0], ...fragment].join('#'));
 }
@@ -108,6 +114,8 @@ function placementProblem(meta: Record<string, unknown>): string | null {
 function variantProblem(image: { url: string; assetId: string | null }, meta: Record<string, unknown>): string | null {
   const images = variantRecords(meta['variants']).filter((variant) => !isVideo(variant));
   if (images.length === 0) return 'A Stories image works on image ads only. Clear it, or add an image ad.';
+  const misspelled = IMAGE_KEYS.find((key) => images.some((variant) => Object.keys(variant ?? {}).some((k) => k !== key && foldKey(k) === foldKey(key))));
+  if (misspelled !== undefined) return `Send each ad's ${misspelled} under exactly that name.`;
   if (images.some((variant) => text(variant?.['imageUrl']) === '' && text(variant?.['imageAssetId']) === '')) {
     return 'The ads need an image of their own for the placements besides Stories. Add one, or clear the Stories image.';
   }
