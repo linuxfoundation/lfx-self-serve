@@ -788,6 +788,28 @@ describe('EventRegisterComponent', () => {
       http.expectOne(SETUP).flush({ kind: 'registered', ...details, confirmationNumber: 'CONF-1' });
     });
 
+    it('brings the failure back into view when a registration is rejected after confirming', async () => {
+      const page = await open(baseForm());
+      const shown: (string | null)[] = [];
+      Element.prototype.scrollIntoView = function (this: Element) {
+        shown.push(this.getAttribute('data-testid'));
+      };
+      const submit = page.submit();
+      await settle();
+      vi.useFakeTimers();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'pending', next_action: 'check_status' });
+      await vi.advanceTimersByTimeAsync(2000);
+      http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'rejected', next_action: 'submit_again' });
+      await submit;
+      vi.useRealTimers();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(page.view()).toBe('form');
+      expect(shown).toContain('event-register-error');
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
     it('leads the success view right after registering, filled from the setup read even without a cancel offer', async () => {
       const page = await open(baseForm());
       const submit = page.submit();

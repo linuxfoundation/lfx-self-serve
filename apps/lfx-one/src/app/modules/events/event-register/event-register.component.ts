@@ -749,7 +749,14 @@ export class EventRegisterComponent {
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
   private setView(view: EventRegisterPageView): void {
+    const previous = this.view();
     this.view.set(view);
+    // Back on the form after a failed confirmation: its message is beside the submit button, below the scroll reset above.
+    if (this.isBrowser && view === 'form' && previous === 'confirming') {
+      afterNextRender(() => this.host.querySelector('[data-testid="event-register-error"]')?.scrollIntoView?.({ block: 'center' }), {
+        injector: this.injector,
+      });
+    }
     // The submit button is at the bottom of the form: the outcome must not open scrolled past its own heading.
     if (this.isBrowser && (view === 'confirming' || view === 'confirmed')) {
       document.documentElement.scrollTop = 0;

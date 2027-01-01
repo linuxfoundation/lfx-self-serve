@@ -14,6 +14,7 @@ import { PublicEvent, PublicEventHost } from '@lfx-one/shared/interfaces';
 import { toSafeHttpsUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
 
+import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 
 /** Reads an open event's public content from lfx-v2-event-service (#7936). */
@@ -54,6 +55,10 @@ export function toPublicEvent(slug: string, body: unknown): PublicEvent | null {
     const value = text(source[field]);
     if (value) event[field] = value;
   }
+  // Cvent may name the zone in words, which the page's dates would read as UTC.
+  const timezone = resolveEventTimeZone(event.timezone);
+  if (timezone) event.timezone = timezone;
+  else delete event.timezone;
   for (const field of PUBLIC_EVENT_URL_FIELDS) {
     const value = httpsUrl(source[field]);
     if (value) event[field] = value;
