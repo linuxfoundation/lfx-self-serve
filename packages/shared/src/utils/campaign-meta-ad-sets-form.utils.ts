@@ -31,6 +31,12 @@ function typedBudget(text: string): number {
   return BUDGET_TEXT_PATTERN.test(text.trim()) ? Number(text.trim()) : Number.NaN;
 }
 
+/** Why a typed budget cannot be sent, or `null`: what the create route cannot say of text, and the $1 one ad set needs on the form. */
+function budgetTextProblem(text: string): string | null {
+  if (text.trim() !== '' && !BUDGET_TEXT_PATTERN.test(text.trim())) return 'Enter the budget as a plain amount, such as 50 or 50.25.';
+  return typedBudget(text) >= 1 ? null : 'Set a budget of at least $1.';
+}
+
 /** The two ad sets a split starts with: the first as the campaign was, the second to fill in. */
 export function metaAdSetsStarted(budgetUsd: number, countries: readonly string[]): MetaAdSetDraft[] {
   return [
@@ -64,12 +70,18 @@ export function metaAdSetsRequested(drafts: readonly MetaAdSetDraft[], campaignB
 }
 
 /**
- * Why the drafts cannot be sent, or `null`: the create route's rules, then a country Meta does not take, which campaign-service
+ * Why the drafts cannot be sent, or `null`: a budget as typed, the create route's rules, then a country Meta does not take, which campaign-service
  * would leave out. `hasLocationPicks` is whether the tab sends region or city picks: they would go to every ad set.
  */
 export function metaAdSetsDraftProblem(drafts: readonly MetaAdSetDraft[], campaignBudget: boolean, hasLocationPicks: boolean): string | null {
   const adSets = metaAdSetsRequested(drafts, campaignBudget);
   if (adSets === undefined) return null;
+  if (!campaignBudget) {
+    for (const [index, { budget }] of drafts.entries()) {
+      const problem = budgetTextProblem(budget);
+      if (problem !== null) return `Ad set ${index + 1}: ${problem}`;
+    }
+  }
   const refusal = metaAdSetsRefusal(adSets, { adSets, campaignBudget });
   if (refusal !== null) return refusal.message;
   for (const [index, { geoTargets = [] }] of adSets.entries()) {

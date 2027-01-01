@@ -45,8 +45,10 @@ describe('the ad sets on the form', () => {
   });
 
   it.each([
-    ['a missing budget', { ...EU, budget: '' }, 'Ad set 2: Set a budget above 0'],
-    ['a budget in another notation', { ...EU, budget: '1e3' }, 'Ad set 2: Set a budget above 0'],
+    ['a missing budget', { ...EU, budget: '' }, 'Ad set 2: Set a budget of at least $1'],
+    ['a budget under $1, whatever the others add up to', { ...EU, budget: '0.99' }, 'Ad set 2: Set a budget of at least $1'],
+    ['a budget in another notation', { ...EU, budget: '1e3' }, 'Ad set 2: Enter the budget as a plain amount'],
+    ['a budget with a thousands separator', { ...EU, budget: '1,000' }, 'Ad set 2: Enter the budget as a plain amount'],
     ['a repeated name', { ...EU, name: 'us' }, 'same name'],
     ['no country', { ...EU, countries: ' , ' }, 'Ad set 2: Add a country'],
     ['a country by its name', { ...EU, countries: 'Germany' }, 'two-letter codes'],

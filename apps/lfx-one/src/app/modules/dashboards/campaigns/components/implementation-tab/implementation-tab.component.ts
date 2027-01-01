@@ -4795,6 +4795,9 @@ export class ImplementationTabComponent implements OnInit {
    * was supplied, and `canSubmit` blocks on it rather than letting the server pick a country on the
    * operator's behalf. With region or city picks sent it means those picks are the whole targeting:
    * they replace the `countryCode` fallback, and Create goes ahead (#5904).
+   *
+   * With several ad sets (#7998) it is every country they name, for what reads the campaign's countries. The create then sends
+   * each ad set its own list and none on the campaign (`metaWithAdSets`), and region or city picks hold Create.
    */
   protected readonly metaEffectiveGeoTargets = computed<string[]>(() =>
     this.metaHasAdSets()
@@ -11113,7 +11116,7 @@ export class ImplementationTabComponent implements OnInit {
               lifetimeBudget: this.metaLifetimeBudget(),
               startDate: form.startDate,
               endDate: form.endDate,
-              // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
+              // The SAME value the preview renders — see `metaEffectiveGeoTargets`. `metaWithAdSets` drops it for several ad sets.
               geoTargets: this.metaEffectiveGeoTargets(),
               // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
               ...this.metaCreativesField(),
