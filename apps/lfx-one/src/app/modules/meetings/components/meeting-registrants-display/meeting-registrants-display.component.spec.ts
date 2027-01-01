@@ -778,6 +778,12 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
       });
       const counts: (number | null)[] = [];
       fixture.componentInstance.listedGuestCountChange.subscribe((count) => counts.push(count));
+      const shared: string[][] = [];
+      fixture.componentInstance.registrantsChange.subscribe((rows) => shared.push(rows.map((row) => row.email).sort()));
+      const unlisted: { added: string[]; removed: string[] }[] = [];
+      fixture.componentInstance.unlistedGuestChanges.subscribe((changes) =>
+        unlisted.push({ added: changes.added.map((row) => row.email), removed: changes.removed_registrant_ids })
+      );
       const settle = async (): Promise<void> => {
         fixture.detectChanges();
         await fixture.whenStable();
@@ -793,7 +799,11 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
         await settle();
       };
       await setInput('visible', true);
-      return { fixture, requests, counts, settle, setInput, answer };
+      const fail = async (): Promise<void> => {
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+      };
+      return { fixture, requests, counts, shared, unlisted, settle, setInput, answer, fail };
     }
 
     it('is unknown until the list loads, then counts its rows rather than the series', async () => {
@@ -893,6 +903,218 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
 
       await answer(GUESTS);
       expect(counts).toEqual([2, null, 2]);
+    });
+
+    describe('list shared with the card (#7903)', () => {
+      const [A, B] = GUESTS.map((guest) => guest.email);
+      const last = (shared: string[][]): string[] | undefined => shared[shared.length - 1];
+      const SAVED = { ...listed('saved@vendor-corp.example'), uid: 'saved-guest' };
+
+      /** Saves a guest through the add form, which stays available when the list failed to load. */
+      async function addSaved({ fixture, settle }: Awaited<ReturnType<typeof open>>): Promise<void> {
+        addMeetingRegistrants.mockReturnValueOnce(of({ ...SUCCESS, successes: [SAVED] }));
+        const form = fixture.componentInstance.addRegistrantForm;
+        form.addControl('email', new FormControl(SAVED.email));
+        form.addControl('first_name', new FormControl('Saved'));
+        form.addControl('last_name', new FormControl('Guest'));
+        fixture.componentInstance.onAddRegistrant();
+        await settle();
+      }
+
+      it('is shared once loaded, then after an add and a removal while each reload is still pending', async () => {
+        const { fixture, shared, settle, answer } = await open();
+        expect(shared).toEqual([]);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+        fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+        confirm.mock.calls[0][0].accept?.();
+        await settle();
+        expect(last(shared)).toEqual([B, SELF_GUEST.email]);
+      });
+
+      it('never shares the old date’s guests after a date change, even with a guest of that date still pending', async () => {
+        const { fixture, shared, setInput, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.inviteScopeForm.setValue({ scope: 'occurrence' });
+        fixture.componentInstance.onAddSelf();
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+
+        const before = shared.length;
+        await setInput('occurrence', NEXT_DATE);
+        expect(shared).toHaveLength(before);
+
+        await answer([GUESTS[0]]);
+        expect(shared.length).toBeGreaterThan(before);
+        expect(shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+      });
+
+      it('leaves the last shared list in place when the reload after an add fails', async () => {
+        const { fixture, requests, shared, settle, answer } = await open();
+        await answer(GUESTS);
+        fixture.componentInstance.onAddSelf();
+        await settle();
+        const before = shared.length;
+
+        requests[requests.length - 1].error(new Error('upstream down'));
+        await settle();
+        expect(shared).toHaveLength(before);
+        expect(last(shared)).toEqual([A, B, SELF_GUEST.email]);
+      });
+
+      it('hands a saved guest to the card when neither the first load nor the reload worked', async () => {
+        const panel = await open();
+        await panel.fail();
+        expect(panel.unlisted).toEqual([]);
+
+        await addSaved(panel);
+        expect(panel.unlisted).toEqual([]);
+        await panel.fail();
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+
+        // A later reload that works shares the list as usual, and hands nothing over again.
+        panel.fixture.componentInstance.refresh();
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toHaveLength(1);
+      });
+
+      it('hands nothing over when the list was already shared with the saved guest', async () => {
+        const panel = await open();
+        await panel.answer(GUESTS);
+        await addSaved(panel);
+        await panel.fail();
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('shares a reload that finishes after the panel closed on a guest saved without a list', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.answer(GUESTS);
+        expect(last(panel.shared)).toEqual([A, B, SAVED.email].sort());
+        expect(panel.unlisted).toEqual([]);
+      });
+
+      it('hands over a guest saved without a list when the card moves to another date before the reload finishes', async () => {
+        const panel = await open();
+        await panel.fail();
+        await addSaved(panel);
+        await panel.setInput('visible', false);
+        await panel.setInput('occurrence', NEXT_DATE);
+        expect(panel.unlisted).toEqual([]);
+
+        await panel.answer(GUESTS);
+        expect(panel.unlisted).toEqual([{ added: [SAVED.email], removed: [] }]);
+        expect(panel.shared).toEqual([]);
+      });
+
+      it('loads and shares the next date’s guests when the meeting lists no occurrences', async () => {
+        const undated = { ...RECURRING_MEETING, occurrences: [], next_occurrence_start_time: OCCURRENCE.start_time } as Meeting;
+        const { requests, shared, setInput, answer } = await open();
+        await setInput('meeting', undated);
+        await setInput('occurrence', null);
+        await answer(GUESTS);
+        expect(last(shared)).toEqual([A, B]);
+
+        const before = requests.length;
+        await setInput('meeting', { ...undated, next_occurrence_start_time: '2030-01-08T10:00:00.000Z' });
+        expect(requests).toHaveLength(before + 1);
+        await answer([GUESTS[0]]);
+        expect(last(shared)).toEqual([A]);
+      });
+
+      describe('when the panel closes before a save finishes', () => {
+        const ADDED = { ...listed('added@vendor-corp.example'), uid: 'saved-added' };
+
+        /** Starts adding another guest and closes the panel; the returned function completes the save. */
+        async function addThenClose({ fixture, setInput, settle }: Awaited<ReturnType<typeof open>>, row = ADDED): Promise<() => Promise<void>> {
+          const save = new Subject<unknown>();
+          addMeetingRegistrants.mockReturnValueOnce(save);
+          const form = fixture.componentInstance.addRegistrantForm;
+          form.addControl('email', new FormControl(row.email));
+          form.addControl('first_name', new FormControl('Added'));
+          form.addControl('last_name', new FormControl('Guest'));
+          fixture.componentInstance.onAddRegistrant();
+          await setInput('visible', false);
+          return async () => {
+            save.next({ ...SUCCESS, successes: [row] });
+            save.complete();
+            await settle();
+          };
+        }
+
+        it('shares an added guest at once, and keeps them while the reload lags', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel);
+          expect(last(panel.shared)).toEqual([A, B]);
+
+          await finish();
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+          // The panel header's own count stays unknown while it is closed.
+          expect(panel.counts[panel.counts.length - 1]).toBeNull();
+        });
+
+        it('shares a removal', async () => {
+          const { fixture, shared, settle, setInput, answer } = await open();
+          await answer(GUESTS);
+          const removal = new Subject<unknown>();
+          vi.mocked(TestBed.inject(MeetingService).deleteMeetingRegistrants).mockReturnValueOnce(removal as never);
+          const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+          fixture.componentInstance.onRequestRemoveGuest(GUESTS[0]);
+          confirm.mock.calls[0][0].accept?.();
+          await setInput('visible', false);
+          expect(last(shared)).toEqual([A, B]);
+
+          removal.next(SUCCESS);
+          removal.complete();
+          await settle();
+          expect(last(shared)).toEqual([B]);
+        });
+
+        it('waits for the list when the panel closed before its first load', async () => {
+          const panel = await open();
+          const finish = await addThenClose(panel);
+          await finish();
+          expect(panel.shared).toEqual([]);
+
+          await panel.answer(GUESTS);
+          expect(last(panel.shared)).toEqual([A, ADDED.email, B]);
+        });
+
+        it('shares only the new date’s list when the card has moved on, without a guest of the old date', async () => {
+          const panel = await open();
+          await panel.answer(GUESTS);
+          const finish = await addThenClose(panel, { ...ADDED, occurrence_id: OCCURRENCE.occurrence_id });
+          await panel.setInput('occurrence', NEXT_DATE);
+          const before = panel.shared.length;
+          await finish();
+          expect(panel.shared).toHaveLength(before);
+
+          await panel.answer([GUESTS[0]]);
+          expect(panel.shared.length).toBeGreaterThan(before);
+          expect(panel.shared.slice(before).every((emails) => emails.join() === A)).toBe(true);
+        });
+
+        it('shares nothing from a closed panel when no guest was saved', async () => {
+          const { shared, setInput, answer } = await open();
+          await setInput('visible', false);
+          await answer(GUESTS);
+          expect(shared).toEqual([]);
+        });
+      });
     });
   });
 

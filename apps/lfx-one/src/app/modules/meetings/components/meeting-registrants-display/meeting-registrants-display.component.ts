@@ -40,6 +40,7 @@ import {
   MeetingRegistrantWithState,
   MeetingSelfGuest,
   MeetingSelfRegistrationRemovalEvent,
+  MeetingUnlistedGuestChanges,
   PastMeeting,
   PastMeetingParticipant,
   PastParticipantAttendanceFilter,
@@ -66,7 +67,7 @@ import {
   markFormControlsAsTouched,
   resolveMeetingBaseCount,
   resolveMeetingGuestRole,
-  resolveRsvpOccurrenceId,
+  resolveGuestListOccurrenceId,
   occurrenceIdToSeconds,
   toMeetingSelfGuestRegistrant,
 } from '@lfx-one/shared/utils';
@@ -155,8 +156,10 @@ export class MeetingRegistrantsDisplayComponent {
   public readonly occurrence: InputSignal<MeetingOccurrence | null> = input<MeetingOccurrence | null>(null);
 
   public readonly registrantsCountChange: OutputEmitterRef<number> = output<number>();
-  /** The complete reconciled roster, so the card overview can reuse the same saved rows and deletions. */
+  /** The complete reconciled roster, so the card overview can reuse the same saved rows and deletions. For a recurring meeting, the shown date's. */
   public readonly registrantsChange = output<MeetingRegistrant[]>();
+  /** Guests were added or removed on a recurring meeting, but its list could not be loaded to share them (#7903). */
+  public readonly unlistedGuestChanges = output<MeetingUnlistedGuestChanges>();
   public readonly refreshRequested: OutputEmitterRef<number> = output<number>();
   /** A successful self-invite, so parents can expose RSVP and self-registration controls immediately. */
   public readonly selfAdded: OutputEmitterRef<MeetingRegistrant> = output<MeetingRegistrant>();
@@ -173,6 +176,15 @@ export class MeetingRegistrantsDisplayComponent {
   private readonly internalLoadFailed: WritableSignal<boolean> = signal(false);
   // The meeting and date the fetched list belongs to (a `selfFocusContextKey`), or null when none is loaded.
   private readonly loadedListKey = signal<string | null>(null);
+  // Whether the fetched list is the shown date's. Unlike `loadedListKey` it survives a close, for a save that finishes afterwards.
+  private readonly shownDateLoaded = linkedSignal<string, boolean>({ source: () => this.selfFocusContextKey(), computation: () => false });
+  // A guest was added or removed after the panel closed, so the card still needs the new list (#7903). Reopening starts over.
+  private readonly savedWhileClosed = linkedSignal<string, boolean>({
+    source: () => JSON.stringify([this.registrantContextKey(), this.visible()]),
+    computation: () => false,
+  });
+  // A save made while there was no list to share, until a reload delivers it or fails.
+  private unsharedSave = false;
   private readonly refresh$: BehaviorSubject<boolean> = new BehaviorSubject<boolean>(false);
   private readonly optimisticRegistrants: WritableSignal<MeetingRegistrant[]> = signal<MeetingRegistrant[]>([]);
   private readonly acknowledgedConfirmedRegistrants = signal<MeetingRegistrant[]>([]);
@@ -188,8 +200,12 @@ export class MeetingRegistrantsDisplayComponent {
   protected readonly hostUpdatingUids = signal<Set<string>>(new Set());
   private readonly externallyManaged: Signal<boolean> = computed(() => this.initialRegistrants() !== null);
   private readonly registrantContextKey: Signal<string> = computed(() => JSON.stringify([this.meeting().id, this.pastMeeting()]));
+  /** The date whose guests an upcoming meeting lists: the host's occurrence, or the date its card shows without one. */
+  private readonly listedOccurrenceId: Signal<string | undefined> = computed(() =>
+    this.pastMeeting() ? this.occurrence()?.occurrence_id : resolveGuestListOccurrenceId(this.meeting() as Meeting, this.occurrence())
+  );
   private readonly selfFocusContextKey: Signal<string> = computed(() =>
-    JSON.stringify([this.registrantContextKey(), occurrenceIdToSeconds(this.occurrence()?.occurrence_id)])
+    JSON.stringify([this.registrantContextKey(), occurrenceIdToSeconds(this.listedOccurrenceId())])
   );
   private readonly internalRegistrants: Signal<MeetingRegistrant[]> = this.initRegistrantsList();
   public readonly pastMeetingParticipants: Signal<EnrichedPastMeetingParticipant[]> = this.initPastMeetingParticipantsList();
@@ -197,6 +213,8 @@ export class MeetingRegistrantsDisplayComponent {
   private readonly roster: Signal<{ list: MeetingRegistrant[]; pending: MeetingRegistrant[] }> = this.initRoster();
   public readonly registrants: Signal<MeetingRegistrant[]> = this.initRegistrants();
   private readonly listedGuestCount: Signal<number | null> = this.initListedGuestCount();
+  /** Whether the loaded list is the shown date's, so the card can use it. */
+  private readonly listShareable: Signal<boolean> = computed(() => this.listedGuestCount() !== null || (this.savedWhileClosed() && this.shownDateLoaded()));
   // Each guest's host-toggle accessible name, by uid, so the template reads a lookup instead of building a string per render.
   protected readonly hostToggleLabels: Signal<Map<string, string>> = this.initHostToggleLabels();
   protected readonly statusLabelClasses: Record<RegistrantAttendanceStatus, string> = {
@@ -418,8 +436,21 @@ export class MeetingRegistrantsDisplayComponent {
         this.additionalRegistrantsCount.set(additional);
         this.registrantsCountChange.emit(additional);
         this.totalCountChange.emit(total);
-        this.registrantsChange.emit(registrants);
+        if (!this.meeting().recurrence) this.registrantsChange.emit(registrants);
       });
+
+    // A recurring meeting has a list per date, so it is shared only while it belongs to the shown one (#7903).
+    toObservable(
+      computed(() => {
+        if (!this.meeting().recurrence || this.pastMeeting() || this.externallyManaged()) return null;
+        return this.listShareable() ? this.registrants() : null;
+      })
+    )
+      .pipe(
+        filter((registrants) => registrants !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((registrants) => this.registrantsChange.emit(registrants));
 
     toObservable(this.inviteResponsesEnabled)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -436,6 +467,7 @@ export class MeetingRegistrantsDisplayComponent {
         this.optimisticRegistrants.set([]);
         this.deletedRegistrantUids.set(new Set());
         this.acknowledgedConfirmedRegistrants.set([]);
+        this.unsharedSave = false;
       });
 
     toObservable(
@@ -489,6 +521,8 @@ export class MeetingRegistrantsDisplayComponent {
       // Another date has its own guests, so a date change while the list is open loads it again (#7450).
       // `loadedListKey` stays: another date no longer matches it, and a refreshed copy of the same meeting must keep its count.
       this.occurrence();
+      // Without an occurrence the date comes from the meeting, and can change with it.
+      this.selfFocusContextKey();
       this.internalLoading.set(true);
       this.refresh$.next(true);
     });
@@ -862,7 +896,7 @@ export class MeetingRegistrantsDisplayComponent {
               this.additionalRegistrantsCount.set(nextAdditionalCount);
               this.registrantsCountChange.emit(nextAdditionalCount);
               this.totalCountChange.emit(baseCount + nextAdditionalCount);
-              this.refresh$.next(true);
+              this.reloadAfterSave();
             }
             if (addsSelf) this.selfAdded.emit(optimistic);
             onAdded?.(optimistic);
@@ -942,7 +976,7 @@ export class MeetingRegistrantsDisplayComponent {
               this.additionalRegistrantsCount.set(nextAdditionalCount);
               this.registrantsCountChange.emit(nextAdditionalCount);
               this.totalCountChange.emit(Math.max(0, currentTotal - response.summary.successful));
-              this.refresh$.next(true);
+              this.reloadAfterSave();
             }
           } else {
             this.messageService.add({ severity: 'error', summary: 'Error', detail: response.failures[0]?.error?.message || 'Failed to remove guest' });
@@ -953,6 +987,23 @@ export class MeetingRegistrantsDisplayComponent {
           this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to remove guest. Please try again.' });
         },
       });
+  }
+
+  /** Loads the list again after a guest was added or removed, and notes when the card cannot see the change yet. */
+  private reloadAfterSave(): void {
+    if (!this.visible()) this.savedWhileClosed.set(true);
+    if (this.meeting().recurrence && !this.listShareable()) this.unsharedSave = true;
+    this.refresh$.next(true);
+  }
+
+  private emitUnlistedGuestChanges(): void {
+    if (!this.unsharedSave) return;
+    this.unsharedSave = false;
+    const removed = this.deletedRegistrantUids();
+    this.unlistedGuestChanges.emit({
+      added: this.optimisticRegistrants().filter((row) => !removed.has(row.uid)),
+      removed_registrant_ids: [...removed],
+    });
   }
 
   private initRegistrantsList(): Signal<MeetingRegistrant[]> {
@@ -973,7 +1024,7 @@ export class MeetingRegistrantsDisplayComponent {
               // and to the newest RSVP for non-recurring meetings. See LFXV2-2864.
               const meeting = this.meeting() as Meeting;
               const listKey = this.selfFocusContextKey();
-              const occurrenceId = resolveRsvpOccurrenceId(meeting, { occurrence: this.occurrence() });
+              const occurrenceId = this.listedOccurrenceId();
               // Use access-controlled endpoint for meeting join page, regular endpoint for organizer views.
               // The organizer branch asks for committee enrichment because the group filter compares
               // `registrant.committee_uid` against `meeting.committees[].uid` (v2) — unenriched, the field
@@ -986,10 +1037,21 @@ export class MeetingRegistrantsDisplayComponent {
                 : this.meetingService.getMeetingRegistrants(meeting.id, includeRsvp, occurrenceId, this.showAddRegistrant(), undefined, true, allDatesOnly);
 
               return registrantsObservable.pipe(
-                tap(() => this.loadedListKey.set(this.visible() ? listKey : null)),
+                tap(() => {
+                  this.loadedListKey.set(this.visible() ? listKey : null);
+                  const forShownDate = listKey === this.selfFocusContextKey();
+                  this.shownDateLoaded.set(forShownDate);
+                  // The closed panel's card moved to another date, so this list cannot be shared: pass the save on by itself.
+                  if (!forShownDate) this.emitUnlistedGuestChanges();
+                  // The panel closed after the save, so the card still needs this list.
+                  else if (this.unsharedSave && !this.visible()) this.savedWhileClosed.set(true);
+                  this.unsharedSave = false;
+                }),
                 catchError(() => {
                   this.internalLoadFailed.set(true);
+                  this.shownDateLoaded.set(false);
                   this.loadedListKey.set(null);
+                  this.emitUnlistedGuestChanges();
                   return of([]);
                 }),
                 map((registrants) => registrants.sort((a, b) => compareMeetingPeopleByHostThenName(a, b)) as MeetingRegistrant[]),
@@ -1108,7 +1170,7 @@ export class MeetingRegistrantsDisplayComponent {
     return computed(() => {
       const { list, pending: allPending } = this.roster();
       // An add to another date waits for that date (#7450).
-      const occurrenceId = this.occurrence()?.occurrence_id;
+      const occurrenceId = this.listedOccurrenceId();
       const pending = allPending.filter((row) => isMeetingMessageGuestOfOccurrence(row, occurrenceId));
       const merged = pending.length ? ([...pending, ...list].sort((a, b) => compareMeetingPeopleByHostThenName(a, b)) as MeetingRegistrant[]) : list;
 
