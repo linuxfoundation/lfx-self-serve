@@ -14,10 +14,14 @@ import type {
 /** How far before an occurrence the window reaches when the series has no earlier occurrence on record (60 days). */
 export const MAILING_LIST_MATERIALS_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1000;
 
+/** How long after the date in its name a file can first be emailed and still be taken to belong to that date's meeting (180 days). */
+const NAMED_DATE_MAX_DELAY_MS = 180 * 24 * 60 * 60 * 1000;
+
 const MONTH_NAME =
   '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MINUTES_PATTERN = /(?<![a-z])minutes(?![a-z])/i;
+const WORKING_COPY_PATTERN = /(?<![a-z])(?:drafts?|redlined?|redlines)(?![a-z])/i;
 const YEAR_FIRST_PATTERN = /(?<!\d)(20\d\d)([-. ]?)(0[1-9]|1[0-2])\2([0-2]\d|3[01])(?!\d)/g;
 const YEAR_LAST_PATTERN = /(?<!\d)(\d{1,2})([-./ ])(\d{1,2})\2(20\d\d)(?!\d)/g;
 const MONTH_DAY_YEAR_PATTERN = new RegExp(`(?<![a-z])${MONTH_NAME}\\.?[- ]*(\\d{1,2})(?:st|nd|rd|th)?,?[- ]+(20\\d\\d)(?!\\d)`, 'gi');
@@ -106,9 +110,28 @@ export function parseMinutesDate(name: string): string | null {
   }
   // A link's folder is often dated for the meeting that approved the minutes, so the file's own date comes first.
   const fileName = /^https?:/i.test(name) ? toReadableName(name.split(/[?#]/, 1)[0].replace(/^.*\//, '')) : '';
-  const fileDates = MINUTES_PATTERN.test(fileName) ? findDates(fileName) : [];
-  const dates = new Set(fileDates.length ? fileDates : findDates(text));
-  return dates.size === 1 ? [...dates][0] : null;
+  return findOnlyDate(MINUTES_PATTERN.test(fileName) && findDates(fileName).length ? fileName : text);
+}
+
+/**
+ * The meeting date (`YYYY-MM-DD`) an artifact's name places it on, or null when only its emails can place it.
+ *
+ * Minutes go by {@link parseMinutesDate}, whenever they were emailed. Any other file, such as a deck or an agenda, goes by
+ * the one full date in its name, with two exceptions: on a draft or redline the date is usually that of the version, and
+ * a file first emailed long after its date is an old one shared again for a later meeting. A link that is not of minutes
+ * never goes by its name, as its address is not written for the meeting it is sent for.
+ */
+export function getNamedMeetingDate(name: string, artifact: Pick<GroupsIOArtifactQueryResult, 'type' | 'created_at' | 'last_posted_at'>): string | null {
+  const text = toReadableName(name);
+  if (MINUTES_PATTERN.test(text)) {
+    return parseMinutesDate(name);
+  }
+  if (artifact.type === 'link' || WORKING_COPY_PATTERN.test(text)) {
+    return null;
+  }
+  const date = findOnlyDate(text);
+  const firstSend = Date.parse((isImported(artifact) ? artifact.last_posted_at : artifact.created_at) ?? '');
+  return date && firstSend - Date.parse(date) <= NAMED_DATE_MAX_DELAY_MS ? date : null;
 }
 
 /** The calendar date (`YYYY-MM-DD`) of an instant where the meeting is held, in UTC when its zone is missing or unknown. */
@@ -149,6 +172,12 @@ function toReadableName(name: string): string {
     }
   });
   return decoded.replace(/[_\s]/g, ' ');
+}
+
+/** The full date (`YYYY-MM-DD`) written in the text, or null when it holds none or different ones. */
+function findOnlyDate(text: string): string | null {
+  const dates = new Set(findDates(text));
+  return dates.size === 1 ? [...dates][0] : null;
 }
 
 /** Every full date (`YYYY-MM-DD`) written in the text. */

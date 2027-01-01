@@ -32,9 +32,9 @@ import {
   buildGroupsIoMessageUrl,
   capMailingListMaterials,
   getMailingListMaterialsWindow,
+  getNamedMeetingDate,
   latestMailingListSend,
   matchMailingListArtifact,
-  parseMinutesDate,
   toHttpUrl,
   toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
@@ -57,8 +57,8 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  * Nothing is copied or stored: each call reads the `groupsio_artifact` records of the mailing lists the board committees
  * have now, and keeps those emailed after the previous occurrence of the series and up to this one. A meeting with nothing
  * earlier in its series, as when a board schedules each meeting on its own, starts after the board's previous meeting
- * instead, each board's lists going by that board's own meetings. Minutes are the exception to the dates: those naming the date of a board meeting show with that meeting,
- * whenever they were emailed. The lists are what
+ * instead, each board's lists going by that board's own meetings. A name can override the dates: minutes, and other files
+ * emailed around the date they give, show with the board meeting held on the one date in their name. The lists are what
  * is asked because an artifact's own committee is set when it is created and does not follow the list. Access is the query service's: an artifact is
  * returned only to someone who can view its mailing list, and the caller has already been allowed to read the meeting
  * by the meeting read that supplies the committees and dates. Every failure to learn something degrades to less data
@@ -202,22 +202,22 @@ export class MailingListMaterialsService {
 
     const mailingLists = await this.boardMailingLists(req, boardUids);
     const artifacts = await this.listArtifacts(req, [...mailingLists.keys()]);
-    const minutesDates = new Map<string, string>();
+    const namedDates = new Map<string, string>();
     for (const artifact of artifacts) {
-      const date = parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      const date = getNamedMeetingDate(getArtifactDisplayName(artifact, ''), artifact);
       if (date) {
-        minutesDates.set(artifact.artifact_id, date);
+        namedDates.set(artifact.artifact_id, date);
       }
     }
 
     const seriesDates = new Set(occurrenceStarts.map((start) => toMeetingDate(start, timezone)));
     const firstOfSeries = !occurrenceStarts.some((start) => Date.parse(start) < Date.parse(startIso));
-    // Minutes can only be taken off this meeting if the series' own dates would put them on it.
+    // A file can only be taken off this meeting by its name if the series' own dates would put it there.
     const seriesWindow = getMailingListMaterialsWindow(startIso, occurrenceStarts);
     const namesAnotherDate =
       !!seriesWindow &&
       artifacts.some((artifact) => {
-        const date = minutesDates.get(artifact.artifact_id);
+        const date = namedDates.get(artifact.artifact_id);
         return !!date && date !== meetingDate && !seriesDates.has(date) && !!matchMailingListArtifact(artifact, seriesWindow);
       });
     // Read only when it can change the answer. A failed read gives nothing, as a guess could show another meeting's files.
@@ -244,7 +244,7 @@ export class MailingListMaterialsService {
       if (!timeline?.window) {
         continue;
       }
-      const named = minutesDates.get(artifact.artifact_id);
+      const named = namedDates.get(artifact.artifact_id);
       // With the series unread, a date still to come may be a later one of its own; its held ones are past records.
       if (named && named !== meetingDate && ((source.seriesUnread && named >= today) || timeline.meetingDates.has(named))) {
         continue;

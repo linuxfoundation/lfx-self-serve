@@ -583,6 +583,40 @@ describe('MailingListMaterialsService', () => {
       expect(await ids()).toEqual(['minutes']);
     });
 
+    describe('other files that name a date', () => {
+      const deck = (name: string, sent: string) => artifact('deck', sent, { filename: name });
+
+      it('shows a deck emailed after the meeting with the meeting it names', async () => {
+        fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2099-01-30.pdf', '2099-02-02T09:00:00Z')]);
+
+        expect(await ids()).toEqual(['deck']);
+      });
+
+      it('leaves out a deck that names another board meeting', async () => {
+        fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2098-12-20.pdf', '2099-01-20T09:00:00Z')]);
+
+        expect(await ids()).toEqual([]);
+      });
+
+      it.each([
+        ['a draft', 'Funding Charter [Draft] 2098-12-20.pdf'],
+        ['a file naming a date with no meeting', 'Board Deck 2099-01-02.pdf'],
+      ])('places %s by when it was emailed', async (_case, name) => {
+        fetchArtifactsMock.mockResolvedValue([deck(name, '2099-01-20T09:00:00Z')]);
+
+        expect(await ids()).toEqual(['deck']);
+      });
+
+      it('places an old deck first emailed long after its meeting by when it was emailed', async () => {
+        boardMeetingsMock.mockImplementation(async (type: string) =>
+          type === 'v1_past_meeting' ? [october, { ...october, meeting_id: 'meeting-old', start_time: '2097-10-08T17:00:00Z' }] : []
+        );
+        fetchArtifactsMock.mockResolvedValue([deck('Board Deck 2097-10-08.pdf', '2099-01-20T09:00:00Z')]);
+
+        expect(await ids()).toEqual(['deck']);
+      });
+    });
+
     it('answers an empty list when the board meetings cannot be read', async () => {
       boardMeetingsMock.mockRejectedValue(new Error('query service down'));
 

@@ -7,6 +7,7 @@ import {
   buildGroupsIoMessageUrl,
   capMailingListMaterials,
   getMailingListMaterialsWindow,
+  getNamedMeetingDate,
   isInMailingListMaterialsWindow,
   MAILING_LIST_MATERIALS_LOOKBACK_MS,
   matchMailingListArtifact,
@@ -206,6 +207,53 @@ describe('parseMinutesDate', () => {
     'https://lists.acme.example/g/board/files/Board%20Deck%2008.24.2026.pdf',
   ])('finds no date in %s', (name) => {
     expect(parseMinutesDate(name)).toBeNull();
+  });
+});
+
+describe('getNamedMeetingDate', () => {
+  const sent = (createdAt: string, extra: { type?: string; last_posted_at?: string } = {}) => ({ type: 'file', created_at: createdAt, ...extra });
+
+  it.each([
+    ['Board Deck 20260915.pptx.pdf', '2026-09-15'],
+    ['Exhibit B - 2026 September 15 - Acme Board Deck.pdf', '2026-09-15'],
+    ['Acme Board Agenda - 2026-09-15.pdf', '2026-09-15'],
+    ['GB Meeting 2026_09_15 [FINAL].pdf', '2026-09-15'],
+  ])('reads the meeting date from %s', (name, date) => {
+    expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBe(date);
+  });
+
+  it.each(['[Draft] Funding Charter 09-15-2026.docx', 'Board_Deck_DRAFT_2026-09-15.pdf', 'Charter Redline 9-15-2026.docx', 'Budget 2026-09-15 redlined.xlsx'])(
+    'takes the date in %s for that of a version',
+    (name) => {
+      expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBeNull();
+    }
+  );
+
+  it.each(['Board Deck September 2026.pdf', 'Board Deck 2026-09-15 and 2026-10-20.pdf'])('finds no single date in %s', (name) => {
+    expect(getNamedMeetingDate(name, sent('2026-09-16T09:00:00Z'))).toBeNull();
+  });
+
+  it('goes by the first known send, so an old file shared again keeps to its emails and one sent in time does not', () => {
+    const name = 'Board Deck 2025-09-15.pdf';
+    expect(getNamedMeetingDate(name, sent('2026-03-14T00:00:00Z'))).toBe('2025-09-15');
+    expect(getNamedMeetingDate(name, sent('2026-03-15T00:00:00Z'))).toBeNull();
+    expect(getNamedMeetingDate(name, sent('2025-09-16T09:00:00Z', { last_posted_at: '2026-06-01T09:00:00Z' }))).toBe('2025-09-15');
+  });
+
+  it('goes by the latest send of an imported file, and by none when it has no recorded send', () => {
+    const name = 'Board Deck 2025-09-15.pdf';
+    expect(getNamedMeetingDate(name, sent('2026-04-10T00:00:00Z', { last_posted_at: '2025-09-16T09:00:00Z' }))).toBe('2025-09-15');
+    expect(getNamedMeetingDate(name, sent('2026-04-10T00:00:00Z'))).toBeNull();
+  });
+
+  it('reads a link only when it is of minutes', () => {
+    const folder = 'https://lists.acme.example/g/board/files';
+    expect(getNamedMeetingDate(`${folder}/Board%20Deck%202026-09-15.pdf`, sent('2026-09-16T09:00:00Z', { type: 'link' }))).toBeNull();
+    expect(getNamedMeetingDate(`${folder}/Board%20Minutes%202026-09-15.pdf`, sent('2026-09-16T09:00:00Z', { type: 'link' }))).toBe('2026-09-15');
+  });
+
+  it('reads minutes however late they were emailed, and even as a draft', () => {
+    expect(getNamedMeetingDate('Draft Board Minutes 2025-09-15.pdf', sent('2026-09-16T09:00:00Z'))).toBe('2025-09-15');
   });
 });
 
