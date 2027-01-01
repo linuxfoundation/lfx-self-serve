@@ -48,6 +48,12 @@ export const META_SCHEDULE_UPDATE_CONFLICT_MESSAGE =
 export const META_SCHEDULE_UPDATE_OUTCOME_UNCONFIRMED =
   "The end date change could not be confirmed and may already have been applied, possibly to only some of the campaign's ad sets. Verify the end date of the campaign's ad sets in Meta Ads Manager before retrying.";
 
+/**
+ * How campaign-service's 503 starts when only some of a Meta campaign's ad sets took the new end
+ * (linuxfoundation/lfx-v2-campaign-service#1163). The rest names them and says what to do. Lower case.
+ */
+export const META_SCHEDULE_UPDATE_CS_PARTIAL_LEAD_IN = 'the campaign end date change is not complete:';
+
 /** campaign-service's 400 while `META_SCHEDULE_UPDATE_ENABLED` is off, in plain words. */
 export const META_SCHEDULE_UPDATE_CS_DISABLED_MESSAGE =
   'Changing a Meta end date is not turned on in campaign-service yet. Change the end date in Meta Ads Manager, or ask an operator to turn it on.';
