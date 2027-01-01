@@ -15,6 +15,9 @@ export const META_AD_ADD_TIMEOUT_MS = 120_000;
 /** The `code` the BFF answers when the new ad may or may not exist. A repeat could add a second one. */
 export const META_AD_ADD_UNCONFIRMED_CODE = 'META_AD_ADD_UNCONFIRMED';
 
+/** campaign-service's words for a failure that is sure no ad exists, though its creative or an upload may. */
+export const META_AD_ADD_NOT_CREATED_MARKER = /\bno (?:creative or )?ad was created\b/i;
+
 /**
  * How the BFF classifies a failed add: campaign-service's 503s say UNCONFIRMED when a write may have reached Meta. Two of
  * them are only unsure about the creative or an upload and say that no ad was created, so they are not matched and keep
@@ -23,7 +26,7 @@ export const META_AD_ADD_UNCONFIRMED_CODE = 'META_AD_ADD_UNCONFIRMED';
 export const META_AD_ADD_UNCONFIRMED_OUTCOME: CampaignLeverUnconfirmedOutcome = {
   code: META_AD_ADD_UNCONFIRMED_CODE,
   message: 'Whether the new ad was added could not be confirmed. Check the ad set in Meta Ads Manager before trying again, because a repeat adds another ad.',
-  marker: /^(?!.*\bno (?:creative or )?ad was created\b).*\bunconfirmed\b/i,
+  marker: new RegExp(`^(?!.*${META_AD_ADD_NOT_CREATED_MARKER.source}).*\\bunconfirmed\\b`, 'i'),
 };
 
 /** The `code` the BFF answers when the new ad exists but a later step did not finish. The add must not be repeated. */
