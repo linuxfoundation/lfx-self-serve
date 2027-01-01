@@ -239,7 +239,8 @@ export const EventLaunch: Story = {
   ...spaces(eventPath),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(await page.findByTestId('campaign-template')).toHaveValue('event-launch-campaign');
+    const picker = within(await page.findByTestId('campaign-template')).getByRole('combobox');
+    await expect(picker).toHaveTextContent('Event Launch Campaign (Events)');
     await expect(page.getAllByTestId(/^campaign-field-/)).toHaveLength(9);
     await expect(page.getByTestId('campaign-summary')).toHaveTextContent('Deliverables (6)');
     await expect(page.getByTestId('campaign-summary')).toHaveTextContent('Optional routines (2)');
@@ -250,7 +251,7 @@ export const EventLaunch: Story = {
 
 async function fetchPage(canvasElement: HTMLElement) {
   const page = within(canvasElement);
-  await userEvent.type(await page.findByLabelText('Event name'), 'Forum');
+  await userEvent.type(await page.findByRole('textbox', { name: 'Event name' }), 'Forum');
   await userEvent.type(page.getByLabelText(/Past or upcoming landing page URL/), 'https://example.org/forum');
   const fetchButton = within(page.getByTestId('campaign-fetch')).getByRole('button');
   await waitFor(() => expect(fetchButton).toBeEnabled());
@@ -262,8 +263,8 @@ export const Extraction: Story = {
   ...spaces(eventPath),
   play: async ({ canvasElement }) => {
     const page = await fetchPage(canvasElement);
-    await expect(await page.findByTestId('campaign-extract-title')).toHaveValue('Community Forum');
-    await expect(page.getByLabelText('Event name')).toHaveValue('Forum');
+    await expect(within(await page.findByTestId('campaign-extract-title')).getByRole('textbox')).toHaveValue('Community Forum');
+    await expect(page.getByRole('textbox', { name: 'Event name' })).toHaveValue('Forum');
     await expect(page.getByLabelText('Registration URL (optional)')).toHaveValue('https://example.org/register');
   },
 };
@@ -274,7 +275,7 @@ export const PasteFallback: Story = {
     const page = await fetchPage(canvasElement);
     await expect(await page.findByTestId('campaign-paste')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveTextContent(/paste the page text/i);
-    await expect(page.getByLabelText('Event name')).toHaveValue('Forum');
+    await expect(page.getByRole('textbox', { name: 'Event name' })).toHaveValue('Forum');
   },
 };
 
@@ -287,19 +288,21 @@ export const SwitchPlaybook: Story = {
     await waitFor(() => expect(page.queryByTestId('campaign-extract')).toBeNull());
     await expect(page.getByLabelText('Registration URL (optional)')).toHaveValue('https://example.org/register');
     await userEvent.click(within(page.getByTestId('campaign-paste-toggle')).getByRole('button'));
-    await userEvent.type(await page.findByTestId('campaign-paste'), 'Old page');
-    await userEvent.selectOptions(page.getByTestId('campaign-template'), 'early-bird-recovery');
-    await page.findByLabelText('Early-bird cutoff');
-    await expect(page.getByLabelText('Event name')).toHaveValue('');
+    await userEvent.type(within(await page.findByTestId('campaign-paste')).getByRole('textbox'), 'Old page');
+    await userEvent.click(within(page.getByTestId('campaign-template')).getByRole('combobox'));
+    const overlay = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await overlay.findByRole('option', { name: /Early-Bird Registration Recovery/ }));
+    await page.findByLabelText(/^Early-bird cutoff\s*\*?$/);
+    await expect(page.getByRole('textbox', { name: 'Event name' })).toHaveValue('');
     await expect(page.queryByTestId('campaign-paste')).toBeNull();
   },
 };
 
 async function startCampaign(canvasElement: HTMLElement) {
   const page = within(canvasElement);
-  await userEvent.type(await page.findByLabelText('Event name'), 'Developer Day');
-  await fireEvent.input(page.getByLabelText('Event date'), { target: { value: '2027-05-12' } });
-  await userEvent.type(page.getByLabelText('Event description & goals'), 'Welcome first-time contributors.');
+  await userEvent.type(await page.findByRole('textbox', { name: 'Event name' }), 'Developer Day');
+  await fireEvent.input(page.getByLabelText(/^Event date\s*\*?$/), { target: { value: '2027-05-12' } });
+  await userEvent.type(page.getByRole('textbox', { name: 'Event description & goals' }), 'Welcome first-time contributors.');
   await userEvent.click(within(page.getByTestId('campaign-start')).getByRole('button'));
   return page;
 }
@@ -321,7 +324,7 @@ export const UnconfirmedSave: Story = {
     const page = await startCampaign(canvasElement);
     await expect(await page.findByRole('link', { name: 'Check active runs' })).toBeVisible();
     await expect(page.queryByTestId('campaign-start')).toBeNull();
-    await expect(page.getByLabelText('Event name')).toHaveValue('Developer Day');
+    await expect(page.getByRole('textbox', { name: 'Event name' })).toHaveValue('Developer Day');
   },
 };
 
