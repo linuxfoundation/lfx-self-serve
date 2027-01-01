@@ -14095,8 +14095,17 @@ export interface CampaignServiceCampaignMetrics {
    * LinkedIn when the account's currency could not be read; absence says nothing about the currency.
    */
   currency?: string;
+  /**
+   * On-Facebook leads over the window: Meta, for a campaign created with an Instant Form, while
+   * META_EXTENDED_METRICS_ENABLED is on (lfx-v2-campaign-service#987); LinkedIn, lead gen form submissions (#820).
+   * ABSENT when not measured; a present 0 is a measured zero.
+   */
+  leads?: number;
+  /** Meta only (#987, same flag): landing page views over the window. ABSENT when Meta lists none, never a measured 0. */
+  landing_page_views?: number;
   /*
-   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on). Every
+   * Reddit Ads only (lfx-v2-campaign-service#871, while REDDIT_EXTENDED_METRICS_ENABLED is on), except that
+   * Meta also sends its own estimates as `reach` and `frequency` (#987, META_EXTENDED_METRICS_ENABLED). Every
    * one is OPTIONAL and ABSENT when not measured, never a measured 0. `reach` and `frequency` are
    * present only when Reddit's report was a single row for the window (unique users do not add up
    * across rows); `frequency` is Reddit's own figure, never impressions over reach. The rest are sums
@@ -14104,7 +14113,7 @@ export interface CampaignServiceCampaignMetrics {
    */
   /** Unique users who saw the ad over the window (REACH). */
   reach?: number;
-  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it. */
+  /** Average times each user saw the ad over the window (FREQUENCY), as Reddit reports it; on Meta, Meta's own estimate. */
   frequency?: number;
   /** Engaged clicks, such as RSVPs (ENGAGED_CLICK). */
   engaged_clicks?: number;

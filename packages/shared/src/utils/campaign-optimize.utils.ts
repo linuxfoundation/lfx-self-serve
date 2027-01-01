@@ -26,6 +26,7 @@ import type {
   CampaignSettingsDriftRow,
 } from '../interfaces/campaign-optimize.interface';
 import { linkedInLiveCostLabel } from './campaign-linkedin-monitor.utils';
+import { metaLiveCounterExtras } from './campaign-meta-live-metrics.utils';
 import { redditLiveCounterExtras } from './campaign-reddit-live-metrics.utils';
 
 /**
@@ -236,7 +237,7 @@ export function buildCampaignLiveCounters(metrics: CampaignServiceCampaignMetric
     windowLabel: CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES[metrics.window] ?? metrics.window,
     ...liveConversions(metrics, platform, isEmail),
     ...liveConversionValue(metrics, isEmail),
-    extras: redditLiveCounterExtras(metrics, platform),
+    extras: [...redditLiveCounterExtras(metrics, platform), ...metaLiveCounterExtras(metrics, platform)],
   };
 }
 
