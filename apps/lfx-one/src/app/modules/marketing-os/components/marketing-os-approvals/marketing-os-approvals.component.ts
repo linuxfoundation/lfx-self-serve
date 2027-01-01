@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { RouterLink } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Component, DestroyRef, computed, inject, signal, Signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, Signal, untracked } from '@angular/core';
 import { MARKETING_OS_APPROVAL_STATUS } from '@lfx-one/shared/constants';
 import { MarketingOsBrandBookState, MarketingOsApproval, UiTabItem } from '@lfx-one/shared/interfaces';
 import { marketingOsHasBrandBook, isMarketingOsRevisionReviewable, marketingOsHasApprovals } from '@lfx-one/shared/utils';
@@ -28,7 +27,6 @@ import { MarketingOsApprovalCardComponent } from '../marketing-os-approval-card/
 export class MarketingOsApprovalsComponent {
   private readonly marketingOs = inject(MarketingOsService);
 
-  private readonly destroyRef = inject(DestroyRef);
   private readonly brand = signal<MarketingOsBrandBookState | null>(null);
   protected readonly brandFailed = signal(false);
   protected readonly brandWaiting = computed(() => {
@@ -63,18 +61,33 @@ export class MarketingOsApprovalsComponent {
   public constructor() {
     // The router draws this page a moment before the shell can say that approvals are off.
     if (marketingOsHasApprovals(this.marketingOs.session())) this.reload();
+    // Follow the shell's existing refresh, including unsuccessful attempts. Do not start a second polling clock.
+    effect((onCleanup) => {
+      const session = this.marketingOs.session();
+      if (!marketingOsHasApprovals(session) || !marketingOsHasBrandBook(session)) {
+        this.brand.set(null);
+        this.brandFailed.set(false);
+        return;
+      }
+      this.marketingOs.approvals();
+      this.marketingOs.approvalsFailure();
+      const request = untracked(() =>
+        this.marketingOs.getBrandBook().subscribe({
+          next: (book) => {
+            this.brand.set(book);
+            this.brandFailed.set(false);
+          },
+          error: () => {
+            this.brand.set(null);
+            this.brandFailed.set(true);
+          },
+        })
+      );
+      onCleanup(() => request.unsubscribe());
+    });
   }
 
   protected reload(): void {
     this.marketingOs.loadApprovals();
-    if (!marketingOsHasBrandBook(this.marketingOs.session())) return;
-    this.brandFailed.set(false);
-    this.marketingOs
-      .getBrandBook()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (book) => this.brand.set(book),
-        error: () => this.brandFailed.set(true),
-      });
   }
 }

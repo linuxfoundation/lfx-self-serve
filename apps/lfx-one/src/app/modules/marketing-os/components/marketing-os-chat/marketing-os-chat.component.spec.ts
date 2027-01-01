@@ -44,6 +44,10 @@ describe('MarketingOsChatComponent', () => {
     botId,
     threadId,
     conversations,
+    historyCursor: signal<string | null>(null),
+    historyLoading: signal(false),
+    historyFailed: signal(false),
+    loadMoreConversations: vi.fn(),
     status,
     transcript,
     outside,
@@ -93,6 +97,9 @@ describe('MarketingOsChatComponent', () => {
     botId.set('general-assistant');
     threadId.set(null);
     conversations.set([]);
+    chat.historyCursor.set(null);
+    chat.historyLoading.set(false);
+    chat.historyFailed.set(false);
     status.set('idle');
     transcript.set(MARKETING_OS_EMPTY_TRANSCRIPT);
     outside.set(null);
@@ -380,6 +387,26 @@ describe('MarketingOsChatComponent', () => {
     expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('brand-manager');
   });
 
+  it('masks the History overlay and keeps search active when loading older chats', async () => {
+    chat.historyCursor.set('next');
+    await click(find('marketing-os-history-button'));
+    expect(find('marketing-os-history')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('marketing-os-history')?.getAttribute('data-dd-action-name')).toBe('Marketing OS chat history');
+    const search = find('marketing-os-history-search')?.querySelector('input') as HTMLInputElement;
+    search.value = 'older';
+    search.dispatchEvent(new Event('input'));
+    await click(find('marketing-os-history-more'));
+    expect(chat.loadMoreConversations).toHaveBeenCalledOnce();
+    conversations.set([
+      { threadId: 't1', summary: 'Another', lastMessageAt: null, botIds: ['general-assistant'] },
+      { threadId: 't2', summary: 'Older reply', lastMessageAt: null, botIds: ['general-assistant'] },
+    ] as MarketingOsConversation[]);
+    chat.historyCursor.set(null);
+    await vi.waitFor(() => expect(all('marketing-os-history-item')).toHaveLength(1));
+    expect(find('marketing-os-history-item')?.textContent).toContain('Older reply');
+    expect(find('marketing-os-history-more')).toBeNull();
+  });
+
   it('finds a saved chat in the history and opens it, and takes the drawer away with the page', async () => {
     const now = new Date().toISOString();
     conversations.set([
@@ -436,6 +463,8 @@ describe('MarketingOsChatComponent', () => {
   it('opens the Library, with links to Brand Manager and Files', async () => {
     await click(find('marketing-os-library-button'));
     const library = find('marketing-os-library-drawer');
+    expect(library?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(library?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library');
     expect(library?.textContent).toContain('Library');
     expect(library?.textContent).toContain('No replies yet');
     const content = library?.querySelector('lfx-marketing-os-chat-library');
@@ -544,6 +573,22 @@ describe('MarketingOsChatComponent', () => {
       ended$.next();
       expect(search.isConnected).toBe(false);
     });
+  });
+
+  it('masks the portalled Details drawer on a narrow screen', async () => {
+    fixture.destroy();
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
+    try {
+      fixture = TestBed.createComponent(MarketingOsChatComponent);
+      document.body.appendChild(fixture.nativeElement);
+      await conversation();
+      await click(find('marketing-os-reply-details'));
+      const drawer = await vi.waitFor(() => find('marketing-os-details-drawer') ?? expect.fail('no drawer'));
+      expect(drawer.getAttribute('data-dd-privacy')).toBe('mask');
+      expect(drawer.getAttribute('data-dd-action-name')).toBe('Marketing OS reply details');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('counts only steps that worked, and lists what they read in Details', async () => {

@@ -18,6 +18,7 @@ import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '../../../../shared/uikit/checkbox/checkbox.component';
 import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empty-state.component';
 import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
 import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
@@ -314,7 +315,7 @@ export class MarketingOsAdminApprovalsComponent {
 /** Admin -> Email (outgoing email for approval notices). */
 @Component({
   selector: 'lfx-marketing-os-admin-email',
-  imports: [UiButtonComponent, UiInputComponent, UiNoteComponent, UiSpinnerComponent],
+  imports: [UiButtonComponent, UiCheckboxComponent, UiInputComponent, UiNoteComponent, UiSpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './marketing-os-admin-email.component.html',
 })

@@ -13,6 +13,10 @@
 
 ## Requests
 
+The server evaluates the flag with the effective LFID, name and verified email from the session. It ignores targeting attributes supplied by the browser. Without a username the server flag evaluation defaults to off. Admin requests keep the person identifier in the upstream path and redact it in diagnostic paths.
+
+The workspace and its separate drawers mask private content in session replay and use fixed action names. New overlays mounted outside the workspace need their own protection.
+
 `/api/marketing-os/projects/:projectUid/…` maps to `/projects/{uid}/marketing-os/…` on the gateway, with the signed-in person's bearer token. The gateway checks access to the project on every request. No M2M token is used.
 
 - `GET …/session` returns the `MOS-Account` header, which names the person's current access. The page keeps it in memory and sends it on every later call.
@@ -73,11 +77,15 @@ When both features are available, the Inbox links to Brand Book revisions using 
 
 ## Conversation controls
 
+History searches the pages loaded for the selected agent. **Load more chats** fetches the next page and keeps the search active. Inbox opens a conversation only when its single agent is known and available. While Inbox is visible, Brand Book reviews refresh with the approval queue.
+
 The CMO Agent and Brand Manager use the MOS-105 expressions. The welcome repeats a gentle glance and nod. Hovering over a chat avatar triggers a wink. The header shows when the agent is working, and the latest reply reflects work, pending approvals and completion. Saved replies open at rest. The CMO Agent sidebar link uses a static SVG mask that inherits the link color. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
 
 The composer identifies OpenRouter next to Send when an external message is ready. Brand Book requests retain their model and source notice. The gateway can still reject a provider change before sending.
 
 ## Logos
+
+Approved materials refresh at UTC midnight and when the browser returns to the page. Reverse marks keep a dark background on screen and in the printed Brand Book.
 
 The browser never asks a logo’s own website for it. TLF can display the four bundled Linux Foundation marks when the exact approved URL matches and the asset is available for unrestricted use. The header uses the first available logo and falls back to initials. For other approved images, the page asks `POST …/brand-book/logo` for each address the service can read, either all with `canDownloadLogos` or those in `previewLogos`. Responses retain their `Content-Security-Policy` and `Cross-Origin-Resource-Policy`. The relay accepts PNG, JPEG, GIF or WebP up to 1 MB. Unavailable images remain links.
 

@@ -40,7 +40,7 @@ describe('MarketingOsApprovalsComponent', () => {
     decide: vi.fn(),
     failure: (_error: unknown, message: string) => ({ code: 'UNKNOWN', message, status: 0 }),
   };
-  const chat = { bots: signal<MarketingOsBot[] | null>(null), conversations: signal<MarketingOsConversation[]>([]), openThread: vi.fn() };
+  const chat = { bots: signal<MarketingOsBot[] | null>(null), conversations: signal<MarketingOsConversation[]>([]), selectBot: vi.fn(), openThread: vi.fn() };
   let fixture: ComponentFixture<MarketingOsApprovalsComponent>;
 
   // The drawer is attached to the CDK overlay, outside the fixture.
@@ -87,6 +87,30 @@ describe('MarketingOsApprovalsComponent', () => {
     find('ui-tab-reviewed')?.click();
     await fixture.whenStable();
   };
+
+  it('refreshes Brand Book reviews with the shell approvals and cancels superseded reads', async () => {
+    const first = new Subject<unknown>();
+    const second = new Subject<unknown>();
+    const third = new Subject<unknown>();
+    marketingOs.getBrandBook.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(third);
+    marketingOs.session.set({ features: { approvals: true, brand: true } });
+    await fixture.whenStable();
+    expect(first.observed).toBe(true);
+    approvals.set([]);
+    await fixture.whenStable();
+    expect(first.observed).toBe(false);
+    second.next({ canManage: true, current: { id: 'live' }, revisions: [{ id: 'new', baseId: 'live', source: { title: 'New book' } }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-inbox-brand')).toBeTruthy();
+    approvals.set([]);
+    await fixture.whenStable();
+    expect(second.observed).toBe(false);
+    third.next({ canManage: true, current: { id: 'new' }, revisions: [] });
+    await fixture.whenStable();
+    expect(find('marketing-os-inbox-brand')).toBeNull();
+    fixture.destroy();
+    expect(third.observed).toBe(false);
+  });
 
   it('links editors directly to a pending Brand Book revision and keeps decisions under Reviewed', async () => {
     expect(marketingOs.getBrandBook).not.toHaveBeenCalled();
@@ -147,6 +171,8 @@ describe('MarketingOsApprovalsComponent', () => {
     await open();
     expect(find('marketing-os-approval-meta')?.textContent).toContain('CMO');
     find('marketing-os-approval-conversation')?.click();
+    expect(chat.selectBot).toHaveBeenCalledExactlyOnceWith('general-assistant');
+    expect(chat.selectBot).toHaveBeenCalledBefore(chat.openThread);
     expect(chat.openThread).toHaveBeenCalledExactlyOnceWith('t1');
   });
 

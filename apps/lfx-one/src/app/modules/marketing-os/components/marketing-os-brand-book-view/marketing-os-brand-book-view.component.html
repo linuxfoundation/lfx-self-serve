@@ -68,7 +68,12 @@
             @for (record of section.records; track $index) {
               <li class="edge flex min-w-0 flex-col gap-3 rounded-ui-sm p-4" data-print-keep>
                 @if (section.key === 'logos' && logos()[record.at(-1)?.value ?? '']; as logo) {
-                  <img class="h-[64px] max-w-full self-start object-contain" [src]="logo" [alt]="record[0].value" data-testid="marketing-os-logo" />
+                  <img
+                    class="h-[64px] max-w-full self-start object-contain"
+                    [class.bg-ui-neutral-900]="logo.endsWith('-white.svg')"
+                    [src]="logo"
+                    [alt]="record[0].value"
+                    data-testid="marketing-os-logo" />
                 }
                 <dl class="flex flex-col gap-2">
                   @for (entry of record; track entry.label) {

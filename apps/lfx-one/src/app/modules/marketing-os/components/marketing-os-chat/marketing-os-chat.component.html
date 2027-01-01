@@ -291,13 +291,13 @@
 </ng-template>
 
 <ng-template #detailsDrawer>
-  <lfx-ui-drawer heading="Details" data-testid="marketing-os-details-drawer">
+  <lfx-ui-drawer heading="Details" data-dd-privacy="mask" data-dd-action-name="Marketing OS reply details" data-testid="marketing-os-details-drawer">
     <lfx-marketing-os-chat-details [turn]="detailsTurn()" />
   </lfx-ui-drawer>
 </ng-template>
 
 <ng-template #libraryDrawer>
-  <lfx-ui-drawer heading="Library" data-testid="marketing-os-library-drawer">
+  <lfx-ui-drawer heading="Library" data-dd-privacy="mask" data-dd-action-name="Marketing OS Library" data-testid="marketing-os-library-drawer">
     <lfx-marketing-os-chat-library
       [incompleteTurnIds]="transcript().incompleteTurnIds"
       [turns]="turns()"
