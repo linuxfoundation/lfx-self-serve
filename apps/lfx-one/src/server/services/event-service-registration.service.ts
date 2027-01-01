@@ -70,6 +70,9 @@ export class EventServiceRegistrationService {
           kind: 'registered',
           ticketName: existing.ticket_name,
           eventName: existing.event_name ?? '',
+          ...(existing.start_date ? { startDate: existing.start_date } : {}),
+          ...(existing.end_date ? { endDate: existing.end_date } : {}),
+          ...(existing.timezone ? { timezone: existing.timezone } : {}),
           confirmationNumber: existing.confirmation_number,
           // Only a registration made in LFX has a uid; the service says whether cancelling it here is on.
           ...(existing.registration_uid ? { registrationUid: existing.registration_uid, canCancel: existing.can_cancel === true } : {}),

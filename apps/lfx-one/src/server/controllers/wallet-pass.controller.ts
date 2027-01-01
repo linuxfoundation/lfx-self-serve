@@ -53,6 +53,7 @@ export class WalletPassController {
         eventName: registration.eventName,
         startDate: registration.startDate,
         endDate: registration.endDate,
+        ...(registration.timezone ? { timezone: registration.timezone } : {}),
         venue: registration.venue ?? '',
         ticketName: registration.ticketName,
         passUrls: {

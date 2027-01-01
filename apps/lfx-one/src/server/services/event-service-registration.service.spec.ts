@@ -54,9 +54,20 @@ describe('EventServiceRegistrationService', () => {
   it('shows an accepted registration instead of the form', async () => {
     const { service } = make({
       '/events/uid-1/settings': { native_registration: true, registration_lookup: true },
-      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit', ticket_name: 'Attendee' },
+      '/events/uid-1/registration': {
+        status: 'Accepted',
+        confirmation_number: 'ABC123',
+        event_name: 'Summit',
+        ticket_name: 'Attendee',
+        start_date: '2027-02-02T23:00:00.000Z',
+        end_date: '2027-02-03T03:00:00.000Z',
+        timezone: 'America/New_York',
+      },
     });
     expect(await service.getPageState(req, 'summit')).toEqual({
+      startDate: '2027-02-02T23:00:00.000Z',
+      endDate: '2027-02-03T03:00:00.000Z',
+      timezone: 'America/New_York',
       kind: 'registered',
       ticketName: 'Attendee',
       eventName: 'Summit',

@@ -8,18 +8,16 @@
   data-dd-privacy="mask"
   data-dd-action-name="Event ticket"
   data-testid="public-event-ticket">
-  <h2 id="public-event-ticket-heading" tabindex="-1" class="break-words text-lg font-semibold">
-    @if (firstName()) {
-      You're in, {{ firstName() }}
-    } @else {
-      You're in
-    }
-  </h2>
-  @if (ticket().ticketName) {
-    <p class="text-sm font-semibold text-gray-700">{{ ticket().ticketName }}</p>
-  }
+  <lfx-registration-confirmation
+    headingId="public-event-ticket-heading"
+    [eventName]="event().name"
+    [start]="event().start"
+    [end]="event().end"
+    [timezone]="event().timezone"
+    [ticketName]="ticket().ticketName ?? ''"
+    [email]="email()" />
   @if (email()) {
-    <p class="break-words text-sm text-gray-600">A calendar invite went to {{ email() }}. It updates if times change.</p>
+    <p class="text-sm text-gray-600">Your calendar invite updates if times change.</p>
   }
 
   @if (ticket().appleWallet || ticket().googleWallet) {

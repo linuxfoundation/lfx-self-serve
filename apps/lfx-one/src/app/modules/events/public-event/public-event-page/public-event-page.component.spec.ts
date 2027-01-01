@@ -275,9 +275,13 @@ describe('PublicEventPageComponent', () => {
       const card = find('public-event-ticket')!;
 
       expect(find('public-event-badge')?.textContent).toContain("You're registered");
-      expect(card.textContent).toContain("You're in, Alex");
+      const header = card.querySelector('[data-testid="registration-confirmation"]')!;
+      expect(header.textContent).toContain("You're registered");
+      expect(header.textContent).toContain(full.name);
+      expect(header.querySelector('[data-testid="registration-confirmation-dates"]')).not.toBeNull();
+      expect(header.textContent).toContain('Confirmation sent to alex@example.com');
       expect(card.textContent).toContain('In person');
-      expect(card.textContent).toContain('A calendar invite went to alex@example.com. It updates if times change.');
+      expect(card.textContent).toContain('Your calendar invite updates if times change.');
       expect(card.closest('[data-dd-privacy="mask"]')).not.toBeNull();
       expect(card.getAttribute('data-dd-action-name')).toBe('Event ticket');
       expect(hrefs()).toEqual(expect.arrayContaining(['/events/test-summit/register?for=other', '/events/test-summit/register', '/events?mine=true']));

@@ -104,7 +104,7 @@ describe('EventRegisterComponent', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: UserService, useValue: { impersonating: signal(false) } },
+        { provide: UserService, useValue: { impersonating: signal(false), user: signal({ email: 'ada@example.com' }) } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -750,6 +750,56 @@ describe('EventRegisterComponent', () => {
 
       http.expectNone('/api/events/summit/register/status/r1');
       expect(page.view()).toBe('form');
+    });
+  });
+
+  describe('confirmation header (#8035)', () => {
+    const details = { eventName: 'Summit', startDate: '2027-02-02T23:00:00.000Z', endDate: '2027-02-03T03:00:00.000Z', timezone: 'America/New_York' };
+    const header = (): string => {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      return host.querySelector('[data-testid="registration-confirmation"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    };
+
+    it('leads the registered view', async () => {
+      create();
+      http.expectOne(SETUP).flush({ kind: 'registered', ...details, ticketName: 'Attendee', confirmationNumber: 'CONF-1' });
+      await settle();
+
+      expect(header()).toContain("You're registered");
+      expect(header()).toContain('Summit');
+      expect(header()).toContain('Tuesday, February 2, 2027');
+      expect(header()).toContain('Attendee');
+      expect(header()).toContain('Confirmation sent to ada@example.com');
+      const section = (fixture.nativeElement as HTMLElement).querySelector('section')!;
+      expect(section.firstElementChild?.tagName.toLowerCase()).toBe('lfx-registration-confirmation');
+    });
+
+    it('brings the confirmation into view, from wherever the form was scrolled to', async () => {
+      const page = await open(baseForm());
+      const scrolled = vi.spyOn(document.documentElement, 'scrollTop', 'set');
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+
+      expect(scrolled).toHaveBeenLastCalledWith(0);
+      scrolled.mockRestore();
+      http.expectOne(SETUP).flush({ kind: 'registered', ...details, confirmationNumber: 'CONF-1' });
+    });
+
+    it('leads the success view right after registering, filled from the setup read even without a cancel offer', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'reg-1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
+      await submit;
+      expect(header()).toContain('Attendee');
+
+      http.expectOne(SETUP).flush({ kind: 'registered', ...details, ticketName: 'Attendee', confirmationNumber: 'CONF-1' });
+      await settle();
+      expect(page.view()).toBe('confirmed');
+      expect(header()).toContain('Tuesday, February 2, 2027');
     });
   });
 

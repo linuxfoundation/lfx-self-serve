@@ -357,10 +357,15 @@
         <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
       }
       @case ('registered') {
-        <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-already">You're registered</h1>
-        @if (registeredTicketName()) {
-          <p class="text-sm text-gray-600">{{ registeredTicketName() }}</p>
-        }
+        <lfx-registration-confirmation
+          headingTestId="event-register-already"
+          [headingLevel]="1"
+          [eventName]="details()?.eventName ?? ''"
+          [start]="details()?.startDate"
+          [end]="details()?.endDate"
+          [timezone]="details()?.timezone"
+          [ticketName]="registeredTicketName() ?? ''"
+          [email]="user()?.email ?? ''" />
         @if (confirmationNumber(); as number) {
           <p class="text-sm text-gray-700">
             Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
@@ -445,7 +450,15 @@
           <p class="text-sm text-gray-700" role="status">We've emailed {{ attendeeName() }} their confirmation.</p>
           <ng-container [ngTemplateOutlet]="another" />
         } @else {
-          <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-done">You're registered</h1>
+          <lfx-registration-confirmation
+            headingTestId="event-register-done"
+            [headingLevel]="1"
+            [eventName]="details()?.eventName ?? ''"
+            [start]="details()?.startDate"
+            [end]="details()?.endDate"
+            [timezone]="details()?.timezone"
+            [ticketName]="registeredTicketName() ?? ''"
+            [email]="user()?.email ?? ''" />
           @if (confirmationNumber(); as number) {
             <p class="text-sm text-gray-700">
               Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
