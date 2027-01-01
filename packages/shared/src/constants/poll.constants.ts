@@ -34,13 +34,13 @@ export const VOTE_LABEL = {
 export const VOTES_PAGE_WALK_LIMIT = 10;
 
 /**
- * Most distinct groups the votes page may select, and one summary or status-counts request may filter by (#6971)
+ * Most distinct groups the votes page may select, and one list, total, summary or status-counts request may filter by (#6971, #7736)
  * @description Express (4.22.2+, `qs` `arrayLimit: 1000`) parses repeated `group` keys as an array of up to
  * 1000 values, so the parser sets no useful limit and this cap is what makes a 21st group a 400. It still
  * applies because each group adds a `filters_or` clause to the upstream query-service URL, and the votes
  * toolbar stops at the same number. An object-shaped `group` (bracketed keys such as `group[a]=`) is rejected
  * as malformed rather than scoping wrongly. `GET /api/votes` and `GET /api/votes/count` take `filters_or`
- * clauses instead of `group` and do not limit how many.
+ * clauses instead of `group` and apply the same limit to distinct clauses, counted after trimming.
  */
 export const VOTE_GROUP_FILTER_MAX = 20;
 
