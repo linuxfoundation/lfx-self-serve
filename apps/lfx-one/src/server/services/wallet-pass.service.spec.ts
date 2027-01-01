@@ -396,7 +396,7 @@ describe('WalletPassService', () => {
       const google = fakeGoogle({ storedClasses: { [classId]: staleClass } });
       await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(
         undefined,
-        { ...detailed, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', timezone: 'America/Los_Angeles' },
+        { ...detailed, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', timezone: 'America/Los_Angeles', look: {} },
         'test-summit',
         NOW
       );
@@ -453,6 +453,44 @@ describe('WalletPassService', () => {
         const patches = google.calls.filter((c) => c.method === 'PATCH').length;
         await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW + 2000);
         expect(google.calls.filter((c) => c.method === 'PATCH')).toHaveLength(patches);
+      });
+    });
+
+    describe('a stored event look (#8049)', () => {
+      const cover = 'https://events.linuxfoundation.org/wp-content/uploads/cover.jpg';
+      const build = (google: ReturnType<typeof fakeGoogle>, look: WalletPassRegistration['look']) =>
+        new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, look }, 'test-summit', NOW);
+      const patches = (google: ReturnType<typeof fakeGoogle>) => google.calls.filter((c) => c.method === 'PATCH' && c.url.includes('/eventTicketClass/'));
+
+      it('keeps a colour with no banner when the look is not known', async () => {
+        const google = fakeGoogle();
+        await build(google, { color: '#112d48' });
+        await build(google, undefined);
+        expect(patches(google)).toHaveLength(0);
+      });
+
+      it('takes the banner off an event that now has a colour and no banner, and not off one read with neither', async () => {
+        const google = fakeGoogle();
+        await build(google, { coverUrl: cover, color: '#112d48' });
+        await build(google, {});
+        expect(patches(google)).toHaveLength(0);
+        await build(google, { color: '#112d48' });
+        expect(patches(google)[0].body).toMatchObject({ heroImage: null });
+      });
+
+      it('gives the pass without the banner when Google refuses it', async () => {
+        const google = fakeGoogle();
+        const refusing = vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+          typeof init?.body === 'string' && init.body.includes('heroImage') ? new Response('{}', { status: 400 }) : google.fetchImpl(input, init)
+        ) as unknown as typeof fetch;
+        const url = await new WalletPassService(() => config, refusing).buildGoogleSaveUrl(
+          undefined,
+          { ...detailed, look: { coverUrl: cover } },
+          'test-summit',
+          NOW
+        );
+        expect(url).toContain('https://pay.google.com/gp/v/save/');
+        expect(classCall(google, 'POST')?.body).not.toHaveProperty('heroImage');
       });
     });
 

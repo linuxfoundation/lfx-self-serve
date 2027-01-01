@@ -23,7 +23,7 @@ export class PublicEventService {
   public constructor(private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService()) {}
 
   /** Null when the event service does not serve the slug, or does not have the endpoint yet. */
-  public async getPublicEvent(req: Request, slug: string): Promise<PublicEvent | null> {
+  public async getPublicEvent(req: Request, slug: string, timeoutMs?: number): Promise<PublicEvent | null> {
     try {
       // No bearer token: this is a read with no user context, whoever is asking.
       const body = await this.proxy.proxyRequest<unknown>(
@@ -34,7 +34,7 @@ export class PublicEventService {
         undefined,
         undefined,
         undefined,
-        { bearerToken: '' }
+        { bearerToken: '', ...(timeoutMs ? { timeoutMs } : {}) }
       );
       return toPublicEvent(slug, body);
     } catch (error) {

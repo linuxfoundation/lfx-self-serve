@@ -25,6 +25,7 @@ vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
 import { EventServiceRegistrationLookup } from '../services/event-service-registration-lookup.service';
+import { WalletPassLookService } from '../services/wallet-pass-look.service';
 import { WalletPassController } from './wallet-pass.controller';
 
 const JANE = 'jane@acme.example';
@@ -63,7 +64,7 @@ function build(
     buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
   } as unknown as WalletPassService;
   const flags = { isFlagEnabled: vi.fn(async () => enabled) } as never;
-  return { controller: new WalletPassController(lookup, passes, flags, events), lookup, passes, events };
+  return { controller: new WalletPassController(lookup, passes, flags, new WalletPassLookService(events)), lookup, passes, events };
 }
 
 function run(
@@ -430,13 +431,19 @@ describe('WalletPassController', () => {
       });
       await run(controller.getGooglePass.bind(controller), { token: token() });
 
-      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), SLUG);
+      expect(events.getPublicEvent).toHaveBeenCalledWith(expect.anything(), SLUG, 3000);
       expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: { coverUrl: cover, color: '#112d48' } }, SLUG);
+    });
+
+    it('says an event the website does not have has no look, which differs from not knowing', async () => {
+      const { controller, passes } = build({ event: async () => ({ slug: SLUG, name: 'Test Summit' }) });
+      await run(controller.getGooglePass.bind(controller), { token: token() });
+
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), { ...registration, look: {} }, SLUG);
     });
 
     it.each([
       ['the event has no public page', async () => null],
-      ['the website does not have the event', async () => ({ slug: SLUG, name: 'Test Summit' })],
       [
         'the read fails',
         async () => {

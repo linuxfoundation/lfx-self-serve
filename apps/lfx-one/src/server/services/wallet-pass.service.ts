@@ -184,7 +184,13 @@ export class WalletPassService {
 
     try {
       const token = await this.getGoogleAccessToken(google, now);
-      await this.ensureGoogleClass(token, classId, registration, brand);
+      await this.ensureGoogleClass(token, classId, registration, brand).catch((error: unknown) => {
+        if (!(error instanceof GoogleWalletError && error.status === 400 && registration.look?.coverUrl)) {
+          throw error;
+        }
+        logger.warning(req, 'wallet_pass_google', 'Google Wallet refused the event banner', { status: error.status });
+        return this.ensureGoogleClass(token, classId, { ...registration, look: undefined }, brand);
+      });
       await this.ensureGoogleObject(token, objectId, classId, registration);
     } catch (error) {
       // The status only: never a response body, a token or the pass contents.
@@ -246,7 +252,8 @@ export class WalletPassService {
    * name, event name, dates with offset, venue, logo, banner, colour, links) are compared and the class is PATCHed when they differ, so a class
    * created before a branding, time-zone or Cvent change does not keep the old values. Passes already saved change with it.
    *
-   * A pass built without the event's look (its public page could not be read) leaves a stored banner and colour as they are.
+   * A pass built without the event's look (its public page could not be read) leaves a stored banner and colour as they are. A banner
+   * Google refuses is left off, so that it does not stop the passes of the whole event.
    */
   private async ensureGoogleClass(token: string, classId: string, registration: WalletPassRegistration, brand: WalletPassBrand): Promise<void> {
     const owned = this.googleClassFields(registration, brand);
@@ -266,14 +273,19 @@ export class WalletPassService {
       throw new GoogleWalletError(existing.status);
     } else {
       const stored = await readJsonBody(existing);
-      // A stored banner with no look known now: its colour is the event's too, so neither is overwritten.
-      const keepColor = !registration.look && hasValue(stored, 'heroImage');
+      const { look } = registration;
+      // Not known: what is stored stays. Known to have neither: a stored banner may only not have been read yet, so its colour stays with it.
+      const keepColor = look ? !look.coverUrl && !look.color && hasValue(stored, 'heroImage') : hasValue(stored, 'hexBackgroundColor');
       const wanted = keepColor ? Object.fromEntries(Object.entries(owned).filter(([field]) => field !== 'hexBackgroundColor')) : owned;
       // An owned field that is absent from the new data but still on the stored class (a venue or dates that became empty) is cleared with an
       // explicit null: a PATCH that merely omits it leaves the old value in place.
-      const cleared = Object.fromEntries(
+      const cleared: Record<string, null> = Object.fromEntries(
         GOOGLE_CLEARABLE_CLASS_FIELDS.filter((field) => !(field in owned) && hasValue(stored, field)).map((field) => [field, null])
       );
+      // An event with a colour and no banner has been read from the website: its old banner is gone.
+      if (look?.color && !look.coverUrl && hasValue(stored, 'heroImage')) {
+        cleared['heroImage'] = null;
+      }
       if (!isSubset(wanted, stored) || Object.keys(cleared).length > 0) {
         // Google asks that a change to an approved class is sent for review again, which it does itself.
         const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, {
@@ -352,7 +364,10 @@ export class WalletPassService {
   }
 }
 
-/** Class fields that are optional in the data this service owns, so a source that stops providing them must clear them at Google. */
+/**
+ * Class fields that are optional in the data this service owns, so a source that stops providing them must clear them at Google. The banner
+ * is cleared apart from these, only when the event's look is known.
+ */
 const GOOGLE_CLEARABLE_CLASS_FIELDS = ['venue', 'dateTime'] as const;
 
 /** True when `body` is an object holding a non-null value under `field`. */

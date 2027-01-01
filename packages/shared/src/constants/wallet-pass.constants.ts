@@ -52,6 +52,9 @@ export const WALLET_PASS_DEFAULT_BRAND: WalletPassBrand = {
   codeOfConductUrl: 'https://events.linuxfoundation.org/about/code-of-conduct/',
 };
 
+/** How long a pass waits for its event's look: it is given without it rather than late. */
+export const WALLET_PASS_EVENT_LOOK_TIMEOUT_MS = 3000;
+
 /** WCAG AA contrast the pass text must keep on an event's colour for the pass to take it (#8049). */
 export const WALLET_PASS_MIN_CONTRAST = 4.5;
 
