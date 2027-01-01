@@ -1053,6 +1053,8 @@ export interface CampaignServiceBriefIndexDoc {
   status?: string;
   version?: number;
   platforms?: string[];
+  /** The stored event details as saved; nothing in it is validated by the index. */
+  event_details?: Record<string, unknown> | null;
 }
 
 /** One brief a campaign can be adopted into: approved and paid-marketing. */

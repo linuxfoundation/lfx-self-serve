@@ -3,6 +3,7 @@
 
 import { CampaignBriefEditionFacts, CampaignBriefLookupHit, CampaignUpcomingEvent } from '../interfaces/campaign.interface';
 import { campaignEventStartDate } from './campaign.utils';
+import { campaignEventAddress } from './campaign-event-address.utils';
 
 const YEAR_IN_TEXT = /\b(20\d{2})\b/;
 /** A year as a whole slug segment: `kubecon-europe-2027`, `open-source-summit-2027-japan`. */
@@ -238,13 +239,25 @@ function isoDay(date: Date): string {
  * and is for the same edition (its year matches, or either side names none), its key is kept.
  * That way the save meets that brief as it always did (Open to edit, Replace) and does not file a
  * second brief, and with it a second set of campaigns, for the same edition.
+ *
+ * The same goes for a brief filed under other wording (#7859): one planned from the same page address,
+ * or, when it stores no address, one under the slug the generator wrote (`writtenSlug`).
  */
-export function campaignGeneratedBriefSlug(generated: CampaignBriefEditionFacts, offered: CampaignBriefEditionFacts | null): string {
+export function campaignGeneratedBriefSlug(generated: CampaignBriefEditionFacts, offered: CampaignBriefEditionFacts | null, writtenSlug = ''): string {
   const year = campaignEventEditionYear(generated);
   const editionSlug = campaignEditionBriefSlug(generated.slug, year);
-  if (offered === null || editionSlug === generated.slug || offered.slug !== generated.slug) {
+  if (offered === null || offered.slug.trim() === '') {
     return editionSlug;
   }
   const offeredYear = campaignEventEditionYear(offered);
-  return offeredYear === null || offeredYear === year ? generated.slug : editionSlug;
+  if (offeredYear !== null && year !== null && offeredYear !== year) {
+    return editionSlug;
+  }
+  const offeredAddress = campaignEventAddress(offered.eventPageUrl ?? '');
+  const sameEvent =
+    offered.slug === generated.slug ||
+    (offeredAddress === null
+      ? writtenSlug !== '' && [writtenSlug, campaignEditionBriefSlug(writtenSlug, year)].includes(offered.slug)
+      : offeredAddress === campaignEventAddress(generated.eventPageUrl ?? ''));
+  return sameEvent ? offered.slug : editionSlug;
 }

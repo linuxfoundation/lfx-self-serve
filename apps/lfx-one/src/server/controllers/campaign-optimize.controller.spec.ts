@@ -34,6 +34,7 @@ const {
   updateRedditEntityStatus,
   changeRedditAdCreative,
   listAdoptableBriefs,
+  listEventBriefs,
   isServerFeatureEnabled,
   logger,
 } = vi.hoisted(() => ({
@@ -60,6 +61,7 @@ const {
   updateRedditEntityStatus: vi.fn(),
   changeRedditAdCreative: vi.fn(),
   listAdoptableBriefs: vi.fn(),
+  listEventBriefs: vi.fn(),
   isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -89,6 +91,7 @@ vi.mock('../services/campaign-optimize.service', () => ({
     public updateRedditEntityStatus = updateRedditEntityStatus;
     public changeRedditAdCreative = changeRedditAdCreative;
     public listAdoptableBriefs = listAdoptableBriefs;
+    public listEventBriefs = listEventBriefs;
   },
 }));
 vi.mock('../helpers/server-feature-flag.helper', async (importOriginal) => {
@@ -832,6 +835,41 @@ describe('CampaignOptimizeController.listAdoptableBriefs', () => {
     await controller.listAdoptableBriefs(buildReq({ query: {} }), res, next);
     expectFieldError(next, 'project');
     expect(listAdoptableBriefs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CampaignOptimizeController.listEventBriefs', () => {
+  const query = { project: 'tlf', event_url: 'https://events.example.org/con/' };
+
+  it('answers 404 while campaign-service briefs are OFF', async () => {
+    await controller.listEventBriefs(buildReq({ query }), res, next);
+
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    expect(listEventBriefs).not.toHaveBeenCalled();
+  });
+
+  it('lists the briefs of the page, defaulting to the paid brief', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+    listEventBriefs.mockResolvedValue([]);
+
+    await controller.listEventBriefs(buildReq({ query }), res, next);
+    expect(listEventBriefs).toHaveBeenCalledWith(expect.anything(), 'tlf', query.event_url, 'paid-marketing', '');
+    expect(res.json).toHaveBeenCalledWith({ briefs: [] });
+  });
+
+  it.each([
+    ['project', { project: '' }],
+    ['event_url', { event_url: 'not a url' }],
+    ['event_url', { event_url: [query.event_url, query.event_url] }],
+    ['delivery_type', { delivery_type: 'fax' }],
+    ['stage', { stage: 'Never' }],
+  ])('refuses a bad %s before the read', async (field, change) => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+
+    await controller.listEventBriefs(buildReq({ query: { ...query, ...change } }), res, next);
+
+    expectFieldError(next, field);
+    expect(listEventBriefs).not.toHaveBeenCalled();
   });
 });
 

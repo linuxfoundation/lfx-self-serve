@@ -74,6 +74,7 @@ import {
   CampaignCreateRequest,
   CampaignCreateResponse,
   CampaignDeliveryType,
+  CampaignEventBriefsResponse,
   CampaignEmailHeroImage,
   CampaignEmailSegment,
   CampaignSendWorkflowRequest,
@@ -1944,6 +1945,18 @@ export class CampaignService {
   /** Bind a campaign that already exists on its ad platform to a brief. Creates nothing upstream. */
   public adoptCampaign(projectSlug: string, request: CampaignAdoptRequest): Observable<CampaignServiceCampaign> {
     return this.http.post<CampaignServiceCampaign>('/api/campaigns/adopt', request, { params: new HttpParams().set('project', projectSlug) });
+  }
+
+  /** The saved briefs planned from this event page, whatever slug each was filed under (#7859). */
+  public listEventBriefs(
+    projectSlug: string,
+    eventUrl: string,
+    deliveryType: CampaignDeliveryType,
+    stage: CampaignSendStage | ''
+  ): Observable<CampaignEventBriefsResponse> {
+    return this.http.get<CampaignEventBriefsResponse>('/api/campaigns/briefs/by-event', {
+      params: new HttpParams().set('project', projectSlug).set('event_url', eventUrl).set('delivery_type', deliveryType).set('stage', stage),
+    });
   }
 
   /** The approved paid-marketing briefs a campaign can be adopted into. Answers 404 while campaign-service briefs are off. */

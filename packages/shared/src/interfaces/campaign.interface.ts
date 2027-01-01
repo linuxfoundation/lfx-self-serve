@@ -1520,7 +1520,7 @@ export interface CampaignEventDetails {
 }
 
 /** What the edition rules (`campaignEventEditionYear` and the rest, #6654) read from a brief's event details. */
-export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug'>;
+export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug' | 'eventPageUrl'>;
 
 export interface CampaignKeyword {
   term: string;
@@ -2992,6 +2992,29 @@ export interface CampaignBriefLoadResult {
 export interface CampaignBriefLookupHit {
   result: CampaignBriefLoadResult | null;
   matchedSlug: string;
+  /** Several saved briefs share the event's page address (#7859), so none is offered until the operator picks one. */
+  matches?: CampaignEventBriefMatch[];
+}
+
+/** An event page's address, split into what names the event (`campaignEventAddressParts`, #7859). */
+export interface CampaignEventAddressParts {
+  host: string;
+  segments: string[];
+  /** The query without tracking parameters, sorted; `''` when the path alone names the event. */
+  query: string;
+}
+
+/** A saved brief planned from the same event page, whatever slug it was filed under (#7859). */
+export interface CampaignEventBriefMatch {
+  eventSlug: string;
+  name: string;
+  dates: string;
+  platforms: string[];
+}
+
+/** Response of `GET /api/campaigns/briefs/by-event`. */
+export interface CampaignEventBriefsResponse {
+  briefs: CampaignEventBriefMatch[];
 }
 
 /**
