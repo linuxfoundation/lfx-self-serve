@@ -4,7 +4,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { META_AD_SET_NAME_MAX_LENGTH, META_MAX_AD_SETS, META_MIN_AD_SETS } from '@lfx-one/shared/constants';
-import type { MetaAdSetAudienceDraft, MetaAdSetAudienceOffer, MetaAdSetDraft } from '@lfx-one/shared/interfaces';
+import type { MetaAdSetAudienceDraft, MetaAdSetAudienceOffer, MetaAdSetDraft, MetaCustomAudiencePickerState } from '@lfx-one/shared/interfaces';
 import { metaAdSetAudienceFrom, metaAdSetAudienceOffered, metaAdSetsStarted, metaAdSetsWithNew, metaAdSetsWithout } from '@lfx-one/shared/utils';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiToggleComponent } from '@shared/uikit/toggle/toggle.component';
@@ -32,6 +32,8 @@ export class MetaAdSetsEditorComponent {
   /** The foundation whose custom audiences and targeting options an own audience offers, and which parts of one may be sent. */
   public readonly projectSlug = input.required<string>();
   public readonly audienceOffer = input.required<MetaAdSetAudienceOffer>();
+  /** The tab's custom audience list, so that no own audience reads it again; `null` until there is one. */
+  public readonly audiencePicker = input<MetaCustomAudiencePickerState | null>(null);
   /** The tab's audience, which an own one starts as. */
   public readonly tabAudience = input.required<MetaAdSetAudienceDraft>();
   /** Why the ad sets cannot be sent, or `null`: the parent's rule. */

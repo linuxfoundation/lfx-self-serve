@@ -4,13 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_META_AUDIENCE_TARGETING, META_MAX_AD_SETS } from '../constants/campaign.constants';
-import type { MetaAdSetAudienceDraft } from '../interfaces/campaign.interface';
+import type { MetaAdSetAudienceDraft, MetaAdSetAudienceOffer } from '../interfaces/campaign.interface';
 import {
   metaAdSetAudienceFrom,
   metaAdSetAudienceOffered,
   metaAdSetBudgets,
   metaAdSetsCountries,
   metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAudienceUnconfirmed,
   metaAdSetsDraftProblem,
   metaAdSetsRequested,
   metaAdSetsStarted,
@@ -21,9 +22,16 @@ import {
 } from './campaign-meta-ad-sets-form.utils';
 import { emptyMetaDetailedTargetingPicks } from './campaign-meta-detailed-targeting.utils';
 
-const US = { name: 'US', budget: '20.10', countries: 'us' };
-const EU = { name: ' Europe ', budget: '10.20', countries: 'de, FR;de  es' };
-const OFFER = { audience: true, customAudiences: true, interest: true, behavior: true, locale: true };
+const US = { key: 1, name: 'US', budget: '20.10', countries: 'us' };
+const EU = { key: 2, name: ' Europe ', budget: '10.20', countries: 'de, FR;de  es' };
+const DETAILED = { interest: true, behavior: true, locale: true, region: true };
+const OFFER: MetaAdSetAudienceOffer = {
+  targetingEnabled: true,
+  customAudiencesEnabled: true,
+  detailedEnabled: DETAILED,
+  createCapabilityRead: 'ready',
+  briefId: 'b-1',
+};
 const pick = (id: string) => ({ id, name: `Pick ${id}` });
 const OWN: MetaAdSetAudienceDraft = {
   targeting: { ...DEFAULT_META_AUDIENCE_TARGETING, ageMin: 30, customAudiences: ['123'] },
@@ -35,14 +43,16 @@ describe('the ad sets on the form', () => {
   it('starts with the campaign as it was and one to fill in, and keeps 2 to 5', () => {
     const started = metaAdSetsStarted(50, ['US', 'CA']);
     expect(started).toEqual([
-      { name: 'Ad set 1', budget: '50', countries: 'US, CA' },
-      { name: 'Ad set 2', budget: '', countries: '' },
+      { key: 1, name: 'Ad set 1', budget: '50', countries: 'US, CA' },
+      { key: 2, name: 'Ad set 2', budget: '', countries: '' },
     ]);
     expect(metaAdSetsStarted(0, [])[0].budget).toBe('');
     expect(metaAdSetsWithout(started, 0)).toEqual(started);
     let drafts = started;
     for (let i = 0; i < META_MAX_AD_SETS; i += 1) drafts = metaAdSetsWithNew(drafts);
     expect(drafts.map((draft) => draft.name)).toEqual(['Ad set 1', 'Ad set 2', 'Ad set 3', 'Ad set 4', 'Ad set 5']);
+    expect(drafts.map((draft) => draft.key)).toEqual([1, 2, 3, 4, 5]);
+    expect(metaAdSetsWithNew(metaAdSetsWithout(drafts, 0)).at(-1)?.key).toBe(6);
     // A name still in use is never offered again.
     expect(metaAdSetsWithNew(metaAdSetsWithout(drafts, 0)).at(-1)?.name).toBe('Ad set 6');
   });
@@ -102,23 +112,31 @@ describe('an audience of its own (#8034)', () => {
     expect(requested?.map((adSet) => adSet.targeting)).toEqual([undefined, { ageMin: 30, customAudiences: ['123'], interests: ['6003'], locales: [6] }, {}]);
   });
 
-  it.each([
-    ['audience targeting', { ...OFFER, audience: false }, OWN],
-    ['interests', { ...OFFER, interest: false }, OWN],
-    ['languages', { ...OFFER, locale: false }, OWN],
-    ['job titles', { ...OFFER, behavior: false }, { ...NOTHING, picks: { ...NOTHING.picks, workPositions: [pick('7')] } }],
-    ['custom audiences for this caller', { ...OFFER, customAudiences: false }, OWN],
-    ['a minimum age above the maximum', OFFER, { ...OWN, targeting: { ...OWN.targeting, ageMax: 20 } }],
-  ])('holds Create on %s it cannot send, naming the ad set', (_case, offer, audience) => {
-    expect(metaAdSetsDraftProblem([US, { ...EU, audience }], false, false, offer)).toMatch(/^Ad set 2: /);
+  const jobTitle = { ...NOTHING, picks: { ...NOTHING.picks, workPositions: [pick('7')] } };
+  it.each<[string, Partial<MetaAdSetAudienceOffer>, MetaAdSetAudienceDraft, string, boolean]>([
+    ['audience targeting that is off', { targetingEnabled: false }, OWN, 'not available on this deployment', false],
+    ['interests that are off', { detailedEnabled: { ...DETAILED, interest: false } }, OWN, 'not available on this deployment', false],
+    ['job titles that are off', { detailedEnabled: { ...DETAILED, behavior: false } }, jobTitle, 'not available on this deployment', false],
+    ['custom audiences this caller may not use', { customAudiencesEnabled: false }, OWN, 'Only the LF marketing team', false],
+    ['custom audiences still being checked', { customAudiencesEnabled: null, createCapabilityRead: 'pending' }, OWN, 'Checking whether', false],
+    ['custom audiences whose check failed', { customAudiencesEnabled: null }, OWN, 'Could not confirm', true],
+    ['languages whose check failed', { detailedEnabled: { ...DETAILED, locale: null } }, OWN, 'Could not confirm', true],
+    ['a minimum age above the maximum', {}, { ...OWN, targeting: { ...OWN.targeting, ageMax: 20 } }, 'minimum age', false],
+  ])('holds Create on %s, naming the ad set, with Retry only after a failed check', (_case, change, audience, message, retry) => {
+    const offer = { ...OFFER, ...change };
+    const drafts = [US, { ...EU, audience }];
+    const problem = metaAdSetsDraftProblem(drafts, false, false, offer);
+    expect(problem).toMatch(/^Ad set 2: /);
+    expect(problem).toContain(message);
+    expect(metaAdSetsAudienceUnconfirmed(drafts, offer)).toBe(retry);
   });
 
   it('is sent where it is offered, and an empty one anywhere', () => {
-    const none = { audience: false, customAudiences: false, interest: false, behavior: false, locale: false };
+    const none = { ...OFFER, targetingEnabled: null, detailedEnabled: { interest: false, behavior: null, locale: false, region: true } };
     expect(metaAdSetsDraftProblem([US, { ...EU, audience: OWN }], false, false, OFFER)).toBeNull();
     expect(metaAdSetsDraftProblem([US, { ...EU, audience: NOTHING }], false, false, none)).toBeNull();
     expect(metaAdSetAudienceOffered(none)).toBe(false);
-    expect(metaAdSetAudienceOffered({ ...none, locale: true })).toBe(true);
+    expect(metaAdSetAudienceOffered({ ...none, targetingEnabled: true })).toBe(true);
   });
 
   it("takes the place of the campaign's audience on its ad set, which keeps the shared devices", () => {

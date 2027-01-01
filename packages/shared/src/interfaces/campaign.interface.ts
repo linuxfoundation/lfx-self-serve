@@ -6302,6 +6302,8 @@ export type MetaCreateControlsContext = Partial<
 >;
 /** One of several Meta ad sets as typed on the Implement tab (#7998): the budget as text, the countries as codes with commas or spaces between. */
 export interface MetaAdSetDraft {
+  /** Tells this ad set from the others on the page, whatever is removed; never sent. */
+  key: number;
   name: string;
   budget: string;
   countries: string;
@@ -6313,14 +6315,11 @@ export interface MetaAdSetAudienceDraft {
   targeting: MetaAudienceTargetingDraft;
   picks: MetaDetailedTargetingPicks;
 }
-/** Which parts of an own audience (#8034) this deployment, and for custom audiences this caller, may send: each only on an explicit yes. */
-export interface MetaAdSetAudienceOffer {
-  audience: boolean;
-  customAudiences: boolean;
-  interest: boolean;
-  behavior: boolean;
-  locale: boolean;
-}
+/**
+ * What is known of the parts of an own audience (#8034) this deployment, and for custom audiences this caller, may send: the tab's
+ * own answers, `null` while unanswered, and what the audience blocks need to say why.
+ */
+export type MetaAdSetAudienceOffer = Omit<MetaAudienceTargetingBlockInput, 'targeting'> & { detailedEnabled: MetaDetailedTargetingEnabled };
 /** The #7418 controls as the Implement tab holds them. Every value starts empty, which sends nothing. */
 export interface MetaCreateControlsDraft {
   /** The spend cap as typed; blank is none. */

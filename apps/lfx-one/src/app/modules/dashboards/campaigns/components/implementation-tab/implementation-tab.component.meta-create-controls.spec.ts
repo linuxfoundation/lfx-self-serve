@@ -523,17 +523,19 @@ describe('ImplementationTabComponent meta create controls', () => {
     const f = await mount(ALL_ON);
     c(f)['onMetaPixelIdChange']('111');
     const editor = f.debugElement.query(By.css('[data-testid="implementation-meta-ad-sets"]'));
+    expect(editor.componentInstance.tabAudience()).toEqual(c(f)['metaTabAudience']());
+    expect(editor.componentInstance.audienceOffer()).toEqual(c(f)['metaAdSetAudienceOffer']());
     editor.triggerEventHandler('adSetsChange', [
-      { name: 'US', budget: '20', countries: 'US' },
-      { name: 'Japan', budget: '10', countries: '' },
+      { key: 1, name: 'US', budget: '20', countries: 'US' },
+      { key: 2, name: 'Japan', budget: '10', countries: '' },
     ]);
     f.detectChanges();
     expect(c(f)['createBlockedReason']()).toContain('Ad set 2: Add a country');
     expect(f.nativeElement.querySelector('[data-testid="implementation-meta-budget"]')).toBeNull();
     expect(f.nativeElement.querySelector('[data-testid="implementation-meta-geo-add"]')).toBeNull();
     editor.triggerEventHandler('adSetsChange', [
-      { name: 'US', budget: '20', countries: 'US' },
-      { name: 'Japan', budget: '10', countries: 'JP' },
+      { key: 1, name: 'US', budget: '20', countries: 'US' },
+      { key: 2, name: 'Japan', budget: '10', countries: 'JP' },
     ]);
     f.detectChanges();
     expect(c(f)['createBlockedReason']()).toBeNull();
@@ -549,7 +551,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     });
   });
 
-  it("sends an ad set's own audience in place of the tab's, and drops its custom audiences on a foundation switch (#8034)", async () => {
+  it("sends an ad set's own audience in place of the tab's, and drops its custom audiences on a foundation switch (#8034)", STATE_ONLY, async () => {
     const f = await mount(ALL_ON);
     f.componentRef.setInput('metaAudienceTargetingEnabled', true);
     f.detectChanges();
@@ -557,8 +559,8 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['onMetaAudienceTargetingChange']({ ...c(f)['metaAudienceTargeting'](), ageMin: 25 });
     const audience = { ...c(f)['metaTabAudience'](), targeting: { ...c(f)['metaAudienceTargeting'](), ageMin: 40 } };
     const own = (targeting: object) => [
-      { name: 'US', budget: '20', countries: 'US' },
-      { name: 'Japan', budget: '10', countries: 'JP', audience: { ...audience, targeting: { ...audience.targeting, ...targeting } } },
+      { key: 1, name: 'US', budget: '20', countries: 'US' },
+      { key: 2, name: 'Japan', budget: '10', countries: 'JP', audience: { ...audience, targeting: { ...audience.targeting, ...targeting } } },
     ];
     c(f)['onMetaAdSetsChange'](own({ customAudiences: ['123'] }));
     expect(c(f)['createBlockedReason']()).toContain('Ad set 2: ');

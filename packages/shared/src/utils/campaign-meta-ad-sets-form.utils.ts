@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 import { DEFAULT_META_AUDIENCE_TARGETING, META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE, META_MAX_AD_SETS, META_MIN_AD_SETS } from '../constants/campaign.constants';
-import type { MetaAdSet, MetaAdSetAudienceDraft, MetaAdSetAudienceOffer, MetaAdSetDraft, MetaTargeting } from '../interfaces/campaign.interface';
+import type {
+  CampaignMetaAudienceTargetingBlock,
+  MetaAdSet,
+  MetaAdSetAudienceDraft,
+  MetaAdSetAudienceOffer,
+  MetaAdSetDraft,
+  MetaTargeting,
+} from '../interfaces/campaign.interface';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { metaAdSetsRefusal } from './campaign-meta-ad-sets.utils';
-import { compactMetaAudienceTargeting, metaTargetingNamesCustomAudiences } from './campaign-meta-audience-targeting.utils';
-import { copyMetaDetailedTargetingPicks, metaDetailedTargetingForCreate, metaTargetingFlagRefusal } from './campaign-meta-detailed-targeting.utils';
+import { compactMetaAudienceTargeting, metaAudienceTargetingBlock } from './campaign-meta-audience-targeting.utils';
+import { copyMetaDetailedTargetingPicks, metaDetailedTargetingBlock, metaDetailedTargetingForCreate } from './campaign-meta-detailed-targeting.utils';
 import { copyMetaAudienceTargeting } from './campaign-meta-draft.utils';
 import { metaAcceptedGeos } from './campaign-meta-form.utils';
 
@@ -43,8 +50,8 @@ function budgetTextProblem(text: string): string | null {
 /** The two ad sets a split starts with: the first as the campaign was, the second to fill in. */
 export function metaAdSetsStarted(budgetUsd: number, countries: readonly string[]): MetaAdSetDraft[] {
   return [
-    { name: 'Ad set 1', budget: budgetUsd > 0 ? String(budgetUsd) : '', countries: countries.join(', ') },
-    { name: 'Ad set 2', budget: '', countries: '' },
+    { key: 1, name: 'Ad set 1', budget: budgetUsd > 0 ? String(budgetUsd) : '', countries: countries.join(', ') },
+    { key: 2, name: 'Ad set 2', budget: '', countries: '' },
   ];
 }
 
@@ -54,7 +61,7 @@ export function metaAdSetsWithNew(drafts: readonly MetaAdSetDraft[]): MetaAdSetD
   const names = new Set(drafts.map((draft) => draft.name.trim().toLowerCase()));
   let number = drafts.length + 1;
   while (names.has(`ad set ${number}`)) number += 1;
-  return [...drafts, { name: `Ad set ${number}`, budget: '', countries: '' }];
+  return [...drafts, { key: Math.max(0, ...drafts.map((draft) => draft.key)) + 1, name: `Ad set ${number}`, budget: '', countries: '' }];
 }
 
 /** `drafts` without the one at `index`, or as they are at the fewest a split has. */
@@ -76,22 +83,24 @@ export function metaAdSetsAfterFoundationSwitch(drafts: readonly MetaAdSetDraft[
 
 /** Whether any part of an own audience is offered. */
 export function metaAdSetAudienceOffered(offer: MetaAdSetAudienceOffer): boolean {
-  return offer.audience || offer.interest || offer.behavior || offer.locale;
+  const { interest, behavior, locale } = offer.detailedEnabled;
+  return [offer.targetingEnabled, interest, behavior, locale].includes(true);
 }
 
-/** An own audience as a create sends it, every field whatever this deployment takes ({@link audienceProblem} holds those); empty when it asks for nothing. */
+/** An own audience as a create sends it, every field whatever this deployment takes ({@link audienceBlock} holds those); empty when it asks for nothing. */
 function ownTargeting({ targeting, picks }: MetaAdSetAudienceDraft): MetaTargeting {
   const everyList = { interest: true, behavior: true, locale: true, region: false };
   return { ...compactMetaAudienceTargeting(targeting), ...metaDetailedTargetingForCreate(picks, everyList) };
 }
 
-/** Why an own audience holds something that cannot be sent from here, or `null`. */
-function audienceProblem(audience: MetaAdSetAudienceDraft, offer: MetaAdSetAudienceOffer): string | null {
-  const targeting = ownTargeting(audience);
-  if (Object.keys(targeting).length === 0) return null;
-  const refusal = metaTargetingFlagRefusal(targeting, { ...offer, region: false, device: true, os: true });
-  if (refusal !== null) return refusal.message;
-  return metaTargetingNamesCustomAudiences(targeting) && !offer.customAudiences ? META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE : null;
+/** Why an own audience holds something that cannot be sent from here, or not yet known to be, or `null`: the tab's own two blocks. */
+function audienceBlock({ targeting, picks }: MetaAdSetAudienceDraft, offer: MetaAdSetAudienceOffer): CampaignMetaAudienceTargetingBlock | null {
+  return metaAudienceTargetingBlock({ ...offer, targeting }) ?? metaDetailedTargetingBlock({ ...offer, picks, enabled: offer.detailedEnabled });
+}
+
+/** Whether an own audience waits on a check that failed: the only case a Retry can change. */
+export function metaAdSetsAudienceUnconfirmed(drafts: readonly MetaAdSetDraft[], offer: MetaAdSetAudienceOffer): boolean {
+  return drafts.some(({ audience }) => audience !== undefined && audienceBlock(audience, offer)?.kind === 'failed');
 }
 
 /** The ad sets the drafts ask for, an own audience as their `targeting` even when it is empty, a budget that is no amount as `NaN`, which the rule refuses; `undefined` for none. */
@@ -126,8 +135,8 @@ export function metaAdSetsDraftProblem(
   const refusal = metaAdSetsRefusal(adSets, { adSets, campaignBudget });
   if (refusal !== null) return refusal.message;
   for (const [index, { audience }] of drafts.entries()) {
-    const problem = audience ? audienceProblem(audience, offer) : null;
-    if (problem !== null) return `Ad set ${index + 1}: ${problem}`;
+    const block = audience ? audienceBlock(audience, offer) : null;
+    if (block !== null) return `Ad set ${index + 1}: ${block.message}`;
   }
   return hasLocationPicks ? 'Several ad sets each target their own countries. Remove the region and city picks, or go back to one ad set.' : null;
 }

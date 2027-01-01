@@ -34,7 +34,13 @@ describe('MetaAdSetsEditorComponent', () => {
     fixture.componentRef.setInput('budgetUsd', 50);
     fixture.componentRef.setInput('countries', ['US']);
     fixture.componentRef.setInput('projectSlug', 'tlf');
-    fixture.componentRef.setInput('audienceOffer', { audience: true, customAudiences: false, interest: true, behavior: false, locale: false });
+    fixture.componentRef.setInput('audienceOffer', {
+      targetingEnabled: true,
+      customAudiencesEnabled: true,
+      detailedEnabled: { interest: true, behavior: false, locale: null, region: true },
+      createCapabilityRead: 'ready',
+      briefId: 'b-1',
+    });
     fixture.componentRef.setInput('tabAudience', { targeting: { ...DEFAULT_META_AUDIENCE_TARGETING, ageMin: 30 }, picks: emptyMetaDetailedTargetingPicks() });
     fixture.componentInstance.adSetsChange.subscribe((next) => (adSets = next));
     fixture.detectChanges();
@@ -46,8 +52,8 @@ describe('MetaAdSetsEditorComponent', () => {
     emit('meta-ad-sets-editor-budget-1', 'valueChange', '10');
     emit('meta-ad-sets-editor-countries-1', 'valueChange', 'DE');
     expect(adSets).toEqual([
-      { name: 'Ad set 1', budget: '50', countries: 'US' },
-      { name: 'Europe', budget: '10', countries: 'DE' },
+      { key: 1, name: 'Ad set 1', budget: '50', countries: 'US' },
+      { key: 2, name: 'Europe', budget: '10', countries: 'DE' },
     ]);
     expect(query('meta-ad-sets-editor-remove-0')).toBeNull();
     emit('meta-ad-sets-editor-add', 'onClick');
@@ -66,6 +72,7 @@ describe('MetaAdSetsEditorComponent', () => {
 
   it("gives one ad set an audience of its own, from the tab's, and takes it back (#8034)", () => {
     emit('meta-ad-sets-editor-toggle', 'checkedChange', true);
+    // `CampaignService` has no methods here, so a second read of the custom audiences would throw.
     emit('meta-ad-sets-editor-own-audience-1', 'checkedChange', true);
     expect(adSets.map((adSet) => adSet.audience?.targeting.ageMin)).toEqual([undefined, 30]);
     const picks = { ...emptyMetaDetailedTargetingPicks(), interests: [{ id: '6003', name: 'Linux' }] };

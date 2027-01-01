@@ -859,6 +859,7 @@ import {
   metaCallAdChosen,
   metaAdSetBudgets,
   metaAdSetsAfterFoundationSwitch,
+  metaAdSetsAudienceUnconfirmed,
   metaAdSetsCountries,
   metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
@@ -2845,14 +2846,19 @@ export class ImplementationTabComponent implements OnInit {
       this.metaAdSetAudienceOffer()
     )
   );
-  /** Which parts of an audience one ad set may have of its own (#8034): those the tab offers, regions and cities aside. */
+  /** What is known of the parts an ad set's own audience (#8034) may have: the tab's own answers. */
   protected readonly metaAdSetAudienceOffer = computed<MetaAdSetAudienceOffer>(() => ({
-    audience: this.metaAudienceTargetingAvailable(),
-    customAudiences: this.metaCustomAudiencesAvailable(),
-    interest: this.metaInterestTargetingEnabled() === true,
-    behavior: this.metaBehaviorTargetingEnabled() === true,
-    locale: this.metaLocaleTargetingEnabled() === true,
+    targetingEnabled: this.metaAudienceTargetingEnabled(),
+    customAudiencesEnabled: this.metaCustomAudiencesEnabled(),
+    detailedEnabled: this.metaDetailedTargetingEnabled(),
+    createCapabilityRead: this.createCapabilityRead(),
+    briefId: this.briefPersistence().briefId,
   }));
+  /** Retry beside the ad sets only where it can help: an own audience waits on a check that failed. */
+  protected readonly metaAdSetsRetry = computed<boolean>(() => metaAdSetsAudienceUnconfirmed(this.metaCreateControls().adSets, this.metaAdSetAudienceOffer()));
+  private readonly metaAudienceEditor = viewChild(MetaAudienceTargetingComponent);
+  /** The tab's custom audience list, which the ad sets' own audiences share. */
+  protected readonly metaAudiencePicker = computed(() => this.metaAudienceEditor()?.picker() ?? null);
   /** The tab's audience, which an ad set's own starts as. */
   protected readonly metaTabAudience = computed<MetaAdSetAudienceDraft>(() => ({
     targeting: this.metaAudienceTargeting(),

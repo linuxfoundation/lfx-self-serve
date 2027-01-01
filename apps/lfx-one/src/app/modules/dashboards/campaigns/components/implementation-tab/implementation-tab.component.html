@@ -5431,9 +5431,21 @@
               [projectSlug]="activeFoundationSlug()"
               [audienceOffer]="metaAdSetAudienceOffer()"
               [tabAudience]="metaTabAudience()"
+              [audiencePicker]="metaAudiencePicker()"
               [error]="metaAdSetsError()"
               (adSetsChange)="onMetaAdSetsChange($event)"
               data-testid="implementation-meta-ad-sets" />
+            @if (metaAdSetsRetry()) {
+              <div class="-mt-2 mb-4">
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-meta-ad-sets-retry" />
+              </div>
+            }
           }
 
           <!-- Objective -->
