@@ -311,9 +311,32 @@ export class MarketingOsService {
     return this.http.post<T>(url, body, { headers }).pipe(this.watch<T>());
   }
 
-  public put<T>(path: string, body: unknown): Observable<T> {
+  public put<T>(path: string, body: unknown, conditions?: Record<string, string>): Observable<T> {
     const { url, headers } = this.address(path);
-    return this.http.put<T>(url, body, { headers }).pipe(this.watch<T>());
+    return this.http
+      .put<T>(url, body, {
+        headers: conditions ? headers.set('Idempotency-Key', conditions['Idempotency-Key']).set('If-Match', conditions['If-Match']) : headers,
+      })
+      .pipe(this.watch<T>());
+  }
+
+  public downloadFile(id: string): Observable<Blob> {
+    const { url, headers } = this.address(`/files/${encodeURIComponent(id)}`);
+    return this.http.get(url, { headers, responseType: 'blob' }).pipe(
+      catchError((error: unknown) => this.readBlobError(error)),
+      this.watch<Blob>()
+    );
+  }
+
+  public uploadFile<T>(file: File, key: string): Observable<T> {
+    const { url, headers } = this.address('/files');
+    // Keep JSON files out of the app-wide JSON parser. The gateway receives their original type and bytes.
+    return this.http
+      .post<T>(url, file, {
+        params: { name: file.name },
+        headers: headers.set('Content-Type', 'application/octet-stream').set('X-MOS-File-Type', file.type).set('Idempotency-Key', key),
+      })
+      .pipe(this.watch<T>());
   }
 
   public patch<T>(path: string, body: unknown): Observable<T> {
@@ -365,6 +388,12 @@ export class MarketingOsService {
         const current = this.session();
         if (
           response.headers.get(MARKETING_OS_ACCOUNT_HEADER) !== this.account ||
+          (response.body?.features?.files === true) !== (current?.features?.files === true) ||
+          (response.body?.features?.['journeys'] === true) !== (current?.features?.['journeys'] === true) ||
+          (response.body?.features?.['askPane'] === true) !== (current?.features?.['askPane'] === true) ||
+          (response.body?.features?.documents === true) !== (current?.features?.documents === true) ||
+          (response.body?.features?.brandDecks === true) !== (current?.features?.brandDecks === true) ||
+          (response.body?.features?.creativeWork === true) !== (current?.features?.creativeWork === true) ||
           marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(current) ||
           (response.body?.features?.plans === true) !== (current?.features?.plans === true) ||
           marketingOsHasApprovals(response.body) !== marketingOsHasApprovals(current) ||

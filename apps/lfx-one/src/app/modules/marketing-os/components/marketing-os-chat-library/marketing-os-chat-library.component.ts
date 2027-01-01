@@ -9,6 +9,7 @@ import { MarkdownRendererComponent } from '@components/markdown-renderer/markdow
 import { MARKETING_OS_MAX_MESSAGE_LENGTH } from '@lfx-one/shared/constants';
 import { MarketingOsTurn } from '@lfx-one/shared/interfaces';
 import { marketingOsReplyRecord, marketingOsReplyText, stripMarkdown } from '@lfx-one/shared/utils';
+import { marketingOsHasFigureSource } from '@lfx-one/shared/utils/marketing-os-figure.utils';
 
 import { finalize, timer } from 'rxjs';
 
@@ -84,8 +85,9 @@ export class MarketingOsChatLibraryComponent {
   private initReplies() {
     return computed(() =>
       this.finished()
-        .flatMap((turn) =>
-          turn.items.flatMap((item) => {
+        .flatMap((turn) => {
+          const hasFigure = marketingOsHasFigureSource(turn);
+          return turn.items.flatMap((item) => {
             if (item.kind === 'message' && (item.role !== 'assistant' || item.streaming)) return [];
             const body = item.kind === 'card' ? item.card.body : item.text;
             if (!body.trim()) return [];
@@ -93,14 +95,15 @@ export class MarketingOsChatLibraryComponent {
             return [
               {
                 id: item.kind + item.id,
+                hasFigure,
                 title: title?.trim() || 'Agent reply',
                 body,
                 excerpt: stripMarkdown(body.slice(0, 320)).slice(0, 160),
                 text: marketingOsReplyText([item]),
               },
             ];
-          })
-        )
+          });
+        })
         .reverse()
     );
   }

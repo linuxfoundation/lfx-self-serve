@@ -60,12 +60,12 @@
           [attr.aria-expanded]="startersOpen()"
           (click)="startersOpen.set(!startersOpen())"
           data-testid="marketing-os-properties-starters">
-          Example prompts
+          {{ brandManager() && brandBook() ? 'Ask Brand Manager' : 'Example prompts' }}
           <i class="ui-icon fa-light fa-chevron-down text-[12px]" [class.-rotate-90]="!startersOpen()" aria-hidden="true"></i>
         </button>
       </h3>
       @if (startersOpen()) {
-        @for (starter of starters; track starter.title) {
+        @for (starter of starters(); track starter.title) {
           <button
             type="button"
             class="flex flex-col gap-[2px] rounded-ui-xs px-[10px] py-[8px] text-left enabled:hover:bg-ui-neutral-alpha-50 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-45"

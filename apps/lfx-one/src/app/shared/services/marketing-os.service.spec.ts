@@ -44,19 +44,37 @@ describe('MarketingOsService', () => {
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
   });
 
-  it.each([
-    [undefined, false],
-    [false, undefined],
-  ])('keeps a same-grant session when disabled Plans changes from %s to %s', (before, after) => {
-    service.open('project-a');
-    const headers = { 'MOS-Account': 'grant-1' };
-    http.expectOne(`${base}/session`).flush({ ...session, features: { plans: before } }, { headers });
-    const generation = service.generation();
-    service.checkAccess();
-    http.expectOne(`${base}/session`).flush({ ...session, features: { plans: after } }, { headers });
-    http.expectNone(`${base}/session`);
-    expect(service.generation()).toBe(generation);
-    expect(service.status()).toBe('ready');
+  it.each(['modelSettings', 'journeys', 'askPane', 'files', 'brandDecks', 'creativeWork', 'documents'])(
+    'tears down %s if permission disappears on a same-grant recheck',
+    (feature) => {
+      service.open('project-a');
+      const headers = { 'MOS-Account': 'grant-1' };
+      http.expectOne(`${base}/session`).flush({ ...session, features: { [feature]: true } }, { headers });
+      const end = vi.fn();
+      service.ended$.subscribe(end);
+      service.checkAccess();
+      http.expectOne(`${base}/session`).flush(session, { headers });
+      expect(end).toHaveBeenCalledOnce();
+      expect(service.session()).toBeNull();
+      http.expectOne(`${base}/session`).flush(session, { headers });
+    }
+  );
+
+  describe.each(['plans', 'files', 'journeys', 'askPane', 'documents', 'brandDecks', 'creativeWork'])('disabled %s', (feature) => {
+    it.each([
+      [undefined, false],
+      [false, undefined],
+    ])('keeps the same grant when the flag changes from %s to %s', (before, after) => {
+      service.open('project-a');
+      const headers = { 'MOS-Account': 'grant-1' };
+      http.expectOne(`${base}/session`).flush({ ...session, features: { [feature]: before } }, { headers });
+      const generation = service.generation();
+      service.checkAccess();
+      http.expectOne(`${base}/session`).flush({ ...session, features: { [feature]: after } }, { headers });
+      http.expectNone(`${base}/session`);
+      expect(service.generation()).toBe(generation);
+      expect(service.status()).toBe('ready');
+    });
   });
 
   it.each([true, false])('reopens when the same grant changes Plans access to %s', (plans) => {
@@ -68,19 +86,6 @@ describe('MarketingOsService', () => {
     expect(service.session()).toBeNull();
     http.expectOne(`${base}/session`).flush({ ...session, features: { plans } }, { headers });
     expect(service.session()?.features?.plans).toBe(plans);
-  });
-
-  it('tears down model settings if permission disappears on a same-grant recheck', () => {
-    service.open('project-a');
-    const headers = { 'MOS-Account': 'grant-1' };
-    http.expectOne(`${base}/session`).flush({ ...session, features: { modelSettings: true } }, { headers });
-    const end = vi.fn();
-    service.ended$.subscribe(end);
-    service.checkAccess();
-    http.expectOne(`${base}/session`).flush(session, { headers });
-    expect(end).toHaveBeenCalledOnce();
-    expect(service.session()).toBeNull();
-    http.expectOne(`${base}/session`).flush(session, { headers });
   });
 
   it('opens a session and sends its account on every later call', () => {

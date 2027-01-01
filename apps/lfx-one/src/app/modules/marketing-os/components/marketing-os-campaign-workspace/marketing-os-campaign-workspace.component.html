@@ -24,7 +24,13 @@
             >All playbooks</lfx-ui-button
           >
         </div>
-        <lfx-ui-tabs ariaLabel="Campaign deliverables" idPrefix="campaign" [tabs]="tabs()" [(value)]="selected" data-testid="campaign-deliverables" />
+        <lfx-ui-tabs
+          collapseToSelect
+          ariaLabel="Campaign deliverables"
+          idPrefix="campaign"
+          [tabs]="tabs()"
+          [(value)]="selected"
+          data-testid="campaign-deliverables" />
         <div
           role="tabpanel"
           tabindex="0"

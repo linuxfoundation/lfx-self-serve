@@ -4,7 +4,9 @@
 import {
   MARKETING_OS_ACCOUNT_CHANGED_HEADER,
   MARKETING_OS_ACCOUNT_HEADER,
+  MARKETING_OS_CMO_BOT_ID,
   MARKETING_OS_FILE_POLICY,
+  MARKETING_OS_FILE_MIMES,
   MARKETING_OS_ID_PATTERN,
   MARKETING_OS_MAX_BRAND_BYTES,
   MARKETING_OS_MAX_CAMPAIGN_BYTES,
@@ -47,6 +49,72 @@ import { addShutdownHook, isShuttingDown } from '../utils/shutdown';
 /** `/api/marketing-os/projects/:projectUid/*`: checks the shape of each request and passes it to the project's Marketing OS. */
 export class MarketingOsController {
   public readonly getSession = this.jsonHandler('get_marketing_os_session', (req, projectUid) => this.service.getSession(req, projectUid));
+
+  public readonly getEvents = this.jsonHandler('get_marketing_os_events', async (req, projectUid) => {
+    const result = await this.service.getJourneys(req, projectUid);
+    const events = result.data?.events;
+    if (!Array.isArray(events)) throw invalid('events', 'The events are unavailable.');
+    return {
+      ...result,
+      data: {
+        events: events
+          .filter((event) => event && typeof event.id === 'string' && isUuid(event.id) && typeof event.title === 'string' && typeof event.date === 'string')
+          .map(({ id, title, date }) => ({ id, title, date })),
+      },
+    };
+  });
+
+  public readonly getFiles = this.jsonHandler('get_marketing_os_files', (req, projectUid) => this.service.getFiles(req, projectUid));
+  public readonly getFileText = this.jsonHandler('get_marketing_os_file_text', (req, projectUid) =>
+    this.service.getFileText(req, projectUid, uuid(req.params['fileId'], 'fileId'))
+  );
+  public readonly uploadFile = this.jsonHandler('upload_marketing_os_file', (req, projectUid) => {
+    const name = req.query['name'];
+    const type = req.get('X-MOS-File-Type');
+    if (typeof name !== 'string' || !name || name.length > 160 || /[\p{C}\\/]/u.test(name) || name.includes('..'))
+      throw invalid('name', 'Choose a valid file name.');
+    if (!type || !Object.values(MARKETING_OS_FILE_MIMES).includes(type) || !req.is('application/octet-stream') || !Buffer.isBuffer(req.body)) {
+      throw invalid('file', 'Choose a supported file.');
+    }
+    return this.service.uploadFile(req, projectUid, name, type, uuid(req.get('Idempotency-Key'), 'requestId'), new Uint8Array(req.body));
+  });
+
+  public readonly getConversationFiles = this.jsonHandler('get_marketing_os_outputs', (req, projectUid) =>
+    this.service.getConversationFiles(
+      req,
+      projectUid,
+      id(req.params['conversationId'], 'conversationId'),
+      cursor(req.query['cursor'], /^[A-Za-z0-9_-]{72,160}$/)
+    )
+  );
+  public readonly getCreativeWork = this.jsonHandler('get_marketing_os_work', (req, projectUid) => this.service.getCreativeWork(req, projectUid));
+  public readonly getArtifacts = this.jsonHandler('get_marketing_os_artifacts', (req, projectUid) =>
+    this.service.getArtifacts(req, projectUid, cursor(req.query['cursor'], /^[A-Za-z0-9_-]{43}$/))
+  );
+  public readonly getArtifact = this.jsonHandler('get_marketing_os_artifact', (req, projectUid) =>
+    this.service.getArtifact(req, projectUid, artifactId(req.params['artifactId']), false)
+  );
+  public readonly getArtifactContent = this.jsonHandler('get_marketing_os_document', (req, projectUid) =>
+    this.service.getArtifact(req, projectUid, artifactId(req.params['artifactId']), true)
+  );
+  public readonly saveArtifact = this.jsonHandler('save_marketing_os_document', (req, projectUid) => {
+    const version = req.get('If-Match');
+    if (!version || !/^"[1-9]\d{0,6}"$/.test(version)) throw invalid('version', 'Choose the current document version.');
+    return this.service.saveArtifact(
+      req,
+      projectUid,
+      artifactId(req.params['artifactId']),
+      version,
+      uuid(req.get('Idempotency-Key'), 'requestId'),
+      jsonObject(req.body, MARKETING_OS_MAX_CHAT_BYTES)
+    );
+  });
+  public readonly getDeck = this.jsonHandler('get_marketing_os_presentation', (req, projectUid) =>
+    this.service.getDeck(req, projectUid, uuid(req.params['deckId'], 'deckId'))
+  );
+  public readonly saveDeck = this.jsonHandler('save_marketing_os_presentation', (req, projectUid) =>
+    this.service.saveDeck(req, projectUid, uuid(req.params['deckId'], 'deckId'), jsonObject(req.body, MARKETING_OS_MAX_CHAT_BYTES))
+  );
 
   public readonly getPlaybookOverview = this.jsonHandler('marketing_os_playbook_overview', (req, projectUid) =>
     this.service.getPlaybookOverview(req, projectUid)
@@ -330,6 +398,17 @@ export class MarketingOsController {
     addShutdownHook(closeMarketingOsStreams);
   }
 
+  public readonly downloadFile: RequestHandler = async (req, res, next) => {
+    try {
+      const bytes = await this.service.downloadFile(req, projectId(req.params['projectUid']), uuid(req.params['fileId'], 'fileId'));
+      setFileHeaders(res, 'application/octet-stream', {}, 'attachment');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.end(bytes);
+    } catch (error) {
+      refuse(res, error, next);
+    }
+  };
+
   public updatePlan(action: 'save' | 'share'): RequestHandler {
     return this.jsonHandler(`marketing_os_plan_${action}`, (req, projectUid) =>
       this.service.updatePlan(req, projectUid, uuid(req.params['planId'], 'planId'), action, jsonObject(req.body, MARKETING_OS_MAX_PLAN_BYTES))
@@ -339,6 +418,7 @@ export class MarketingOsController {
   public readonly run: RequestHandler = async (req, res, next) => {
     await this.relay(req, res, next, 'run_marketing_os_chat', () => {
       const body = runRequest(req.body);
+      if (body.forwardedProps.page && req.params['botId'] !== MARKETING_OS_CMO_BOT_ID) throw invalid('page', 'Select the CMO Agent to ask about an event.');
       return (projectUid, botId, signal) => this.service.openRun(req, projectUid, botId, body, signal);
     });
   };
@@ -493,6 +573,17 @@ function invalid(field: string, message: string): ServiceValidationError {
   return ServiceValidationError.forField(field, message, { operation: 'marketing_os_validate', service: 'marketing_os_controller' });
 }
 
+function artifactId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{22}$/.test(value)) throw invalid('artifactId', 'Choose an available document.');
+  return value;
+}
+
+function cursor(value: unknown, pattern: RegExp): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !pattern.test(value)) throw invalid('cursor', 'Refresh the list and try again.');
+  return value;
+}
+
 /** The service's own rule, so an address it could never match is refused here. */
 function projectId(value: unknown): string {
   if (typeof value !== 'string' || !MARKETING_OS_PROJECT_UID_PATTERN.test(value)) throw invalid('projectUid', 'projectUid must be a project UID');
@@ -573,6 +664,10 @@ function runRequest(value: unknown): MarketingOsChatRunRequest {
     throw invalid('messages', 'The last message must be text from the user');
   }
   const told = body['forwardedProps'] as Partial<MarketingOsChatRunRequest['forwardedProps']> | undefined;
+  const page = told?.page;
+  if (page !== undefined && (page?.kind !== 'initiative-event' || page.section !== 'briefing' || Object.keys(page).length !== 3)) {
+    throw invalid('page', 'Select an event from this project.');
+  }
   return {
     threadId: id(body['threadId'], 'threadId'),
     runId: id(body['runId'], 'runId'),
@@ -580,6 +675,7 @@ function runRequest(value: unknown): MarketingOsChatRunRequest {
     // Anything but an explicit yes counts as "not told", which the service may refuse.
     forwardedProps: {
       outsideShown: told?.outsideShown === true,
+      ...(page && { page: { kind: page.kind, section: page.section, id: uuid(page.id, 'eventId') } }),
       filesOutside: { message: told?.filesOutside?.message === true, chat: told?.filesOutside?.chat === true },
     },
   };

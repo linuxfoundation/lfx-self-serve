@@ -6,18 +6,103 @@ import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { MARKETING_OS_CMO_BOT_ID, MARKETING_OS_EMPTY_TRANSCRIPT } from '@lfx-one/shared/constants';
 import type { MarketingOsFailure, MarketingOsRunStatus, MarketingOsTranscriptEntry, MarketingOsTranscriptState } from '@lfx-one/shared/interfaces';
+import { reduceMarketingOsEvent } from '@lfx-one/shared/utils';
 import { MarketingOsChatComponent } from '@modules/marketing-os/components/marketing-os-chat/marketing-os-chat.component';
 import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UserService } from '@services/user.service';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
-import { NEVER } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type {} from '../../src/types/window';
 
-type Scene = 'welcome' | 'brand' | 'working' | 'interrupted' | 'answer' | 'card' | 'waiting';
+type Scene =
+  | keyof ReturnType<typeof figureScenes>
+  | 'checkpoint'
+  | 'pickEvent'
+  | 'eventAccessChanged'
+  | 'history'
+  | 'historyNotice'
+  | 'historyError'
+  | 'welcome'
+  | 'brand'
+  | 'working'
+  | 'interrupted'
+  | 'answer'
+  | 'card'
+  | 'waiting';
+
+// Canonical summit sample. Never loaded by the application.
+function figureScenes() {
+  // Storybook and tests only. Made-up figures for a made-up summit.
+  const period = { start: '2026-11-02', end: '2026-12-13' },
+    before = { start: '2026-09-21', end: '2026-11-01' };
+  const shared = {
+    source: 'Sample registration records',
+    asOf: '2026-12-14',
+    unit: { one: 'registration', many: 'registrations' },
+    period,
+    coverage: 'complete',
+  } as const;
+  const weekly = { values: [29, 36, 51, 48, 64, 84], previous: { ...before, values: [25, 34, 38, 44, 52, 67] } };
+
+  const headline = { ...shared, kind: 'headline', title: 'Community summit registrations', value: 312, goal: 400, previous: { ...before, value: 260 } };
+  const trend = { ...shared, kind: 'trend', title: 'Weekly summit registrations', ...weekly };
+  const bars = { ...shared, kind: 'bars', title: 'Weekly registrations by period', ...weekly };
+  const channels = {
+    ...shared,
+    kind: 'table',
+    title: 'Registrations by channel',
+    rowLabel: 'Channel',
+    previous: before,
+    rows: [
+      { id: 'email', name: 'Email', current: 132, previous: 100 },
+      { id: 'community', name: 'Community', current: 84, previous: 70 },
+      { id: 'partners', name: 'Partners', current: 62, previous: 54 },
+      { id: 'search', name: 'Search', current: 34, previous: 36 },
+    ],
+  };
+
+  const answers = {
+    headline: 'The summit has 312 registrations, 88 short of its goal of 400.',
+    trend: 'Registrations grew in every week but one, and reached 84 in the last week.',
+    bars: 'Every week had more registrations than the matching week in the previous period.',
+    table: 'Email led with 132 registrations, up 32. Search was the only channel to decline, down 2.',
+  };
+
+  const ready = (data: unknown, answer: string | null = null) => ({ status: 'ready', data, answer });
+  return {
+    goal: ['How close are we to our summit goal?', ready(headline, answers.headline)],
+    trend: ['How have weekly registrations changed?', ready(trend, answers.trend)],
+    comparison: ['Compare the last six weeks with the previous six.', ready(bars, answers.bars)],
+    zeroBars: ['Did anyone register in either period?', ready({ ...bars, values: [0, 0, 0, 0, 0, 0], previous: { ...before, values: [0, 0, 0, 0, 0, 0] } })],
+    partialBars: [
+      'Which weeks had zero registrations, and which are missing?',
+      ready({
+        ...bars,
+        coverage: 'partial',
+        values: [29, 0, null, 1, 0, 84],
+        previous: { ...before, values: [25, null, 0, 0, 1, 67] },
+      }),
+    ],
+    channels: ['Which channels brought in the most registrations?', ready(channels, answers.table)],
+    partial: [
+      'Which weeks have reported so far?',
+      ready({
+        ...trend,
+        coverage: 'partial',
+        title: 'Registrations for the community summit, contributor breakfast and maintainer round tables across every region',
+        values: [29, 0, null, 48, 64, 84],
+      }),
+    ],
+    empty: ['Any registrations for this period?', ready({ ...channels, rows: [] })],
+    pending: ['How many registrations so far?', { status: 'loading' }],
+    failed: ['How many registrations so far?', { status: 'failed' }],
+    revoked: ['Show me the registration figures.', { status: 'revoked' }],
+  } as const;
+}
 
 function answer(): MarketingOsTranscriptEntry[] {
   return [
@@ -53,23 +138,65 @@ function answer(): MarketingOsTranscriptEntry[] {
 }
 
 // A new service per canvas. No HTTP, account state, file access, timers or model calls.
-function chatFixture(scene: Scene) {
+function chatFixture(scene: Scene, refuseFirstEvent: boolean) {
   const botId = signal(scene === 'brand' ? 'brand-manager' : MARKETING_OS_CMO_BOT_ID);
   const threadId = signal<string | null>(null);
   const transcript = signal<MarketingOsTranscriptState>(MARKETING_OS_EMPTY_TRANSCRIPT);
   const status = signal<MarketingOsRunStatus>('idle');
   const failure = signal<MarketingOsFailure | null>(null);
+  const returnedText = signal<string | null>(null);
+  const returnedEventId = signal<string | null>(null);
   const pendingApprovals = signal<{ title: string }[]>([]);
   const question = 'Draft a short invitation for first-time contributors using the forum brief.';
 
   function show(next: Scene, text = question): void {
     const entries: MarketingOsTranscriptEntry[] = [];
     const running = next === 'working';
-    const empty = next === 'welcome' || next === 'brand';
+    const empty = next === 'welcome' || next === 'brand' || next === 'pickEvent';
     threadId.set(empty ? null : 'forum');
     failure.set(null);
     pendingApprovals.set([]);
     status.set(running ? 'running' : 'idle');
+    if (next === 'checkpoint' || next === 'history' || next === 'historyNotice' || next === 'historyError') {
+      const lastCount = { on: '2026-12-13', confirmed: 312, target: 350 };
+      const result = JSON.stringify({
+        event: 'Sample community summit',
+        goal: 400,
+        lastCount,
+        ...(next !== 'checkpoint' && {
+          registrationCheckpoints: [
+            { on: '2026-11-22', confirmed: 120 },
+            { on: '2026-11-29', confirmed: 205 },
+            { on: '2026-12-13', confirmed: 312 },
+          ],
+        }),
+      });
+      transcript.set(
+        reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+          type: 'MESSAGES_SNAPSHOT',
+          messages: [
+            { id: 'question', role: 'user', content: scene === 'pickEvent' ? text : 'How close are we to the sample summit registration goal?' },
+            { id: 'read', role: 'assistant', toolCalls: [{ id: 'event', function: { name: 'read_initiative_event', arguments: '{}' } }] },
+            { id: 'result', role: 'tool', toolCallId: 'event', content: result },
+            { id: 'answer', role: 'assistant', content: 'The last confirmed count was 312. We need 88 more registrations to reach 400.' },
+          ],
+        })
+      );
+      if (next === 'historyNotice') transcript.update((state) => ({ ...state, notice: 'The next count is not available yet.' }));
+      if (next === 'historyError')
+        transcript.update((state) => ({ ...state, error: { code: 'DISCONNECTED', message: 'Connection lost. Reconnect to continue.' } }));
+      return;
+    }
+    const scenes = figureScenes();
+    if (Object.hasOwn(scenes, next)) {
+      const [prompt, value] = scenes[next as keyof typeof scenes];
+      const questionState = reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [{ id: 'question', role: 'user', content: prompt }],
+      });
+      transcript.set(reduceMarketingOsEvent(questionState, { type: 'CUSTOM', name: 'lfx.chat-data', messageId: 'answer', value }));
+      return;
+    }
     if (!empty) entries.push({ kind: 'message', id: 'question', role: 'user', text, streaming: false });
     if (next === 'answer') entries.push(...answer());
     if (next === 'card') entries.push(...answer().filter((entry) => entry.kind === 'card'));
@@ -87,7 +214,13 @@ function chatFixture(scene: Scene) {
     transcript.set({ ...MARKETING_OS_EMPTY_TRANSCRIPT, entries, running, settled: !running && !empty && next !== 'interrupted' });
   }
 
-  show(scene);
+  if (scene === 'eventAccessChanged') {
+    show('welcome');
+    returnedEventId.set('eeeeeeee-1111-4222-8333-444444444444');
+    returnedText.set('How many registrations do we need to reach our goal?');
+  } else {
+    show(scene);
+  }
   return {
     botId,
     threadId,
@@ -104,11 +237,22 @@ function chatFixture(scene: Scene) {
       { id: 'brand-manager', name: 'Brand Manager', description: 'Check wording against the Brand Book.' },
     ]),
     conversations: signal([
-      { id: 'forum', threadId: 'forum', botIds: [MARKETING_OS_CMO_BOT_ID], name: 'Forum', summary: 'Community forum invitation', lastMessageAt: null },
+      {
+        id: 'forum',
+        threadId: 'forum',
+        botIds: [MARKETING_OS_CMO_BOT_ID],
+        name: 'Forum',
+        summary:
+          ['checkpoint', 'pickEvent', 'history', 'historyNotice', 'historyError'].includes(scene) || Object.hasOwn(figureScenes(), scene)
+            ? 'Sample summit'
+            : 'Community forum invitation',
+        lastMessageAt: null,
+      },
     ]),
     outside: signal(false),
     filesOutside: signal(false),
-    returnedText: signal<string | null>(null),
+    returnedText,
+    returnedEventId,
     brandBuild: signal(null),
     buildProgress: signal(''),
     draftSaved: signal(false),
@@ -120,7 +264,16 @@ function chatFixture(scene: Scene) {
     },
     newChat: () => show('welcome'),
     openThread: () => show('answer'),
-    send: (text: string) => show('working', text),
+    send: (text: string, eventId?: string) => {
+      if (refuseFirstEvent && eventId) {
+        refuseFirstEvent = false;
+        failure.set({ code: 'NOT_SENT', status: 0, message: 'Your message wasn’t sent. Check your connection and send it again.' });
+        returnedEventId.set(eventId);
+        returnedText.set(text);
+        return;
+      }
+      show(eventId ? 'history' : 'working', text);
+    },
     stop: () => {
       status.set('idle');
       transcript.update((value) => ({ ...value, running: false, settled: true, notice: 'Stopped.' }));
@@ -145,15 +298,25 @@ const meta: Meta<MarketingOsChatComponent> = {
 export default meta;
 type Story = StoryObj<MarketingOsChatComponent>;
 
-function chat(scene: Scene): Story {
+function chat(scene: Scene, refuseFirstEvent = false): Story {
   return {
     decorators: [
       applicationConfig({
         providers: [
           provideRouter([{ path: '**', children: [] }]),
           provideLocationMocks(),
-          { provide: MarketingOsChatService, useFactory: () => chatFixture(scene) },
-          { provide: MarketingOsService, useFactory: () => ({ session: signal({ features: { brand: true } }), ended$: NEVER }) },
+          { provide: MarketingOsChatService, useFactory: () => chatFixture(scene, refuseFirstEvent) },
+          {
+            provide: MarketingOsService,
+            useFactory: () => ({
+              session: signal({ role: 'admin', features: { brand: true, journeys: scene === 'pickEvent', askPane: scene === 'pickEvent' } }),
+              ended$: NEVER,
+              get: (path: string) =>
+                path === '/journeys'
+                  ? of({ events: [{ id: 'eeeeeeee-1111-4222-8333-444444444444', title: 'Sample community summit', date: '2027-01-28' }] })
+                  : NEVER,
+            }),
+          },
           { provide: UserService, useFactory: () => ({ user: signal({ given_name: 'Sam' }) }) },
           { provide: AppService, useValue: { claimFooter: () => () => undefined } },
         ],
@@ -244,5 +407,119 @@ export const ReplyDetails: Story = {
     await expect(details.getByTestId('marketing-os-details-outputs')).toHaveTextContent('Community forum invitation');
     await expect(details.getByTestId('marketing-os-details-sources')).toHaveTextContent('forum-brief.txt');
     await expect(details.getByTestId('marketing-os-details-sources')).not.toHaveTextContent('skipped.example');
+  },
+};
+
+export const RegistrationGoal: Story = chat('goal');
+export const WeeklyTrend: Story = chat('trend');
+export const CompareWeeks: Story = chat('comparison');
+export const AllZeroBars: Story = {
+  ...chat('zeroBars'),
+  play: async ({ canvasElement }) => {
+    const weeks = await within(canvasElement).findAllByRole('button', { name: /Week of .* · 0, compared with .* · 0$/ });
+    await expect(weeks).toHaveLength(6);
+    for (const week of weeks) {
+      const marks = week.querySelectorAll('[data-zero]');
+      await expect(Array.from(marks, (mark) => mark.getBoundingClientRect().height)).toEqual([2, 2]);
+    }
+  },
+};
+export const ZeroAndMissingBars: Story = {
+  ...chat('partialBars'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const current = await canvas.findByRole('button', { name: /Week of Nov 23, 2026 · 1, compared with Oct 12, 2026 · 0/ });
+    const previous = canvas.getByRole('button', { name: /Week of Nov 30, 2026 · 0, compared with Oct 19, 2026 · 1/ });
+    const heights = (week: HTMLElement) => Array.from(week.querySelectorAll('span[style]'), (bar) => bar.getBoundingClientRect().height);
+    const one = current.getBoundingClientRect().height / 84;
+    await expect(heights(current)[0] - heights(current)[1]).toBeCloseTo(one, 1);
+    await expect(heights(previous)[1] - heights(previous)[0]).toBeCloseTo(one, 1);
+    for (const name of [
+      /Week of Nov 9, 2026 · 0, compared with Sep 28, 2026 · Not reported/,
+      /Week of Nov 16, 2026 · Not reported, compared with Oct 5, 2026 · 0/,
+    ]) {
+      const week = await canvas.findByRole('button', { name });
+      await expect(week).toHaveAttribute('aria-pressed', 'false');
+      await expect(week.querySelector('[data-zero]')?.getBoundingClientRect().height).toBe(2);
+      await expect(week).toHaveTextContent('–');
+      await userEvent.click(week);
+      await expect(week).toHaveAttribute('aria-pressed', 'true');
+      await expect(week.querySelector('[data-zero]')?.getBoundingClientRect().height).toBe(2);
+    }
+    await userEvent.click(canvas.getByText('Exact values'));
+    await expect(canvas.getByRole('row', { name: /Nov 9, 2026 · 0 Sep 28, 2026 · Not reported/ })).toBeVisible();
+    await expect(canvas.getByRole('row', { name: /Nov 16, 2026 · Not reported Oct 5, 2026 · 0/ })).toBeVisible();
+  },
+};
+export const RegistrationChannels: Story = chat('channels');
+export const PartialFigures: Story = chat('partial');
+export const NoFigures: Story = {
+  ...chat('empty'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('marketing-os-figure-empty')).toHaveTextContent('No records for this period.');
+    await expect(canvas.queryByRole('table')).toBeNull();
+  },
+};
+export const LoadingFigures: Story = chat('pending');
+export const FailedFigures: Story = chat('failed');
+export const RevokedFigures: Story = chat('revoked');
+export const ExploreWeeks: Story = {
+  ...chat('comparison'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const first = await canvas.findByRole('button', { name: /Week of Nov 2,/ });
+    await userEvent.click(first);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: /Week of Nov 9,/ })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(canvas.getByText('Exact values'));
+    await expect(canvas.getAllByRole('row')).toHaveLength(7);
+  },
+};
+export const SortChannels: Story = {
+  ...chat('channels'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const current = await canvas.findByRole('button', { name: 'Current' });
+    await userEvent.click(current);
+    await userEvent.click(current);
+    await expect(canvas.getAllByRole('rowheader')[0]).toHaveTextContent('Search');
+  },
+};
+
+/** Select the sample event and send a question to see its saved registration counts. */
+export const AskAboutEvent: Story = chat('pickEvent');
+/** The first send returns the question. The next explicit send uses the rechecked event. */
+export const RetryEventQuestion: Story = chat('pickEvent', true);
+export const EventAccessChanged: Story = chat('eventAccessChanged');
+export const CheckpointHistory: Story = chat('history');
+
+async function checkHistoryPosition(canvasElement: HTMLElement, message: string) {
+  const canvas = within(canvasElement);
+  const scroller = await canvas.findByTestId('marketing-os-transcript');
+  const reply = await canvas.findByTestId('marketing-os-reply');
+  await canvas.findByTestId(message);
+  await canvas.findByTestId('marketing-os-figure');
+  if (reply.clientHeight > scroller.clientHeight) {
+    await waitFor(() => expect(Math.abs(reply.getBoundingClientRect().top - scroller.getBoundingClientRect().top)).toBeLessThan(2));
+  }
+}
+
+export const HistoryWithNotice: Story = {
+  ...chat('historyNotice'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-chat-notice'),
+};
+export const HistoryWithError: Story = {
+  ...chat('historyError'),
+  play: ({ canvasElement }) => checkHistoryPosition(canvasElement, 'marketing-os-run-error'),
+};
+
+export const EventCheckpoint: Story = {
+  ...chat('checkpoint'),
+  play: async ({ canvasElement }) => {
+    const meter = await within(canvasElement).findByRole('progressbar');
+    await expect(meter).toHaveAttribute('max', '400');
+    await expect(meter).toHaveAttribute('value', '312');
   },
 };

@@ -255,6 +255,12 @@ export const MARKETING_OS_PROMPT_STARTERS: readonly MarketingOsPromptStarter[] =
   { title: 'Draft announcement', text: 'Draft a short announcement for our next community event.' },
 ];
 
+export const MARKETING_OS_BRAND_STARTERS: readonly MarketingOsPromptStarter[] = [
+  { title: 'Review wording', text: 'Check this draft against our approved Brand Book and explain any changes: ' },
+  { title: 'Adapt the tone', text: 'Rewrite this for our audience using the approved voice and writing guidelines: ' },
+  { title: 'Check a claim', text: 'Does our approved messaging support this claim? Cite the relevant section: ' },
+];
+
 /** What the service writes in place of a password or key in a request. */
 export const MARKETING_OS_HIDDEN_VALUE = '[private value]';
 /** A longer value of a request gets a box of its own below the short ones. */

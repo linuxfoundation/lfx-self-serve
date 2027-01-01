@@ -20,7 +20,7 @@ import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UserService } from '@services/user.service';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MarketingOsChatComponent } from './marketing-os-chat.component';
@@ -53,6 +53,7 @@ describe('MarketingOsChatComponent', () => {
     outside,
     filesOutside,
     returnedText,
+    returnedEventId: signal<string | null>(null),
     failure,
     pendingApprovals,
     brandBuild: signal<MarketingOsBrandBuildIntent | null>(null),
@@ -105,6 +106,7 @@ describe('MarketingOsChatComponent', () => {
     outside.set(null);
     filesOutside.set(false);
     returnedText.set(null);
+    chat.returnedEventId.set(null);
     chat.brandBuild.set(null);
     chat.buildProgress.set('');
     chat.draftSaved.set(false);
@@ -114,7 +116,7 @@ describe('MarketingOsChatComponent', () => {
       providers: [
         provideRouter([]),
         { provide: MarketingOsChatService, useValue: chat },
-        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true } }), ended$ } },
+        { provide: MarketingOsService, useValue: { session: signal({ features: { brand: true, files: true, documents: false } }), ended$ } },
         { provide: UserService, useValue: { user: signal({ given_name: 'Sam', name: 'Sam Example' }) } },
         { provide: AppService, useValue: { claimFooter: () => releaseFooter } },
       ],
@@ -266,6 +268,14 @@ describe('MarketingOsChatComponent', () => {
     fixture.destroy();
     expect(chat.returnedText()).toBe(prompt + 'about');
     expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('offers Details for an output even when there are no tool steps', async () => {
+    transcript.set({ ...MARKETING_OS_EMPTY_TRANSCRIPT, entries: [{ kind: 'card', id: 'c', card: { title: 'Review draft', body: 'Draft text' } }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-steps-toggle')).toBeNull();
+    await click(find('marketing-os-reply-details'));
+    await vi.waitFor(() => expect(find('marketing-os-details-outputs')?.textContent).toContain('Review draft'));
   });
 
   it('draws replies and cards as restricted Markdown, and the person’s own words as text', async () => {
@@ -460,9 +470,11 @@ describe('MarketingOsChatComponent', () => {
     expect(document.getElementById(described ?? '')?.textContent).toContain('coming soon');
   });
 
-  it('opens the Library, with links to Brand Manager and Files', async () => {
+  it('offers Files without mounting the conversation documents endpoint in a files-only workspace', async () => {
+    threadId.set('f593d89c-3757-45b7-992a-df482eb20a12');
     await click(find('marketing-os-library-button'));
     const library = find('marketing-os-library-drawer');
+    expect(library?.querySelector('lfx-marketing-os-saved-outputs')).toBeNull();
     expect(library?.getAttribute('data-dd-privacy')).toBe('mask');
     expect(library?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library');
     expect(library?.textContent).toContain('Library');
@@ -472,6 +484,120 @@ describe('MarketingOsChatComponent', () => {
     expect(content?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library');
     expect(find('marketing-os-library-brand-manager')?.querySelector('a')?.getAttribute('href')).toContain('spaces/brand-manager');
     expect(find('marketing-os-library-files')?.querySelector('a')?.getAttribute('href')).toContain('files');
+  });
+
+  it('does not move a reader who scrolled away or mark an earlier answer as the latest reply', async () => {
+    await conversation();
+    const scroller = find('marketing-os-transcript')!;
+    expect(scroller.querySelector('[data-latest-reply]')).toBeTruthy();
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 } });
+    scroller.scrollTop = 127;
+    scroller.dispatchEvent(new Event('scroll'));
+    transcript.update((state) => ({ ...state, notice: 'Source unavailable.' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(127);
+    await click(find('marketing-os-scroll-end'));
+    expect(scroller.scrollTop).toBe(1000);
+    transcript.update((state) => ({
+      ...state,
+      entries: [...state.entries, { kind: 'message', id: 'next', role: 'user', text: 'What next?', streaming: false }],
+    }));
+    await fixture.whenStable();
+    expect(scroller.querySelector('[data-latest-reply]')).toBeNull();
+  });
+
+  it.each(['button', 'gradual scroll'])('follows a tall figure after reaching the end by %s until the reader leaves or a new turn starts', async (method) => {
+    const figure = (id: string) =>
+      reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [
+          { id, role: 'user', content: 'Registrations?' },
+          { id: 'answer', role: 'assistant', figure: { status: 'loading' } },
+        ],
+      });
+    transcript.set(figure('first'));
+    await fixture.whenStable();
+    const scroller = find('marketing-os-transcript')!;
+    const reply = scroller.querySelector<HTMLElement>('[data-latest-reply]')!;
+    expect(reply.querySelector('lfx-marketing-os-chat-figure')).toBeTruthy();
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000, writable: true }, clientHeight: { value: 300 } });
+    Object.defineProperty(reply, 'clientHeight', { value: 800 });
+    vi.spyOn(reply, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 100 - scroller.scrollTop, 350, 800));
+    transcript.update((state) => ({ ...state, notice: 'Reading records' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(100);
+    scroller.dispatchEvent(new Event('scroll'));
+    await fixture.whenStable();
+    if (method === 'button') {
+      await click(find('marketing-os-scroll-end'));
+    } else {
+      scroller.scrollTop = 670;
+      scroller.dispatchEvent(new Event('scroll'));
+      transcript.update((state) => ({ ...state, notice: 'Reading the last records' }));
+      await fixture.whenStable();
+      expect(scroller.scrollTop).toBe(670);
+      scroller.scrollTop = 699.5;
+      scroller.dispatchEvent(new Event('scroll'));
+      await fixture.whenStable();
+      expect(find('marketing-os-scroll-end')).toBeNull();
+    }
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1200 });
+    transcript.update((state) => ({ ...state, notice: 'More records' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(1200);
+    scroller.scrollTop = 140;
+    scroller.dispatchEvent(new Event('scroll'));
+    status.set('running');
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_STARTED', runId: 'reading' }));
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_START', messageId: 'details', role: 'assistant' }));
+    for (const delta of ['The registration count', ' is still being checked.']) {
+      transcript.update((state) => reduceMarketingOsEvent(state, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'details', delta }));
+      await fixture.whenStable();
+      expect(scroller.scrollTop).toBe(140);
+    }
+    transcript.update((state) => reduceMarketingOsEvent(state, { type: 'RUN_FINISHED' }));
+    status.set('idle');
+    await fixture.whenStable();
+    expect(scroller.textContent).toContain('The registration count is still being checked.');
+    expect(scroller.scrollTop).toBe(140);
+    await click(find('marketing-os-scroll-end'));
+    transcript.set(figure('second'));
+    await fixture.whenStable();
+    const next = scroller.querySelector<HTMLElement>('[data-latest-reply]')!;
+    Object.defineProperty(next, 'clientHeight', { value: 800 });
+    vi.spyOn(next, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 300 - scroller.scrollTop, 350, 800));
+    transcript.update((state) => ({ ...state, notice: 'Another reply' }));
+    await fixture.whenStable();
+    expect(scroller.scrollTop).toBe(300);
+  });
+
+  it('hides event tool answers and their Library excerpts and previews from replay', async () => {
+    const answer = 'The sample summit has 312 registrations.';
+    const result = JSON.stringify({ event: 'Sample summit', goal: 400, lastCount: { on: '2026-12-13', confirmed: 312 } });
+    transcript.set(
+      reduceMarketingOsEvent(MARKETING_OS_EMPTY_TRANSCRIPT, {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [
+          { id: 'question', role: 'user', content: 'Registrations?' },
+          { id: 'read', role: 'assistant', toolCalls: [{ id: 'event', function: { name: 'read_initiative_event', arguments: '{}' } }] },
+          { id: 'result', role: 'tool', toolCallId: 'event', content: result },
+          { id: 'answer', role: 'assistant', content: answer },
+        ],
+      })
+    );
+    await fixture.whenStable();
+    const message = find('marketing-os-message-assistant')!;
+    expect(message.textContent).toContain(answer);
+    const reply = message.closest('[data-dd-privacy="hidden"]');
+    expect(reply?.getAttribute('data-dd-action-name')).toBe('Marketing OS figure reply');
+    expect(reply?.querySelector('lfx-marketing-os-chat-figure')).toBeTruthy();
+    await click(find('marketing-os-library-button'));
+    const item = find('marketing-os-library-item')!;
+    expect(item.textContent).toContain(answer);
+    const row = item.closest('[data-dd-privacy="hidden"]');
+    expect(row?.getAttribute('data-dd-action-name')).toBe('Marketing OS Library figure');
+    await click(item);
+    expect(find('marketing-os-library-preview')?.closest('[data-dd-privacy="hidden"]')).toBe(row);
   });
 
   it('lets me reuse a finished reply without sending it or replacing a draft', async () => {
@@ -624,5 +750,186 @@ describe('MarketingOsChatComponent', () => {
     expect(find('marketing-os-copy')).toBeNull();
     await click(find('marketing-os-stop'));
     expect(chat.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers authorized events only on request and explains the provider and overlap before sending once', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const get = vi.fn(() => of({ events: [{ id, title: 'Community day', date: '2027-03-01' }] }));
+    const workspace = TestBed.inject(MarketingOsService);
+    Object.assign(workspace, { get, session: signal({ role: 'marketing_admin', features: { journeys: true, askPane: true } }) });
+    outside.set(true);
+    await fixture.whenStable();
+    expect(get).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-load'));
+    expect(get).toHaveBeenCalledWith('/journeys');
+    expect(find('marketing-os-outside-note')).toBeNull();
+    const select = find('marketing-os-event-select');
+    expect(select?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(select?.getAttribute('data-dd-action-name')).toBe('Marketing OS event picker');
+    await click(find('ui-select-trigger'));
+    const option = find('ui-option');
+    expect(option?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(option?.getAttribute('data-dd-action-name')).toBe('Marketing OS event option');
+    await click(option);
+    expect(find('marketing-os-outside-note')?.textContent).toContain('OpenRouter and its model provider');
+    expect(find('marketing-os-outside-note')?.textContent).toContain('names and invitation dates of overlapping events');
+    expect(chat.send).not.toHaveBeenCalled();
+    await type('Are we on track?');
+    await press({});
+    expect(chat.send).toHaveBeenCalledWith('Are we on track?', id);
+    status.set('idle');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')).toBeNull();
+    expect(find('marketing-os-outside-note')).toBeNull();
+  });
+
+  it('rechecks a returned question’s event before an explicit retry and clears it on success', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const response = new Subject<unknown>();
+    const get = vi.fn(() => response);
+    Object.assign(TestBed.inject(MarketingOsService), { get, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    outside.set(true);
+    status.set('sending');
+    await fixture.whenStable();
+    chat.returnedEventId.set(id);
+    returnedText.set('How many?');
+    status.set('idle');
+    await fixture.whenStable();
+    expect(composer().value).toBe('How many?');
+    expect(get).toHaveBeenCalledExactlyOnceWith('/journeys');
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    response.next({ events: [{ id, title: 'Updated summit', date: '2027-04-01' }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Updated summit');
+    expect(find('marketing-os-outside-note')?.textContent).toContain('OpenRouter');
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?', id);
+    status.set('idle');
+    await fixture.whenStable();
+    expect(chat.returnedEventId()).toBeNull();
+    expect(find('marketing-os-event-select')).toBeNull();
+  });
+
+  it('replaces an in-flight check when a different event is returned and waits for explicit send', async () => {
+    const first = new Subject<unknown>();
+    const latest = new Subject<unknown>();
+    const get = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(latest);
+    Object.assign(TestBed.inject(MarketingOsService), { get, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    const id = '00e33680-64b5-4d00-9842-adec74197e92';
+    outside.set(false);
+    returnedText.set('How many?');
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    await fixture.whenStable();
+    expect(first.observed).toBe(true);
+    chat.returnedEventId.set(id);
+    await fixture.whenStable();
+    expect(first.observed).toBe(false);
+    expect(latest.observed).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    first.next({ events: [{ id, title: 'Stale event', date: '2027-03-01' }] });
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    latest.next({ events: [{ id, title: 'Current event', date: '2027-04-01' }] });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Current event');
+    expect(chat.send).not.toHaveBeenCalled();
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?', id);
+  });
+
+  it('stops a pending retry check when the picker closes and rechecks only once when it returns', async () => {
+    const response = new Subject<unknown>();
+    const get = vi.fn(() => response);
+    const session = signal({ role: 'admin', features: { journeys: true, askPane: true } });
+    Object.assign(TestBed.inject(MarketingOsService), { get, session });
+    outside.set(false);
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    expect(response.observed).toBe(true);
+    session.set({ role: 'admin', features: { journeys: true, askPane: false } });
+    await fixture.whenStable();
+    expect(response.observed).toBe(false);
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    await fixture.whenStable();
+    expect(response.observed).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    await click(find('marketing-os-event-remove'));
+    expect(response.observed).toBe(false);
+    expect(composer().value).toBe('How many?');
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it('lets the reader detach a returned event when access changes without sending or discarding their question', async () => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    const session = signal({ role: 'admin', features: { journeys: true, askPane: true } });
+    const get = vi.fn(() => of({ events: [{ id, title: 'Sample summit', date: '2027-04-01' }] }));
+    Object.assign(TestBed.inject(MarketingOsService), { get, session });
+    outside.set(false);
+    chat.returnedEventId.set(id);
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')?.textContent).toContain('Sample summit');
+    session.set({ role: 'viewer', features: { journeys: true, askPane: false } });
+    await fixture.whenStable();
+    expect(find('marketing-os-event-select')).toBeNull();
+    expect(find('marketing-os-event-unavailable')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Sample summit');
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-remove'));
+    expect(chat.returnedEventId()).toBeNull();
+    expect(composer().value).toBe('How many?');
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?');
+  });
+
+  it('requires removal or a new choice if a returned event is no longer available', async () => {
+    Object.assign(TestBed.inject(MarketingOsService), {
+      get: () => of({ events: [] }),
+      session: signal({ role: 'admin', features: { journeys: true, askPane: true } }),
+    });
+    outside.set(false);
+    chat.returnedEventId.set('00e33680-64b5-4d00-9842-adec74197e91');
+    returnedText.set('How many?');
+    await fixture.whenStable();
+    await press({});
+    expect(chat.send).not.toHaveBeenCalled();
+    await click(find('marketing-os-event-remove'));
+    await press({});
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith('How many?');
+  });
+
+  it('allows an ordinary message when the project has no events', async () => {
+    Object.assign(TestBed.inject(MarketingOsService), {
+      get: () => of({ events: [] }),
+      session: signal({ role: 'admin', features: { journeys: true, askPane: true } }),
+    });
+    outside.set(false);
+    await fixture.whenStable();
+    await click(find('marketing-os-event-load'));
+    expect(fixture.nativeElement.textContent).toContain('No events available for this project.');
+    expect(find('marketing-os-event-select')).toBeNull();
+    await type('Help me plan');
+    await press({});
+    expect(chat.send).toHaveBeenCalledWith('Help me plan');
+  });
+
+  it('cancels an event list on access loss and never offers it to another agent', async () => {
+    const response = new Subject<unknown>();
+    const workspace = TestBed.inject(MarketingOsService);
+    Object.assign(workspace, { get: () => response, session: signal({ role: 'admin', features: { journeys: true, askPane: true } }) });
+    outside.set(false);
+    await fixture.whenStable();
+    await click(find('marketing-os-event-load'));
+    expect(response.observed).toBe(true);
+    ended$.next();
+    expect(response.observed).toBe(false);
+    botId.set('brand-manager');
+    await fixture.whenStable();
+    expect(find('marketing-os-event-load')).toBeNull();
   });
 });

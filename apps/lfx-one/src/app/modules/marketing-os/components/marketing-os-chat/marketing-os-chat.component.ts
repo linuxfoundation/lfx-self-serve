@@ -31,6 +31,7 @@ import {
   marketingOsToolLabel,
   marketingOsTurns,
 } from '@lfx-one/shared/utils';
+import { marketingOsCanAskAboutEvent } from '@lfx-one/shared/utils/marketing-os-event-access.utils';
 import { AppService } from '@services/app.service';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -48,9 +49,11 @@ import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.com
 import { UiTooltipDirective } from '../../../../shared/uikit/tooltip/tooltip.directive';
 import { MarketingOsBotMarkComponent } from '../marketing-os-bot-mark/marketing-os-bot-mark.component';
 import { MarketingOsChatComposerComponent } from '../marketing-os-chat-composer/marketing-os-chat-composer.component';
+import { MarketingOsEventPickerComponent } from '../marketing-os-chat-composer/marketing-os-event-picker.component';
 import { MarketingOsChatDetailsComponent } from '../marketing-os-chat-details/marketing-os-chat-details.component';
 import { MarketingOsChatHistoryComponent } from '../marketing-os-chat-history/marketing-os-chat-history.component';
 import { MarketingOsChatLibraryComponent } from '../marketing-os-chat-library/marketing-os-chat-library.component';
+import { MarketingOsSavedOutputsComponent } from '../marketing-os-chat-library/marketing-os-saved-outputs.component';
 import { MarketingOsChatPropertiesComponent } from '../marketing-os-chat-properties/marketing-os-chat-properties.component';
 import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/marketing-os-chat-reply.component';
 
@@ -62,9 +65,11 @@ import { MarketingOsChatReplyComponent } from '../marketing-os-chat-reply/market
     RouterLink,
     MarketingOsBotMarkComponent,
     MarketingOsChatComposerComponent,
+    MarketingOsEventPickerComponent,
     MarketingOsChatDetailsComponent,
     MarketingOsChatHistoryComponent,
     MarketingOsChatLibraryComponent,
+    MarketingOsSavedOutputsComponent,
     MarketingOsChatPropertiesComponent,
     MarketingOsChatReplyComponent,
     UiButtonComponent,
@@ -103,12 +108,15 @@ export class MarketingOsChatComponent {
   protected readonly identities: Signal<MarketingOsBotIdentity[]> = computed(() => (this.bots() ?? []).map(marketingOsBotIdentity));
   protected readonly bot: Signal<MarketingOsBotIdentity | null> = computed(() => this.identities().find((item) => item.id === this.chat.botId()) ?? null);
   protected readonly brandBook: Signal<boolean> = computed(() => marketingOsHasBrandBook(this.marketingOs.session()));
+  protected readonly savedThread = computed(() => (this.marketingOs.session()?.features?.['documents'] ? this.chat.threadId() : null));
+  protected readonly keepChat = computed(() => !!this.draft() || !!this.preparingBuild() || this.status() !== 'idle');
   protected readonly turns: Signal<MarketingOsTurn[]> = computed(() => marketingOsTurns(this.transcript().entries));
   protected readonly welcome: Signal<boolean> = computed(() => !this.turns().length && this.status() === 'idle');
   protected readonly title: Signal<string> = this.initTitle();
   protected readonly greeting: Signal<string> = this.initGreeting();
   protected readonly activity: Signal<string> = this.initActivity();
   protected readonly chatOutside = this.chat.outside;
+  protected readonly returnedEventId = this.chat.returnedEventId;
   protected readonly filesOutside = this.chat.filesOutside;
   // A saved conversation opens at rest. Only a live reply that just finished gets a completion animation.
   protected readonly expression = linkedSignal({
@@ -121,11 +129,25 @@ export class MarketingOsChatComponent {
       return 'idle';
     },
   });
+  protected readonly canAddEvent = computed(
+    () =>
+      this.status() === 'idle' &&
+      this.chatOutside() !== null &&
+      !this.preparingBuild() &&
+      marketingOsCanAskAboutEvent(this.marketingOs.session(), this.chat.botId())
+  );
+  protected readonly readyToSend = computed(
+    () => this.status() === 'idle' && (!this.returnedEventId() || (this.canAddEvent() && !!this.eventPicker()?.selected()))
+  );
   protected readonly disclosure: Signal<string> = computed(() => {
     const build = this.chat.brandBuild();
     if (build) {
       const provider = build.provider === 'openrouter' ? 'OpenRouter' : build.provider;
       return 'When you send, website text and any notes go to ' + build.model + ' at ' + provider + ' and its model provider.';
+    }
+    if (this.canAddEvent() && this.eventPicker()?.selected()) {
+      const who = this.chatOutside() ? 'OpenRouter and its model provider' : 'The CMO Agent';
+      return who + ' will receive the event title, dates, registrations, budget and open tasks, plus the names and invitation dates of overlapping events.';
     }
     return '';
   });
@@ -139,12 +161,15 @@ export class MarketingOsChatComponent {
   private readonly chatCount = signal(0);
 
   private readonly composer = viewChild(MarketingOsChatComposerComponent);
+  private readonly eventPicker = viewChild(MarketingOsEventPickerComponent);
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly historyDrawer = viewChild.required<TemplateRef<unknown>>('historyDrawer');
   private readonly detailsDrawer = viewChild.required<TemplateRef<unknown>>('detailsDrawer');
   private readonly libraryDrawer = viewChild.required<TemplateRef<unknown>>('libraryDrawer');
   private readonly dockQuery = this.isBrowser ? window.matchMedia?.(MARKETING_OS_DETAILS_DOCK_QUERY) : undefined;
   private drawer: DialogRef | null = null;
+  /** A reader who chose the end of this reply should keep seeing new text as it streams in. */
+  private followEndFor?: string;
 
   public constructor() {
     void this.chat.loadBots();
@@ -235,10 +260,13 @@ export class MarketingOsChatComponent {
 
   protected send(): void {
     const text = this.draft();
-    if (this.status() !== 'idle' || !text.trim()) return;
+    if (!this.readyToSend() || !text.trim()) return;
     this.draft.set('');
     this.away.set(false);
-    void this.chat.send(text);
+    const event = this.eventPicker()?.selected();
+    this.eventPicker()?.clear();
+    if (event) void this.chat.send(text, event.id);
+    else void this.chat.send(text);
   }
 
   protected stop(): void {
@@ -251,10 +279,16 @@ export class MarketingOsChatComponent {
 
   protected onScroll(): void {
     const element = this.scroller()?.nativeElement;
-    if (element) this.away.set(element.scrollHeight - element.scrollTop - element.clientHeight > 48);
+    if (!element) return;
+    const remaining = element.scrollHeight - element.scrollTop - element.clientHeight;
+    // Keep the position stable through the last few scroll events before reaching a tall reply's end.
+    const tallFigure = remaining <= 48 && this.tallFigureReply(element);
+    if (tallFigure && remaining <= 1) this.followEndFor = this.turns().at(-1)?.id;
+    this.away.set(remaining > (tallFigure ? 1 : 48));
   }
 
   protected scrollToEnd(): void {
+    this.followEndFor = this.turns().at(-1)?.id;
     this.away.set(false);
     const element = this.scroller()?.nativeElement;
     if (element) element.scrollTop = element.scrollHeight;
@@ -262,6 +296,8 @@ export class MarketingOsChatComponent {
 
   /** Nothing opened for one conversation stays for the next. */
   private startOver(): void {
+    this.followEndFor = undefined;
+    this.eventPicker()?.clear();
     if (this.chat.brandBuild()) this.draft.set('');
     this.closeDetails();
     this.away.set(false);
@@ -297,12 +333,24 @@ export class MarketingOsChatComponent {
       });
   }
 
+  private tallFigureReply(element: HTMLElement): Element | null {
+    const reply = element.querySelector('lfx-marketing-os-chat-reply[data-latest-reply]');
+    return reply && reply.clientHeight > element.clientHeight && reply.querySelector('lfx-marketing-os-chat-figure') ? reply : null;
+  }
+
   private followText(): void {
     afterRenderEffect(() => {
       this.transcript();
       this.activity();
       const element = this.scroller()?.nativeElement;
-      if (element && !untracked(this.away)) element.scrollTop = element.scrollHeight;
+      if (!element || untracked(this.away)) return;
+      // Long figures can fill the entire phone viewport. Start with the reply and keep its controls in the scroll flow.
+      const reply = this.tallFigureReply(element);
+      if (reply && this.followEndFor !== this.turns().at(-1)?.id) {
+        element.scrollTop += reply.getBoundingClientRect().top - element.getBoundingClientRect().top;
+        return;
+      }
+      element.scrollTop = element.scrollHeight;
     });
   }
 
