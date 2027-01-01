@@ -596,8 +596,8 @@ carrying #926). Off (the default), `POST /api/campaigns/:campaignId/google-keywo
 Optimize tab hides **Add keywords** on Google rows. On, a live Google Search row offers it. Turn campaign-service's flag
 on first and pass a paused probe.
 
-`LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD` follows campaign-service's `META_AD_ADD_ENABLED` (a release carrying #1105 and
-#1125). Off (the default), `POST /api/campaigns/:campaignId/meta-ads` answers 404. On, it adds one ad to a live Meta
+`LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD` follows campaign-service's `META_AD_ADD_ENABLED` (a release carrying #1105
+and #1125). Off (the default), `POST /api/campaigns/:campaignId/meta-ads` answers 404. On, it adds one ad to a live Meta
 campaign; replacing an ad also needs campaign-service's `META_AD_PAUSE_ENABLED`. Turn campaign-service's flags on first
 and pass a paused probe.
 

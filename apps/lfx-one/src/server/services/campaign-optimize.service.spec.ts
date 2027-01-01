@@ -544,6 +544,7 @@ describe('CampaignOptimizeService.addMetaAd (#7959)', () => {
     ],
     ['an unsure add', upstreamError(503, 'the creative 13 was created, but whether its ad was created is UNCONFIRMED'), 503, META_AD_ADD_UNCONFIRMED_CODE],
     ['no answer', transportError(), 503, META_AD_ADD_UNCONFIRMED_CODE],
+    ['a 409 whose body was cut off', new MicroserviceError('Conflict', 409, 'CONFLICT', { transportFailure: true }), 409, META_AD_ADD_UNCONFIRMED_CODE],
     ['an unsure creative with no ad', upstreamError(503, "whether the new ad's creative was created is UNCONFIRMED: no ad was created"), 503, 'UPSTREAM'],
     ['an unsure upload with no ad', upstreamError(503, 'so no creative or ad was created; whether its upload arrived is UNCONFIRMED'), 503, 'UPSTREAM'],
     ['a stale row', upstreamError(412, 'the supplied ETag does not match the current version'), 412, CAMPAIGN_ETAG_STALE_CODE],
@@ -552,6 +553,12 @@ describe('CampaignOptimizeService.addMetaAd (#7959)', () => {
     proxyRequestWithResponse.mockRejectedValueOnce(error);
 
     await expect(new CampaignOptimizeService().addMetaAd(req, args)).rejects.toMatchObject({ statusCode: status, code });
+  });
+
+  it.each([null, {}, { ad_id: '' }])('reports a success that does not name the new ad (%j) as unconfirmed', async (data) => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(data));
+
+    await expect(new CampaignOptimizeService().addMetaAd(req, args)).rejects.toMatchObject({ statusCode: 502, code: META_AD_ADD_UNCONFIRMED_CODE });
   });
 });
 
