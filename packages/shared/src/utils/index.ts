@@ -306,6 +306,7 @@ export * from './campaign-meta-call-ads.utils';
 export * from './campaign-meta-custom-conversions.utils';
 export * from './campaign-meta-dynamic-creative.utils';
 export * from './campaign-meta-message-ads.utils';
+export * from './campaign-meta-partner.utils';
 export * from './campaign-meta-form.utils';
 export * from './campaign-meta-image.utils';
 export * from './campaign-meta-draft.utils';

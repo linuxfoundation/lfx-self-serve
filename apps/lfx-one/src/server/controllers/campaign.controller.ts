@@ -537,6 +537,7 @@ import {
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
   META_CALL_ADS_ACCESS_ERRORS,
+  META_PARTNER_ADS_ACCESS_ERRORS,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
@@ -652,6 +653,7 @@ import {
   canSetMetaInterestTargeting,
   canSetMetaLocaleTargeting,
   canSetMetaMessageApp,
+  canSetMetaPartner,
   canSetMetaRegionTargeting,
   canSearchMetaTargetingType,
   canSearchRedditTargeting,
@@ -5085,6 +5087,7 @@ export class CampaignController {
       const conversionsDeployed = canCreateWithGoogleCriteria();
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
+      const metaPartnerDeployed = canSetMetaPartner();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
       const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
@@ -5092,6 +5095,7 @@ export class CampaignController {
         conversionsDeployed ||
         metaTargetingDeployed ||
         metaLeadFormsDeployed ||
+        metaPartnerDeployed ||
         redditCustomAudiencesDeployed ||
         twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
@@ -5128,6 +5132,12 @@ export class CampaignController {
       if (metaLeadFormsDeployed) {
         metaLeadFormsEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // A partner on Meta ads (#7985) on the deployment test and the same relation, which campaign-service checks before it
+      // creates with one (#1224).
+      let metaPartnerAdsEnabled: boolean | null = false;
+      if (metaPartnerDeployed) {
+        metaPartnerAdsEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
+      }
       // The Reddit custom audiences (#6108 row 1) on the deployment test and the same relation, which campaign-service
       // checks before it lists them and before it creates with one (#549).
       let redditCustomAudiencesEnabled: boolean | null = false;
@@ -5142,6 +5152,7 @@ export class CampaignController {
         twitterWebsiteConversions,
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
+        metaPartnerAdsEnabled,
         redditCustomAudiencesEnabled,
         googleAudienceSegmentsEnabled,
         googleConversionActionsEnabled,
@@ -12645,6 +12656,8 @@ export class CampaignController {
     delete rest.boostPost;
     delete rest.messageApp;
     delete rest.callPhoneNumber;
+    delete rest.partnerPageId;
+    delete rest.partnerInstagramUserId;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     const variants = metaVariantsToSend(requestedVariants, canSetMetaVideo());
     return {
@@ -12743,18 +12756,19 @@ export class CampaignController {
    * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972),
    * `campaignBudget` (#7973), `advantagePlus` (#7974), `specialAdCategories` (#7975), `valueBidding` (#7976),
    * `customConversionId` (#7979), `dynamicCreative` (#7980), `boostPost` (#7981),
-   * `messageApp` (#7982) and `callPhoneNumber` (#7984) a create sends:
+   * `messageApp` (#7982), `callPhoneNumber` (#7984), `partnerPageId` and `partnerInstagramUserId` (#7985) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
    *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`,
    *   `canSetMetaAdvantagePlus`, `canSetMetaSpecialAdCategories`, `canSetMetaValueBidding`,
    *   `canSetMetaCustomConversion`, `canSetMetaDynamicCreative`, `canSetMetaBoostPost`,
-   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`): 400, never a silent drop. A switch's `false` is the default and passes;
+   *   `canSetMetaMessageApp`, `canSetMetaCallPhoneNumber`, `canSetMetaPartner`): 400, never a silent drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
-   * - excluded block lists, a custom conversion or a phone number from a caller without `global_marketing_ops` on the project:
-   *   403; a check that cannot be made: 503. The first two belong to the ad account every foundation shares, and campaign-service
-   *   checks the same relation (lfx-v2-campaign-service#848, #1139). It does not for a phone number, whose Leads objective this
-   *   application offers only to those callers, and only where lead forms are on (`canSetMetaLeadForm`);
+   * - excluded block lists, a custom conversion or a partner from a caller without `global_marketing_ops` on the project: 403; a
+   *   check that cannot be made: 503. The first two belong to the ad account every foundation shares, Meta may ask the partner for
+   *   permission, and campaign-service checks the same relation (lfx-v2-campaign-service#848, #1139, #1224);
+   * - a phone number from such a caller, with the same answers, and 400 while lead forms are off (`canSetMetaLeadForm`): its Leads
+   *   objective is offered only to those callers. campaign-service does not check this;
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
@@ -12777,6 +12791,8 @@ export class CampaignController {
       messageApp: canSetMetaMessageApp(),
       // The Leads objective it needs is offered only where lead forms are, as the tab has it (`metaCreateCapabilities`).
       callPhoneNumber: canSetMetaCallPhoneNumber() && canSetMetaLeadForm(),
+      partnerPageId: canSetMetaPartner(),
+      partnerInstagramUserId: canSetMetaPartner(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
@@ -12790,6 +12806,9 @@ export class CampaignController {
     }
     if (controls.callPhoneNumber !== undefined) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta phone number', META_CALL_ADS_ACCESS_ERRORS);
+    }
+    if (controls.partnerPageId !== undefined || controls.partnerInstagramUserId !== undefined) {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta partner', META_PARTNER_ADS_ACCESS_ERRORS);
     }
     return controls;
   }

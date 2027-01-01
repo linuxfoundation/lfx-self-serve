@@ -46,11 +46,12 @@ import { metaCallPhoneNumberRefusal } from './campaign-meta-call-ads.utils';
 import { metaCustomConversionRefusal } from './campaign-meta-custom-conversions.utils';
 import { metaDynamicCreativeRefusal } from './campaign-meta-dynamic-creative.utils';
 import { metaMessageAppRefusal, metaMessageAppToSend } from './campaign-meta-message-ads.utils';
+import { metaPartnerRefusal } from './campaign-meta-partner.utils';
 
 /**
  * The Meta create controls of #7418: the campaign spend cap and the ad set's brand safety (brief E7,
  * lfx-v2-campaign-service#848) and Advantage+ creative (brief E8, #844); Advantage+ placements (#7972), the campaign budget (#7973) and Advantage+ sales
- * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982); ads that call a phone number (#7984). The create route and the Implement tab hold a
+ * or leads (#7974); special ad categories (#7975); value bidding (#7976); a custom conversion (#7979); dynamic creative (#7980); a promoted Page post (#7981); ads that open a chat (#7982); ads that call a phone number (#7984); a partner named on the ads (#7985). The create route and the Implement tab hold a
  * create to the same rules, so a bad value is caught before Create rather than by campaign-service.
  */
 
@@ -128,6 +129,7 @@ export function metaCreateCapabilities(
     | 'metaBoostPostEnabled'
     | 'metaMessageAppEnabled'
     | 'metaCallAdsEnabled'
+    | 'metaPartnerAdsEnabled'
     | 'metaLeadFormsEnabled'
   > | null
 ): MetaCreateCapabilities {
@@ -146,10 +148,12 @@ export function metaCreateCapabilities(
     boostPost: result?.metaBoostPostEnabled ?? null,
     messageApp: result?.metaMessageAppEnabled ?? null,
     callPhoneNumber: callAdsCapability(result?.metaCallAdsEnabled, result?.metaLeadFormsEnabled),
+    partnerPageId: result?.metaPartnerAdsEnabled ?? null,
+    partnerInstagramUserId: result?.metaPartnerAdsEnabled ?? null,
   };
 }
 
-/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, every switch off. Sends nothing. */
+/** An empty draft: no spend cap, no content filter level, no block list, no special ad category, no custom conversion, no promoted post, no chat app, no phone number, no partner, every switch off. Sends nothing. */
 export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
   return {
     spendCap: '',
@@ -167,6 +171,8 @@ export function emptyMetaCreateControlsDraft(): MetaCreateControlsDraft {
     boostPost: '',
     messageApp: '',
     callPhoneNumber: '',
+    partnerPageId: '',
+    partnerInstagramUserId: '',
   };
 }
 
@@ -342,6 +348,8 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
     const refusal = metaCallPhoneNumberRefusal(meta['callPhoneNumber'], meta);
     if (refusal !== null) return refusal;
   }
+  const partnerRefusal = metaPartnerRefusal(meta);
+  if (partnerRefusal !== null) return partnerRefusal;
   if (meta['customConversionId'] !== undefined && meta['customConversionId'] !== null) {
     const refusal = metaCustomConversionRefusal(meta['customConversionId'], meta);
     if (refusal !== null) return refusal;
@@ -385,7 +393,7 @@ export function metaCreateControlsRefusal(raw: unknown, enabled: Record<MetaCrea
  * The #7418 fields a create forwards from a `raw` that passed {@link metaCreateControlsRefusal}: the spend cap as sent;
  * brand safety with its levels upper-cased and its ids trimmed, each de-duplicated, empty lists dropped and an empty block
  * left out; the special ad categories upper-cased and de-duplicated, an empty list left out; value bidding with its minimum
- * ROAS only when it is a number; the custom conversion, the promoted post and the phone number trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
+ * ROAS only when it is a number; the custom conversion, the promoted post, the phone number and the partner's ids trimmed, a blank one left out; the chat app lower-cased; each switch only when on, since off is campaign-service's default.
  */
 export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   const meta = plainRecord(raw);
@@ -413,6 +421,10 @@ export function compactMetaCreateControls(raw: unknown): MetaCreateControls {
   if (messageApp !== null) out.messageApp = messageApp;
   const callPhoneNumber = typeof meta['callPhoneNumber'] === 'string' ? meta['callPhoneNumber'].trim() : '';
   if (callPhoneNumber !== '') out.callPhoneNumber = callPhoneNumber;
+  for (const key of ['partnerPageId', 'partnerInstagramUserId'] as const) {
+    const partner = typeof meta[key] === 'string' ? (meta[key] as string).trim() : '';
+    if (partner !== '') out[key] = partner;
+  }
   for (const { key } of SWITCHES) if (meta[key] === true) out[key] = true;
   return out;
 }
@@ -466,6 +478,8 @@ function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreate
   if (draft.boostPost.trim() !== '') out.boostPost = draft.boostPost.trim();
   if (draft.messageApp !== '') out.messageApp = draft.messageApp;
   if (draft.callPhoneNumber.trim() !== '') out.callPhoneNumber = draft.callPhoneNumber.trim();
+  if (draft.partnerPageId.trim() !== '') out.partnerPageId = draft.partnerPageId.trim();
+  if (draft.partnerInstagramUserId.trim() !== '') out.partnerInstagramUserId = draft.partnerInstagramUserId.trim();
   for (const { key } of SWITCHES) if (draft[key]) out[key] = true;
   return out;
 }
@@ -482,6 +496,10 @@ export function metaCreateControlsForCreate(draft: MetaCreateControlsDraft, enab
   if (requested.boostPost !== undefined && enabled.boostPost === true) out.boostPost = requested.boostPost;
   if (requested.messageApp !== undefined && enabled.messageApp === true) out.messageApp = requested.messageApp;
   if (requested.callPhoneNumber !== undefined && enabled.callPhoneNumber === true) out.callPhoneNumber = requested.callPhoneNumber;
+  if (requested.partnerPageId !== undefined && enabled.partnerPageId === true) out.partnerPageId = requested.partnerPageId;
+  if (requested.partnerInstagramUserId !== undefined && enabled.partnerInstagramUserId === true) {
+    out.partnerInstagramUserId = requested.partnerInstagramUserId;
+  }
   for (const { key } of SWITCHES) if (requested[key] === true && enabled[key] === true) out[key] = true;
   return out;
 }
@@ -524,6 +542,8 @@ export function metaCreateControlsDraftRefusal(
     boostPost: enabled.boostPost === true,
     messageApp: enabled.messageApp === true,
     callPhoneNumber: enabled.callPhoneNumber === true,
+    partnerPageId: enabled.partnerPageId === true,
+    partnerInstagramUserId: enabled.partnerInstagramUserId === true,
   };
   return metaCreateControlsRefusal({ ...rest, ...requested }, flags)?.message ?? null;
 }
@@ -545,6 +565,8 @@ export function metaCreateControlsShown(draft: MetaCreateControlsDraft, enabled:
     boostPost: enabled.boostPost === true || requested.boostPost !== undefined,
     messageApp: enabled.messageApp === true || requested.messageApp !== undefined,
     callPhoneNumber: enabled.callPhoneNumber === true || requested.callPhoneNumber !== undefined,
+    partnerPageId: enabled.partnerPageId === true || requested.partnerPageId !== undefined,
+    partnerInstagramUserId: enabled.partnerInstagramUserId === true || requested.partnerInstagramUserId !== undefined,
   };
 }
 

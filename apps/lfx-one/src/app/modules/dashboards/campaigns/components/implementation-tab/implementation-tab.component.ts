@@ -7868,8 +7868,15 @@ export class ImplementationTabComponent implements OnInit {
         // too, since lead forms are re-read for this foundation and `leads` without a form would go out as traffic.
         this.metaLeadFormId.set('');
         this.metaObjective.set(metaObjectiveAfterFoundationSwitch(this.metaObjective()));
-        // And the custom conversion (#7979), the promoted post (#7981) and the phone number (#7984), which belong to the previous foundation.
-        this.metaCreateControls.update((controls) => ({ ...controls, customConversionId: '', boostPost: '', callPhoneNumber: '' }));
+        // And the custom conversion (#7979), the promoted post (#7981), the phone number (#7984) and the partner (#7985), which belong to the previous foundation.
+        this.metaCreateControls.update((controls) => ({
+          ...controls,
+          customConversionId: '',
+          boostPost: '',
+          callPhoneNumber: '',
+          partnerPageId: '',
+          partnerInstagramUserId: '',
+        }));
         this.emitDraft();
       });
   }

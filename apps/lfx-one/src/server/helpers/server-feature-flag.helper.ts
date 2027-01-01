@@ -1323,6 +1323,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCallAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_ADS',
 
   /**
+   * Offer a partner named on Meta ads on the Implement tab (#7985), `metaConfig.partnerPageId` and `partnerInstagramUserId`, to a
+   * caller with `global_marketing_ops`. A capability flag like the ones above: REQUIRES a campaign-service release after v1.0.80
+   * DEPLOYED (lfx-v2-campaign-service#1224) with its `META_PARTNERSHIP_ADS_ENABLED` on. Off (the default), the fields are hidden
+   * and the create route refuses them.
+   */
+  CampaignServiceMetaPartnerAds = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PARTNER_ADS',
+
+  /**
    * Meta detailed targeting (#5904 row 4): accept `metaConfig.targeting.interests`, `behaviors` with
    * `workPositions`, and `locales` on create, one flag each. The targeting search
    * (`GET /api/campaigns/meta/targeting-search`) answers each kind only while that kind's flag is on:
