@@ -35,6 +35,7 @@ import {
   getNamedMeetingDate,
   latestMailingListSend,
   matchMailingListArtifact,
+  parseMinutesDate,
   toHttpUrl,
   toMeetingDate,
 } from '@lfx-one/shared/utils/mailing-list-materials.utils';
@@ -245,8 +246,10 @@ export class MailingListMaterialsService {
         continue;
       }
       const named = namedDates.get(artifact.artifact_id);
-      // With the series unread, a date still to come may be a later one of its own; its held ones are past records.
-      if (named && named !== meetingDate && ((source.seriesUnread && named >= today) || timeline.meetingDates.has(named))) {
+      // With the series unread, minutes of a date still to come may be of a later one of its own; its held ones are past
+      // records. Other files often name a date that is not a meeting's, such as an event's, so they go by their emails.
+      const mayBeLaterMinutes = !!source.seriesUnread && !!named && named >= today && !!parseMinutesDate(getArtifactDisplayName(artifact, ''));
+      if (named && named !== meetingDate && (mayBeLaterMinutes || timeline.meetingDates.has(named))) {
         continue;
       }
       const match = named === meetingDate ? latestMailingListSend(artifact) : matchMailingListArtifact(artifact, timeline.window);

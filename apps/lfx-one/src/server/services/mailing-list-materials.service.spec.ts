@@ -607,6 +607,15 @@ describe('MailingListMaterialsService', () => {
         expect(await ids()).toEqual(['deck']);
       });
 
+      it('places a file naming a date still to come by when it was emailed when a past meeting series cannot be read', async () => {
+        getPastMeetingByIdMock.mockResolvedValue({ meeting_id: 'meeting-1', committees: [{ uid: BOARD }], scheduled_start_time: '2099-01-30T17:00:00Z' });
+        getMeetingByIdMock.mockRejectedValue(new Error('not readable'));
+        fetchArtifactsMock.mockResolvedValue([deck('Summit Plan 2099-03-14.pdf', '2099-01-20T09:00:00Z')]);
+
+        const { materials } = await service.getForPastMeeting(req, 'meeting-1-occurrence');
+        expect(materials.map((m) => m.artifact_id)).toEqual(['deck']);
+      });
+
       it('places an old deck first emailed long after its meeting by when it was emailed', async () => {
         boardMeetingsMock.mockImplementation(async (type: string) =>
           type === 'v1_past_meeting' ? [october, { ...october, meeting_id: 'meeting-old', start_time: '2097-10-08T17:00:00Z' }] : []
