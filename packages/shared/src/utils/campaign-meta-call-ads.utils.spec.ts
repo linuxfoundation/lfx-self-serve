@@ -50,6 +50,8 @@ describe('metaCallPhoneNumberRefusal (#7984)', () => {
     ['another objective', NUMBER, { objective: 'traffic' }, 'need the Leads objective'],
     ['no objective, which runs as traffic', NUMBER, {}, 'need the Leads objective'],
     ['two countries', NUMBER, { ...LEADS, geoTargets: ['US', 'CA'] }, 'exactly one target country'],
+    ['a lead form that is not text', NUMBER, { ...LEADS, leadFormId: { toString: null } }, "can't use a lead form"],
+    ['a device that is not text', NUMBER, { ...LEADS, targeting: { devicePlatforms: [{ toString: null }] } }, "can't use desktop devices"],
   ])('refuses %s', (_name, value, meta, message) => {
     const refusal = metaCallPhoneNumberRefusal(value, meta);
     expect(refusal?.field).toBe('metaConfig.callPhoneNumber');

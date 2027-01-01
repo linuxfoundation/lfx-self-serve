@@ -3,17 +3,13 @@
 
 import { META_CALL_PHONE_NUMBER_PATTERN } from '../constants/campaign.constants';
 import type { MetaConfigRefusal, MetaCreateControlsDraft } from '../interfaces/campaign.interface';
-import { metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { metaConfigRecord, metaConfigText, metaValueHeld as held } from './campaign-meta-ad-options.utils';
 
 /**
  * Meta ads whose button calls a phone number (#7984), as campaign-service's `NormalizeCallAd` has it
  * (lfx-v2-campaign-service#1226). Whether the number is from the target country campaign-service checks itself, before it
  * creates anything.
  */
-
-function held(value: unknown): boolean {
-  return value !== undefined && value !== null && String(value).trim() !== '';
-}
 
 function isLeads(objective: unknown): boolean {
   return typeof objective === 'string' && objective.trim().toLowerCase() === 'leads';
@@ -27,7 +23,7 @@ export function metaCallAdChosen(draft: Pick<MetaCreateControlsDraft, 'callPhone
 /** Whether `meta` targets anything but phones: Meta offers such ads on no other device. */
 function targetsOtherDevices(meta: Record<string, unknown>): boolean {
   const devices = metaConfigRecord(meta['targeting'])?.['devicePlatforms'];
-  return Array.isArray(devices) && devices.some((device) => String(device).trim().toLowerCase() !== 'mobile');
+  return Array.isArray(devices) && devices.some((device) => metaConfigText(device).toLowerCase() !== 'mobile');
 }
 
 /**
@@ -36,7 +32,7 @@ function targetsOtherDevices(meta: Record<string, unknown>): boolean {
  */
 function countryCount(meta: Record<string, unknown>): number {
   const countries = Array.isArray(meta['geoTargets']) ? (meta['geoTargets'] as unknown[]) : [];
-  return new Set(countries.map((country) => String(country).trim().toUpperCase()).filter((country) => country !== '')).size;
+  return new Set(countries.map((country) => metaConfigText(country).toUpperCase()).filter((country) => country !== '')).size;
 }
 
 /**
