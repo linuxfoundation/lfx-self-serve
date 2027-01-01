@@ -141,6 +141,18 @@ describe('Marketing OS figures in a reply', () => {
     status: 'done',
     result: JSON.stringify({ event: 'Forum', goal: 400, lastCount: { ...last, target: 110 }, registrationCheckpoints }),
   });
+  it('accepts the latest 12 checkpoints from the gateway and rejects an oversized history', () => {
+    const readings = Array.from({ length: 13 }, (_, i) => ({
+      on: new Date(Date.UTC(2026, 10, 15 - 7 * (12 - i))).toISOString().slice(0, 10),
+      confirmed: 78 + i,
+    }));
+    expect(marketingOsEventFigure([step(readings.slice(-12))])).toMatchObject({
+      status: 'ready',
+      data: { kind: 'checkpoints', values: readings.slice(-12).map((reading) => reading.confirmed) },
+    });
+    expect(marketingOsEventFigure([step(readings)])).toBeNull();
+  });
+
   it('plots cumulative readings on their exact dates, with a gap and a real zero, through live and saved tool results', () => {
     const content = step([first, last]).result!;
     const live = read({ type: 'TOOL_CALL_START', toolCallId: 's', toolCallName: name }, { type: 'TOOL_CALL_RESULT', toolCallId: 's', content });

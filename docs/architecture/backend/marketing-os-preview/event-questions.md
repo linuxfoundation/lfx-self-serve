@@ -1,12 +1,6 @@
----
-title: Ask the CMO Agent about an event
-description: Select an event for one question about registrations and review what goes to the model.
-audience: [all]
-product_area: Dashboards
-tags: [marketing, events, conversations]
-last_updated: 2026-12-31
-intercom_collection: Dashboards
----
+# Ask the CMO Agent about an event
+
+Internal walkthrough for the restricted Dev preview.
 
 Project admins and marketing admins can use **Add event** when event planning and contextual questions are enabled for their project.
 

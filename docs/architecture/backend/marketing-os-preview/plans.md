@@ -1,12 +1,6 @@
----
-title: Create and share a marketing plan
-description: Write a private marketing plan, check suggested changes and share a specific revision in Marketing OS.
-audience: [all]
-product_area: Dashboards
-tags: [marketing, plans, revisions]
-last_updated: 2026-12-31
-intercom_collection: Dashboards
----
+# Create and share a marketing plan
+
+Internal walkthrough for the restricted Dev preview.
 
 When the Marketing OS preview includes **Plans**, choose a project or foundation and open **Marketing OS → Plans**. The list includes your private plans and revisions other people have shared with you.
 

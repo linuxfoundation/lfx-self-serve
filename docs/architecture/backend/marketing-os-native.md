@@ -2,6 +2,8 @@
 
 The project and foundation routes under `/marketing-os` open the CMO Agent (`/chat`), Inbox (`/approvals`, also `/inbox`), Spaces (`/spaces`), Brand Book (`/spaces/brand-manager`, also `/brand-book`) and Files (`/files`) as LFX One pages. The sidebar groups these links under Marketing OS. The Agent Computer button is off. The LFX One server relays requests to the Marketing OS service through the V2 gateway and stores nothing. This page is separate from the agents under `/api/mktg-agents`.
 
+The walkthroughs under `marketing-os-preview/` are internal notes for Dev testers. Keep them outside the public docs portal while access is restricted.
+
 ## Turning it on
 
 | Switch                            | Where   | Effect                                                                                                                               |
@@ -54,7 +56,7 @@ A broken stream is followed with `connect`, never by sending the message again. 
 
 The [event picker](marketing-os-preview/event-questions.md) reads the current project’s `GET /journeys` through the existing project relay. Only the event ID, title and date reach the picker. The picker and each option in its separate popup mask event details in Session Replay and use fixed action names. An explicit selection for a CMO Agent question supplies `forwardedProps.page` with kind `initiative-event`, the selected UUID and section `briefing`. The gateway checks access again. The browser sends no registration figures. Changes to the project or account end the selection.
 
-With checkpoint history enabled upstream, the reply can show dated cumulative observations or an exact comparison of the available dates. These observations do not measure registrations per week. The horizontal category chart and its sortable table require validated category rows. No channel attribution is inferred from the question or answer.
+With checkpoint history enabled upstream, the reply can show dated cumulative observations or an exact comparison of the available dates. The [gateway change](https://github.com/linuxfoundation/lfx-mkt-osv2/blob/b6d80991ca30073e7f5fbf42899e9551f459989d/server/journeys/chat.ts#L70-L74) sends at most the latest 12 readings. A larger payload violates that contract and suppresses the figure. These observations do not measure registrations per week. The horizontal category chart and its sortable table require validated category rows. No channel attribution is inferred from the question or answer.
 
 When a successful `read_initiative_event` result includes a dated `lastCount.confirmed` and a positive event goal, the Angular reply shows a registration meter. A confirmed zero counts. A single checkpoint matching the latest date and count shows the meter without a comparison. An empty or inconsistent history suppresses the figure. Without a dated reading the meter stays hidden. A cumulative count cannot supply weekly or channel totals.
 
@@ -89,7 +91,7 @@ When both features are available, the Inbox links to Brand Book revisions using 
 
 History searches the pages loaded for the selected agent. **Load more chats** fetches the next page and keeps the search active. Inbox opens a conversation only when its single agent is known and available. While Inbox is visible, Brand Book reviews refresh with the approval queue.
 
-The CMO Agent and Brand Manager use the MOS-105 expressions. The welcome repeats a gentle glance and nod. Hovering over a chat avatar triggers a wink. The header shows when the agent is working, and the latest reply reflects work, pending approvals and completion. Saved replies open at rest. The CMO Agent sidebar link uses a static SVG mask that inherits the link color. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
+The CMO Agent and Brand Manager use the MOS-105 expressions. The welcome plays a gentle glance and nod once, then rests after 4.8 seconds. Hovering over a chat avatar triggers a wink. The header shows when the agent is working, and the latest reply reflects work, pending approvals and completion. Saved replies open at rest. The CMO Agent sidebar link uses a static SVG mask that inherits the link color. Reduced motion and forced colors follow system preferences. Properties uses the v2 Resources icon.
 
 The composer identifies OpenRouter next to Send when an external message is ready. Brand Book requests retain their model and source notice. The gateway can still reject a provider change before sending.
 
@@ -104,6 +106,8 @@ The browser never asks a logo’s own website for it. TLF can display the four b
 Library shows completed replies in the open conversation, including saved chats opened from History. The conversation files endpoint supplies authorized saved outputs independently of the text of a reply. Details is available for outputs even if there were no tool steps.
 
 The [Files page](marketing-os-preview/files.md) sends private uploads as raw bytes with an idempotency key. Express restores the permitted media type and forwards the bytes to the gateway. The size limit is 20,000,000 bytes. A download requires an attachment response and is served as a private, non-cacheable binary file. Text previews use a separate endpoint.
+
+The upload carries the original filename in the `name` query parameter. Datadog resource URLs, server request logs and incoming trace URLs redact it on the project files route. The relay skips outbound gateway spans carrying a filename because those spans include the full URL.
 
 The [document and presentation editor](marketing-os-preview/artifacts.md) opens from Files. Documents use `/artifacts` and a versioned PUT with `If-Match` and an idempotency key. Presentations use `/presentations/:deckId` and save a revision through `/brand-decks/:deckId/revisions`. The document grant and the manager-only presentation grant are independent. Listing presentations also needs creative work access. The service remains responsible for individual read and edit rights. A stale save requires reviewing the current version.
 

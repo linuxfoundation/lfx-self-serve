@@ -1,12 +1,6 @@
----
-title: Edit Marketing OS documents and presentations
-description: Open a saved document or presentation, preview edits and save a new version in Marketing OS.
-audience: [all]
-product_area: Dashboards
-tags: [dashboard, marketing, documents, presentations, versions]
-last_updated: 2026-12-31
-intercom_collection: Dashboards
----
+# Edit Marketing OS documents and presentations
+
+Internal walkthrough for the restricted Dev preview.
 
 In Marketing OS, go to **Files** and open the list of documents and presentations. Choose **Open** next to the item you want. The title and version number identify the copy you’re viewing.
 

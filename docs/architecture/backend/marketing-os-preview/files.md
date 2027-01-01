@@ -1,12 +1,6 @@
----
-title: Find files and reuse replies in Marketing OS
-description: Find private uploads, preview generated files and reuse completed replies without sending a message.
-audience: [all]
-product_area: Dashboards
-tags: [marketing, files, conversations, library]
-last_updated: 2026-12-31
-intercom_collection: Dashboards
----
+# Find files and reuse replies in Marketing OS
+
+Internal walkthrough for the restricted Dev preview.
 
 In **Marketing OS**, **Files** shows uploads and generated files available to you in the selected project. **Library** shows work associated with the current conversation. Access depends on your project and role.
 

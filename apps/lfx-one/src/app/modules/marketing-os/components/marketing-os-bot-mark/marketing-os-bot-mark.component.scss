@@ -19,10 +19,10 @@ svg:is([data-expression='working'], [data-expression='waiting']) [data-part='smi
 
 svg[data-motion='welcome'] [data-part='mark'] {
   transform-origin: 60px 62px;
-  animation: lfx-bot-welcome 4.8s ease-in-out infinite;
+  animation: lfx-bot-welcome 4.8s ease-in-out;
 }
 svg[data-motion='welcome'] [data-part='eyes'] {
-  animation: lfx-bot-look 4.8s ease-in-out infinite;
+  animation: lfx-bot-look 4.8s ease-in-out;
 }
 svg[data-motion='welcome'] [data-part='antenna'] {
   transform-origin: 60px 36px;
