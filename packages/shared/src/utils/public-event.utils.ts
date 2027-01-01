@@ -26,6 +26,34 @@ export function formatPublicEventDate(event: Pick<PublicEvent, 'start' | 'end' |
   return { day: lastDay === firstDay ? firstDay : `${firstDay} - ${lastDay}`, time: zone ? `${hours} ${zone}` : hours };
 }
 
+/**
+ * The banner's days as the events website writes them, in the event's time zone: "15-18 March", "31 March - 2 April", "15 March". The
+ * page capitalises it. Empty without a readable start.
+ */
+export function formatPublicEventBannerDate(event: Pick<PublicEvent, 'start' | 'end' | 'timezone'>): string {
+  const start = readDate(event.start);
+  if (!start) return '';
+  const format = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: knownTimeZone(event.timezone) });
+  const read = (date: Date): Record<string, string> => Object.fromEntries(format.formatToParts(date).map((part) => [part.type, part.value]));
+  const first = read(start);
+  const last = read(readDate(event.end) ?? start);
+  if (first['month'] !== last['month'] || first['year'] !== last['year']) return `${first['day']} ${first['month']} - ${last['day']} ${last['month']}`;
+  if (first['day'] !== last['day']) return `${first['day']}-${last['day']} ${first['month']}`;
+  return `${first['day']} ${first['month']}`;
+}
+
+/** A map search for the venue, opened only on a click: Apple Maps or Google Maps. Empty with neither a venue name nor an address. */
+export function buildPublicEventMapsUrl(event: Pick<PublicEvent, 'venue_name' | 'venue_address' | 'city' | 'country'>, apple: boolean): string {
+  if (!event.venue_name && !event.venue_address) return '';
+  const query = encodeURIComponent([event.venue_name, event.venue_address, event.city, event.country].filter(Boolean).join(', '));
+  return apple ? `https://maps.apple.com/?q=${query}` : `https://www.google.com/maps/search/?api=1&query=${query}`;
+}
+
+/** Safari on iOS or macOS. Other browsers name themselves, and iOS ones do so differently (`CriOS`, `FxiOS`, `EdgiOS`). */
+export function isAppleSafari(userAgent: string): boolean {
+  return /iPhone|iPad|iPod|Macintosh/.test(userAgent) && /Safari\//.test(userAgent) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\/|OPiOS|OPR\//.test(userAgent);
+}
+
 /** "Free", "From $10", or empty when the price is not known. */
 export function formatPublicEventPrice(event: Pick<PublicEvent, 'price_from' | 'currency'>): string {
   const { price_from: amount, currency } = event;

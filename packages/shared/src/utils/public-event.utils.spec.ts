@@ -6,12 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { EventServiceDiscountCheckResult } from '../interfaces';
 import {
   buildPublicEventJsonLd,
+  buildPublicEventMapsUrl,
   buildPublicEventOffer,
   buildPublicEventSummary,
   findPublicEventCode,
   findPublicEventPricedTicket,
+  formatPublicEventBannerDate,
   formatPublicEventDate,
   formatPublicEventPrice,
+  isAppleSafari,
 } from './public-event.utils';
 
 describe('formatPublicEventDate', () => {
@@ -183,5 +186,47 @@ describe('buildPublicEventJsonLd', () => {
 
     expect(json).not.toContain('<');
     expect(JSON.parse(json).name).toBe('</script><script>alert(1)</script>');
+  });
+});
+
+describe('formatPublicEventBannerDate', () => {
+  const format = (start: string, end?: string, timezone = 'Europe/Madrid') => formatPublicEventBannerDate({ start, end, timezone });
+
+  it('writes days of one month, one day, and days across months', () => {
+    expect(format('2027-03-15T08:00:00Z', '2027-03-18T16:00:00Z')).toBe('15-18 March');
+    expect(format('2027-03-15T08:00:00Z', '2027-03-15T16:00:00Z')).toBe('15 March');
+    expect(format('2027-03-15T08:00:00Z')).toBe('15 March');
+    expect(format('2027-03-31T08:00:00Z', '2027-04-02T16:00:00Z')).toBe('31 March - 2 April');
+  });
+
+  it("reads the day in the event's time zone, and is empty without a start", () => {
+    expect(format('2027-03-15T23:30:00Z', undefined, 'Asia/Tokyo')).toBe('16 March');
+    expect(formatPublicEventBannerDate({})).toBe('');
+  });
+});
+
+describe('buildPublicEventMapsUrl', () => {
+  const event = { venue_name: 'Fira Gran Via', venue_address: 'Av. Joan Carles I, 64', city: 'Barcelona', country: 'Spain' };
+  const query = encodeURIComponent('Fira Gran Via, Av. Joan Carles I, 64, Barcelona, Spain');
+
+  it('searches Google Maps, or Apple Maps when asked', () => {
+    expect(buildPublicEventMapsUrl(event, false)).toBe(`https://www.google.com/maps/search/?api=1&query=${query}`);
+    expect(buildPublicEventMapsUrl(event, true)).toBe(`https://maps.apple.com/?q=${query}`);
+  });
+
+  it('is empty with neither a venue name nor an address', () => {
+    expect(buildPublicEventMapsUrl({ city: 'Barcelona' }, false)).toBe('');
+  });
+});
+
+describe('isAppleSafari', () => {
+  const safari = 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0';
+
+  it('is Safari on iOS or macOS only', () => {
+    expect(isAppleSafari(`Mozilla/5.0 (iPhone) ${safari} Mobile/15E148 Safari/604.1`)).toBe(true);
+    expect(isAppleSafari(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${safari} Safari/605.1.15`)).toBe(true);
+    expect(isAppleSafari('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140.0 Safari/537.36')).toBe(false);
+    expect(isAppleSafari('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/140.0 Mobile/15E148 Safari/604.1')).toBe(false);
+    expect(isAppleSafari('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36')).toBe(false);
   });
 });
