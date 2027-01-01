@@ -93,6 +93,15 @@ On **Optimize**, select **Ad sets** on a Meta campaign to list its ad sets, and 
 
 Each ad in that list also shows how Meta treats it. An ad Meta's review disapproved is tagged **Disapproved**, with the reasons Meta gives and what to do: edit the ad to meet Meta's advertising standards and resubmit it, or request another review, in Meta Ads Manager. An ad still in review is tagged **In review**. An ad Meta reports with delivery issues is tagged **Delivery issues**, with Meta's description of the issue. The **Rankings** column shows Meta's **Quality**, **Engagement** and **Conversion** rankings, which compare the ad with ads competing for the same audience: **Above average**, **Average**, or **Below average** with the bottom 35%, 20% or 10%. Meta ranks an ad only once it has enough impressions, so a new or small ad reads **Not ranked**, or **Not ranked yet** when Meta says it has not ranked the ad.
 
+In the list of ad sets, under each ad set's status, LFX shows what Meta reports about its delivery:
+
+- **Learning**: Meta is still working out how best to deliver the ad set, so results may change. A significant edit starts this again. When Meta reports it, the line also says how many conversions the ad set has had since the last one.
+- **Learning complete**: the ad set has finished learning.
+- **Learning limited**: the ad set is not getting enough results to finish learning.
+- **Delivery issues**: Meta reports a problem with delivery, with Meta's description. Resolve it in Meta Ads Manager.
+
+Meta reports a learning phase only for some active ad sets, so an ad set without one is not a sign of a problem.
+
 On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused here; to resume it, use X Ads Manager.
 
 In **Monitor**, the **7d** to **90d** period buttons are above every platform's panel, not only Google Ads', and the period you pick applies to whichever platform you select. The LinkedIn, Reddit, Meta, Microsoft Advertising and X campaign tables also show **CPC** (spend divided by clicks) and **CPM** (spend per 1,000 impressions), worked out from the spend, clicks and impressions in the same row. Either reads **—** when there are no clicks or impressions to divide by, or when the ad account's currency is unknown: on Microsoft Advertising and X, and on a LinkedIn, Meta or Reddit account read through its connection, when the account's currency is not reported.

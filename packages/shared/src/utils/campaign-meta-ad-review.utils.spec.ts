@@ -11,6 +11,7 @@ import {
   metaAdReviewBadge,
   metaAdReviewFromWire,
   metaAdReviewView,
+  metaAdSetHealth,
   metaEffectiveStatusFromWire,
   toMetaAdListRow,
 } from './campaign-meta-ad-review.utils';
@@ -203,5 +204,26 @@ describe('toMetaAdListRow', () => {
     const row = toMetaAdListRow(ad(), true, eligibility);
     expect(row.review).toEqual({ badge: null, severity: 'secondary', reasons: [], action: '' });
     expect(row.rankings.reported).toBe(false);
+  });
+});
+
+describe('metaAdSetHealth (#7964)', () => {
+  it.each([
+    ['still learning', { status: 'LEARNING', conversions: 1 }, 'Learning', '1 conversion since the last significant edit.'],
+    ['learning with no count', { status: 'LEARNING' }, 'Learning', 'so results may change.'],
+    ['limited', { status: 'FAIL', conversions: 0 }, 'Learning limited', '0 conversions since the last significant edit.'],
+    ['finished, whose 0 is not a count', { status: 'SUCCESS', conversions: 0 }, 'Learning complete', ''],
+    ['a status it does not know', { status: 'NEW_STATE' }, 'Learning phase: New state', ''],
+  ])('names an ad set that is %s', (_name, learning_phase, label, detailEnd) => {
+    const { learning } = metaAdSetHealth({ learning_phase });
+    expect(learning?.label).toBe(label);
+    expect(learning?.detail.endsWith(detailEnd)).toBe(true);
+    if (detailEnd === '') expect(learning?.detail).toBe('');
+  });
+
+  it('says nothing where Meta reports nothing, and lists at most three issues', () => {
+    expect(metaAdSetHealth({})).toEqual({ learning: null, issues: [] });
+    const issues = ['a', 'b', 'c', 'd'].map((error_summary) => ({ error_summary }));
+    expect(metaAdSetHealth({ issues }).issues).toEqual(['a', 'b', 'c', 'and 1 more']);
   });
 });

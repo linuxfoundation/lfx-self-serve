@@ -255,6 +255,16 @@ export interface CampaignServiceMetaAdSet {
   deliberately_paused: boolean;
   /** lfx-v2-campaign-service#919: what Meta says keeps the ad set from delivering. ABSENT when none, or from an older campaign-service. */
   issues?: CampaignServiceMetaDeliveryIssue[];
+  /** lfx-v2-campaign-service#993. ABSENT when Meta reported none: only ACTIVE ad sets have one, and not on every ad account. */
+  learning_phase?: CampaignServiceMetaLearningPhase;
+}
+
+/** A Meta ad set's learning phase (`meta-learning-phase`, #993). */
+export interface CampaignServiceMetaLearningPhase {
+  /** LEARNING, SUCCESS (left the phase) or FAIL (too few results to leave it), as Meta sent it. */
+  status: string;
+  /** Conversions since the last significant edit, which restarts the phase. ABSENT when Meta sent none, and on SUCCESS. */
+  conversions?: number;
 }
 
 /** One `issues_info` entry of a Meta ad or ad set (`meta-delivery-issue`, #919). Texts are Meta's, bounded. */
@@ -977,11 +987,18 @@ export interface MetaAdRankingView {
 /** A Meta ranking's tone (#919): `none` for an absent or unknown token. */
 export type MetaAdRankingTone = 'above' | 'average' | 'below' | 'none';
 
+/** What Meta reports about an ad set's delivery (`metaAdSetHealth`, #7964). `null` and `[]` when it reports nothing. */
+export interface MetaAdSetHealthView {
+  learning: { label: string; severity: TagSeverity; detail: string } | null;
+  issues: string[];
+}
+
 /**
- * A display row as the ad-set panel binds it: the ids each action's `aria-describedby` points at,
- * or `null`, and whether the row's Ads section is expanded.
+ * A display row as the ad-set panel binds it: what Meta reports about the ad set's delivery (`health`), the ids each
+ * action's `aria-describedby` points at, or `null`, and whether the row's Ads section is expanded.
  */
 export interface MetaAdSetPanelRow extends MetaAdSetDisplayRow {
+  health: MetaAdSetHealthView;
   actionDescribedBy: string | null;
   recordActionDescribedBy: string | null;
   adsExpanded: boolean;
