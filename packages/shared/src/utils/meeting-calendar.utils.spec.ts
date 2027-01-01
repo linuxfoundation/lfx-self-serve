@@ -18,6 +18,7 @@ import {
   publicMeetingToCalendarEvents,
   publicMeetingToCalendarGridEntries,
   toPublicCalendarItems,
+  toPublicCalendarEvents,
   buildPublicMeetingIcs,
   resolvePublicCalendarModalState,
   resolveMeetingCalendarClickRoute,
@@ -645,6 +646,28 @@ describe('toPublicCalendarItems', () => {
     );
 
     expect(items.map((item) => item.entry.key)).toEqual(['series-2', 'series-1-1790000000000']);
+  });
+});
+
+describe('toPublicCalendarEvents', () => {
+  it('keeps a date that is both live and archived once, as the archived row', () => {
+    const base: PublicCalendarMeeting = {
+      id: 'series-1',
+      title: 'Sync',
+      start_time: '2026-10-01T15:00:00Z',
+      duration: 60,
+      timezone: 'UTC',
+      meeting_type: null,
+      restricted: false,
+      recurrence: null,
+    };
+    const events = toPublicCalendarEvents([
+      { ...base, occurrences: [{ occurrence_id: '1790000000', start_time: '2026-10-01T15:00:00Z', duration: 60 }] },
+      { ...base, scheduled_start_time: '2026-10-01T15:00:00Z', meeting_and_occurrence_id: 'series-1-1790000000000' },
+      { ...base, id: 'series-2', start_time: '2026-09-30T15:00:00Z' },
+    ]);
+
+    expect(events.map((event) => event.id)).toEqual(['series-2', 'series-1-1790000000000']);
   });
 });
 
