@@ -28,6 +28,7 @@ import {
 import {
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
+  campaignMonitorBudgetText,
   campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
@@ -1322,6 +1323,8 @@ export class MonitoringTabComponent implements OnInit {
       // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
       return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
         reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
+        // Meta only (#7921): a 0 here is a budget campaign-service could not state. Microsoft's can be a real placeholder 0.
+        budget: camp.fetchFailed ? '—' : campaignMonitorBudgetText(camp.totalBudget, camp.dailyBudget, currency),
       }));
     });
   }
