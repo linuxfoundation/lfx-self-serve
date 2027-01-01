@@ -634,6 +634,7 @@ import {
   canSetMetaBrandSafety,
   canSetMetaAdvantageCreative,
   canSetMetaAdvantagePlacements,
+  canSetMetaCampaignBudget,
   canSearchMetaTargeting,
   canSetMetaBehaviorTargeting,
   canSetMetaInterestTargeting,
@@ -12588,6 +12589,7 @@ export class CampaignController {
     delete rest.brandSafety;
     delete rest.advantageCreative;
     delete rest.advantagePlacements;
+    delete rest.campaignBudget;
     for (const { key } of META_AD_OPTION_FIELDS) delete rest[key];
     return {
       ...rest,
@@ -12681,11 +12683,12 @@ export class CampaignController {
   }
 
   /**
-   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418) and `advantagePlacements` (#7972) a create sends:
+   * The `metaConfig.spendCap`, `brandSafety`, `advantageCreative` (#7418), `advantagePlacements` (#7972) and
+   * `campaignBudget` (#7973) a create sends:
    *
    * - a control present while this deployment does not send it (`canSetMetaSpendCap`, `canSetMetaBrandSafety`,
-   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`): 400, never a silent drop. An Advantage+ `false` is
-   *   the default and passes;
+   *   `canSetMetaAdvantageCreative`, `canSetMetaAdvantagePlacements`, `canSetMetaCampaignBudget`): 400, never a silent
+   *   drop. A switch's `false` is the default and passes;
    * - a value that breaks campaign-service's rules (`metaCreateControlsRefusal`): 400 naming the field;
    * - excluded block lists from a caller without `global_marketing_ops` on the project: 403; a check that cannot be
    *   made: 503. They name lists of the ad account every foundation shares, and campaign-service checks the same
@@ -12702,6 +12705,7 @@ export class CampaignController {
       brandSafety: canSetMetaBrandSafety(),
       advantageCreative: canSetMetaAdvantageCreative(),
       advantagePlacements: canSetMetaAdvantagePlacements(),
+      campaignBudget: canSetMetaCampaignBudget(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });

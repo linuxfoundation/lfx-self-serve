@@ -3096,6 +3096,15 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.spendCap');
     });
 
+    it('refuses a campaign budget beside an ad schedule, and forwards it alone (#7973)', async () => {
+      const adSchedule = { days: [1], startMinute: 0, endMinute: 60 };
+      expect(await sendWith({ campaignBudget: true, lifetimeBudget: true, adSchedule })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.campaignBudget');
+
+      expect(await sendWith({ campaignBudget: true })).toMatchObject({ campaignBudget: true });
+    });
+
     it('forwards the checked controls compacted, asking global_marketing_ops only for block lists', async () => {
       expect(
         await sendWith({ spendCap: 500, advantageCreative: false, advantagePlacements: true, brandSafety: { contentFilterLevels: ['feed_strict'] } })
