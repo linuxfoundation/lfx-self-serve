@@ -371,14 +371,11 @@ describe('MarketingOsChatService', () => {
   });
 
   it('follows a broken reply with connect and does not send the message again', async () => {
-    fetchMock.mockResolvedValueOnce(stream(...reply('Hel').slice(0, 3))).mockResolvedValueOnce(
+    fetchMock.mockResolvedValueOnce(stream(...reply('Hel').slice(0, 3))).mockImplementationOnce(async () =>
       stream(
         {
           type: 'MESSAGES_SNAPSHOT',
-          messages: [
-            { id: 'u', role: 'user', content: 'Hi' },
-            { id: 'answer', role: 'assistant', content: 'Hello' },
-          ],
+          messages: [call(0).body.messages[0], { id: 'answer', role: 'assistant', content: 'Hello' }],
         },
         { type: 'RUN_FINISHED', threadId: 'thread-1', runId: 'run-1' }
       )
@@ -386,6 +383,8 @@ describe('MarketingOsChatService', () => {
     await chat.send('Hi');
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/chat/agent/cmo/run', '/chat/agent/cmo/connect']);
     expect(texts()).toEqual(['user: Hi', 'assistant: Hello']);
+    expect(chat.returnedText()).toBeNull();
+    expect(chat.failure()).toBeNull();
   });
 
   it('gives up after a few tries, reads the saved messages for this Bot, and offers to reconnect', async () => {
@@ -539,6 +538,31 @@ describe('MarketingOsChatService', () => {
     expect(chat.failure()?.code).toBe('NOT_SENT');
     expect(chat.returnedText()).toBe('Progress?');
     expect(chat.returnedEventId()).toBe(id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['empty', 'broken'])('recovers an unconfirmed event question without posting twice (%s response body)', async (kind) => {
+    const id = '00e33680-64b5-4d00-9842-adec74197e91';
+    session.set({ role: 'admin', features: { journeys: true, askPane: true } });
+    chat.selectBot('general-assistant');
+    chat.outside.set(false);
+    const interrupted = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new TypeError('Disconnected')) });
+    fetchMock
+      .mockResolvedValueOnce(kind === 'empty' ? stream() : new Response(interrupted))
+      .mockResolvedValueOnce(stream({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'older', role: 'user', content: 'Progress?' }] }));
+    await chat.send('Progress?', id);
+    expect(chat.failure()?.code).toBe('NOT_SENT');
+    expect(chat.returnedText()).toBe('Progress?');
+    expect(chat.returnedEventId()).toBe(id);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/chat/agent/general-assistant/run', '/chat/agent/general-assistant/connect']);
+  });
+
+  it('keeps an interrupted question delivered when the saved snapshot confirms its ID', async () => {
+    fetchMock.mockResolvedValueOnce(stream()).mockImplementationOnce(async () => stream({ type: 'MESSAGES_SNAPSHOT', messages: [call(0).body.messages[0]] }));
+    await chat.send('Hi');
+    expect(texts()).toEqual(['user: Hi']);
+    expect(chat.returnedText()).toBeNull();
+    expect(chat.failure()).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

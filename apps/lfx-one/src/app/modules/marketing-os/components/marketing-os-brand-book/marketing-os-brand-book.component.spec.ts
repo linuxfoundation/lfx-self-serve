@@ -4,7 +4,7 @@
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { MarketingOsBrandBookDraft, MarketingOsBrandBookRevision, MarketingOsBrandBookState } from '@lfx-one/shared/interfaces';
 import { MarketingOsChatService } from '@services/marketing-os-chat.service';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -307,6 +307,24 @@ describe('MarketingOsBrandBookComponent', () => {
     status.set('denied');
     expect(fixture.componentInstance.canLeave()).toBe(true);
     expect(canUnload()).toBe(true);
+  });
+
+  it.each(['pending', 'emitted'])('ignores review data after teardown in the same session (response %s)', async (phase) => {
+    TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { queryParamMap: convertToParamMap({ review: 'waiting' }) } } });
+    const late = new Subject<MarketingOsBrandBookState>();
+    marketingOs.getBrandBook.mockReturnValue(late);
+    fixture = TestBed.createComponent(MarketingOsBrandBookComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    const response = book({ revisions: [revision('waiting')] });
+    if (phase === 'emitted') late.next(response);
+    fixture.destroy();
+    expect(late.observed).toBe(false);
+    if (phase === 'pending') late.next(response);
+    await Promise.resolve();
+    expect(page['chosenId']()).toBeNull();
+    expect(page['book']()).toBeNull();
+    expect(TestBed.inject(OverlayContainer).getContainerElement().childElementCount).toBe(0);
   });
 
   it('shows nothing that was read in a session that has ended, and closes its open question', async () => {

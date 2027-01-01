@@ -239,8 +239,11 @@ export class MarketingOsChatService {
       return;
     }
 
-    if (result === 'lost') this.pendingSend = { messageId, content, eventId };
-    if (!this.transcriptState().settled) await this.rejoin(signal);
+    // Even a 200 response can end before the gateway confirms delivery. Check the saved ID without posting again.
+    if (!this.transcriptState().settled) {
+      this.pendingSend = { messageId, content, eventId };
+      await this.rejoin(signal);
+    }
     if (!signal.aborted) void this.loadConversations();
   }
 

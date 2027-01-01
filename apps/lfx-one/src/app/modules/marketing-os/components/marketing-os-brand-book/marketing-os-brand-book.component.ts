@@ -89,6 +89,7 @@ import { MarketingOsWordingComponent } from '../marketing-os-wording/marketing-o
 })
 export class MarketingOsBrandBookComponent {
   private readonly marketingOs = inject(MarketingOsService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly chat = inject(MarketingOsChatService);
   private readonly modal = inject(UiModalService);
   private readonly drawers = inject(UiDrawerService);
@@ -268,7 +269,7 @@ export class MarketingOsBrandBookComponent {
     void this.load();
     this.readLogos();
     this.marketingOs.ended$.pipe(takeUntilDestroyed()).subscribe(() => this.removeOverlays());
-    inject(DestroyRef).onDestroy(() => this.removeOverlays());
+    this.destroyRef.onDestroy(() => this.removeOverlays());
   }
 
   /** Asked by the router before another page opens. */
@@ -288,12 +289,13 @@ export class MarketingOsBrandBookComponent {
 
   protected async load(): Promise<void> {
     // The router draws this page a moment before the shell can put its own message there.
-    if (!marketingOsHasBrandBook(this.marketingOs.session())) return;
+    if (this.destroyRef.destroyed || !marketingOsHasBrandBook(this.marketingOs.session())) return;
     const generation = this.marketingOs.generation();
     this.loadProblem.set(null);
     try {
-      const book = await firstValueFrom(this.marketingOs.getBrandBook());
-      if (generation !== this.marketingOs.generation()) return;
+      const book = await firstValueFrom(this.marketingOs.getBrandBook().pipe(takeUntilDestroyed(this.destroyRef)));
+      // Navigation can destroy this page between the response and this continuation.
+      if (this.destroyRef.destroyed || generation !== this.marketingOs.generation()) return;
       this.book.set(book);
       const id = this.route.snapshot?.queryParamMap?.get('review');
       if (!this.openedReview && id && book.canManage && book.revisions.some((item) => item.id === id)) {
@@ -301,7 +303,7 @@ export class MarketingOsBrandBookComponent {
         this.choose(id);
       }
     } catch (error) {
-      if (generation !== this.marketingOs.generation()) return;
+      if (this.destroyRef.destroyed || generation !== this.marketingOs.generation()) return;
       const { message } = this.marketingOs.failure(error, 'The Brand Book couldn’t be loaded.');
       // With a book already on screen, the message goes above it.
       if (this.book()) this.problem.update((problem) => problem ?? message);
