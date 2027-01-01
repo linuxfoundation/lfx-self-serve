@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, OnInit, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -15,6 +15,7 @@ import {
   metaAdAddConfirmation,
   metaAdAddContentFromDraft,
   metaAdAddDraftErrors,
+  metaAdAddDraftFromContent,
   metaAdAddErrorSummary,
   metaAdAddFileOptions,
   metaAdAddReplaceOptions,
@@ -33,7 +34,7 @@ import { map, startWith } from 'rxjs';
   imports: [ButtonComponent, CheckboxComponent, InputTextComponent, SelectComponent, TextareaComponent],
   templateUrl: './meta-ad-add-form.component.html',
 })
-export class MetaAdAddFormComponent {
+export class MetaAdAddFormComponent implements OnInit {
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -50,6 +51,8 @@ export class MetaAdAddFormComponent {
   public readonly ads = input<readonly MetaAdDisplayRow[]>([]);
   /** Whether a video may be sent (`CampaignListResult.metaVideoEnabled`). */
   public readonly videoEnabled = input(false);
+  /** An ad that was refused, to start from instead of an empty form. */
+  public readonly refusedAd = input<MetaAdAddContent | null>(null);
   /** Whether nothing may be sent right now (another change on the campaign is in flight, or its row is held). */
   public readonly disabled = input(false);
 
@@ -105,6 +108,11 @@ export class MetaAdAddFormComponent {
       const status = this.files().status;
       if (media !== 'none' && (status === 'idle' || status === 'error')) this.loadFiles();
     });
+  }
+
+  public ngOnInit(): void {
+    const ad = this.refusedAd();
+    if (ad !== null) this.form.setValue(metaAdAddDraftFromContent(ad));
   }
 
   /** Checks the form, then shows the confirm step. */

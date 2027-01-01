@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MetaAdAddContent } from './campaign-meta-ad-add.interface';
+
 /** What the new ad shows: nothing of its own, an image stored for the brief, or a video stored for the brief. */
 export type MetaAdAddMedia = 'none' | 'image' | 'video';
 
@@ -35,5 +37,24 @@ export interface MetaAdAddOption {
  */
 export interface MetaAdAddFailure {
   state: 'incomplete' | 'unconfirmed' | 'conflict' | 'failed';
+  message: string;
+}
+
+/** What the Meta ad sets panel may offer for new ads (#7961): **Add ad** at all, and a video in it. */
+export interface MetaAdAddAccess {
+  enabled: boolean;
+  video: boolean;
+}
+
+/** The new ad the Meta ad sets panel asks its parent to send. */
+export interface MetaAdAddPanelRequest {
+  adSetId: string;
+  adSetName: string;
+  ad: MetaAdAddContent;
+}
+
+/** What a 2xx answer to an add proves. `added`: everything asked for was done. The others read as in `MetaAdAddFailure`. */
+export interface MetaAdAddAnswer {
+  state: 'added' | 'incomplete' | 'unconfirmed';
   message: string;
 }

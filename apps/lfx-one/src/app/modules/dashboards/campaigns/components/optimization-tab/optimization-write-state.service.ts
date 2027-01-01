@@ -13,6 +13,7 @@ import type {
   GoogleBidStrategySaveOutcome,
   LinkedInScheduleUpdateOutcome,
   LinkedInTargetingUpdateOutcome,
+  MetaAdAddContent,
   MetaAdSetPendingChange,
   MetaAdSetToggleOutcome,
   RedditEntityPanelRequest,
@@ -70,6 +71,8 @@ export class OptimizationWriteStateService {
   public readonly redditTargetingSaves = signal<Partial<Record<string, number>>>({});
   public readonly redditEntityOutcome = signal<Partial<Record<string, RedditEntityRowOutcome>>>({});
   public readonly adSetOutcome = signal<Partial<Record<string, MetaAdSetToggleOutcome>>>({});
+  /** The last refused new Meta ad (#7961), kept because the refresh a refusal asks for removes the form that held it. */
+  public readonly refusedMetaAd = signal<Partial<Record<string, MetaAdAddContent>>>({});
   /** How each Google Ads row's last bid strategy change settled (G27), shown by the card even after it was reopened. */
   public readonly googleBidStrategyOutcome = signal<Partial<Record<string, GoogleBidStrategySaveOutcome>>>({});
 
