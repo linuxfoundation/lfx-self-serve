@@ -103,9 +103,9 @@ export class MeetingRsvpDetailsComponent {
     resolveRsvpOccurrenceId(this.meeting(), { occurrence: this.currentOccurrence() })
   );
   private readonly rosterKey: Signal<string> = computed(() => JSON.stringify([this.meeting().id, occurrenceIdToSeconds(this.resolvedOccurrenceId())]));
-  // Private source: one observable, two derived signals. Consolidates registrants + RSVPs
-  // into a single HTTP call for the Me lens (where the backend doesn't populate counts),
-  // and falls back to a direct RSVP fetch for the non-Me lens where counts are already populated.
+  // Private source: one observable, two derived signals. One call loads the guests with their RSVPs.
+  // Only a one-time meeting that carries split guest counts loads RSVPs alone, and the server no longer
+  // sends those counts for upcoming meetings (GH-1731).
   private readonly upcomingData: Signal<{ rsvps: MeetingRsvp[]; registrants: MeetingRegistrant[] }> = this.initializeUpcomingData();
   public readonly pastParticipants: Signal<PastMeetingParticipant[]> = this.initializePastParticipants();
   // Prefer the parent-supplied roster (when present and not viewing past-meeting data, which
@@ -123,8 +123,8 @@ export class MeetingRsvpDetailsComponent {
     );
   });
   public readonly inviteResponsesEnabled: Signal<boolean> = computed(() => isMeetingInviteResponsesEnabled(this.meeting()));
-  // Registrants when the roster was fetched (Me lens); otherwise the RSVP rows the project and
-  // foundation lens cards load, which still name the people who responded.
+  // The guest list when it was loaded; with split guest counts, also the RSVP rows, which still name
+  // the people who responded.
   public readonly previewPeople: Signal<MeetingAttendeePreviewPerson[]> = computed(() => {
     const registrants = this.registrants();
     const rosterPreview = buildAttendeePreviewFromRegistrants(registrants, { inviteResponsesEnabled: this.inviteResponsesEnabled() });
@@ -186,7 +186,7 @@ export class MeetingRsvpDetailsComponent {
         const rsvp = selectApplicableRsvp(occurrenceId, responses);
         return rsvp !== (registrant.rsvp ?? null) ? { ...registrant, rsvp } : registrant;
       });
-      // Without a roster (Foundation/Project cards) the RSVP-only path already counts confirmed answers.
+      // Without a guest list, the RSVP-only tally already counts confirmed answers.
       if (!parentRoster && registrants.length === 0) return rows;
       // The date's own roster is the full list: an all-dates answer can come from someone invited to another date only.
       if (!parentRoster && this.usesDateRoster()) return rows;
@@ -264,9 +264,9 @@ export class MeetingRsvpDetailsComponent {
             return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
           }
           const inviteResponsesEnabled = isMeetingInviteResponsesEnabled(meeting);
-          // Me lens (backend split counts not populated) — one call for both registrants + RSVPs.
+          // No split guest counts on the meeting — one call for both registrants + RSVPs.
           if (!this.hasBackendRegistrantCounts(meeting)) {
-            // Pre-feature Me-lens cards already carry aggregate `registrant_count`; the
+            // Pre-feature one-time cards already carry aggregate `registrant_count`; the
             // invitee-count-only UI reads that field, so skip the roster fetch (GH-1951).
             if (!inviteResponsesEnabled && meeting.registrant_count !== undefined && !this.usesDateRoster()) {
               return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
@@ -291,7 +291,7 @@ export class MeetingRsvpDetailsComponent {
           if (!inviteResponsesEnabled) {
             return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
           }
-          // Non-Me lens — counts are already on the meeting object, only need RSVPs.
+          // Split guest counts are already on the meeting object, only need RSVPs.
           return this.meetingService.getMeetingRsvps(meeting.id).pipe(
             map((rsvps) => ({ rsvps, registrants: [] as MeetingRegistrant[] })),
             catchError((error) => {
@@ -341,7 +341,7 @@ export class MeetingRsvpDetailsComponent {
 
   private initializeRsvpCounts(): Signal<RsvpCounts> {
     return computed(() => {
-      // Me lens: registrants are already hydrated with their occurrence-applicable
+      // With a guest list: registrants are already hydrated with their occurrence-applicable
       // RSVP by the BFF. Tally via the registrant-aware counter so
       // `invite_accepted` (series-level Google Calendar invite state) falls back
       // in the same cases the guest chip does — keeps "N of M attending" in sync
@@ -350,10 +350,8 @@ export class MeetingRsvpDetailsComponent {
       if ((this.externallyManaged() || !this.hasBackendRegistrantCounts(this.meeting())) && registrants.length > 0) {
         return countRegistrantAttendance(registrants, { inviteResponsesEnabled: this.inviteResponsesEnabled() });
       }
-      // Non-Me lens: no registrant array available (detail page — counts come off
-      // meeting.individual_registrants_count). Fall back to RSVP-only tallying;
-      // `invite_accepted` fallback is unreachable without registrants but the
-      // typical detail-page case has explicit RSVPs anyway.
+      // The guest list is empty, or the meeting carries split guest counts and only its RSVPs were
+      // loaded. Tally the RSVPs alone; the `invite_accepted` fallback needs registrants.
       const rsvps = this.rsvps();
       const occurrence = this.currentOccurrence() ?? getCurrentOrNextOccurrence(this.meeting());
       return calculateRsvpCounts(occurrence, rsvps, this.meeting().response_resets);
@@ -377,7 +375,7 @@ export class MeetingRsvpDetailsComponent {
       }
 
       // Parent-owned roster is already the live count — the base/additional split below only
-      // applies to the legacy backend-counts path (meeting-card list), which this bypasses.
+      // applies to a one-time card that loads its own data, which this bypasses.
       if (this.externallyManaged()) {
         return this.registrants().length + additionalCount;
       }
