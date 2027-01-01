@@ -36,6 +36,9 @@ describe('metaAdAddFailure (#7960)', () => {
     ['an ad that exists, on a 409', 409, { error: 'x', code: META_AD_ADD_INCOMPLETE_CODE }, 'incomplete', META_AD_ADD_INCOMPLETE_MESSAGE],
     ['an ad that exists, on a 503', 503, { error: 'x', code: META_AD_ADD_INCOMPLETE_CODE }, 'incomplete', META_AD_ADD_INCOMPLETE_MESSAGE],
     ['an ad nobody could confirm', 503, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 409', 409, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 412', 412, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
+    ['an ad nobody could confirm, on a 428', 428, { error: unconfirmed, code: META_AD_ADD_UNCONFIRMED_CODE }, 'unconfirmed', unconfirmed],
     ['no answer', 0, null, 'unconfirmed', unconfirmed],
     [
       'an unsure creative with no ad',
