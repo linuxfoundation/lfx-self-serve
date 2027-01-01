@@ -6,6 +6,8 @@ import { authGuard } from '@shared/guards/auth.guard';
 
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
 
+import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
+
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
 export const MARKETING_OS_ROUTES: Routes = [
   {
@@ -21,6 +23,11 @@ export const MARKETING_OS_ROUTES: Routes = [
       {
         path: 'approvals',
         loadComponent: () => import('./components/marketing-os-approvals/marketing-os-approvals.component').then((m) => m.MarketingOsApprovalsComponent),
+      },
+      {
+        path: 'plans',
+        loadComponent: () => import('./components/marketing-os-plans/marketing-os-plans.component').then((m) => m.MarketingOsPlansComponent),
+        canDeactivate: [(component: MarketingOsPlansComponent | null) => component?.canLeave() ?? true],
       },
       // The sidebar calls this page Inbox, so its name works as an address too.
       { path: 'inbox', pathMatch: 'full', redirectTo: 'approvals' },
@@ -55,9 +62,88 @@ export const MARKETING_OS_ROUTES: Routes = [
         loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
       },
       {
-        path: 'admin/model-settings',
-        loadComponent: () =>
-          import('./components/marketing-os-model-settings/marketing-os-model-settings.component').then((m) => m.MarketingOsModelSettingsComponent),
+        path: 'connections',
+        loadComponent: () => import('./components/marketing-os-admin/marketing-os-connections.component').then((m) => m.MarketingOsConnectionsComponent),
+      },
+      {
+        path: 'admin',
+        loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-shell.component').then((m) => m.MarketingOsAdminShellComponent),
+        children: [
+          {
+            path: '',
+            pathMatch: 'full',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-hub.component').then((m) => m.MarketingOsAdminHubComponent),
+          },
+          {
+            path: 'credentials',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminCredentialsComponent),
+          },
+          {
+            path: 'boundaries',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminBoundariesComponent),
+          },
+          {
+            path: 'approvals',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminApprovalsComponent),
+          },
+          {
+            path: 'email',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminEmailComponent),
+          },
+          {
+            path: 'computers',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminComputersComponent),
+          },
+          {
+            path: 'models',
+            loadComponent: () =>
+              import('./components/marketing-os-model-settings/marketing-os-model-settings.component').then((m) => m.MarketingOsModelSettingsComponent),
+          },
+          {
+            path: 'model-settings',
+            loadComponent: () =>
+              import('./components/marketing-os-model-settings/marketing-os-model-settings.component').then((m) => m.MarketingOsModelSettingsComponent),
+          },
+          {
+            path: 'plugins',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminPluginsComponent),
+          },
+          {
+            path: 'skills',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminSkillsComponent),
+          },
+          {
+            path: 'people',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-people.component').then((m) => m.MarketingOsAdminPeopleComponent),
+          },
+          {
+            path: 'invites',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-org-views.component').then((m) => m.MarketingOsAdminInvitesComponent),
+          },
+          {
+            path: 'roles',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-admin-org-views.component').then((m) => m.MarketingOsAdminRolesComponent),
+          },
+          {
+            path: 'model-usage',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-model-usage.component').then((m) => m.MarketingOsModelUsageComponent),
+          },
+          {
+            path: 'audit',
+            loadComponent: () => import('./components/marketing-os-admin/marketing-os-audit-log.component').then((m) => m.MarketingOsAuditLogComponent),
+          },
+          {
+            path: 'access-log',
+            loadComponent: () =>
+              import('./components/marketing-os-admin/marketing-os-admin-org-views.component').then((m) => m.MarketingOsAdminAccessLogComponent),
+          },
+        ],
       },
       {
         path: 'files',

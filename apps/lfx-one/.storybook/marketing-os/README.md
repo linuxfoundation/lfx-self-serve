@@ -9,6 +9,8 @@ These examples import the native Angular pages directly. The Storybook project r
 
 ## What to exercise
 
+In **Plans**, compare Catalog, Shared Revision and Review Suggestions. Only the owner sees editing controls and private materials. Stale Revision keeps the refused edit available to copy. Loading, Empty and Unavailable use separate states. The examples do not change a project or request a model response.
+
 | Group | Try                                                                                                                       | Expected                                                                                                                                                      |
 | ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent | Select Compact, Welcome, Working, Waiting, Done, Brand Manager or Fallback. Vary the size in Controls.                    | The small mark fits next to the name. Check the larger expression with normal and reduced motion.                                                             |
