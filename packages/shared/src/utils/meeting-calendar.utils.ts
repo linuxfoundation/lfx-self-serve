@@ -379,14 +379,16 @@ export function publicMeetingToCalendarGridEntries(meeting: PublicCalendarMeetin
 
 /**
  * Every date of a public feed as calendar items, soonest first. A date just ended can come both from its live series and
- * as an archived row, so it is kept once, as the archived row.
+ * as an archived row, so it is kept once, as the archived row — but only once that row's occurrence has actually ended
+ * (`entry.past`): the archived row is created as soon as Zoom's meeting.started webhook fires, so a still-in-progress
+ * meeting can have one too, and it must not win over the live row while the meeting is still going.
  */
 export function toPublicCalendarItems(meetings: readonly PublicCalendarMeeting[], now = new Date()): PublicCalendarItem[] {
   const items = new Map<string, PublicCalendarItem>();
   for (const meeting of meetings) {
     for (const entry of publicMeetingToCalendarGridEntries(meeting, now)) {
       const date = `${meeting.id}|${Date.parse(entry.startTime)}`;
-      if (!items.has(date) || meeting.meeting_and_occurrence_id) items.set(date, { meeting, entry });
+      if (!items.has(date) || (meeting.meeting_and_occurrence_id && entry.past)) items.set(date, { meeting, entry });
     }
   }
   return [...items.values()].sort((a, b) => Date.parse(a.entry.startTime) - Date.parse(b.entry.startTime));
@@ -394,14 +396,17 @@ export function toPublicCalendarItems(meetings: readonly PublicCalendarMeeting[]
 
 /**
  * FullCalendar event inputs for an entire public feed, deduped the same way as `toPublicCalendarItems`: a date just
- * ended can come both from its live series and as an archived row, so only the archived row's event survives.
+ * ended can come both from its live series and as an archived row, so only the archived row's event survives once that
+ * row's occurrence has actually ended (the `meeting-event-past` class) — otherwise an in-progress meeting's archived row
+ * (created at Zoom's meeting.started webhook, before the meeting ends) would win and strand the event on the past-meeting
+ * page instead of the live join route.
  */
 export function toPublicCalendarEvents(meetings: readonly PublicCalendarMeeting[], context?: PublicCalendarCommitteeContext): MeetingCalendarEventInput[] {
   const events = new Map<string, MeetingCalendarEventInput>();
   for (const meeting of meetings) {
     for (const event of publicMeetingToCalendarEvents(meeting, context)) {
       const date = `${meeting.id}|${Date.parse(event.start)}`;
-      if (!events.has(date) || meeting.meeting_and_occurrence_id) events.set(date, event);
+      if (!events.has(date) || (meeting.meeting_and_occurrence_id && event.classNames?.includes('meeting-event-past'))) events.set(date, event);
     }
   }
   return [...events.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
