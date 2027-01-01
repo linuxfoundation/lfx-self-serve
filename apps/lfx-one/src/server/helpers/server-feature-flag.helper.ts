@@ -1118,6 +1118,16 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleKeywordAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_KEYWORD_ADD',
 
   /**
+   * Adding one ad to a live Meta campaign (#7959): `POST /api/campaigns/:campaignId/meta-ads`, proxied to campaign-service's
+   * `add-meta-ad` (linuxfoundation/lfx-v2-campaign-service#1105, #1125).
+   *
+   * REQUIRES a campaign-service release carrying both DEPLOYED with `META_AD_ADD_ENABLED` on, since campaign-service
+   * answers every add with a 400 otherwise; replacing an ad also needs its `META_AD_PAUSE_ENABLED`. Off (the default), the
+   * route answers 404. A write lever only, so turning it off strands nothing. Same accepted values as the flags above.
+   */
+  CampaignServiceMetaAdAdd = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD',
+
+  /**
    * Google bid strategy change on Optimize (G27, #7572): `GET` and `PATCH /api/campaigns/:campaignId/google-bid-strategy`,
    * proxied to campaign-service's `get-/update-google-bid-strategy` (linuxfoundation/lfx-v2-campaign-service#957), and the
    * **Bid strategy** card on Google Ads rows of the Optimize tab.

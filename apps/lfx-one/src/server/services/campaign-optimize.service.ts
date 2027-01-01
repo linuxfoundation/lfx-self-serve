@@ -25,6 +25,13 @@ import {
   REDDIT_KEYWORD_ADD_OUTCOME_UNCONFIRMED,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_CODE,
   REDDIT_KEYWORD_ADD_UNCONFIRMED_OUTCOME,
+  META_AD_ADD_EXISTS_MARKER,
+  META_AD_ADD_INCOMPLETE_CODE,
+  META_AD_ADD_INCOMPLETE_MESSAGE,
+  META_AD_ADD_TIMEOUT_MS,
+  META_AD_ADD_UNCONFIRMED_CODE,
+  META_AD_ADD_UNCONFIRMED_OUTCOME,
+  META_AD_ID_PATTERN,
   META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
   META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
   META_AD_SET_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
@@ -51,6 +58,7 @@ import type {
   CampaignServiceGoogleSharedNegativeListChanges,
 } from '@lfx-one/shared/interfaces/campaign-google-negatives.interface';
 import type {
+  ApiResponse,
   CampaignAdoptableBrief,
   CampaignServiceRedditEntities,
   CampaignServiceRedditEntityStatusChange,
@@ -79,6 +87,7 @@ import type {
   CampaignServiceMetaAdPreview,
   CampaignServiceDailyPerformance,
   DailyPerformanceRange,
+  CampaignServiceMetaAdAdd,
   CampaignServiceMetaAds,
   CampaignServiceMetaAdSets,
   CampaignServiceMetaAdSetStatusChange,
@@ -88,6 +97,7 @@ import type {
   CampaignServiceSettingsReadback,
   KeywordTargetingRemovalItem,
   MetaAdPreviewFormat,
+  MetaAdAddContent,
   MetaAdSetStatus,
   QueryServiceResponse,
   RedditKeywordsWindow,
@@ -111,6 +121,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-keyword-add.utils';
 import { googleBidStrategyRequestBody } from '@lfx-one/shared/utils/campaign-google-bid-strategy.utils';
 import { googleNegativeRemovalAnswerReadable, googleSharedListChangeAnswerReadable } from '@lfx-one/shared/utils/campaign-google-negatives.utils';
+import { toCampaignServiceMetaAdAddBody } from '@lfx-one/shared/utils/campaign-meta-ad-add.utils';
 import { redditKeywordAddAnswerReadable, redditKeywordAddConflictFor } from '@lfx-one/shared/utils/campaign-reddit-keyword-add.utils';
 import type { Request } from 'express';
 
@@ -396,6 +407,57 @@ export class CampaignOptimizeService {
       recordCode: META_AD_PAUSE_RECORD_UNCONFIRMED_CODE,
       recordMessage: META_AD_PAUSE_RECORD_OUTCOME_UNCONFIRMED,
     });
+  }
+
+  /**
+   * Add ONE ad to an ad set of a live Meta campaign (`add-meta-ad`, #7959). Sent once with the row's ETag as `If-Match`,
+   * and never retried, because a repeat adds another ad. The answer's ETag is new when the add also paused a replaced ad.
+   *
+   * An answered failure that says the new ad exists (it could not be turned on, the replaced ad could not be paused, the
+   * row changed meanwhile) becomes `META_AD_ADD_INCOMPLETE` whatever its status, so nobody adds it again. Every other one
+   * is classified by `asLeverFailure`, a write that may have reached Meta as `META_AD_ADD_UNCONFIRMED`. So are a 409 whose
+   * body never arrived and a success that does not name the new ad.
+   */
+  public async addMetaAd(req: Request, params: CampaignServiceCampaignTarget & { etag: string; ad: MetaAdAddContent }): Promise<CampaignServiceMetaAdAdd> {
+    const operation = 'add_meta_ad';
+    logger.debug(req, operation, 'Sending a new Meta ad to campaign-service', { campaign_id: params.campaignId, activate: params.ad.activate });
+    const path = `${campaignPath(params)}/meta-ads`;
+    let response: ApiResponse<CampaignServiceMetaAdAdd>;
+    try {
+      response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceMetaAdAdd>(
+        req,
+        'LFX_V2_CAMPAIGN_SERVICE',
+        path,
+        'POST',
+        undefined,
+        toCampaignServiceMetaAdAddBody(params.ad),
+        { 'If-Match': params.etag },
+        { timeoutMs: META_AD_ADD_TIMEOUT_MS }
+      );
+    } catch (error) {
+      if (error instanceof MicroserviceError && upstreamAnswered(error)) {
+        const upstreamMessage = (error.errorBody as { message?: unknown } | undefined)?.message;
+        if (typeof upstreamMessage === 'string' && META_AD_ADD_EXISTS_MARKER.test(upstreamMessage)) {
+          throw rewrap(error, operation, META_AD_ADD_INCOMPLETE_CODE, META_AD_ADD_INCOMPLETE_MESSAGE);
+        }
+      }
+      // campaign-service can answer 409 after the ad exists, so a 409 whose body never arrived says nothing either way.
+      if (error instanceof MicroserviceError && error.statusCode === 409 && !upstreamAnswered(error)) {
+        throw rewrap(error, operation, META_AD_ADD_UNCONFIRMED_CODE, META_AD_ADD_UNCONFIRMED_OUTCOME.message);
+      }
+      throw asLeverFailure(error, operation, META_AD_ADD_UNCONFIRMED_OUTCOME);
+    }
+    // A success that does not name the new ad cannot be passed on as one, and a retry could add a second ad.
+    const added: Partial<CampaignServiceMetaAdAdd> | null = response.data;
+    if (typeof added?.ad_id !== 'string' || !META_AD_ID_PATTERN.test(added.ad_id)) {
+      throw new MicroserviceError('Meta ad confirmation did not name the new ad', 502, META_AD_ADD_UNCONFIRMED_CODE, {
+        operation,
+        service: 'campaign_optimize_service',
+        path,
+        clientMessage: META_AD_ADD_UNCONFIRMED_OUTCOME.message,
+      });
+    }
+    return { ...response.data, etag: readEtag(response) ?? response.data.etag };
   }
 
   /**

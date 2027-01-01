@@ -447,6 +447,9 @@ router.post('/:campaignId/meta-ad-sets/:adSetId/status', blockDuringImpersonatio
 router.post('/:campaignId/meta-ad-sets/:adSetId/ads/:adId/status', blockDuringImpersonation, (req, res, next) =>
   optimizeController.updateMetaAdStatus(req, res, next)
 );
+// Adds one ad to a live Meta campaign (#7959); 404 while LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_ADD is off. Never retried: a
+// repeat adds another ad, so code META_AD_ADD_UNCONFIRMED or META_AD_ADD_INCOMPLETE says when one may or does exist.
+router.post('/:campaignId/meta-ads', blockDuringImpersonation, (req, res, next) => optimizeController.addMetaAd(req, res, next));
 router.get('/:campaignId/keyword-targeting', (req, res, next) => optimizeController.getKeywordTargeting(req, res, next));
 // Positional response: results[i] answers keywords[i]. Reddit requires the read's revision. Refused while impersonating (#7502).
 router.post('/:campaignId/keyword-targeting/removals', blockDuringImpersonation, (req, res, next) => optimizeController.removeKeywordTargeting(req, res, next));
