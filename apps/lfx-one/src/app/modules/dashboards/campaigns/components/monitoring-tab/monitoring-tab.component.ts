@@ -29,6 +29,7 @@ import {
   buildGoogleKeywordCsvRows,
   buildGoogleMonitorCampaignCsvRows,
   campaignMonitorBudgetText,
+  campaignMonitorCostPerConversion,
   campaignMonitorCostRates,
   campaignMonitorEmptyListNote,
   campaignMonitorGoogleAccountNote,
@@ -46,6 +47,7 @@ import {
   googleMonitorRoasText,
   googleMonitorTotalsRoas,
   googlePrimaryStatusBadge,
+  hasMeasuredMonitorConversions,
   linkedInCreativeReviewBadge,
   linkedInEngagementCells,
   linkedInEngagementColumns,
@@ -120,11 +122,12 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { AudienceDemographicsComponent } from '../audience-demographics/audience-demographics.component';
 import { CampaignActDialogComponent } from '../campaign-act-dialog/campaign-act-dialog.component';
 import { CampaignAdoptDialogComponent } from '../campaign-adopt-dialog/campaign-adopt-dialog.component';
+import { MetaSpendingLimitComponent } from '../meta-spending-limit/meta-spending-limit.component';
 import { PaidAudienceInsightsComponent } from '../paid-audience-insights/paid-audience-insights.component';
 
 @Component({
   selector: 'lfx-monitoring-tab',
-  imports: [AudienceDemographicsComponent, ButtonComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
+  imports: [AudienceDemographicsComponent, ButtonComponent, MetaSpendingLimitComponent, NgTemplateOutlet, PaidAudienceInsightsComponent],
   templateUrl: './monitoring-tab.component.html',
   styleUrl: './monitoring-tab.component.scss',
 })
@@ -248,6 +251,8 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly metaSystemAccountNote = computed(() =>
     this.metaView()?.emptyListNote ? null : this.systemAccountNote('meta', this.metaData()?.systemAccountRead)
   );
+  /** How many times Refresh was pressed on the Meta panel: the spending limit line reads again with it (#7967). */
+  protected readonly metaRefreshes = signal(0);
   protected readonly metaPulledAt = computed(() => {
     const pulledAt = this.metaData()?.pulledAt;
     return pulledAt ? new Date(pulledAt).toLocaleString('en-US') : null;
@@ -1028,6 +1033,11 @@ export class MonitoringTabComponent implements OnInit {
     this.setMetaAccount((event.target as HTMLSelectElement).value);
   }
 
+  protected refreshMeta(): void {
+    this.metaRefreshes.update((count) => count + 1);
+    this.fetchMetaData();
+  }
+
   protected fetchMetaData(): void {
     const accountKey = this.selectedMetaAccountKey();
     // A `system_account` panel has no account to pick: the read names none and the BFF chooses it (#5889).
@@ -1321,11 +1331,15 @@ export class MonitoringTabComponent implements OnInit {
       // A connection's unnamed currency is unknown, so its CPC/CPM are dashes.
       const rate = this.metaAmountsInAccountCurrency() ? this.metaNamedCurrencyFormat() : this.standardFormats.currency;
       // Meta's ad review (#919) as a badge under the campaign name; nothing when campaign-service did not read it.
-      return this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
+      // Cost per conversion (#7970) only once some campaign's conversions were counted: campaign-service leaves them out by default.
+      const showCostPerConversion = hasMeasuredMonitorConversions(data.campaigns);
+      const view = this.buildAccountPanelView(data.campaigns, data.accountTotals, { ...this.standardFormats, currency, statusBadges: true, rate }, (camp) => ({
         reviewBadge: this.withReviewBadgeClass(metaAdReviewBadge(camp.status, camp.metaAdReview, camp.effectiveStatus)),
         // Meta only (#7921): a 0 here is a budget campaign-service could not state. Microsoft's can be a real placeholder 0.
         budget: camp.fetchFailed ? '—' : campaignMonitorBudgetText(camp.totalBudget, camp.dailyBudget, currency),
+        ...(showCostPerConversion && { costPerConversion: campaignMonitorCostPerConversion(camp, rate) }),
       }));
+      return { ...view, showCostPerConversion };
     });
   }
 

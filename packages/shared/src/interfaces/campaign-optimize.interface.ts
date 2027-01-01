@@ -1188,8 +1188,9 @@ export interface CampaignLiveCounters {
   roas: string | null;
   /**
    * Platform-specific counters after the shared ones, in display order (#7470): Reddit's CPA, reach,
-   * frequency, engaged clicks and video counters. Only measured values are listed, so an absent one
-   * is hidden rather than shown as 0. Empty on every other platform.
+   * frequency, engaged clicks and video counters, and Meta's CPA, reach, frequency, landing page views,
+   * leads and cost per lead (#7968). Only measured values are listed, so an absent one is hidden rather
+   * than shown as 0. Empty on every other platform.
    */
   extras: CampaignLiveCounterExtra[];
 }

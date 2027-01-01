@@ -512,6 +512,19 @@ export const REDDIT_LIVE_COUNTER_LABELS = {
   'video-watched-100': 'Watched 100%',
 } as const;
 
+/**
+ * Labels for Meta's extra live counters (#7968), in display order. Both costs are in the same unnamed ad account currency
+ * as the cost counter, so their labels say so.
+ */
+export const META_LIVE_COUNTER_LABELS = {
+  cpa: 'CPA (ad account currency)',
+  reach: 'Reach',
+  frequency: 'Frequency',
+  'landing-page-views': 'Landing page views',
+  leads: 'Leads',
+  'cost-per-lead': 'Cost per lead (ad account currency)',
+} as const;
+
 /** The window a row's live counters cover, in words, keyed by campaign-service's `window`. */
 export const CAMPAIGN_LIVE_METRICS_WINDOW_PHRASES: Readonly<Record<CampaignMetricsWindow, string>> = {
   today: 'today',
