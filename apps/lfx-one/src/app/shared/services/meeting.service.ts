@@ -1459,14 +1459,16 @@ export class MeetingService {
    * date_field must be the bare field name — query-service's applyCommonFields (cmd/service/converters.go)
    * always prepends "data." itself, so sending an already-prefixed name double-prefixes and matches nothing.
    *
-   * Known gap: this filters on the series' root `start_time`, which for a recurring meeting is the
-   * original series start date, not the next/current occurrence `hasMeetingEnded()` (the list's own
-   * filter) checks. A recurring meeting whose series began in the past but still has future occurrences
-   * is wrongly excluded here. There's no indexed field today that cleanly supports occurrence-aware
-   * filtering on the count endpoint — tracked as linuxfoundation/lfx-self-serve-ops#1471.
+   * Filters on `next_occurrence_start_time` rather than the series' root `start_time` so a recurring
+   * meeting whose series began in the past but still has future occurrences isn't wrongly excluded —
+   * the same occurrence-aware field `meeting.utils.ts`'s `isMeetingStillUpcoming()`/`hasUpcomingOccurrenceEnded()`
+   * already treat as the canonical "is this meeting still upcoming" signal. It's RFC3339 like `start_time`
+   * (so the same lexicographic range comparison over the resources index's flattened `data` object applies)
+   * and is omitted entirely once a series has no more future occurrences, which excludes it here exactly
+   * as intended. Fixes linuxfoundation/lfx-self-serve-ops#1471.
    */
   private upcomingDateFilterParams(): Record<string, string> {
-    return { date_field: 'start_time', date_from: new Date().toISOString() };
+    return { date_field: 'next_occurrence_start_time', date_from: new Date().toISOString() };
   }
 
   private getCountByTag(endpoint: string, tag: string, extraParams?: Record<string, string>): Observable<number> {
