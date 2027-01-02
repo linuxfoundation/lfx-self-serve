@@ -524,6 +524,12 @@ describe('getCheckoutStatus', () => {
     });
   });
 
+  it('is a 404 for a session id Stripe does not know', async () => {
+    const client = returned('registered');
+    (client.checkout.sessions.retrieve as ReturnType<typeof vi.fn>).mockRejectedValue({ type: 'StripeInvalidRequestError', code: 'resource_missing' });
+    await expect(service({ client }).getCheckoutStatus(req, 'evt-2027', 'cs_test_gone')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('still answers the payer once new checkouts are switched off', async () => {
     await expect(service({ client: returned('registered'), enabled: false }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({
       status: 'registered',

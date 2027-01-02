@@ -2179,6 +2179,15 @@ describe('EventRegisterComponent', () => {
       expect(sessionStorage.getItem('lfx-event-payment:summit')).toBe('cs_test_1');
     });
 
+    it('keeps the checkout reference when the visitor may not read it right now', async () => {
+      sessionStorage.setItem('lfx-event-payment:summit', 'cs_test_1');
+      const page = create({}, StateOnlyRegisterComponent) as Paying;
+      http.expectOne(STATUS).flush({}, { status: 403, statusText: 'Forbidden' });
+      await settle();
+      expect(page.view()).toBe('error');
+      expect(sessionStorage.getItem('lfx-event-payment:summit')).toBe('cs_test_1');
+    });
+
     function comeBack(): Paying {
       vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?payment=success&session_id=cs_test_1&utm_source=x');
       return create(RETURN, StateOnlyRegisterComponent) as Paying;

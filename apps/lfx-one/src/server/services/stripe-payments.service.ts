@@ -173,6 +173,7 @@ export class StripePaymentsService {
           quantity: 1,
           price_data: {
             currency,
+            // The event service prices only currencies whose ISO 4217 minor unit is also Stripe's (no ISK, UGX or MGA), so nothing is converted.
             unit_amount: quote.amountMinor,
             product_data: { name: (quote.ticketName || 'Event registration').slice(0, 250) },
           },
@@ -276,7 +277,16 @@ export class StripePaymentsService {
     const lfid = getEffectiveUsername(req);
     return this.guardStripe('get_event_checkout_status', async () => {
       const client = this.client();
-      const session = await client.checkout.sessions.retrieve(sessionId);
+      let session;
+      try {
+        session = await client.checkout.sessions.retrieve(sessionId);
+      } catch (error) {
+        // An id Stripe does not know is no checkout, not an outage: the page must not go on waiting for it.
+        if ((error as { code?: unknown } | null)?.code === 'resource_missing') {
+          throw notFound;
+        }
+        throw error;
+      }
       if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid) {
         throw notFound;
       }

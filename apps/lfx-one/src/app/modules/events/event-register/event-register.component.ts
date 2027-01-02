@@ -705,10 +705,16 @@ export class EventRegisterComponent {
         if (this.destroyed() || generation !== this.generation) {
           return;
         }
-        // Not this person's checkout, or payments are off: the page shows the event as it stands.
-        if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+        // Not this person's checkout: the page shows the event as it stands.
+        if (error instanceof HttpErrorResponse && error.status === 404) {
           this.keepPaymentSession(null);
           void this.load(generation);
+          return;
+        }
+        // Signed out or not allowed right now says nothing about the payment: the reference is kept for the next visit.
+        if (error instanceof HttpErrorResponse && [401, 403].includes(error.status)) {
+          this.errorMessage.set(this.messageFor(error));
+          this.setView('error');
           return;
         }
       }
