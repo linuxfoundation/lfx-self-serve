@@ -5,6 +5,7 @@ import type { Signal } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type {
+  META_AUDIENCE_ESTIMATE_REQUEST_KEYS,
   ACCOUNT_MONITOR_CONFLICT_REASONS,
   CAMPAIGN_BIDDING_PLATFORMS,
   CAMPAIGN_BIDDING_STRATEGIES,
@@ -6338,6 +6339,8 @@ export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
   pixelList: boolean | null;
   /** The Instagram account list (#8104). */
   instagramAccountList: boolean | null;
+  /** The audience estimate (#8105). */
+  audienceEstimate: boolean | null;
 }
 /** A Meta brand-safety tier: in-content (Facebook in-stream and Reels), Audience Network, or feeds. */
 export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
@@ -6507,6 +6510,23 @@ export interface MetaInstagramPickerView {
   /** Whether the typed box can be left for the list. */
   canList: boolean;
 }
+
+/** A request body as the Meta create's checks read it: a create's, or an estimate's (#8105), which carries only part of `metaConfig`. */
+export interface MetaConfigBody {
+  metaConfig?: Partial<MetaCampaignCreateRequest>;
+}
+/** The part of a Meta create an audience estimate is made from (#8105), as the page sends it. */
+export type MetaAudienceEstimateConfig = Partial<Pick<MetaCampaignCreateRequest, (typeof META_AUDIENCE_ESTIMATE_REQUEST_KEYS)[number]>>;
+/** Meta's audience estimate (`POST /api/campaigns/meta/audience-estimate`): a size only when `available`. */
+export type MetaAudienceEstimate =
+  | { status: 'available'; lower: number; upper: number; countries: string[] }
+  | { status: 'not_ready' | 'unavailable'; countries: string[] };
+/** Where the estimate panel stands; `key` is the audience it was asked for. */
+export type MetaAudienceEstimateState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; key: string; estimate: MetaAudienceEstimate };
 
 /** One Publisher Block List of the Meta ad account (#7418, brief E7). */
 export interface MetaPublisherBlockListOption {
@@ -10372,6 +10392,15 @@ export interface CampaignServiceMetaInstagramAccounts {
   instagram_account_count: number;
 }
 
+/** campaign-service `POST /projects/{project_id}/meta-ads/audience-estimate` (lfx-v2-campaign-service#1128). The bounds only when `available`. */
+export interface CampaignServiceMetaAudienceEstimate {
+  account_id: string;
+  status: 'available' | 'not_ready' | 'unavailable';
+  audience_size_lower_bound?: number;
+  audience_size_upper_bound?: number;
+  countries: string[];
+}
+
 /** campaign-service `GET /projects/{project_id}/meta-ads/publisher-block-lists` (`global_marketing_ops`; 400 while brand safety is off; #848). */
 export interface CampaignServiceMetaPublisherBlockLists {
   account_id: string;
@@ -12808,6 +12837,8 @@ export interface CampaignListResult {
   metaPixelListEnabled?: boolean;
   /** Whether the Implement tab offers the Instagram account picker (#8104): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_ACCOUNT_LIST`. */
   metaInstagramAccountListEnabled?: boolean;
+  /** Whether the Implement tab offers the Meta audience estimate (#8105): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AUDIENCE_ESTIMATE`. */
+  metaAudienceEstimateEnabled?: boolean;
   metaBrandSafetyEnabled?: boolean;
   metaAdvantageCreativeEnabled?: boolean;
   /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */

@@ -6025,6 +6025,16 @@
             }
           }
 
+          <!-- Meta's estimate of the audience the settings above would reach (#8105), on its explicit yes. -->
+          @if (metaCreateCapabilities().audienceEstimate === true) {
+            <lfx-meta-audience-estimate
+              class="mb-4 block"
+              [projectSlug]="activeFoundationSlug()"
+              [config]="metaEstimateConfig()"
+              [hold]="metaEstimateHold()"
+              data-testid="implementation-meta-audience-estimate" />
+          }
+
           <!-- Bidding (#3299): offered only when this deployment can honour it; see `biddingAvailable`. -->
           @if (biddingAvailable()) {
             <div class="mb-4">

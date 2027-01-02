@@ -121,6 +121,7 @@ export function metaCreateCapabilities(
       CampaignListResult,
       | 'metaPixelListEnabled'
       | 'metaInstagramAccountListEnabled'
+      | 'metaAudienceEstimateEnabled'
       | 'metaSpendCapEnabled'
       | 'metaBrandSafetyEnabled'
       | 'metaAdvantageCreativeEnabled'
@@ -148,6 +149,7 @@ export function metaCreateCapabilities(
   return {
     pixelList: result?.metaPixelListEnabled ?? null,
     instagramAccountList: result?.metaInstagramAccountListEnabled ?? null,
+    audienceEstimate: result?.metaAudienceEstimateEnabled ?? null,
     spendCap: result?.metaSpendCapEnabled ?? null,
     brandSafety: result?.metaBrandSafetyEnabled ?? null,
     advantageCreative: result?.metaAdvantageCreativeEnabled ?? null,
@@ -531,7 +533,7 @@ function draftValueBidding(typed: string): MetaValueBidding {
 }
 
 /** The #7418 controls a draft asks for, before any flag: what the tab would send if every control were on. */
-function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreateControls {
+export function metaCreateControlsRequested(draft: MetaCreateControlsDraft): MetaCreateControls {
   const out: MetaCreateControls = {};
   const cap = draft.spendCap.trim();
   // Plain decimal text only: `Number` would read `0x100` as 256 or `1e3` as 1000, a cap the operator never typed.

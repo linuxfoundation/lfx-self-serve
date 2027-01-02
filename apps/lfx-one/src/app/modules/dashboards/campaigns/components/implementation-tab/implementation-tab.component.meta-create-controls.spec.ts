@@ -30,6 +30,7 @@ describe('ImplementationTabComponent meta create controls', () => {
   const ALL_ON: MetaCreateCapabilities = {
     pixelList: true,
     instagramAccountList: null,
+    audienceEstimate: null,
     spendCap: true,
     brandSafety: true,
     advantageCreative: true,
@@ -123,6 +124,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     const off = await mount({
       pixelList: null,
       instagramAccountList: null,
+      audienceEstimate: null,
       spendCap: null,
       brandSafety: null,
       advantageCreative: null,
@@ -150,6 +152,22 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
   });
 
+  it('holds the audience estimate while Create leaves out a choice that shapes the audience (#8105)', async () => {
+    const f = await mount({ ...ALL_ON, audienceEstimate: true, specialAdCategories: null });
+    expect(c(f)['metaEstimateHold']()).toBeNull();
+    c(f)['metaCreateControls'].update((controls: Record<string, unknown>) => ({ ...controls, specialAdCategories: ['HOUSING'] }));
+    expect(c(f)['metaEstimateHold']()).toContain("can't be sent yet");
+    expect(c(f)['canSubmit']()).toBe(false);
+
+    // A lead form kept while this deployment offers none is left out of the request too.
+    c(f)['metaCreateControls'].set(emptyMetaCreateControlsDraft());
+    c(f)['metaObjective'].set('leads');
+    f.componentRef.setInput('metaLeadFormsEnabled', null);
+    expect(c(f)['metaEstimateHold']()).toBeNull();
+    c(f)['metaLeadFormId'].set('123456');
+    expect(c(f)['metaEstimateHold']()).toContain("can't be sent yet");
+  });
+
   it('sends the Instagram account picked from the list (#8104)', async () => {
     const f = await mount({ ...ALL_ON, instagramAccountList: true });
     f.componentRef.setInput('metaInstagramDsaEnabled', true);
@@ -160,6 +178,17 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ instagramUserId: '11' });
+  });
+
+  it('asks for an estimate with what the create sends (#8105)', async () => {
+    const f = await mount({ ...ALL_ON, audienceEstimate: true });
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '500', advantagePlacements: true });
+    f.detectChanges();
+    const panel = f.debugElement.query(By.css('[data-testid="implementation-meta-audience-estimate"]')).componentInstance;
+    expect(panel.config()).toMatchObject({ objective: 'conversions', geoTargets: ['US'], pixelId: '111', advantagePlacements: true });
+    expect(panel.config()).not.toHaveProperty('spendCap');
+    expect(panel.hold()).toBeNull();
   });
 
   it('sends the picked pixel and the controls on metaConfig', STATE_ONLY, async () => {

@@ -1942,6 +1942,39 @@ export const META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS = {
 } as const;
 
 /**
+ * The Meta audience estimate (#8105): campaign-service's `POST /projects/{project_id}/meta-ads/audience-estimate`
+ * (lfx-v2-campaign-service#1128), served as `POST /api/campaigns/meta/audience-estimate`.
+ */
+/** The `metaConfig` fields that decide the audience, all campaign-service v1.0.80 reads of an estimate. */
+export const META_AUDIENCE_ESTIMATE_KEYS = [
+  'objective',
+  'geoTargets',
+  'targeting',
+  'placements',
+  'advantagePlacements',
+  'optimizationGoal',
+  'pixelId',
+  'conversionEvent',
+  'customConversionId',
+  'leadFormId',
+  'specialAdCategories',
+  'brandSafety',
+] as const;
+/** What the page sends: those, and the fields that become them (`morePlacements`) or that a goal is judged by. Not the whole create: its bidding, format, cost goal and button are left out. */
+export const META_AUDIENCE_ESTIMATE_REQUEST_KEYS = [...META_AUDIENCE_ESTIMATE_KEYS, 'morePlacements', 'valueBidding', 'variants'] as const;
+export const META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE = 'The estimate covers one ad set, and this campaign has several.';
+/** Both change the goal Meta is asked about, which campaign-service v1.0.80 doesn't read for an estimate: it would size another ad set. */
+export const META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS = ['callPhoneNumber', 'messageApp'] as const;
+export const META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE = "The estimate doesn't cover ads that call a number or open a chat.";
+/** Create leaves the choice out of the request and is held on it, so an estimate would size a wider audience than the page shows. */
+export const META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE =
+  "A choice above that shapes the audience can't be sent yet, so an estimate would leave it out. Clear it, or wait until it is confirmed.";
+export const META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE = 'Add a geo target to estimate the audience.';
+export const META_AUDIENCE_ESTIMATE_FAILED_MESSAGE = "Couldn't get an estimate from Meta. Try again in a few minutes.";
+export const META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE = 'Meta is still preparing this audience. Try again in a few minutes.';
+export const META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE = "Meta gives no size for this audience. That doesn't mean nobody matches.";
+
+/**
  * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
  * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
  * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.

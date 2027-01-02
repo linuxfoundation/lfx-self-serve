@@ -305,6 +305,7 @@ export * from './campaign-meta-video-form.utils';
 export * from './campaign-meta-lead-form.utils';
 export * from './campaign-meta-pixels.utils';
 export * from './campaign-meta-instagram-accounts.utils';
+export * from './campaign-meta-audience-estimate.utils';
 export * from './campaign-meta-cost-cap.utils';
 export * from './campaign-meta-create-controls.utils';
 export * from './campaign-meta-boost.utils';

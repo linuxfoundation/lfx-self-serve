@@ -137,6 +137,8 @@ import {
   RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaAudienceEstimate,
+  MetaAudienceEstimateConfig,
   MetaInstagramAccountsResult,
   MetaPixelsResult,
   MetaSpendingLimitResult,
@@ -1007,6 +1009,11 @@ export class CampaignService {
    */
   public getMetaInstagramAccounts(projectSlug: string): Observable<MetaInstagramAccountsResult> {
     return this.http.get<MetaInstagramAccountsResult>('/api/campaigns/meta/instagram-accounts', { params: { project: projectSlug } });
+  }
+
+  /** Meta's estimate of the audience a create with these settings would target (#8105). Nothing is created or saved. */
+  public estimateMetaAudience(projectSlug: string, metaConfig: MetaAudienceEstimateConfig): Observable<MetaAudienceEstimate> {
+    return this.http.post<MetaAudienceEstimate>('/api/campaigns/meta/audience-estimate', { metaConfig }, { params: { project: projectSlug } });
   }
 
   /**

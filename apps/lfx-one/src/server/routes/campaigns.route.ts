@@ -318,6 +318,10 @@ router.get('/google/geo-targets', (req, res, next) => campaignController.searchG
 // targeting (#5904 row 4; campaign-service #612). Each kind answers only while its own flag is on (404 otherwise). Meta
 // taxonomy, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
 router.get('/meta/targeting-search', (req, res, next) => campaignController.searchMetaTargetingOptions(req, res, next));
+// Meta's estimate of the audience a create would target, for the Implement tab (#8105; campaign-service #1128): 404 while
+// its flag is off. A read, as a POST for its nested body. `requireCampaignManager` above is the gate, as the create's; the
+// controller also holds the inputs of the shared ad account to `global_marketing_ops`.
+router.post('/meta/audience-estimate', (req, res, next) => campaignController.estimateMetaAudience(req, res, next));
 router.get('/reddit/targeting-search', (req, res, next) => campaignController.searchRedditTargeting(req, res, next));
 // LinkedIn locations for the Implement tab's location search (#5545; campaign-service #643). Unflagged upstream and
 // public location data, so not root-only: `requireCampaignManager` above is the gate, as campaign-service's.
