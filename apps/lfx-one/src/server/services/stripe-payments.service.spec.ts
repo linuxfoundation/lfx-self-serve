@@ -73,6 +73,7 @@ const service = (
     enabled?: boolean;
     registrar?: PaidRegistrationRegistrar;
     registration?: boolean;
+    eventIds?: ConstructorParameters<typeof StripePaymentsService>[0] extends infer D ? (D extends { eventIds?: infer E } ? E : never) : never;
   } = {}
 ) =>
   new StripePaymentsService({
@@ -80,6 +81,7 @@ const service = (
     env: opts.env ?? ENV,
     flags: { isFlagEnabled: vi.fn(async (_req, key) => (key === 'event-registration' ? (opts.registration ?? true) : (opts.enabled ?? true))) },
     registrar: opts.registrar ?? makeRegistrar(),
+    ...(opts.eventIds ? { eventIds: opts.eventIds } : {}),
   });
 
 const body = {
@@ -488,7 +490,7 @@ describe('getCheckoutStatus', () => {
     (client.checkout.sessions.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: 'cs_test_1',
       payment_intent: 'pi_1',
-      metadata: { lfx_lfid: lfid, lfx_event_slug: 'evt-2027' },
+      metadata: { lfx_lfid: lfid, lfx_event_slug: 'evt-2027', lfx_event_uid: 'uid-2027' },
     });
     (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: state ? { lfx_registration_state: state } : {} });
     return client;
@@ -506,11 +508,21 @@ describe('getCheckoutStatus', () => {
     await expect(service({ client: returned(state) }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({ status });
   });
 
+  it('answers under another key of the same event', async () => {
+    const eventIds = { lookUpEventId: vi.fn(), isServedKey: vi.fn(), resolve: vi.fn(async () => ({ eventUid: 'uid-2027' })) };
+    await expect(service({ client: returned('registered'), eventIds }).getCheckoutStatus(req, 'evt-canonical', 'cs_test_1')).resolves.toEqual({
+      status: 'registered',
+    });
+  });
+
   it('is a 404 for anyone else, and for an id that is not a session', async () => {
     await expect(service({ client: returned('registered', 'someone') }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).rejects.toMatchObject({
       statusCode: 404,
     });
-    await expect(service({ client: returned('registered') }).getCheckoutStatus(req, 'other-2027', 'cs_test_1')).rejects.toMatchObject({ statusCode: 404 });
+    const eventIds = { lookUpEventId: vi.fn(), isServedKey: vi.fn(), resolve: vi.fn(async () => ({ eventUid: 'uid-other' })) };
+    await expect(service({ client: returned('registered'), eventIds }).getCheckoutStatus(req, 'EVT-2027', 'cs_test_1')).rejects.toMatchObject({
+      statusCode: 404,
+    });
     await expect(service().getCheckoutStatus(req, 'evt-2027', '../x')).rejects.toMatchObject({ statusCode: 404 });
   });
 });

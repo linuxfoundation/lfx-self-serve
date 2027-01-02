@@ -62,7 +62,7 @@ export class StripePaymentsService {
       env?: NodeJS.ProcessEnv;
       flags?: Pick<LaunchDarklyServerService, 'isFlagEnabled'>;
       registrar?: PaidRegistrationRegistrar;
-      eventIds?: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'>;
+      eventIds?: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey' | 'resolve'>;
       now?: () => Date;
     } = {}
   ) {}
@@ -276,9 +276,16 @@ export class StripePaymentsService {
     return this.guardStripe('get_event_checkout_status', async () => {
       const client = this.client();
       const session = await client.checkout.sessions.retrieve(sessionId);
-      const paidFor = session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.eventSlug]?.toLowerCase();
-      if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid || paidFor !== slug.toLowerCase()) {
+      if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid) {
         throw notFound;
+      }
+      // Keys are case-sensitive and one event has several, so a key other than the one paid on is compared by the event it resolves to.
+      if (session.metadata[EVENT_PAYMENT_METADATA_KEYS.eventSlug] !== slug) {
+        const eventIds = this.deps.eventIds ?? new EventUidResolver();
+        const requested = await eventIds.resolve(req, slug);
+        if (!requested || requested.eventUid !== session.metadata[EVENT_PAYMENT_METADATA_KEYS.eventUid]) {
+          throw notFound;
+        }
       }
       const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
       if (!paymentIntentId) {
