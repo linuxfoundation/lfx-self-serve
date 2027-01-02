@@ -96,7 +96,7 @@
   </header>
 
   <ng-template #leaveConfirm>
-    <lfx-ui-modal heading="Discard changes">
+    <lfx-ui-modal heading="Discard changes" data-dd-privacy="mask" data-dd-action-name="Marketing OS website discard confirm">
       <p>Your unsaved changes will be lost.</p>
       <div modalActions class="actions justify-end">
         <lfx-ui-button variant="secondary" size="small" (click)="resolveLeave(false)" data-testid="composer-leave-stay">Keep editing</lfx-ui-button>

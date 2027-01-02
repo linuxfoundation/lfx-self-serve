@@ -52,6 +52,7 @@ export const MARKETING_OS_ROUTES: Routes = [
       ...['sites/:siteId/pages/:pageId', 'sites/:siteId', 'sites'].map((path) => ({
         path,
         data: { deferProjectSwitch: true },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange' as const,
         loadComponent: () => import('./websites/audit/marketing-os-websites-audit.component').then((m) => m.MarketingOsWebsitesAuditComponent),
         canDeactivate: [(component: MarketingOsWebsitesAuditComponent | null) => component?.canLeave() ?? true],
       })),

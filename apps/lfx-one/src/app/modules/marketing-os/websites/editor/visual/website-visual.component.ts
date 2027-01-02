@@ -145,7 +145,7 @@ export class WebsiteVisualComponent {
   protected readonly matches = computed(() => {
     const page = this.page();
     const frame = this.result();
-    if (!frame || !this.canEdit() || this.view() !== 'Draft') return [];
+    if (!frame || this.stalePreview() || !this.canEdit() || this.view() !== 'Draft') return [];
     const parts = new Map(pageParts(page.view).map((part) => [part.id, part]));
     return frame.boxes.flatMap((box) => {
       const part = parts.get(box.id);

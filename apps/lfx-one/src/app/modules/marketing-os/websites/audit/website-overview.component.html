@@ -26,12 +26,8 @@
     }
   </div>
 
-  @if (error()) {
-    <div role="alert" class="row">
-      {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
-    </div>
-  } @else if (composerOpen(); as comp) {
-    <!-- Full-screen immersive Post / Page Editor with breadcrumb back to All Posts / All Pages -->
+  @if (composerOpen(); as comp) {
+    <!-- Full-screen immersive Post / Page Editor; stays mounted even if background audit polling errors -->
     @if (development(); as dev) {
       <lfx-website-composer
         [publicSite]="site()"
@@ -45,6 +41,10 @@
         (saved)="onComposerSaved($event)"
         (closed)="closeComposer()" />
     }
+  } @else if (error()) {
+    <div role="alert" class="row">
+      {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
+    </div>
   } @else if (overview(); as data) {
     @let panel = query().get('panel');
     @let isPages = panel === 'pages' && development() && pageId === null;
@@ -397,7 +397,12 @@
                   @if (!data.running) {
                     <lfx-ui-button size="small" [loading]="busy()" (click)="confirmStart(startDialog)" data-testid="sites-run">Run Audit</lfx-ui-button>
                     <ng-template #startDialog>
-                      <lfx-ui-modal heading="Run a website audit?" [subtitle]="site().address" [width]="480">
+                      <lfx-ui-modal
+                        heading="Run a website audit?"
+                        [subtitle]="site().address"
+                        [width]="480"
+                        data-dd-privacy="mask"
+                        data-dd-action-name="Marketing OS website audit confirm">
                         <p>Check up to {{ data.pageLimit }} public pages for search, accessibility and technical issues. This won’t change the website.</p>
                         <ng-container modalActions>
                           <lfx-ui-button variant="secondary" (click)="confirmation?.close(false)" data-testid="sites-cancel">Cancel</lfx-ui-button>

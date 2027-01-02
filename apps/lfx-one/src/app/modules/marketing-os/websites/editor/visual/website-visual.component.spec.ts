@@ -233,4 +233,49 @@ describe('WordPress visual preview', () => {
     // Must load the current page title ('About'), NOT 'Stale Proposal Wording'
     expect(textarea!.value).toBe('About');
   });
+
+  it('suppresses stale screenshot hotspots in both select and edit modes after reload or failed refresh until a matching frame arrives', async () => {
+    const { root, responses, fixture, set } = await setup();
+    responses[0].next({
+      draft: { jpeg: '/9j/initial', cropped: false },
+      images: 0,
+      sections: 1,
+      boxes: [{ id: 'title', x: 2, y: 5, w: 20, h: 10 }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('img')?.src).toBe('data:image/jpeg;base64,/9j/initial');
+    expect(root.querySelectorAll('[data-testid="visual-field"]').length).toBe(1);
+
+    // Reload changes page.draft.source -> request key no longer matches cached screenshot
+    set('page', { ...page, draft: { ...page.draft, source: 'reloaded-after-edit' } });
+    await fixture.whenStable();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    // Stale screenshot stays visible, but hotspots are suppressed while refreshing
+    expect(root.querySelector('img')?.src).toBe('data:image/jpeg;base64,/9j/initial');
+    expect(root.querySelectorAll('[data-testid="visual-field"]').length).toBe(0);
+
+    // Even if refresh fails, hotspots remain suppressed (never clickable on stale coordinates)
+    responses[responses.length - 1].error({ status: 500 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('img')?.src).toBe('data:image/jpeg;base64,/9j/initial');
+    expect(root.querySelectorAll('[data-testid="visual-field"]').length).toBe(0);
+
+    // Manual refresh returning a matching frame for the new source restores interactive hotspots
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-render"] button')?.click();
+    await fixture.whenStable();
+    responses[responses.length - 1].next({
+      draft: { jpeg: '/9j/fresh', cropped: false },
+      images: 0,
+      sections: 1,
+      boxes: [{ id: 'title', x: 2, y: 5, w: 20, h: 10 }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('img')?.src).toBe('data:image/jpeg;base64,/9j/fresh');
+    expect(root.querySelectorAll('[data-testid="visual-field"]').length).toBe(1);
+  });
 });

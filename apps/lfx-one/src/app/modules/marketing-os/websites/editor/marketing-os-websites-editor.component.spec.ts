@@ -394,4 +394,27 @@ describe('Website page editor', () => {
     expect(wording(value)).toBe('Join (/join)[code]');
     expect(edited).toMatchObject({ text: [{ from: 1, children: [{ from: 2 }] }, value.text[1]] });
   });
+
+  it('masks CDK confirmation overlay ancestry with fixed action name around private before/after draft text', async () => {
+    await load([title], true);
+    await press('editor-review');
+    await press('editor-publish-direct');
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const confirmBtn = document.querySelector<HTMLElement>('[data-testid="editor-confirm"]');
+    const diffEntry = dialog?.querySelector<HTMLElement>('.entry');
+    expect(dialog).not.toBeNull();
+    expect(confirmBtn).not.toBeNull();
+    expect(diffEntry).not.toBeNull();
+    const maskedFromConfirm = confirmBtn!.closest('[data-dd-privacy="mask"]');
+    const maskedFromDiff = diffEntry!.closest('[data-dd-privacy="mask"]');
+    expect(maskedFromConfirm).not.toBeNull();
+    expect(maskedFromDiff).toBe(maskedFromConfirm);
+    expect(dialog!.firstElementChild).toBe(maskedFromConfirm);
+    expect(dialog!.textContent).toBe(maskedFromConfirm!.textContent);
+    expect(maskedFromConfirm?.getAttribute('data-dd-action-name')).toBe('Marketing OS website confirmation');
+    expect(diffEntry?.textContent).toContain('About');
+    expect(diffEntry?.textContent).toContain('About us');
+    await press('editor-cancel');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

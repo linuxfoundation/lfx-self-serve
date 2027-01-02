@@ -375,7 +375,11 @@
               <lfx-ui-select label="Reviewer" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="!!editor.busy()" data-testid="editor-reviewer">
                 @for (person of editor.reviews()?.reviewers; track person.id) {
                   @if (person.id !== page.you) {
-                    <lfx-ui-option [value]="person.id" [label]="person.name" />
+                    <lfx-ui-option
+                      data-dd-privacy="mask"
+                      data-dd-action-name="Marketing OS website reviewer option"
+                      [value]="person.id"
+                      [label]="person.name" />
                   }
                 }
               </lfx-ui-select>
@@ -414,7 +418,11 @@
                 (valueChange)="$event && editor.selectReview($event)"
                 data-testid="editor-version">
                 @for (row of editor.reviews()?.reviews; track row.id) {
-                  <lfx-ui-option [value]="row.id" [label]="'Version ' + row.number + ' · ' + status[row.status] + ' · ' + row.senderId" />
+                  <lfx-ui-option
+                    data-dd-privacy="mask"
+                    data-dd-action-name="Marketing OS website review version option"
+                    [value]="row.id"
+                    [label]="'Version ' + row.number + ' · ' + status[row.status] + ' · ' + row.senderId" />
                 }
               </lfx-ui-select>
             }
@@ -501,7 +509,12 @@
   }
 </ng-template>
 <ng-template #confirmation>
-  <lfx-ui-modal [heading]="confirmAction() + '?'" [subtitle]="confirmDetail()" [width]="600">
+  <lfx-ui-modal
+    [heading]="confirmAction() + '?'"
+    [subtitle]="confirmDetail()"
+    [width]="600"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS website confirmation">
     <div class="stack confirmation">
       @if (editor.page(); as page) {
         <strong>{{ page.site.address }}{{ page.view.item.path }}</strong>

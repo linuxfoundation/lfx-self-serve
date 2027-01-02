@@ -277,7 +277,12 @@
   @let title = kind === 'coverage' ? 'Pages checked' : 'Developer brief';
   @let findingsTitle = topic ? topicNames[topic] : 'All findings';
   @let heading = kind === 'findings' ? findingsTitle : title;
-  <lfx-ui-drawer [heading]="kind === 'group' && active ? active.title : heading" [subtitle]="site().name" data-testid="sites-drawer">
+  <lfx-ui-drawer
+    [heading]="kind === 'group' && active ? active.title : heading"
+    [subtitle]="site().name"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS website audit drawer"
+    data-testid="sites-drawer">
     <div class="stack drawer">
       @switch (kind) {
         @case ('brief') {

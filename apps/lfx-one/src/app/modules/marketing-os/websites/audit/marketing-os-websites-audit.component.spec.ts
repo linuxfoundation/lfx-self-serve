@@ -3,7 +3,7 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { AuditCheck, AuditFix, AuditGroup, AuditSite } from '@lfx-one/shared/interfaces/marketing-os-websites-audit.interface';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -177,7 +177,12 @@ describe('Website audits', () => {
         provideRouter([
           {
             path: 'project/marketing-os',
-            children: ['sites/:siteId/pages/:pageId', 'sites/:siteId', 'sites'].map((path) => ({ path, component: MarketingOsWebsitesAuditComponent })),
+            children: ['sites/:siteId/pages/:pageId', 'sites/:siteId', 'sites'].map((path) => ({
+              path,
+              component: MarketingOsWebsitesAuditComponent,
+              runGuardsAndResolvers: 'paramsOrQueryParamsChange' as const,
+              canDeactivate: [(component: MarketingOsWebsitesAuditComponent | null) => component?.canLeave() ?? true],
+            })),
           },
         ]),
         { provide: MarketingOsService, useValue: { session, get, post, failure: (_: unknown, message: string) => ({ message, status: 0 }) } },
@@ -400,5 +405,78 @@ describe('Website audits', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('guards query-only navigation for dirty/saving Composer and keeps Composer mounted with receipt handling if background audit polling fails', async () => {
+    const overviewStream = new Subject<unknown>();
+    const createStream = new Subject<unknown>();
+    const originalGet = get.getMockImplementation()!;
+    get.mockImplementation((path: string, params?: Record<string, string>) => {
+      if (path === '/site-checks/sites/public') return overviewStream;
+      return originalGet(path, params);
+    });
+    post.mockImplementation((path: string) => {
+      if (path === '/site-drafts/sites/dev/create') return createStream;
+      return of({});
+    });
+
+    await show('/public?panel=pages');
+    overviewStream.next({ site, approved: true, canStart: true, pageLimit: 200, role: 'admin', last: check, running: null });
+    harness.detectChanges();
+
+    // Open New Page Composer and type unsaved title
+    const newPageBtn = document.querySelector<HTMLButtonElement>('[data-testid="sites-new-page"] button');
+    expect(newPageBtn).not.toBeNull();
+    newPageBtn!.click();
+    harness.detectChanges();
+
+    const composerHost = document.querySelector('lfx-website-composer');
+    expect(composerHost).not.toBeNull();
+    const titleInput = document.querySelector<HTMLInputElement>('[data-testid="composer-title"] input')!;
+    titleInput.value = 'Unsaved Guarded Title';
+    titleInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    // Attempt query-only navigation (e.g. Browser Back changing ?check=): canDeactivate must fire and open masked Discard modal
+    const router = TestBed.inject(Router);
+    const navPromise = router.navigateByUrl(base + '/public?panel=pages&check=other-check');
+    await Promise.resolve();
+    harness.detectChanges();
+
+    const stayBtn = document.querySelector<HTMLButtonElement>('[data-testid="composer-leave-stay"] button');
+    expect(stayBtn).not.toBeNull();
+    expect(stayBtn!.closest('[data-dd-privacy="mask"]')?.getAttribute('data-dd-action-name')).toBe('Marketing OS website discard confirm');
+    stayBtn!.click();
+    harness.detectChanges();
+    expect(await navPromise).toBe(false);
+    expect(document.querySelector('lfx-website-composer')).toBe(composerHost);
+
+    // Start pending save -> query-only navigation is blocked while busy, AND background audit poll failure keeps the SAME Composer mounted
+    (document.querySelector('[data-testid="composer-save-draft"] button') as HTMLButtonElement).click();
+    harness.detectChanges();
+    expect(await router.navigateByUrl(base + '/public?panel=pages&check=another-check')).toBe(false);
+
+    overviewStream.error(new Error('background audit poll failed'));
+    harness.detectChanges();
+    expect(document.querySelector('lfx-website-composer')).toBe(composerHost);
+    expect((document.querySelector('[data-testid="composer-title"] input') as HTMLInputElement).value).toBe('Unsaved Guarded Title');
+
+    // Pending save still completes and records the receipt cleanly
+    createStream.next({
+      item: {
+        id: 777,
+        type: 'page',
+        status: 'draft',
+        title: 'Unsaved Guarded Title',
+        slug: 'unsaved-guarded-title',
+        path: '/unsaved-guarded-title/',
+        link: 'https://dev.example/unsaved-guarded-title/',
+        modifiedAt: '2027-01-02T10:00:00Z',
+        version: 'b'.repeat(64),
+      },
+    });
+    createStream.complete();
+    harness.detectChanges();
+    expect(document.querySelector('[data-testid="composer-receipt"]')?.textContent).toContain('Saved draft');
   });
 });

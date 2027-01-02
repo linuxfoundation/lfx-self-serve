@@ -26,7 +26,7 @@
       }
       <lfx-ui-select label="Review these pages with" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="disabled()">
         @for (person of reviewers(); track person.id) {
-          <lfx-ui-option [value]="person.id" [label]="person.name" />
+          <lfx-ui-option data-dd-privacy="mask" data-dd-action-name="Marketing OS website reviewer option" [value]="person.id" [label]="person.name" />
         }
       </lfx-ui-select>
       <lfx-ui-button [disabled]="disabled() || chosen().length < 2 || !reviewer()" (click)="send()" data-testid="workflow-send">
