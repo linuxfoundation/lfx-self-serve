@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import {
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS,
   META_PIXELS_ACCESS_UNAVAILABLE_CODE,
   META_PIXELS_RESTRICTED_CODE,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_UNAVAILABLE_CODE,
@@ -19,24 +20,24 @@ import {
 } from '@lfx-one/shared/constants';
 
 /**
- * Router-level wiring for the Meta pixel and block list (#7418), spending limit (#7967) and custom conversion (#7978)
+ * Router-level wiring for the Meta pixel and block list (#7418), spending limit (#7967), custom conversion (#7978) and Instagram account (#8104)
  * routes, as for the lead form route (#5940): each is answered by its own guard and the controller's strict
  * `global_marketing_ops` check, not by the blanket
  * `router.use(requireCampaignManager)`, stubbed here to refuse every request. The payload rules are tested in
  * campaign-meta-pixels.utils.spec.ts, campaign-meta-create-controls.utils.spec.ts and campaign-meta-custom-conversions.utils.spec.ts.
  */
 
-const { svcPixels, svcBlockLists, svcSpendingLimit, svcConversions, isServerFeatureEnabled, checkProjectGlobalMarketingOpsStrict, blanketGuard } = vi.hoisted(
-  () => ({
+const { svcPixels, svcBlockLists, svcSpendingLimit, svcConversions, svcInstagram, isServerFeatureEnabled, checkProjectGlobalMarketingOpsStrict, blanketGuard } =
+  vi.hoisted(() => ({
     svcPixels: vi.fn(),
     svcBlockLists: vi.fn(),
     svcSpendingLimit: vi.fn(),
     svcConversions: vi.fn(),
+    svcInstagram: vi.fn(),
     isServerFeatureEnabled: vi.fn<(flag: unknown) => boolean>(() => true),
     checkProjectGlobalMarketingOpsStrict: vi.fn<(req: unknown, slug: string) => Promise<boolean>>(async () => true),
     blanketGuard: vi.fn(),
-  })
-);
+  }));
 
 vi.mock('../middleware/require-marketing-access.middleware', async () => {
   const { AuthorizationError } = await import('../errors');
@@ -53,6 +54,7 @@ vi.mock('../middleware/require-marketing-access.middleware', async () => {
     requireMetaCustomAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     requireMetaLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     requireMetaPixelsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+    requireMetaInstagramAccountsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     requireMetaPublisherBlockListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     requireMetaSpendingLimitAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     requireMetaCustomConversionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
@@ -72,6 +74,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public listMetaPublisherBlockLists = svcBlockLists;
       public getMetaSpendingLimit = svcSpendingLimit;
       public listMetaCustomConversions = svcConversions;
+      public listMetaInstagramAccounts = svcInstagram;
     },
   };
 });
@@ -208,6 +211,22 @@ describe('GET /api/campaigns/meta/custom-conversions', () => {
   });
 });
 
+describe('GET /api/campaigns/meta/instagram-accounts', () => {
+  const getAccounts = (): Promise<Response> => fetch(`${baseUrl}/api/campaigns/meta/instagram-accounts?project=tlf`);
+
+  it('lists the accounts, and answers 404 while the list is off', async () => {
+    svcInstagram.mockResolvedValueOnce({ account_id: 'act_1', instagram_accounts: [{ id: '11', username: 'cncf' }], instagram_account_count: 1 });
+    const res = await getAccounts();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accountId: 'act_1', instagramAccounts: [{ id: '11', username: 'cncf' }] });
+    expect(blanketGuard).not.toHaveBeenCalled();
+
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_ACCOUNT_LIST');
+    expect((await getAccounts()).status).toBe(404);
+    expect(svcInstagram).toHaveBeenCalledTimes(1);
+  });
+});
+
 /** The fail-closed branches these reads share: a refused or unanswerable access check, and an answer that cannot be read. */
 describe.each([
   ['pixels', 'pixels', () => svcPixels, META_PIXELS_RESTRICTED_CODE, META_PIXELS_ACCESS_UNAVAILABLE_CODE],
@@ -225,6 +244,13 @@ describe.each([
     () => svcConversions,
     META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.restricted.code,
     META_CUSTOM_CONVERSIONS_ACCESS_ERRORS.unavailable.code,
+  ],
+  [
+    'instagram-accounts',
+    'Instagram accounts',
+    () => svcInstagram,
+    META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS.restricted.code,
+    META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS.unavailable.code,
   ],
 ])('GET /api/campaigns/meta/%s fails closed', (path, _label, svc, restricted, unavailable) => {
   const get = (): Promise<Response> => fetch(`${baseUrl}/api/campaigns/meta/${path}?project=tlf`);

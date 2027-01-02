@@ -6336,6 +6336,8 @@ export type MetaCreateControlsEnabled = Record<MetaCreateControlKey, boolean | n
 /** Every Meta create capability #7418 adds, read together from `CampaignListResult`: the controls and the pixel list. */
 export interface MetaCreateCapabilities extends MetaCreateControlsEnabled {
   pixelList: boolean | null;
+  /** The Instagram account list (#8104). */
+  instagramAccountList: boolean | null;
 }
 /** A Meta brand-safety tier: in-content (Facebook in-stream and Reels), Audience Network, or feeds. */
 export type MetaBrandSafetyTier = 'FACEBOOK' | 'AN' | 'FEED';
@@ -6477,6 +6479,33 @@ export interface MetaPixelPickerView {
   heldIdUnlisted: boolean;
   /** The line under the control, or `null`. */
   note: string | null;
+}
+
+/** One Instagram account of the Meta ad account (#8104). */
+export interface MetaInstagramAccountOption {
+  id: string;
+  /** The account's username; may be empty. Not an identifier. */
+  username: string;
+}
+/** The Meta Instagram account read (`GET /api/campaigns/meta/instagram-accounts`). */
+export interface MetaInstagramAccountsResult {
+  accountId: string;
+  instagramAccounts: MetaInstagramAccountOption[];
+}
+/** Where the Instagram account picker stands; `unavailable` carries why the typed box is offered instead. */
+export interface MetaInstagramPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  accounts: MetaInstagramAccountOption[];
+  reason: string | null;
+}
+/** What the Instagram account picker shows: a select over the read list, or the typed-id box with why. */
+export interface MetaInstagramPickerView {
+  mode: 'loading' | 'select' | 'text';
+  choices: { value: string; label: string }[];
+  /** The line beside the typed box, or `null`. */
+  note: string | null;
+  /** Whether the typed box can be left for the list. */
+  canList: boolean;
 }
 
 /** One Publisher Block List of the Meta ad account (#7418, brief E7). */
@@ -10336,6 +10365,13 @@ export interface CampaignServiceMetaPixels {
   pixel_count: number;
 }
 
+/** campaign-service `GET /projects/{project_id}/meta-ads/instagram-accounts` (`global_marketing_ops`; lfx-v2-campaign-service#1130). */
+export interface CampaignServiceMetaInstagramAccounts {
+  account_id: string;
+  instagram_accounts: { id: string; username: string }[];
+  instagram_account_count: number;
+}
+
 /** campaign-service `GET /projects/{project_id}/meta-ads/publisher-block-lists` (`global_marketing_ops`; 400 while brand safety is off; #848). */
 export interface CampaignServiceMetaPublisherBlockLists {
   account_id: string;
@@ -12770,6 +12806,8 @@ export interface CampaignListResult {
   metaSpendCapEnabled?: boolean;
   /** Whether the Implement tab offers the Meta pixel picker (#7418): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST`. */
   metaPixelListEnabled?: boolean;
+  /** Whether the Implement tab offers the Instagram account picker (#8104): `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_ACCOUNT_LIST`. */
+  metaInstagramAccountListEnabled?: boolean;
   metaBrandSafetyEnabled?: boolean;
   metaAdvantageCreativeEnabled?: boolean;
   /** The same for `metaConfig.advantagePlacements` (#7972), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ADVANTAGE_PLACEMENTS`. */

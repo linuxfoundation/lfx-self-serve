@@ -1115,6 +1115,7 @@ import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
 import { MetaAdSetsEditorComponent } from '../meta-ad-sets-editor/meta-ad-sets-editor.component';
 import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
+import { MetaInstagramPickerComponent } from '../meta-instagram-picker/meta-instagram-picker.component';
 import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
@@ -1246,6 +1247,7 @@ let linkedInVariantKeySequence = 0;
     MetaLeadFormPickerComponent,
     MetaAdSetsEditorComponent,
     MetaCreateControlsComponent,
+    MetaInstagramPickerComponent,
     MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
@@ -2809,7 +2811,7 @@ export class ImplementationTabComponent implements OnInit {
    * kept so a refused value stays on screen as typed.
    */
   protected readonly metaInstagramDsaForm = this.fb.nonNullable.group({ instagramUserId: '', dsaBeneficiary: '', dsaPayor: '' });
-  private readonly metaInstagramDsaDraft = this.initFormDraft(this.metaInstagramDsaForm);
+  protected readonly metaInstagramDsaDraft = this.initFormDraft(this.metaInstagramDsaForm);
 
   /**
    * The Reddit per-campaign conversion pixel override (#3484), on the wrapper's form-control API.
@@ -5856,6 +5858,11 @@ export class ImplementationTabComponent implements OnInit {
       this.metaInstagramDsaDraft().instagramUserId,
       this.metaCreateControls().advantagePlacements
     )
+  );
+
+  /** What the Instagram account is for, or why it is not sent. */
+  protected readonly metaInstagramHint = computed<string>(() =>
+    this.metaUsesInstagram() ? 'Used for the Instagram placements.' : 'Not sent: no Instagram placement is enabled.'
   );
 
   /**
@@ -9426,6 +9433,11 @@ export class ImplementationTabComponent implements OnInit {
   protected clearUnsupportedMetaAdOptions(): void {
     this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabledInForce()));
     this.emitDraft();
+  }
+
+  /** The Instagram account picked or typed in the picker (#8104), kept in the same form control as the typed box. */
+  protected onMetaInstagramAccountChange(instagramUserId: string): void {
+    this.metaInstagramDsaForm.patchValue({ instagramUserId });
   }
 
   /**

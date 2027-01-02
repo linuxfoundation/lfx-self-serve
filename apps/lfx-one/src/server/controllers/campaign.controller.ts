@@ -159,6 +159,7 @@ import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-
 import { metaPlacementsWithMore } from '@lfx-one/shared/utils/campaign-meta-more-placements.utils';
 import { metaVariantsWithStoryImage } from '@lfx-one/shared/utils/campaign-meta-story-image.utils';
 import { metaVariantsToSend, metaVideoRefusal } from '@lfx-one/shared/utils/campaign-meta-video.utils';
+import { metaInstagramAccountsFromPayload } from '@lfx-one/shared/utils/campaign-meta-instagram-accounts.utils';
 import { metaPixelsFromPayload } from '@lfx-one/shared/utils/campaign-meta-pixels.utils';
 import { metaSpendingLimitFromPayload } from '@lfx-one/shared/utils/campaign-meta-spending-limit.utils';
 import {
@@ -300,6 +301,7 @@ import type {
   RedditPixelsResult,
   MetaLeadFormsResult,
   MetaCreateControls,
+  MetaInstagramAccountsResult,
   MetaPixelsResult,
   MetaPublisherBlockListsResult,
   LinkedInScheduleUpdateRequest,
@@ -536,6 +538,7 @@ import {
   META_LEAD_FORMS_OFF_MESSAGE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
+  META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS,
   META_PIXELS_ACCESS_ERRORS,
   META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
@@ -642,6 +645,7 @@ import {
   canSetMetaConversionEvent,
   canSetMetaLeadForm,
   canSetMetaLeadFormMedia,
+  canListMetaInstagramAccounts,
   canListMetaPixels,
   canSetMetaSpendCap,
   canSetMetaValueBidding,
@@ -6218,6 +6222,40 @@ export class CampaignController {
           })),
       };
       logger.success(req, operation, startTime, { count: result.forms.length });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The Instagram accounts of the Meta ad account a create for this project uses, for the Implement tab's picker (#8104),
+   * answered as {@link getMetaPixels} is: `global_marketing_ops` checked before any upstream call, 404 while the list is off
+   * (`canListMetaInstagramAccounts`), and a 502 on an unreadable answer, never an empty list.
+   */
+  public async getMetaInstagramAccounts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'meta_instagram_accounts';
+    if (!canListMetaInstagramAccounts()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    try {
+      await this.requireMarketingOpsAccess(req, projectSlug, operation, 'the Meta Instagram account read', META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS);
+      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+      const result: MetaInstagramAccountsResult | null = metaInstagramAccountsFromPayload(
+        await this.campaignServiceClient.listMetaInstagramAccounts(req, projectSlug)
+      );
+      if (result === null) {
+        throw new MicroserviceError('campaign-service returned an unreadable Instagram account read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      logger.success(req, operation, startTime, { count: result.instagramAccounts.length });
       res.json(result);
     } catch (error) {
       next(error);

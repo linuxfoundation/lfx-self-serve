@@ -29,6 +29,7 @@ describe('ImplementationTabComponent meta create controls', () => {
   let createCampaign: ReturnType<typeof vi.fn>;
   const ALL_ON: MetaCreateCapabilities = {
     pixelList: true,
+    instagramAccountList: null,
     spendCap: true,
     brandSafety: true,
     advantageCreative: true,
@@ -101,6 +102,7 @@ describe('ImplementationTabComponent meta create controls', () => {
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
             listCreativeAssets: () => of({ assets: [{ id: '33333333-3333-4333-8333-333333333333', checksum: 'abcdef0123456789' }], documents: [], videos: [] }),
             getMetaPixels: () => of({ accountId: 'act_1', pixels: [{ id: '111', name: 'Events site' }], pixelCount: 1 }),
+            getMetaInstagramAccounts: () => of({ accountId: 'act_1', instagramAccounts: [{ id: '11', username: 'cncf' }] }),
             getMetaPublisherBlockLists: () => of({ accountId: 'act_1', blockLists: [], blockListCount: 0 }),
             getMetaCustomConversions: () => of({ accountId: 'act_1', customConversions: [] }),
           },
@@ -120,6 +122,7 @@ describe('ImplementationTabComponent meta create controls', () => {
 
     const off = await mount({
       pixelList: null,
+      instagramAccountList: null,
       spendCap: null,
       brandSafety: null,
       advantageCreative: null,
@@ -145,6 +148,18 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-picker"]')).toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]')).not.toBeNull();
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
+  });
+
+  it('sends the Instagram account picked from the list (#8104)', async () => {
+    const f = await mount({ ...ALL_ON, instagramAccountList: true });
+    f.componentRef.setInput('metaInstagramDsaEnabled', true);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('#meta-instagram-user-id')).toBeNull();
+    f.debugElement.query(By.css('[data-testid="implementation-meta-instagram-picker"]')).triggerEventHandler('accountIdChange', '11');
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['submit']();
+    await f.whenStable();
+    expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ instagramUserId: '11' });
   });
 
   it('sends the picked pixel and the controls on metaConfig', STATE_ONLY, async () => {

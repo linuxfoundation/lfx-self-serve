@@ -5252,6 +5252,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCarouselVideoEnabled: false,
       metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
+      metaInstagramAccountListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
@@ -5567,6 +5568,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
   ])('reports the meta pixel list, spend cap, brand safety and advantage+ capabilities only with the cutover and their flag (%o)', async (flags, expected) => {
     const own = [
       ServerFeatureFlag.CampaignServiceMetaPixelList,
+      ServerFeatureFlag.CampaignServiceMetaInstagramAccountList,
       ServerFeatureFlag.CampaignServiceMetaSpendCap,
       ServerFeatureFlag.CampaignServiceMetaBrandSafety,
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
@@ -5593,6 +5595,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
 
       expect([
         result.metaPixelListEnabled,
+        result.metaInstagramAccountListEnabled,
         result.metaSpendCapEnabled,
         result.metaBrandSafetyEnabled,
         result.metaAdvantageCreativeEnabled,
@@ -5611,6 +5614,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
         result.metaStoryImageEnabled,
         result.metaAdSetsEnabled,
       ]).toEqual([
+        expected,
         expected,
         expected,
         expected,
@@ -6548,6 +6552,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCarouselVideoEnabled: false,
       metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
+      metaInstagramAccountListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
@@ -7730,6 +7735,22 @@ describe('CampaignServiceClient.listMetaPixels', () => {
     expect(caught).toBeInstanceOf(ServiceValidationError);
     expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
     expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaInstagramAccounts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's Instagram accounts, and refuses an empty project without calling the proxy", async () => {
+    const answer = { account_id: 'act_1' };
+    proxyRequest.mockResolvedValueOnce(answer);
+    expect(await new CampaignServiceClient().listMetaInstagramAccounts(req, 'lf/ai')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/instagram-accounts', 'GET');
+
+    await expect(new CampaignServiceClient().listMetaInstagramAccounts(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
   });
 });
 
