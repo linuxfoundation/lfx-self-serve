@@ -524,6 +524,12 @@ describe('getCheckoutStatus', () => {
     });
   });
 
+  it('still answers the payer once new checkouts are switched off', async () => {
+    await expect(service({ client: returned('registered'), enabled: false }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({
+      status: 'registered',
+    });
+  });
+
   it('is a 404 for anyone else, and for an id that is not a session', async () => {
     await expect(service({ client: returned('registered', 'someone') }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).rejects.toMatchObject({
       statusCode: 404,

@@ -268,7 +268,8 @@ export class StripePaymentsService {
   /** What came of a checkout, for the page Stripe sends the person back to. Answers the payer only, on that event's page; anything else is a 404. */
   public async getCheckoutStatus(req: Request, slug: string, sessionId: string): Promise<EventCheckoutStatusResponse> {
     const notFound = new ResourceNotFoundError('Checkout', undefined, { operation: 'get_event_checkout_status', service: STRIPE_PAYMENTS_SERVICE });
-    if (!(await this.isEnabled(req)) || !EVENT_PAYMENTS_SESSION_ID_PATTERN.test(sessionId)) {
+    // Not behind the flag: switching new checkouts off must not lose the payer the one they already made.
+    if (!EVENT_PAYMENTS_SESSION_ID_PATTERN.test(sessionId)) {
       throw notFound;
     }
     this.getTestSecretKey();
