@@ -676,6 +676,7 @@ import {
   canSetMetaFrequencyCap,
   canSetMetaCarousel,
   canSetMetaVideo,
+  canSetMetaVideoThumbnail,
   canSetMetaMoreOptimizationGoals,
   canSetMetaWebsiteLeads,
   canSetMetaOptimizationGoal,
@@ -1955,7 +1956,7 @@ export class CampaignController {
       // one (`canSetMetaVideo`, which needs the Meta assets flag too), and held to campaign-service's rules
       // (`checkMetaVideoVariants`), which it checks before the format. See `metaVideoRefusal`. Only when Meta is
       // selected, as the Reddit refusals: a create that does not select Meta never forwards a video (`buildMetaConfig`).
-      const metaVideoRefused = platforms.includes('meta-ads') ? metaVideoRefusal(body?.metaConfig, canSetMetaVideo()) : null;
+      const metaVideoRefused = platforms.includes('meta-ads') ? metaVideoRefusal(body?.metaConfig, canSetMetaVideo(), canSetMetaVideoThumbnail()) : null;
       if (metaVideoRefused !== null) {
         throw ServiceValidationError.forField(metaVideoRefused.field, metaVideoRefused.message, {
           operation: 'campaign_create',

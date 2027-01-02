@@ -2940,6 +2940,9 @@ export const META_OS_TARGETING_OFF_MESSAGE =
 export const META_CAROUSEL_OFF_MESSAGE = 'This Meta ad format is not available on this deployment. Reload the page, then create again with single-image ads.';
 /** The 400 a create gets for a Meta variant's `videoAssetId` while video ads are off on this deployment (#6332). */
 export const META_VIDEO_OFF_MESSAGE = 'Meta video ads are not available on this deployment. Reload the page, then create again with image ads.';
+/** The 400 a create gets for a video ad's own thumbnail while this deployment cannot send one (#8099). */
+export const META_VIDEO_THUMBNAIL_OFF_MESSAGE =
+  'A chosen thumbnail for a Meta video ad is not available on this deployment. Reload the page, then create again without it.';
 /** The 400 a create gets for a Meta ad schedule while scheduling is off on this deployment. */
 export const META_AD_SCHEDULE_OFF_MESSAGE = 'Meta ad scheduling is not available on this deployment. Reload the page, then create again without it.';
 /** The 400 a create gets for a Meta frequency cap while it is off on this deployment. */

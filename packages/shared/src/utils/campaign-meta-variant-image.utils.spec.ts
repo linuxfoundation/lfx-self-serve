@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { CreativeAssetLibraryState, MetaAdVariant, MetaVariantImageDraft, StoredCreativeAsset } from '../interfaces/campaign.interface';
+import type {
+  CreativeAssetLibraryState,
+  MetaAdVariant,
+  MetaVariantImageContext,
+  MetaVariantImageDraft,
+  StoredCreativeAsset,
+} from '../interfaces/campaign.interface';
 import {
   metaVariantImageChosen,
   metaVariantImageRefusal,
@@ -19,7 +25,8 @@ const A = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
 const B = '9b2c1e7a-0d4f-4e8b-a1c2-334455667788';
 const img = (assetId: string, assetBriefId = 'b-1'): MetaVariantImageDraft => ({ assetId, assetBriefId });
 const none = img('', '');
-const ON = { available: true, briefId: 'b-1' };
+const ON: MetaVariantImageContext = { available: true, briefId: 'b-1' };
+const THUMBS: MetaVariantImageContext = { ...ON, thumbnails: true };
 const ad = (extra: Partial<MetaAdVariant> = {}): MetaAdVariant => ({ primaryText: 'p', headline: 'h', ...extra });
 const asset = (over: Partial<StoredCreativeAsset>): StoredCreativeAsset => ({
   id: '',
@@ -42,11 +49,12 @@ describe('an image per Meta ad (#8097)', () => {
     expect(metaVariantImageChosen([none, img(A)], 2)).toBe(true);
   });
 
-  it.each<[string, MetaAdVariant, MetaVariantImageDraft, typeof ON, MetaAdVariant]>([
+  it.each<[string, MetaAdVariant, MetaVariantImageDraft, MetaVariantImageContext, MetaAdVariant]>([
     ['its own image over the shared address', ad({ imageUrl: 'https://x' }), img(A), ON, ad({ imageAssetId: A })],
     ['its own image over the shared upload', ad({ imageAssetId: B }), img(A), ON, ad({ imageAssetId: A })],
     ['the shared image without one', ad({ imageUrl: 'https://x' }), none, ON, ad({ imageUrl: 'https://x' })],
     ['its video alone', ad({ videoAssetId: B }), img(A), ON, ad({ videoAssetId: B })],
+    ['its video with a thumbnail where one is taken (#8099)', ad({ videoAssetId: B }), img(A), THUMBS, ad({ videoAssetId: B, imageAssetId: A })],
     ["nothing of another brief's", ad(), img(A, 'b-2'), ON, ad()],
     ['nothing while stored images are off', ad(), img(A), { ...ON, available: false }, ad()],
   ])('sends %s', (_case, variant, image, context, sent) => {
@@ -65,18 +73,23 @@ describe('an image per Meta ad (#8097)', () => {
     expect(first.problem).toBe('');
     expect(second.options[1]).toEqual({ value: 'gone-1234567', label: 'Stored image gone-123' });
     expect(second.problem).toContain('No longer in');
+    // On a video ad the same pick is its thumbnail (#8099).
+    expect(metaVariantImageViews(1, [], library([A]), 'b-1', [true])[0].options[0].label).toBe('Chosen by Meta');
+    // Where no thumbnail is taken, the pick stays only to be cleared.
+    expect(metaVariantImageViews(1, [img(A)], library([A, B]), 'b-1', [true], false)[0].options.map((option) => option.value)).toEqual(['', A]);
   });
 
   it.each<[string, MetaVariantImageDraft, Partial<Parameters<typeof metaVariantImageRefusal>[0]>, string | null]>([
     ['a stored image', img(A), {}, null],
     ['one of another brief', img(A, 'b-2'), {}, 'variant 1 cannot be sent. Stored for a different brief'],
-    ['one while no brief is saved', img(A), { briefId: '' }, 'variant 1 cannot be sent. Save the brief'],
+    ['one while no brief is saved', img(A), { context: { ...ON, briefId: '' } }, 'variant 1 cannot be sent. Save the brief'],
     ['one no longer stored', img(B), {}, 'variant 1 cannot be sent. No longer in'],
     ['one the library was not read for', img(B), { library: library([], 'error') }, null],
-    ['one while stored images are off', img(A), { available: false }, 'stored images are not available'],
-    ['one a video replaces', img(B), { variants: [{ videoAssetId: A }] }, null],
+    ['one while stored images are off', img(A), { context: { ...ON, available: false } }, 'stored images are not available'],
+    ['a thumbnail where none is taken', img(A), { variants: [{ videoAssetId: A }] }, 'the thumbnail on variant 1 cannot be sent. Thumbnails for video ads'],
+    ['a thumbnail no longer stored', img(B), { context: THUMBS, variants: [{ videoAssetId: A }] }, 'the thumbnail on variant 1 cannot be sent'],
   ])('takes or refuses %s', (_case, image, extra, message) => {
-    const refusal = metaVariantImageRefusal({ ...ON, images: [image], variants: [{}], library: library([A]), ...extra });
+    const refusal = metaVariantImageRefusal({ context: ON, images: [image], variants: [{}], library: library([A]), ...extra });
     if (message === null) expect(refusal).toBeNull();
     else expect(refusal).toContain(message);
   });

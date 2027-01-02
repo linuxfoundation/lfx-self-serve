@@ -79,9 +79,10 @@ export function metaImageWanted(count: number, videos: readonly MetaVariantVideo
 }
 
 /**
- * The Meta variants as a create sends them. While video ads are not offered, exactly as before: each carries the one
- * image (`metaVariantsWithImage`). While they are, a variant with a video stored for the open brief carries that
- * `videoAssetId` and no image (Meta uses one of the video's own thumbnails); every other variant carries the image.
+ * The Meta variants with their videos and the shared image, before `metaVariantsWithOwnImages` gives one an image, or a
+ * thumbnail (#8099), of its own. While video ads are not offered, each carries the one image (`metaVariantsWithImage`).
+ * While they are, a variant with a video stored for the open brief carries that `videoAssetId` and not the shared image;
+ * every other variant carries the image.
  */
 export function metaVariantsWithMedia(
   variants: readonly MetaAdVariant[],
@@ -192,6 +193,8 @@ export function metaVideoCreateRefusal(input: {
   config: { variants: readonly MetaAdVariant[]; leadFormId?: string };
   /** The videos stored after the library read (`metaVideosNewerThanRead`). */
   fresh?: readonly string[];
+  /** Whether a video ad may carry a stored image as its thumbnail (#8099). */
+  thumbnailAvailable?: boolean;
 }): string | null {
   if (!input.available) {
     return anyVideoChosen(input.videos, input.count) ? 'Meta Ads: video ads are not available right now. Set each ad to no video to send image ads.' : null;
@@ -200,7 +203,7 @@ export function metaVideoCreateRefusal(input: {
     const problem = videoProblem(input.videos[i], input.library, input.briefId, input.fresh ?? []);
     if (problem !== '') return `Meta Ads: the video on variant ${i + 1} cannot be sent. ${problem}`;
   }
-  const refusal = metaVideoRefusal(input.config, true);
+  const refusal = metaVideoRefusal(input.config, true, input.thumbnailAvailable);
   return refusal === null ? null : `Meta Ads: ${refusal.message}`;
 }
 

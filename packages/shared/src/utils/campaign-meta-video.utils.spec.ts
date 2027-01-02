@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { META_VIDEO_OFF_MESSAGE } from '../constants/campaign.constants';
+import { META_VIDEO_OFF_MESSAGE, META_VIDEO_THUMBNAIL_OFF_MESSAGE } from '../constants/campaign.constants';
 import { metaVariantsToSend, metaVideoRefusal } from './campaign-meta-video.utils';
 
 const ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -73,14 +73,14 @@ describe('metaVideoRefusal', () => {
       { ...config(video({ imageUrl: 'https://cdn.example/a.png' })), leadFormId: '123' },
       true,
       'metaConfig.variants[0].videoAssetId',
-      "Variant 1 is a video ad, so it carries no image: Meta uses one of the video's own thumbnails. Remove its image.",
+      'Variant 1 is a video ad, so it carries no image address. Remove its image.',
     ],
     [
-      'a stored image under another spelling beside the video',
+      'a stored image under another spelling beside the video while thumbnails are off',
       config(video({ ImageAssetID: ID })),
       true,
-      'metaConfig.variants[0].videoAssetId',
-      "Variant 1 is a video ad, so it carries no image: Meta uses one of the video's own thumbnails. Remove its image.",
+      'metaConfig.variants[0].imageAssetId',
+      META_VIDEO_THUMBNAIL_OFF_MESSAGE,
     ],
     [
       'a lead form',
@@ -91,6 +91,23 @@ describe('metaVideoRefusal', () => {
     ],
   ])('refuses %s', (_case, raw, enabled, field, message) => {
     expect(metaVideoRefusal(raw, enabled)).toEqual({ field, message });
+  });
+
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['a stored image', { imageAssetId: ` ${ID} ` }, null],
+    ['one that is not a UUID', { imageAssetId: 'x' }, "Variant 1's thumbnail must be an image uploaded to this brief."],
+    [
+      'one under another spelling',
+      { imageAssetId: ID, ImageAssetID: ID },
+      "Send variant 1's thumbnail as metaConfig.variants[0].imageAssetId, spelled exactly.",
+    ],
+    [
+      'one beside a blank one under another spelling',
+      { imageAssetId: ID, ImageAssetID: '' },
+      "Send variant 1's thumbnail as metaConfig.variants[0].imageAssetId, spelled exactly.",
+    ],
+  ])('reads a thumbnail where one is taken (#8099): %s', (_case, extra, message) => {
+    expect(metaVideoRefusal(config(video(extra)), true, true)).toEqual(message === null ? null : { field: 'metaConfig.variants[0].imageAssetId', message });
   });
 });
 

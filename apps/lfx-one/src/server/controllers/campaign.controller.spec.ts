@@ -2991,9 +2991,9 @@ describe('CampaignController.createCampaign cutover', () => {
    */
   describe('meta video', () => {
     const VIDEO = { primaryText: 'p', headline: 'h', videoAssetId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301' };
-    async function sendOn(platforms: string[]): Promise<Record<string, unknown> | null> {
+    async function sendOn(platforms: string[], variant: object = VIDEO): Promise<Record<string, unknown> | null> {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
-      const metaConfig = { budgetUsd: 250, lifetimeBudget: false, startDate: '2026-01-01', endDate: '2026-02-01', geoTargets: ['US'], variants: [VIDEO] };
+      const metaConfig = { budgetUsd: 250, lifetimeBudget: false, startDate: '2026-01-01', endDate: '2026-02-01', geoTargets: ['US'], variants: [variant] };
       await controller.createCampaign(buildReq({ platforms, metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
       return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
     }
@@ -3013,6 +3013,17 @@ describe('CampaignController.createCampaign cutover', () => {
       isServerFeatureEnabled.mockImplementation(() => true);
 
       expect(await sendOn(['meta-ads'])).toMatchObject({ variants: [VIDEO] });
+    });
+
+    it('takes a thumbnail beside the video only while its own flag is on (#8099)', async () => {
+      const withThumbnail = { ...VIDEO, imageAssetId: VIDEO.videoAssetId };
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaVideoThumbnail);
+      expect(await sendOn(['meta-ads'], withThumbnail)).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.variants[0].imageAssetId');
+
+      isServerFeatureEnabled.mockImplementation(() => true);
+      expect(await sendOn(['meta-ads'], withThumbnail)).toMatchObject({ variants: [withThumbnail] });
     });
 
     it('drops the video from an unused metaConfig while off, creating the selected platform', async () => {

@@ -5267,6 +5267,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaStoryImageEnabled: false,
       metaAdSetsEnabled: false,
       metaVideoEnabled: false,
+      metaVideoThumbnailEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
       multiCampaignPlatforms: [],
@@ -6114,6 +6115,22 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** A Meta video ad's thumbnail (#8099): its own flag, and everything a video ad needs. */
+  it('reports metaVideoThumbnailEnabled only with its own flag and video ads', async () => {
+    const read = async (off: ServerFeatureFlag | null): Promise<boolean | undefined> => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== off);
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+      return (await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).metaVideoThumbnailEnabled;
+    };
+    try {
+      const results = [];
+      for (const off of [null, ServerFeatureFlag.CampaignServiceMetaVideoThumbnail, ServerFeatureFlag.CampaignServiceMetaVideo]) results.push(await read(off));
+      expect(results).toEqual([true, false, false]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** Reddit video posts (#6108 row 8): the cutover, the Reddit assets flag (URL signing) and its own flag, all three. */
   it('reports redditVideoEnabled only with the cutover, the Reddit assets flag and its own flag', async () => {
     const read = async (off: ServerFeatureFlag | null): Promise<boolean | undefined> => {
@@ -6524,6 +6541,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaStoryImageEnabled: false,
       metaAdSetsEnabled: false,
       metaVideoEnabled: false,
+      metaVideoThumbnailEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
       multiCampaignPlatforms: [],

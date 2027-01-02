@@ -156,6 +156,21 @@ describe('ImplementationTabComponent meta video', () => {
     expect(c(f)['createBlockedReason']()).toContain('the image on variant 2 cannot be sent');
   });
 
+  it('sends the same pick as the thumbnail of a video ad only where one is taken (#8099)', STATE_ONLY, async () => {
+    const IMAGE = '9b2c1e7a-0d4f-4e8b-a1c2-334455667788';
+    libraryImages = [{ id: IMAGE, role: 'image' }];
+    const { f } = await mount(true);
+    f.componentRef.setInput('metaAssetUploadEnabled', true);
+    c(f)['onMetaVariantVideoPick'](1, A);
+    c(f)['onMetaVariantImagePick'](1, IMAGE);
+    expect(c(f)['createBlockedReason']()).toContain('the thumbnail on variant 2 cannot be sent');
+
+    f.componentRef.setInput('metaVideoThumbnailEnabled', true);
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    expect(sent()['variants'][1]).toMatchObject({ videoAssetId: A, imageAssetId: IMAGE });
+  });
+
   const mp4 = (): { files: File[] } => ({ files: [new File([new Uint8Array(8)], 'promo.mp4', { type: 'video/mp4' })] });
 
   it('holds Create while a variant video uploads, puts it on that variant, and re-reads the library on a delete', STATE_ONLY, async () => {

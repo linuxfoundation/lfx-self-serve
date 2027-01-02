@@ -1394,6 +1394,11 @@ export function canSetMetaCarousel(): boolean {
 export function canSetMetaVideo(): boolean {
   return canUseMetaCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaVideo);
 }
+
+/** Whether a Meta video ad may carry a stored image as its thumbnail (#8099): video ads, and its own flag. */
+export function canSetMetaVideoThumbnail(): boolean {
+  return canSetMetaVideo() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaVideoThumbnail);
+}
 /** Whether `GET /api/campaigns/meta/targeting-search` answers: only while some list it fills can be sent. */
 export function canSearchMetaTargeting(): boolean {
   return canSetMetaInterestTargeting() || canSetMetaBehaviorTargeting() || canSetMetaLocaleTargeting() || canSetMetaRegionTargeting();
@@ -2154,6 +2159,7 @@ export class CampaignServiceClient {
         metaStoryImageEnabled: canSetMetaStoryImage(),
         metaAdSetsEnabled: canSetMetaAdSets(),
         metaVideoEnabled: canSetMetaVideo(),
+        metaVideoThumbnailEnabled: canSetMetaVideoThumbnail(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
         googleGeoSearchEnabled: canSearchGoogleGeoTargets(),
@@ -2326,6 +2332,7 @@ export class CampaignServiceClient {
       metaStoryImageEnabled: canSetMetaStoryImage(),
       metaAdSetsEnabled: canSetMetaAdSets(),
       metaVideoEnabled: canSetMetaVideo(),
+      metaVideoThumbnailEnabled: canSetMetaVideoThumbnail(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: canSearchGoogleGeoTargets(),
