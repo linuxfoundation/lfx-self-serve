@@ -2229,6 +2229,7 @@ describe('EventRegisterComponent', () => {
       [404, 'not_found'],
     ])('goes back to Cvent when the ticket cannot be paid for here (%i %s)', async (status, code) => {
       const page = await paying();
+      expect(page.paymentRequest()).not.toBeNull();
       page.onCheckoutFailed(new HttpErrorResponse({ status, error: { code } }));
       expect(page.paysHere()).toBe(false);
       expect(page.errorMessage()).toContain('Continue on Cvent');

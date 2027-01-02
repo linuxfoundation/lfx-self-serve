@@ -345,6 +345,8 @@ export class EventRegisterComponent {
   private lateLinkCode = false;
   /** Bumped each time the page opens an event; a response or poll that belongs to an earlier one is dropped. */
   private generation = 0;
+  /** The generation whose submission the payment step was last given. */
+  private payGeneration = 0;
 
   public constructor() {
     const destroyRef = inject(DestroyRef);
@@ -622,15 +624,22 @@ export class EventRegisterComponent {
       return null;
     }
     this.draftId ??= crypto.randomUUID();
+    this.payGeneration = this.generation;
     return { registrationDraftId: this.draftId, ...this.submission(form, ticket) };
   };
 
   /** While a checkout starts, the form is held as a submit holds it. */
   protected onPayBusy(busy: boolean): void {
+    if (this.payGeneration !== this.generation) {
+      return; // the page moved to another event while checkout was starting
+    }
     this.setView(busy ? 'submitting' : 'form');
   }
 
   protected onCheckoutFailed(error: unknown): void {
+    if (this.payGeneration !== this.generation) {
+      return;
+    }
     // A hold that was refused is over: the next press is a new one.
     this.draftId = null;
     const http = error instanceof HttpErrorResponse ? error : null;
@@ -693,6 +702,9 @@ export class EventRegisterComponent {
       try {
         status = (await firstValueFrom(this.payments.getCheckoutStatus(this.slug(), sessionId))).status;
       } catch (error) {
+        if (this.destroyed() || generation !== this.generation) {
+          return;
+        }
         // Not this person's checkout, or payments are off: the page shows the event as it stands.
         if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
           this.keepPaymentSession(null);

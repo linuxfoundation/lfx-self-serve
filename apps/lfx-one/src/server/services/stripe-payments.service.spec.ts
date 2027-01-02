@@ -58,7 +58,7 @@ const makeClient = (overrides: Partial<StripeClientLike> = {}) => {
       update: vi.fn(async () => ({})),
       search: vi.fn(() => ({ autoPagingToArray: async () => [] })),
     },
-    refunds: { create: vi.fn(async () => ({ id: 're_1', status: 'succeeded' })), list: vi.fn() },
+    refunds: { create: vi.fn(async () => ({ id: 're_1', status: 'succeeded' })), list: vi.fn(() => ({ autoPagingToArray: async () => [] })) },
     disputes: { list: vi.fn() },
     webhooks: { constructEvent: vi.fn() },
     ...overrides,
@@ -289,6 +289,16 @@ describe('webhook', () => {
     (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
     await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refund_pending' } });
+  });
+
+  it('flags a refund that failed before refund_pending was written', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
+    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
+      autoPagingToArray: async () => [{ id: 're_1', status: 'failed', metadata: { lfx_cancellation_refund: 'true' } }],
+    });
+    await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).toHaveBeenLastCalledWith('pi_1', { metadata: { lfx_registration_state: 'needs_attention' } });
   });
 
   it('does not move a payment already marked refunded back to refund_pending', async () => {

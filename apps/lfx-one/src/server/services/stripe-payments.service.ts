@@ -141,12 +141,13 @@ export class StripePaymentsService {
     // The event service checks the submission, holds it and names the price: nothing the client sends decides what is charged.
     const quote = await this.registrar.prepare(req, normalizedSlug, body);
     const currency = quote.currency.toLowerCase();
-    if (!Number.isInteger(quote.amountMinor) || quote.amountMinor <= 0 || STRIPE_THREE_DECIMAL_CURRENCIES.includes(quote.currency.toUpperCase())) {
+    // The reconciliation export is keyed on this code; a slug it could not accept falls back to the event's id.
+    const eventCode = [normalizedSlug, quote.eventUid].find((code) => EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(code));
+    const unsupportedCurrency = STRIPE_THREE_DECIMAL_CURRENCIES.includes(quote.currency.toUpperCase());
+    if (!eventCode || !Number.isInteger(quote.amountMinor) || quote.amountMinor <= 0 || unsupportedCurrency) {
       await this.discardQuietly(req, quote.holdUid);
       throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
-    // The reconciliation export is keyed on this code; a slug it could not accept falls back to the event's id.
-    const eventCode = EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(normalizedSlug) ? normalizedSlug : quote.eventUid;
     const metadata: EventPaymentMetadata = {
       eventCode,
       eventSlug: normalizedSlug,
@@ -376,18 +377,20 @@ export class StripePaymentsService {
     if (!intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationDraftId] || intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
       return 'ignored';
     }
-    // A pending refund can still fail or be cancelled, and a partial adjustment is not a cancellation, so the state follows Stripe's own ledger: only a
-    // settled refund this flow issued (a cancellation or a refused registration) frees the draft.
+    return this.reconcileRefunds(req, client, paymentIntentId, intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState]);
+  }
+
+  /**
+   * Records where a payment's refunds stand. A pending refund can still fail or be cancelled, and a partial adjustment is not a cancellation, so the state
+   * follows Stripe's own ledger: only a settled refund this flow issued (a cancellation or a refused registration) frees the draft.
+   */
+  private async reconcileRefunds(req: Request, client: StripeClientLike, paymentIntentId: string, state: string | undefined): Promise<'processed' | 'ignored'> {
     // 100 is Stripe's page maximum and far above the handful of refunds one payment can carry (refundPayment is idempotent per amount).
     const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 100 }).autoPagingToArray({ limit: 100 });
     const ours = refunds.filter((refund) => refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true');
     if (!ours.some((refund) => refund.status === 'succeeded')) {
       // A refused registration whose refund then failed: the person has paid for nothing until someone acts.
-      if (
-        intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refund_pending' &&
-        ours.every((r) => r.status === 'failed' || r.status === 'canceled') &&
-        ours.length > 0
-      ) {
+      if (state === 'refund_pending' && ours.every((r) => r.status === 'failed' || r.status === 'canceled') && ours.length > 0) {
         await this.setState(client, paymentIntentId, 'needs_attention');
         this.alert(req, 'paid_registration_refund_failed', 'needs_attention');
         return 'processed';
@@ -547,6 +550,11 @@ export class StripePaymentsService {
     const paymentIntentId = session['payment_intent'];
     const intent = await client.paymentIntents.retrieve(paymentIntentId);
     const current = intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState];
+    // A redelivery finishes a refund whose outcome was never read back.
+    if (current === 'refund_pending') {
+      await this.reconcileRefunds(req, client, paymentIntentId, current);
+      return 'duplicate';
+    }
     // A payment still waiting on its registration is tried again on redelivery; every other state is final here.
     if (current && current !== 'paid_pending_record') {
       return 'duplicate';
@@ -632,6 +640,10 @@ export class StripePaymentsService {
     const latest = await client.paymentIntents.retrieve(paymentIntentId);
     if (latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] !== 'refunded') {
       await this.setState(client, paymentIntentId, state);
+      // The refund's own event may have arrived before `refund_pending` was written, and been ignored: read the ledger once more.
+      if (state === 'refund_pending') {
+        await this.reconcileRefunds(req, client, paymentIntentId, state);
+      }
     }
     this.alert(req, 'paid_registration_refused', state, details);
   }
