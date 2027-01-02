@@ -3,6 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { makeStateKey, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { PersonaApiResponse } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -487,5 +488,100 @@ describe('PersonaService — personaLookupFailed', () => {
     service.refreshEnrichedPersonas(false, 'cncf').subscribe();
     http.expectOne((req) => req.url.includes('project=cncf')).flush(mockResponse({ error: 'Failed to fetch persona detections' }));
     expect(service.personaLookupFailed()).toBe(false);
+  });
+});
+
+describe('PersonaService — persona project lists', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  // Server rendering once put unfiltered lists into TransferState; only the API drops projects the caller can't read.
+  it('starts empty, ignoring anything in the transferred auth state', () => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.inject(TransferState).set(makeStateKey<unknown>('auth'), {
+      projects: [{ projectUid: 'uid-a' }],
+      personaProjects: { contributor: [{ projectUid: 'uid-a' }] },
+    });
+
+    const service = TestBed.inject(PersonaService);
+
+    expect([service.detectedProjects(), service.personaProjects()]).toEqual([[], {}]);
+  });
+
+  // A row without `tierResolved` was only kept because its batch lookup failed. Whichever request answers last, such a row
+  // may stay when already held but is never brought back once an earlier answer left it out.
+  const row = (uid: string, tierResolved?: boolean, projectName: string | null = null) => ({
+    projectUid: uid,
+    projectSlug: uid,
+    projectName,
+    tierResolved,
+    personas: ['contributor'],
+  });
+  const answer = (rows: ReturnType<typeof row>[]) =>
+    mockResponse({ personas: ['contributor'], projects: rows, personaProjects: { contributor: rows } } as unknown as Partial<PersonaApiResponse>);
+
+  it.each([
+    {
+      case: 'a failed enriched answer after a good bootstrap one',
+      bootstrapLast: false,
+      first: [row('kept', true, 'Kept')],
+      second: [row('kept'), row('denied')],
+      expected: [['kept', 'Kept']],
+    },
+    {
+      case: 'a failed bootstrap answer after a good enriched one',
+      bootstrapLast: true,
+      first: [row('kept', true, 'Kept')],
+      second: [row('kept'), row('denied')],
+      expected: [['kept', 'Kept']],
+    },
+    {
+      case: 'a good bootstrap answer after a failed enriched one',
+      bootstrapLast: true,
+      first: [row('upgraded'), row('denied')],
+      second: [row('upgraded', true, 'Upgraded'), row('recovered', true, 'Recovered')],
+      expected: [
+        ['upgraded', 'Upgraded'],
+        ['recovered', 'Recovered'],
+      ],
+    },
+  ])('lists only what it should after $case', ({ bootstrapLast, first, second, expected }) => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(PersonaService);
+    const http = TestBed.inject(HttpTestingController);
+    const bootstrap = (rows: ReturnType<typeof row>[]) => {
+      (service as unknown as { refreshFromApi(): void }).refreshFromApi();
+      http.expectOne('/api/user/personas').flush(answer(rows));
+    };
+    const enriched = (rows: ReturnType<typeof row>[]) => {
+      service.refreshEnrichedPersonas(true).subscribe();
+      http.expectOne((req) => req.url.includes('enriched=true')).flush(answer(rows));
+    };
+
+    if (bootstrapLast) {
+      enriched(first);
+      bootstrap(second);
+    } else {
+      bootstrap(first);
+      enriched(second);
+    }
+
+    const pairs = (list: { projectUid: string; projectName: string | null }[] = []) => list.map((project) => [project.projectUid, project.projectName]);
+    expect(pairs(service.detectedProjects())).toEqual(expected);
+    expect(pairs(service.personaProjects().contributor)).toEqual(expected);
+    http.verify();
+  });
+
+  it('takes the new roles onto a held row when a failed answer repeats it', () => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(PersonaService);
+    const http = TestBed.inject(HttpTestingController);
+
+    for (const projects of [[row('uid-a', true, 'Held')], [{ ...row('uid-a'), personas: ['maintainer'], detections: [{ source: 'cdp_roles' }] }]]) {
+      service.refreshEnrichedPersonas(true).subscribe();
+      http.expectOne((req) => req.url.includes('enriched=true')).flush(answer(projects));
+    }
+
+    expect(service.detectedProjects()[0]).toMatchObject({ projectName: 'Held', personas: ['maintainer'], detections: [{ source: 'cdp_roles' }] });
+    http.verify();
   });
 });

@@ -87,8 +87,6 @@ async function resolveFromNats(req: Request, res: Response): Promise<SsrPersonaR
       persona,
       personas,
       organizations,
-      projects: personaResult.projects,
-      personaProjects: personaResult.personaProjects,
     };
   } catch (error) {
     logger.warning(req, 'ssr_persona', 'Persona detection failed during SSR, defaulting to contributor', {

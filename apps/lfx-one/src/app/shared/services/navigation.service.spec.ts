@@ -45,6 +45,7 @@ interface SetupOptions {
   selectedProject?: ProjectContext | null;
   favoritesSettled?: boolean;
   platform?: 'browser' | 'server';
+  personaProjects?: Record<string, { projectUid: string }[]>;
   response?: () => Observable<LensItemsResponse>;
 }
 
@@ -92,7 +93,7 @@ function setup(options: SetupOptions = {}) {
       { provide: HttpClient, useValue: http },
       { provide: LensService, useValue: lensService },
       { provide: ProjectContextService, useValue: projectContext },
-      { provide: PersonaService, useValue: { personaProjects: signal({}) } },
+      { provide: PersonaService, useValue: { personaProjects: signal(options.personaProjects ?? {}) } },
       { provide: MessageService, useValue: messageService },
       { provide: FavoriteProjectsService, useValue: { state: favoriteState, settled: favoritesSettled } },
     ],
@@ -149,6 +150,17 @@ describe('NavigationService — on-demand loading (#6981)', () => {
     expect(t.lastCall().headers.get(NAV_LENS_ITEMS_TRIGGER_HEADER)).toBe('default');
     expect(t.projectContext.setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'p1' }), false);
     expect(service.contextReady('project')()).toBe(true);
+  });
+
+  // The persona lists only hold projects the caller can read, so the default pick never asks for one they can't open.
+  it.each([
+    { personaProjects: undefined, selectedUid: null },
+    { personaProjects: { contributor: [{ projectUid: 'p1' }] }, selectedUid: 'p1' },
+  ])('asks for $selectedUid as the default from the persona lists', ({ personaProjects, selectedUid }) => {
+    const ctx = setup({ personaProjects });
+    ctx.create();
+
+    expect(ctx.lastCall().params.get('selected_uid')).toBe(selectedUid);
   });
 
   it('makes no default request when a non-empty ?project= decides the context', async () => {

@@ -213,11 +213,11 @@ Non-obvious behavior:
 - Root writers are **injected** with the `executive-director` persona server-side even if they don't natively hold it (for consistent lens-gating).
 - Impersonation overrides are honored only if the target persona is in the detected list — users can't "upgrade" themselves through impersonation.
 - The ROOT (tenant root) project is stripped from the detection response before consumers see it; `checkRootWriter` uses an independent NATS lookup to avoid leaking access.
-- The persona cookie holds only personas + organizations, not projects. Project enrichment always refreshes from `/api/user/personas?enriched=true` after page hydration.
+- The persona cookie holds only personas + organizations, not projects. The project lists always come from `/api/user/personas` after page hydration.
 
 ### Frontend consumption
 
-`PersonaService` (`apps/lfx-one/src/app/shared/services/persona.service.ts`) surfaces signals derived from the hydrated `AuthContext`:
+`PersonaService` (`apps/lfx-one/src/app/shared/services/persona.service.ts`) surfaces persona signals from the cookie and the persona API:
 
 ```typescript
 class PersonaService {
@@ -396,8 +396,8 @@ The lens system is designed so that **route depth never reflects context** — e
 Sequence for a typical page load:
 
 1. **SSR**: `resolvePersonaForSsr` fetches personas + organizations from cookie/NATS, populates `AuthContext`.
-2. **Hydration**: `PersonaService` signals populate from `AuthContext` via Angular TransferState.
-3. **Enrichment**: `refreshEnrichedPersonas()` fires in the background to hydrate `personaProjects`.
+2. **Hydration**: `PersonaService` persona signals initialize from the persona cookie.
+3. **Refresh**: `GET /api/user/personas` fires after first render to fill `personaProjects` and `detectedProjects`.
 4. **Lens gating**: `LensService.activeLens` clamps to the allowed set; `availableLenses` drives the navbar lens tabs.
 5. **Feature page**: reads `activeLens` + `ProjectContextService.activeContext` to decide which data to fetch and which UI variants to render.
 

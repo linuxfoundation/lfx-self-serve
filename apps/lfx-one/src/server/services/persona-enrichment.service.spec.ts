@@ -106,55 +106,76 @@ describe('PersonaEnrichmentService.getEnrichedPersonas', () => {
     expect(loggerWarning).not.toHaveBeenCalled();
   });
 
-  it('logs at warning when the batch omits a requested uid and keeps the un-enriched entry', async () => {
-    const project = makePersonaProject({ projectUid: 'uid-missing', projectSlug: 'slug-missing', isFoundation: false });
-    getPersonas.mockResolvedValueOnce({ projects: [project], personaProjects: {}, error: null });
-    // Batch returns empty — uid-missing is omitted
+  const record = (uid: string, slug: string) => ({
+    uid,
+    slug,
+    name: `Project ${uid}`,
+    logo_url: null,
+    parent_uid: null,
+    description: null,
+    is_foundation: false,
+  });
+
+  // `slug-b` is the reply before persona-service#49, '' the reply after it.
+  it.each(['slug-b', ''])('drops a project the batch does not return (slug %j) from projects and personaProjects', async (unreadableSlug) => {
+    const readable = makePersonaProject({ personas: ['board-member'] });
+    const unreadable = makePersonaProject({ projectUid: 'uid-b', projectSlug: unreadableSlug, personas: ['contributor'] });
+    const base = {
+      projects: [readable, unreadable],
+      personaProjects: {},
+      personas: ['board-member', 'contributor'],
+      organizations: [{ accountId: 'org-1' }],
+      error: null,
+    };
+    getPersonas.mockResolvedValueOnce(base);
+    getProjectsByIds.mockResolvedValueOnce(new Map([['uid-a', record('uid-a', 'slug-a')]]));
+
+    const result = await service.getEnrichedPersonas(req);
+
+    expect(result.projects.map((p) => p.projectUid)).toEqual(['uid-a']);
+    expect(result.personaProjects).toEqual({ 'board-member': [{ projectUid: 'uid-a', projectSlug: 'slug-a', projectName: 'Project uid-a' }] });
+    // Role detection is untouched, and so is the cached detection object.
+    expect(result.personas).toEqual(['board-member', 'contributor']);
+    expect(result.organizations).toBe(base.organizations);
+    expect(base.projects).toHaveLength(2);
+    expect(loggerWarning).not.toHaveBeenCalled();
+  });
+
+  it('logs the dropped count at debug, without slugs or uids', async () => {
+    getPersonas.mockResolvedValueOnce({ projects: [makePersonaProject(), makePersonaProject({ projectUid: 'uid-b' })], personaProjects: {}, error: null });
     getProjectsByIds.mockResolvedValueOnce(new Map());
 
     const result = await service.getEnrichedPersonas(req);
 
-    // The miss path must be visible at WARNING, not silently swallowed at DEBUG
-    expect(loggerWarning).toHaveBeenCalledOnce();
-    expect(loggerWarning).toHaveBeenCalledWith(
-      req,
-      'get_enriched_personas',
-      expect.stringContaining('un-enriched'),
-      expect.objectContaining({ project_uid: 'uid-missing', project_slug: 'slug-missing' })
-    );
-
-    // Un-enriched entry returned as-is
-    expect(result.projects).toHaveLength(1);
-    expect(result.projects[0]).toBe(project);
+    expect(result.projects).toEqual([]);
+    expect(result.personaProjects).toEqual({});
+    expect(loggerDebug).toHaveBeenCalledWith(req, 'get_enriched_personas', expect.any(String), { dropped_count: 2, lookup_failed: false });
   });
 
-  it('warns once per omitted uid when multiple uids are missing', async () => {
-    const p1 = makePersonaProject({ projectUid: 'uid-1', projectSlug: 'slug-1' });
-    const p2 = makePersonaProject({ projectUid: 'uid-2', projectSlug: 'slug-2' });
-    const p3 = makePersonaProject({ projectUid: 'uid-3', projectSlug: 'slug-3' });
-    getPersonas.mockResolvedValueOnce({ projects: [p1, p2, p3], personaProjects: {}, error: null });
-    // Only uid-2 is returned
-    const backendProject = { uid: 'uid-2', name: 'Project B', logo_url: null, parent_uid: null, description: null, is_foundation: false };
-    getProjectsByIds.mockResolvedValueOnce(new Map([['uid-2', backendProject]]));
-
-    await service.getEnrichedPersonas(req);
-
-    expect(loggerWarning).toHaveBeenCalledTimes(2);
-  });
-
-  it('isFoundation stays false for a missed foundation project (known misclassification risk)', async () => {
-    // Documents the current degradation: persona detection hardcodes isFoundation: false, and
-    // computeIsFoundation never runs on a batch miss, so foundation projects are returned with
-    // isFoundation: false — silently misrouting them to /project/ instead of /foundation/.
-    const foundationProject = makePersonaProject({ projectUid: 'uid-foundation', projectSlug: 'uepf', isFoundation: false });
-    getPersonas.mockResolvedValueOnce({ projects: [foundationProject], personaProjects: {}, error: null });
-    getProjectsByIds.mockResolvedValueOnce(new Map()); // batch omits uid-foundation
+  it('keeps slugged rows of a failed batch only, and drops its blank-slug rows', async () => {
+    const slugged = makePersonaProject({ projectUid: 'uid-slugged', projectSlug: 'slug-slugged' });
+    const blank = makePersonaProject({ projectUid: 'uid-blank', projectSlug: '' });
+    // Answered by another batch, which did not return it: still unreadable.
+    const denied = makePersonaProject({ projectUid: 'uid-denied', projectSlug: 'slug-denied' });
+    getPersonas.mockResolvedValueOnce({ projects: [slugged, blank, denied], personaProjects: {}, error: null });
+    getProjectsByIds.mockImplementationOnce(async (_req, _uids, _options, lookup) => {
+      lookup.onBatchFailure(['uid-slugged', 'uid-blank']);
+      return new Map();
+    });
 
     const result = await service.getEnrichedPersonas(req);
 
-    expect(result.projects[0].isFoundation).toBe(false); // degraded, not correct
-    // ...but flagged as unresolved, so consumers don't read that `false` as a real tier.
+    expect(result.projects).toEqual([slugged]);
     expect(result.projects[0].tierResolved).toBeUndefined();
+  });
+
+  it('fills a blank slug from the record of a project the caller can read', async () => {
+    getPersonas.mockResolvedValueOnce({ projects: [makePersonaProject({ projectSlug: '' })], personaProjects: {}, error: null });
+    getProjectsByIds.mockResolvedValueOnce(new Map([['uid-a', record('uid-a', 'slug-a')]]));
+
+    const result = await service.getEnrichedPersonas(req);
+
+    expect(result.projects[0].projectSlug).toBe('slug-a');
   });
 
   it('marks a merged project’s tier as resolved', async () => {

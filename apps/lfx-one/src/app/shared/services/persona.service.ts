@@ -2,17 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpClient } from '@angular/common/http';
-import { afterNextRender, computed, inject, Injectable, makeStateKey, Signal, signal, TransferState, WritableSignal } from '@angular/core';
+import { afterNextRender, computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import { PERSONA_COOKIE_KEY, VALID_PERSONAS } from '@lfx-one/shared/constants';
-import {
-  Account,
-  AuthContext,
-  EnrichedPersonaProject,
-  PersistedPersonaState,
-  PersonaApiResponse,
-  PersonaProject,
-  PersonaType,
-} from '@lfx-one/shared/interfaces';
+import { Account, EnrichedPersonaProject, PersistedPersonaState, PersonaApiResponse, PersonaProject, PersonaType } from '@lfx-one/shared/interfaces';
 import { isBoardScopedPersona, isProjectScopedPersona } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
 import { catchError, Observable, of, take, tap } from 'rxjs';
@@ -29,7 +21,6 @@ export class PersonaService {
   private readonly cookieService = inject(SsrCookieService);
   private readonly cookieRegistry = inject(CookieRegistryService);
   private readonly accountContextService = inject(AccountContextService);
-  private readonly transferState = inject(TransferState);
 
   public readonly currentPersona: WritableSignal<PersonaType>;
   public readonly allPersonas: WritableSignal<PersonaType[]>;
@@ -174,19 +165,21 @@ export class PersonaService {
   /** Correlates a resolved {@link PersonaApiResponse} back to the probeId that produced it, so {@link confirmActiveGrant} can look up same-scope recency without changing `refreshEnrichedPersonas`'s public `Observable<PersonaApiResponse | null>` contract. */
   private readonly grantProbeIdByResponse = new WeakMap<object, number>();
 
+  /** Set once an answer has filled the project lists — see {@link applyProjectLists}. */
+  private hasProjectAnswer = false;
+
   public constructor() {
     const stored = this.loadFromCookie();
     this.currentPersona = signal<PersonaType>(stored?.primary ?? 'contributor');
     this.allPersonas = signal<PersonaType[]>(stored?.all ?? ['contributor']);
     this.userSelected = signal<boolean>(stored?.userSelected === true);
-    const authState = this.transferState.get(makeStateKey<AuthContext>('auth'), { authenticated: false, user: null });
-    this.personaProjects = signal<Partial<Record<PersonaType, PersonaProject[]>>>(authState.personaProjects ?? {});
-    this.detectedProjects = signal<EnrichedPersonaProject[]>(authState.projects ?? []);
+    this.personaProjects = signal<Partial<Record<PersonaType, PersonaProject[]>>>({});
+    this.detectedProjects = signal<EnrichedPersonaProject[]>([]);
     this.isBoardScoped = computed(() => isBoardScopedPersona(this.currentPersona()));
     this.canViewExecutiveDashboards = computed(() => this.currentPersona() === 'executive-director' || this.isLFStaff());
     this.hasBoardRole = this.initHasBoardRole();
     this.hasProjectRole = this.initHasProjectRole();
-    // Cookie can't carry personaProjects/detectedProjects, so always refresh from API after hydration.
+    // Neither the cookie nor SSR carries personaProjects/detectedProjects (only the API filters out projects the caller can't read).
     this.personaLoaded = signal(false);
 
     afterNextRender(() => {
@@ -504,20 +497,18 @@ export class PersonaService {
         catchError(() => of(null))
       )
       .subscribe((response) => {
-        // If enriched resolved first, preserve its project metadata and FGA grants instead of
-        // clobbering them with the sparse bootstrap payload (which never carries these fields).
+        // If an `?enriched=true` request resolved first, keep its FGA grants: this request carries no `?project=`,
+        // so it must not overwrite a project-scoped answer. The project lists are merged in `applyProjectLists`.
         if (this.enrichedPersonasLoaded() && response && !response.error) {
           this.applyPersonaResponse(
             {
               ...response,
-              projects: this.detectedProjects(),
-              personaProjects: this.personaProjects(),
               isMarketingAuditor: this.isMarketingAuditor(),
               isCampaignManager: this.isCampaignManager(),
             },
             undefined,
             undefined,
-            // The merged response's `*RootGrant` fields are stale (carried over from the sparse,
+            // The merged response's `*RootGrant` fields are stale (carried over from the
             // no-`?project=` bootstrap payload) while `isMarketingAuditor`/`isCampaignManager` above
             // were just patched in from the live, possibly project-scoped signals — re-deriving a
             // scope key from that mismatched pair would poison the ROOT map entry with a
@@ -529,6 +520,37 @@ export class PersonaService {
         }
         this.applyPersonaResponse(response);
       });
+  }
+
+  /**
+   * Replaces the project lists with an answer's, with one rule for every answer after the first, whatever order they arrive in:
+   * a row without `tierResolved` (kept by the server only because its batch lookup failed) is never newly introduced. If the
+   * held lists have it, the held metadata stays (with the new roles); if they don't, an earlier answer left it out and the caller can't open it.
+   */
+  private applyProjectLists(response: PersonaApiResponse): void {
+    if (!this.hasProjectAnswer) {
+      this.hasProjectAnswer = true;
+      this.personaProjects.set(response.personaProjects);
+      this.detectedProjects.set(response.projects);
+      return;
+    }
+    const held = new Map(this.detectedProjects().map((project) => [project.projectUid, project]));
+    const projects = response.projects.flatMap((project) => {
+      if (project.tierResolved) return [project];
+      const known = held.get(project.projectUid);
+      // The held metadata, but this answer's roles: detection is fresh even when the metadata lookup failed.
+      return known ? [{ ...known, personas: project.personas, detections: project.detections }] : [];
+    });
+    const kept = new Map(projects.map((project) => [project.projectUid, project]));
+    const personaProjects: PersonaApiResponse['personaProjects'] = {};
+    for (const [persona, rows] of Object.entries(response.personaProjects) as [PersonaType, PersonaProject[]][]) {
+      personaProjects[persona] = rows.flatMap((row) => {
+        const project = kept.get(row.projectUid);
+        return project ? [{ projectUid: project.projectUid, projectSlug: project.projectSlug, projectName: project.projectName }] : [];
+      });
+    }
+    this.personaProjects.set(personaProjects);
+    this.detectedProjects.set(projects);
   }
 
   private applyPersonaResponse(response: PersonaApiResponse | null, probeId?: number, projectSlug?: string, skipGrantScopeWrite?: boolean): void {
@@ -547,8 +569,7 @@ export class PersonaService {
 
     this.personaLookupFailed.set(false);
     console.info('[PersonaService] Persona detection response:', response);
-    this.personaProjects.set(response.personaProjects);
-    this.detectedProjects.set(response.projects);
+    this.applyProjectLists(response);
     this.isRootWriter.set(response.isRootWriter ?? false);
     this.isLFStaff.set(response.isLFStaff ?? false);
     this.isAuditor.set(response.isAuditor ?? false);

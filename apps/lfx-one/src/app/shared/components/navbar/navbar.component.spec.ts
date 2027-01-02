@@ -370,6 +370,15 @@ describe('NavbarComponent', () => {
     expect(navbar.roleMarks()[0].ink).toBe(NAVBAR_ROLE_STYLES['board-member'].ink);
   });
 
+  it('shows a plain role, with no project named, when every project behind it was left out as unreadable', async () => {
+    const navbar = await createNavbar([], ['contributor'], {});
+
+    const [mark] = navbar.roleMarks();
+
+    expect([mark.title, mark.ariaLabel]).toEqual([mark.label, `Role: ${mark.label}`]);
+    expect(mark.chips).toEqual([]);
+  });
+
   it('turns a role’s projects into chips, taking the tier from detection and else from the role’s scope', async () => {
     const navbar = await createNavbar([], ['board-member'], {
       'board-member': [
