@@ -48,6 +48,8 @@ export class MetaCarouselEditorComponent {
   public readonly thumbnailsAvailable = input(false);
   /** The videos uploaded on this tab, which name them in the pickers. */
   public readonly uploadedVideos = input<MetaVariantVideoDraft[]>([]);
+  /** Those of them the library read predates, offered though it does not list them. */
+  public readonly freshVideos = input<string[]>([]);
   /** Files chosen to upload into the brief's library; the parent queues them, and they are offered once stored. */
   public readonly upload = output<File[]>();
 
@@ -55,7 +57,11 @@ export class MetaCarouselEditorComponent {
   protected readonly maxCards = META_CAROUSEL_MAX_CARDS;
   protected readonly imageAccept = CREATIVE_ASSET_MIME_TYPES.join(',');
   protected readonly views = computed<MetaCarouselCardView[]>(() =>
-    metaCarouselCardViews(this.cards(), this.library(), this.briefId(), { thumbnails: this.thumbnailsAvailable(), uploaded: this.uploadedVideos() })
+    metaCarouselCardViews(this.cards(), this.library(), this.briefId(), {
+      thumbnails: this.canUpload() && this.thumbnailsAvailable(),
+      uploaded: this.uploadedVideos(),
+      fresh: this.freshVideos(),
+    })
   );
   /**
    * Whether the upload and the stored-image pickers are shown: uploads offered AND a saved brief to store into, as the
@@ -63,7 +69,7 @@ export class MetaCarouselEditorComponent {
    */
   protected readonly canUpload = computed(() => this.uploadAvailable() && this.briefId() !== '');
   protected readonly videosShown = computed(() => (this.videosAvailable() && this.briefId() !== '') || this.cards().some((card) => card.videoAssetId !== ''));
-  protected readonly videosNote = computed(() => (this.videosAvailable() ? metaCarouselVideosNote(this.library()) : ''));
+  protected readonly videosNote = computed(() => (this.videosAvailable() ? metaCarouselVideosNote(this.library(), this.freshVideos()) : ''));
   protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
   /** While uploads are offered, the library's state, including "save the brief" before there is one. */
   protected readonly imagesNote = computed(() => (this.uploadAvailable() ? linkedInCarouselImagesNote(this.library()) : ''));

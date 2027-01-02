@@ -26,6 +26,7 @@ import { foldKey } from './campaign-linkedin-config.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { metaVideoRefusal } from './campaign-meta-video.utils';
 import { metaStoredVideoOptions, metaStoredVideoProblem } from './campaign-meta-video-form.utils';
+import { META_THUMBNAILS_OFF_PROBLEM } from './campaign-meta-variant-image.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
 import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.utils';
 
@@ -248,21 +249,31 @@ function cardVideo(card: MetaCarouselCardDraft): MetaVariantVideoDraft {
   return { assetId: card.videoAssetId, assetName: '', assetBriefId: card.videoAssetBriefId };
 }
 
-/** The stored videos a card's picker offers (#8101), and one held for another brief, kept by id so it can be taken off. */
+/**
+ * The stored videos a card's picker offers (#8101): the library's, those uploaded since it was read (`fresh`, so a failed
+ * reload hides none), and one held for another brief, kept by id so it can be taken off.
+ */
 function cardVideoOptions(
   card: MetaCarouselCardDraft,
   library: CreativeAssetLibraryState,
   briefId: string,
-  uploaded: readonly MetaVariantVideoDraft[]
+  uploaded: readonly MetaVariantVideoDraft[],
+  fresh: readonly string[]
 ): LinkedInCarouselImageOption[] {
-  const options = metaStoredVideoOptions([cardVideo(card)], library, briefId, uploaded, 'No video (image card)');
+  const options = metaStoredVideoOptions(
+    [cardVideo(card), ...uploaded.filter((video) => fresh.includes(video.assetId))],
+    library,
+    briefId,
+    uploaded,
+    'No video (image card)'
+  );
   if (options.some((option) => option.value === card.videoAssetId)) return options;
   return [...options, { value: card.videoAssetId, label: `Stored video ${card.videoAssetId.slice(0, 8)}` }];
 }
 
 /** Why the cards' video lists are empty, or `''` (#8101): videos are uploaded under a single ad, not in the editor. */
-export function metaCarouselVideosNote(library: CreativeAssetLibraryState): string {
-  if (library.status !== 'ready' || (library.videos ?? []).length > 0) return '';
+export function metaCarouselVideosNote(library: CreativeAssetLibraryState, fresh: readonly string[] = []): string {
+  if (library.status !== 'ready' || fresh.length > 0 || (library.videos ?? []).length > 0) return '';
   return 'No videos are stored for this brief yet. To add one, set the ad format to single ads, upload it under an ad, then switch back.';
 }
 
@@ -281,22 +292,32 @@ function imageUsed(card: MetaCarouselCardDraft, thumbnails: boolean): boolean {
   return card.videoAssetId === '' || thumbnails;
 }
 
-/** Each card as the editor shows it; `uploaded` names the videos uploaded on this tab. */
+/** Whether a video card holds a thumbnail where none is taken: said and cleared, never dropped without a word (#8101). */
+function thumbnailUnsent(card: MetaCarouselCardDraft, thumbnails: boolean): boolean {
+  return card.imageAssetId !== '' && !imageUsed(card, thumbnails);
+}
+
+/** Each card as the editor shows it; `uploaded` names the videos uploaded on this tab, `fresh` those the library read predates. */
 export function metaCarouselCardViews(
   cards: readonly MetaCarouselCardDraft[],
   library: CreativeAssetLibraryState,
   briefId: string,
-  media: { thumbnails?: boolean; uploaded?: readonly MetaVariantVideoDraft[] } = {}
+  media: { thumbnails?: boolean; uploaded?: readonly MetaVariantVideoDraft[]; fresh?: readonly string[] } = {}
 ): MetaCarouselCardView[] {
   return cards.map((card, index) => ({
     ...card,
     position: index + 1,
-    imageProblem: imageUsed(card, media.thumbnails === true) ? metaCarouselImageProblem(card, library, briefId) : '',
+    imageProblem: thumbnailUnsent(card, media.thumbnails === true) ? META_THUMBNAILS_OFF_PROBLEM : metaCarouselImageProblem(card, library, briefId),
     linkProblem: linkMessage(card.linkUrl),
     imageWarning: card.videoAssetId === '' ? metaCarouselImageWarning(card, library) : '',
-    imageOptions: metaCarouselImageOptions(library, card.imageAssetId, card.videoAssetId === '' ? 'No image (choose again)' : 'Chosen by Meta'),
-    videoProblem: metaStoredVideoProblem(cardVideo(card), library, briefId, []),
-    videoOptions: cardVideoOptions(card, library, briefId, media.uploaded ?? []),
+    // Where no thumbnail is taken, a video card's pick can only be cleared.
+    imageOptions: metaCarouselImageOptions(
+      imageUsed(card, media.thumbnails === true) ? library : { ...library, assets: [] },
+      card.imageAssetId,
+      card.videoAssetId === '' ? 'No image (choose again)' : 'Chosen by Meta'
+    ),
+    videoProblem: metaStoredVideoProblem(cardVideo(card), library, briefId, media.fresh ?? []),
+    videoOptions: cardVideoOptions(card, library, briefId, media.uploaded ?? [], media.fresh ?? []),
   }));
 }
 
@@ -324,7 +345,7 @@ export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDr
 /**
  * Why a carousel create waits, or `null`: a picked video that cannot be sent (#8101); then, only while stored images can be
  * sent at all, a picked image that cannot (each message is under its card); then the request the tab would send, with the lead form it would carry, checked by
- * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then, as campaign-service's `CreateCampaign`
+ * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then a picked thumbnail where none is taken; then, as campaign-service's `CreateCampaign`
  * checks every variant after the carousel's own rules (`internal/platform/meta/client.go`, v1.0.44), each card's headline (required), then each
  * card's lengths in order: the message (`META_CHAR_LIMITS.primaryText`, card 1's), headline and description. A card is
  * named by its position only.
@@ -336,16 +357,19 @@ export function metaCarouselCreateRefusal(
   context: MetaCarouselImageContext,
   leadFormId: string | null
 ): string | null {
-  const views = metaCarouselCardViews(cards, library, context.briefId, { thumbnails: context.thumbnails });
+  const thumbnails = context.uploadAvailable && context.thumbnails === true;
+  const views = metaCarouselCardViews(cards, library, context.briefId, { thumbnails, fresh: context.fresh });
   const unplayable = views.find((view) => view.videoProblem !== '');
   if (unplayable) return `Meta Ads: choose another video for card ${unplayable.position}.`;
   // Without uploads only an image card's URL is sent, and its picker is hidden: a stored image is not a reason to wait.
-  const misfit = context.uploadAvailable ? views.find((view) => view.imageProblem !== '') : undefined;
+  const misfit = context.uploadAvailable ? views.find((view) => view.imageProblem !== '' && imageUsed(view, thumbnails)) : undefined;
   if (misfit) return `Meta Ads: choose another image for card ${misfit.position}.`;
   const variants = metaCarouselVariantsForCreate(cards, message, context);
   const request = { format: 'carousel', variants, ...(leadFormId ? { leadFormId } : {}) };
   const refused = metaCarouselRefusal(request, true, context.options) ?? metaVideoRefusal(request, true, context.thumbnails);
   if (refused !== null) return `Meta Ads: ${refused.message}`;
+  const unsent = views.find((view) => thumbnailUnsent(view, thumbnails));
+  if (unsent) return `Meta Ads: the thumbnail on card ${unsent.position} cannot be sent. ${META_THUMBNAILS_OFF_PROBLEM}`;
   const blank = variants.findIndex((variant) => variant.headline === '');
   if (blank !== -1) return `Meta Ads: give card ${blank + 1} a headline.`;
   // Then each card's copy lengths, counted by code point (Go's RuneCountInString), in campaign-service's order.

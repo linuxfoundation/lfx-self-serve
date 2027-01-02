@@ -58,6 +58,9 @@ export function metaVariantsWithOwnImages(
   });
 }
 
+/** Why a picked thumbnail cannot be sent where video ads take none (#8099), on a single ad or a carousel card (#8101). */
+export const META_THUMBNAILS_OFF_PROBLEM = 'Thumbnails for video ads are not available right now. Let Meta choose.';
+
 /** Why variant `index`'s own image cannot be sent, or `''`: a thumbnail where none is taken, no saved brief, picked for another brief, or gone from a library that was read. */
 function imageProblem(
   image: MetaVariantImageDraft | undefined,
@@ -67,7 +70,7 @@ function imageProblem(
   thumbnails: boolean
 ): string {
   if (image === undefined || image.assetId === '') return '';
-  if (video && !thumbnails) return 'Thumbnails for video ads are not available right now. Let Meta choose.';
+  if (video && !thumbnails) return META_THUMBNAILS_OFF_PROBLEM;
   // A failed re-save leaves the picks with no brief to send them for.
   if (briefId === '') return `Save the brief to send it, ${video ? 'or let Meta choose' : 'or choose the image above'}.`;
   const other = video ? 'or let Meta choose' : 'or the image above';

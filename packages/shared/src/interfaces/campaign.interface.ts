@@ -4672,6 +4672,8 @@ export interface MetaCarouselImageContext {
   options?: MetaCarouselOptions;
   /** Whether a video card may carry a stored image as its thumbnail (#8099). */
   thumbnails?: boolean;
+  /** The videos stored after the library read (`metaVideosNewerThanRead`), which that read cannot say are gone (#8101). */
+  fresh?: readonly string[];
 }
 
 export interface MetaBriefCopy {

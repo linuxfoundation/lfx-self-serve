@@ -737,8 +737,7 @@ The Meta carousel flag (`..._META_CAROUSEL`) is of the Bidding kind too (campaig
 `META_CAROUSEL_ENABLED` on; linuxfoundation/lfx-v2-campaign-service#550 gap 10). Off (the default), the create route
 refuses any `metaConfig.format` but single with a 400, and the key under another spelling whatever the flag. On, it
 holds a carousel to campaign-service's rules first: no lead form, 2 to 10 variants, variant 1's primary text as the one
-message, and on every card an image and no video, unless `..._META_CAROUSEL_VIDEO` (#8101) is on. The Implement tab card editor follows in a later change; until then
-the flag opens the server half only.
+message, and on every card an image and no video, unless `..._META_CAROUSEL_VIDEO` (#8101) is on.
 
 The Meta video flag (`..._META_VIDEO`) is of the Bidding kind too (campaign-service v1.0.38 or later with
 `META_VIDEO_ENABLED` on; linuxfoundation/lfx-v2-campaign-service#550 gap 9, #653), and needs `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ASSETS` on as well,

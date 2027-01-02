@@ -4587,7 +4587,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The videos uploaded on this tab with their file names (#6332), kept apart from the variants so a name survives "No video". */
   protected readonly metaUploadedVideos = signal<MetaVariantVideoDraft[]>([]);
   /** The uploaded videos the library read on screen predates, so it is no evidence they are gone (#6332). */
-  private readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
+  protected readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
   /**
    * Whether the variants' video controls are shown (#6332): offered, or a video already chosen (or still uploading for this
    * brief) so it can be taken off or cancelled; never on a carousel or beside a promoted post (#7981).
@@ -8902,6 +8902,8 @@ export class ImplementationTabComponent implements OnInit {
   /** A stored video the library deleted: the library is read again, so no picker offers it, then it leaves the ads. */
   protected onStoredVideoDeleted(assetId: string): void {
     this.onCreativeLibraryChanged();
+    // Deleted, so no longer newer than the read on screen, even where the next read fails.
+    this.metaVideosStored.update((stored) => stored.filter((entry) => entry.id !== assetId));
     this.onLibraryVideoGone(assetId);
   }
 
@@ -11682,6 +11684,7 @@ export class ImplementationTabComponent implements OnInit {
       briefId: this.briefPersistence().briefId ?? '',
       options: { cardLinks: this.metaCarouselCardLinksEnabled() === true, videoCards: this.metaCarouselVideoEnabled() === true },
       thumbnails: this.metaVideoThumbnailAvailable(),
+      fresh: this.metaVideosFresh(),
     };
   }
 

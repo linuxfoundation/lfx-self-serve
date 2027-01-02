@@ -54,7 +54,7 @@
           }
         </lfx-ui-select>
       }
-      @if (canUpload() && (view.videoAssetId === '' || thumbnailsAvailable())) {
+      @if (view.videoAssetId === '' ? canUpload() : (canUpload() && thumbnailsAvailable()) || view.imageAssetId !== '') {
         <lfx-ui-select
           [label]="view.videoAssetId === '' ? 'Stored image' : 'Thumbnail (optional)'"
           size="small"
