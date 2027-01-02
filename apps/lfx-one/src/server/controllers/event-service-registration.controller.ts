@@ -10,6 +10,8 @@ import {
   EVENT_REGISTER_ERROR_MESSAGES,
   EVENT_REGISTER_FOR_OTHER,
   EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
+  EVENT_PUBLIC_PAGE_FLAG,
+  EVENT_REGISTER_LOOK_TIMEOUT_MS,
   EVENT_REGISTER_PASS_THROUGH_FIELDS,
   EVENT_REGISTRATION_DISCOUNTS_FLAG,
   EVENT_REGISTRATION_FLAG,
@@ -18,6 +20,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountCheckRequest,
+  EventRegisterLook,
   EventRegisterOnBehalfRequest,
   EventRegisterPageState,
   EventRegisterSubmitRequest,
@@ -29,6 +32,7 @@ import { AuthenticationError, AuthorizationError, MicroserviceError, ResourceNot
 import { EventUidResolver } from '../services/event-uid-resolver.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
+import { PublicEventService } from '../services/public-event.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
 import { isImpersonating } from '../utils/auth-helper';
 
@@ -41,8 +45,36 @@ export class EventServiceRegistrationController {
 
   public constructor(
     private readonly flags: Pick<LaunchDarklyServerService, 'isFlagEnabled'> = LaunchDarklyServerService.getInstance(),
-    private readonly eventIds: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'> = new EventUidResolver()
+    private readonly eventIds: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'> = new EventUidResolver(),
+    private readonly publicEvents: Pick<PublicEventService, 'getPublicEvent'> = new PublicEventService()
   ) {}
+
+  /**
+   * GET /api/events/:slug/register/look (#8130): what the register page's event header shows. Only with `event-registration`; it does not
+   * need `event-public-page`, which only says whether "Back to event" leads anywhere. A failed read leaves the page its plain header.
+   */
+  public async getLook(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'event_register_look';
+    const startTime = logger.startOperation(req, operation, {});
+    this.noStore(res);
+    try {
+      const slug = await this.slug(req, operation);
+      await this.requireOffered(req, operation);
+      let look: EventRegisterLook = { event: null, publicPage: false };
+      try {
+        const event = await this.publicEvents.getPublicEvent(req, slug, EVENT_REGISTER_LOOK_TIMEOUT_MS);
+        look = { event, publicPage: !!event && (await this.flags.isFlagEnabled(req, EVENT_PUBLIC_PAGE_FLAG, false)) };
+      } catch (error) {
+        logger.warning(req, operation, 'The event could not be read for the register header', {
+          status: (error as { statusCode?: unknown } | null)?.statusCode,
+        });
+      }
+      res.json(look);
+      logger.success(req, operation, startTime, { has_event: !!look.event });
+    } catch (error) {
+      this.fail(req, res, next, error, operation, startTime);
+    }
+  }
 
   /** GET /api/events/:slug/register/setup */
   public async getSetup(req: Request, res: Response, next: NextFunction): Promise<void> {

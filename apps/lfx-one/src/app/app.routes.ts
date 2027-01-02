@@ -20,6 +20,7 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 
 import { authGuard } from './shared/guards/auth.guard';
+import { eventRegisterLookGuard } from './shared/guards/event-register-look.guard';
 import { cdpCompanyGuard, cdpCompanyMatchGuard } from './shared/guards/cdp-company.guard';
 import { authenticatedMatchGuard } from './shared/guards/authenticated-match.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
@@ -372,6 +373,17 @@ export const routes: Routes = [
     pathMatch: 'full',
     title: 'Event',
     loadComponent: () => import('./modules/events/public-event/public-event-page/public-event-page.component').then((m) => m.PublicEventPageComponent),
+  },
+  // Register in the event's look (#8130): chrome-less for `event-registration` viewers, at the same URL as the shell's route below, which
+  // serves everyone else. Signed in only.
+  {
+    path: 'events/:slug/register',
+    pathMatch: 'full',
+    title: 'Register',
+    data: { preload: false, eventLook: true },
+    canMatch: [eventRegisterLookGuard],
+    canActivate: [authGuard],
+    loadComponent: () => import('./modules/events/event-register/event-register.component').then((m) => m.EventRegisterComponent),
   },
   {
     path: '',

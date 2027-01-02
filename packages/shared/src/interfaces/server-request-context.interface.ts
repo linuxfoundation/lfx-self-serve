@@ -30,6 +30,8 @@ export interface ServerRequestFlags {
   votesRedesign?: boolean;
   /** `PROFILE_REDESIGN_FLAG` for the viewer; set only on `/profile` and `/account` pages. */
   profileRedesign?: boolean;
+  /** `EVENT_REGISTRATION_FLAG` for the viewer; set only on `/events/:slug/register` (#8130). */
+  eventRegisterLook?: boolean;
 }
 
 /**

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { EVENT_REGISTRATION_FLAG, GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { User } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -66,6 +66,19 @@ describe('resolveSsrFlags', () => {
       expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, PROFILE_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
     }
   );
+
+  it('evaluates event-registration for the register page, and answers no for a signed-out visitor (#8130)', async () => {
+    const req = request('/events/summit/register?utm_source=mail');
+
+    expect(await resolveSsrFlags(req, user)).toEqual({ eventRegisterLook: true });
+    // No context of its own: the one the BFF's `requireOffered` evaluates with.
+    expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, EVENT_REGISTRATION_FLAG, false);
+    expect(await resolveSsrFlags(req, null)).toEqual({ eventRegisterLook: false });
+  });
+
+  it.each(['/events/summit', '/events/summit/share-kit'])('asks for no register flag on %s', async (path) => {
+    expect(await resolveSsrFlags(request(path), user)).toEqual({});
+  });
 
   it.each(['/project/groups?project=synthetic', '/foundation/groups'])('evaluates the groups redesign flag for %s with the browser context', async (path) => {
     const req = request(path);

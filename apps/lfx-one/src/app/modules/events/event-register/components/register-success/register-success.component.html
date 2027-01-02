@@ -1,0 +1,53 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Carries the confirmation number and its QR: masked from session replay. -->
+<div class="flex flex-col gap-[16px]" data-dd-privacy="mask" data-dd-action-name="Registration confirmation" data-testid="event-register-success">
+  <div class="flex items-center gap-[8px]">
+    <i class="fa-solid fa-circle-check text-2xl text-emerald-600" aria-hidden="true"></i>
+    <h2 class="m-0 text-xl font-semibold text-gray-900" [attr.data-testid]="headingTestId()">You're registered</h2>
+  </div>
+
+  <div class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white" data-testid="event-register-ticket-stub">
+    <div class="flex flex-col gap-[2px] bg-[var(--event-color,theme(colors.gray.900))] px-[16px] py-[12px] text-white" [style.--event-color]="color()">
+      @if (eventName()) {
+        <p class="m-0 break-words text-[15px] font-semibold" data-testid="event-register-success-event">{{ eventName() }}</p>
+      }
+      @if (dates()) {
+        <p class="m-0 text-[13px]">{{ dates() }}</p>
+      }
+      @if (ticketName()) {
+        <p class="m-0 break-words text-[13px]" data-testid="event-register-success-ticket">{{ ticketName() }}</p>
+      }
+    </div>
+    @if (confirmationNumber(); as number) {
+      <div class="flex flex-col items-center gap-[8px] p-[16px]">
+        <!-- Large enough to scan from a phone at the door. -->
+        <lfx-qr-code class="w-[200px]" data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
+        <p class="m-0 text-[13px] text-gray-600">
+          Confirmation number <span class="font-mono font-medium text-gray-900" data-testid="event-register-confirmation">{{ shownNumber() }}</span>
+        </p>
+        <button
+          type="button"
+          class="min-h-[44px] text-[14px] font-medium text-blue-600 hover:underline"
+          [attr.aria-pressed]="revealed()"
+          (click)="revealed.set(!revealed())"
+          data-testid="event-register-reveal-number">
+          {{ revealed() ? 'Hide full number' : 'Show full number' }}
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (hasWallet()) {
+    <lfx-ui-button class="[&_button]:min-h-[44px] [&_button]:w-full [&_button]:justify-center" (click)="openPass()" data-testid="event-register-wallet"
+      >Add to wallet</lfx-ui-button
+    >
+  }
+
+  <p class="m-0 text-[14px] text-gray-700" data-testid="event-register-success-email">We email your confirmation to you.</p>
+
+  <div class="flex flex-col gap-[4px]">
+    <ng-content />
+  </div>
+</div>
