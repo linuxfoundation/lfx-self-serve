@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  EVENT_PAYMENTS_STRIPE_FLAG,
   EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
   EVENT_REGISTER_DISCOUNT_CODE_MAX_LENGTH,
@@ -59,7 +60,15 @@ export class EventServiceRegistrationController {
       const state = await this.service.getPageState(req, slug, req.query['for'] === EVENT_REGISTER_FOR_OTHER);
       // Past the flag check above, so the page may offer "Someone else" (#7006).
       const offered = state.kind === 'unavailable' ? state : { ...state, registerOthers: true };
-      const withDiscounts = offered.kind === 'form' ? { ...offered, discountCodes: await this.areDiscountsOffered(req) } : offered;
+      const withDiscounts =
+        offered.kind === 'form'
+          ? {
+              ...offered,
+              discountCodes: await this.areDiscountsOffered(req),
+              // Paying for a ticket in LFX (#8131), behind its own flag.
+              payments: await this.flags.isFlagEnabled(req, EVENT_PAYMENTS_STRIPE_FLAG, false),
+            }
+          : offered;
       res.json(this.forViewer(req, withDiscounts));
       logger.success(req, 'event_register_setup', startTime, {});
     } catch (error) {

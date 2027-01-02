@@ -14,14 +14,18 @@ import {
   EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS,
   EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN,
   EVENT_PAYMENTS_STRIPE_FLAG,
+  EVENT_CHECKOUT_SESSION_SECONDS,
+  EVENT_PAYMENTS_SESSION_ID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
   STRIPE_METADATA_VALUE_MAX_LENGTH,
   STRIPE_PAYMENTS_SERVICE,
   STRIPE_TEST_SECRET_KEY_PREFIX,
+  STRIPE_THREE_DECIMAL_CURRENCIES,
 } from '@lfx-one/shared/constants';
 import {
   EventCheckoutRequest,
   EventCheckoutResponse,
+  EventCheckoutStatusResponse,
   EventPaymentMetadata,
   EventPaymentRegistrationState,
   EventPaymentsLedgerEntry,
@@ -29,7 +33,7 @@ import {
   EventRefundDecision,
   EventRefundRule,
   PaidRegistrationRegistrar,
-  RegistrationSetupReader,
+  PaidRegistrationResult,
   StripeClientLike,
   StripePaymentIntentLike,
   StripeEventLike,
@@ -38,21 +42,11 @@ import { Request } from 'express';
 import Stripe from 'stripe';
 
 import { BaseApiError, ConflictError, InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
-import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toMinorUnits, toStripeMetadata } from '../helpers/event-payments.helper';
+import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toStripeMetadata } from '../helpers/event-payments.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
+import { EventServicePaidRegistrationService } from './event-service-paid-registration.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
-import { RegistrationSetupService } from './registration-setup.service';
-
-/**
- * Until the event service accepts a paid ticket with a payment reference (an upstream ask to the event service owners), nothing can be recorded there. Never calls it, so
- * every paid registration is parked as `paid_pending_record`.
- */
-export class UnsupportedPaidRegistrar implements PaidRegistrationRegistrar {
-  public async register(): Promise<{ ok: false; reason: string }> {
-    return { ok: false, reason: 'event_service_does_not_accept_paid_tickets' };
-  }
-}
 
 /**
  * Stripe Checkout for paid event tickets, TEST MODE ONLY (#7025). The server alone decides the price; the card is entered on Stripe's hosted page
@@ -64,7 +58,6 @@ export class StripePaymentsService {
     private readonly deps: {
       client?: () => StripeClientLike;
       env?: NodeJS.ProcessEnv;
-      setup?: RegistrationSetupReader & Pick<RegistrationSetupService, 'getSetup'>;
       flags?: Pick<LaunchDarklyServerService, 'isFlagEnabled'>;
       registrar?: PaidRegistrationRegistrar;
       now?: () => Date;
@@ -103,7 +96,10 @@ export class StripePaymentsService {
     }
     if (
       !EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN.test(body?.registrationTypeId ?? '') ||
-      !EVENT_PAYMENTS_DRAFT_ID_PATTERN.test(body?.registrationDraftId ?? '')
+      !EVENT_PAYMENTS_DRAFT_ID_PATTERN.test(body?.registrationDraftId ?? '') ||
+      !body.admissionItemId ||
+      !body.formRevision ||
+      !Array.isArray(body.answers)
     ) {
       throw new InvalidRequestError('Invalid checkout request', 'INVALID_CHECKOUT_REQUEST', {
         operation: 'create_event_checkout',
@@ -122,63 +118,7 @@ export class StripePaymentsService {
       throw new InvalidRequestError('A signed-in user is required', 'USER_REQUIRED', { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
 
-    const setup = await (this.deps.setup ?? new RegistrationSetupService()).getSetup(req, normalizedSlug);
-    if (setup.status !== 'ready') {
-      throw new ResourceNotFoundError('Event', normalizedSlug, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
-    }
-
-    const ticket = setup.setup.tickets.find((candidate) => candidate.registrationTypeId === body.registrationTypeId);
-    // A ticket whose price is unknown, free or in an unknown currency is never charged: the price is never defaulted.
-    if (!ticket || ticket.price === null || !ticket.currency || ticket.isFree || ticket.handoff || !(ticket.price > 0)) {
-      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
-    }
-
-    const currency = ticket.currency.toLowerCase();
-    const amountMinor = toMinorUnits(ticket.price, currency);
-    if (amountMinor === null) {
-      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
-    }
-    // A blank Cvent code would be dropped from the metadata and the paid session ignored later, so it falls back to the slug. The code must also be one the
-    // reconciliation export accepts, or the payment could never be exported; anything else is refused before any charge exists.
-    const eventCode = [setup.setup.event.code?.trim(), normalizedSlug].find((candidate) => !!candidate && EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(candidate));
-    if (!eventCode) {
-      throw new ResourceNotFoundError('Event', normalizedSlug, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
-    }
-    const metadata: EventPaymentMetadata = {
-      eventCode,
-      eventSlug: normalizedSlug,
-      cventEventId: setup.setup.cventEventId,
-      registrationTypeId: ticket.registrationTypeId,
-      lfid,
-      registrationDraftId: body.registrationDraftId,
-      registeredBy: lfid,
-    };
-    const stripeMetadata = this.clampMetadata(toStripeMetadata(metadata));
-    const baseUrl = (this.env['PCC_BASE_URL'] || 'http://localhost:4000').replace(/\/$/, '');
-    const registerUrl = `${baseUrl}/events/${encodeURIComponent(normalizedSlug)}/register`;
-
-    const sessionParams = {
-      mode: 'payment',
-      // Card only: a delayed method would complete unpaid and never reach the registration step.
-      payment_method_types: ['card'],
-      client_reference_id: body.registrationDraftId,
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency,
-            unit_amount: amountMinor,
-            product_data: { name: `${setup.setup.event.name} - ${ticket.registrationTypeName}`.slice(0, 250) },
-          },
-        },
-      ],
-      metadata: stripeMetadata,
-      payment_intent_data: { metadata: stripeMetadata },
-      success_url: `${registerUrl}?payment=success`,
-      cancel_url: `${registerUrl}?payment=cancelled`,
-    };
-
-    // The idempotency key below only reuses an identical request for about a day, so the draft itself is checked too: one that already has a succeeded
+    // The idempotency key of the session only reuses an identical request, so the draft itself is checked too: one that already has a succeeded
     // payment is never offered a second one. (Stripe's search can lag by up to a minute, so this narrows the window rather than closing it.)
     const draftIntents = await this.guardStripe('create_event_checkout', () => this.findDraftIntents(body.registrationDraftId, lfid, normalizedSlug));
     const isReleased = (intent: StripePaymentIntentLike): boolean =>
@@ -191,27 +131,75 @@ export class StripePaymentsService {
       });
     }
 
-    const session = await this.guardStripe('create_event_checkout', () =>
-      this.client().checkout.sessions.create(
-        sessionParams,
-        // Keyed on the whole request, so a retry of the same checkout reuses its session and any change (currency, event, name) opens a new one
-        // instead of colliding with Stripe's rule that a key is tied to its original parameters.
-        // The count of payments already refunded for this draft is part of the key: once a refund frees the draft, the next checkout is a new attempt and
-        // must not replay the old, already-completed session.
-        { idempotencyKey: this.hash(`checkout:${lfid}:${draftIntents.filter(isReleased).length}:${JSON.stringify(sessionParams)}`) }
-      )
-    );
+    // The event service checks the submission, holds it and names the price: nothing the client sends decides what is charged.
+    const quote = await this.registrar.prepare(req, normalizedSlug, body);
+    const currency = quote.currency.toLowerCase();
+    if (!Number.isInteger(quote.amountMinor) || quote.amountMinor <= 0 || STRIPE_THREE_DECIMAL_CURRENCIES.includes(quote.currency.toUpperCase())) {
+      await this.discardQuietly(req, quote.holdUid);
+      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
+    }
+    // The reconciliation export is keyed on this code; a slug it could not accept falls back to the event's id.
+    const eventCode = EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(normalizedSlug) ? normalizedSlug : quote.eventUid;
+    const metadata: EventPaymentMetadata = {
+      eventCode,
+      eventSlug: normalizedSlug,
+      eventUid: quote.eventUid,
+      registrationTypeId: body.registrationTypeId,
+      lfid,
+      registrationDraftId: body.registrationDraftId,
+      registeredBy: lfid,
+      holdUid: quote.holdUid,
+    };
+    const stripeMetadata = this.clampMetadata(toStripeMetadata(metadata));
+    const baseUrl = (this.env['PCC_BASE_URL'] || 'http://localhost:4000').replace(/\/$/, '');
+    const registerUrl = `${baseUrl}/events/${encodeURIComponent(normalizedSlug)}/register`;
 
-    if (!session.url) {
-      throw new MicroserviceError('Stripe returned no checkout url', 502, 'PAYMENTS_UNAVAILABLE', {
-        operation: 'create_event_checkout',
-        service: STRIPE_PAYMENTS_SERVICE,
-        clientMessage: 'Payments are not available right now.',
-      });
+    const sessionParams = {
+      mode: 'payment',
+      // Card only: a delayed method would complete unpaid and never reach the registration step.
+      payment_method_types: ['card'],
+      client_reference_id: body.registrationDraftId,
+      expires_at: Math.floor(this.now().getTime() / 1000) + EVENT_CHECKOUT_SESSION_SECONDS,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency,
+            unit_amount: quote.amountMinor,
+            product_data: { name: (quote.ticketName || 'Event registration').slice(0, 250) },
+          },
+        },
+      ],
+      metadata: stripeMetadata,
+      payment_intent_data: { metadata: stripeMetadata },
+      // Stripe fills the session id in, so the return page can ask what came of it.
+      success_url: `${registerUrl}?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${registerUrl}?payment=cancelled`,
+    };
+
+    let url: string;
+    let sessionId: string;
+    try {
+      // Each hold is its own attempt, so the key only makes a retried request reuse its session.
+      const session = await this.guardStripe('create_event_checkout', () =>
+        this.client().checkout.sessions.create(sessionParams, { idempotencyKey: this.hash(`checkout:${lfid}:${quote.holdUid}`) })
+      );
+      if (!session.url) {
+        throw new MicroserviceError('Stripe returned no checkout url', 502, 'PAYMENTS_UNAVAILABLE', {
+          operation: 'create_event_checkout',
+          service: STRIPE_PAYMENTS_SERVICE,
+          clientMessage: 'Payments are not available right now.',
+        });
+      }
+      url = session.url;
+      sessionId = session.id;
+    } catch (error) {
+      await this.discardQuietly(req, quote.holdUid);
+      throw error;
     }
 
     logger.info(req, 'create_event_checkout', 'Checkout session created', { event_code: eventCode, status: 'created' });
-    return { url: session.url, sessionId: session.id };
+    return { url, sessionId };
   }
 
   /** Verifies the signature over the raw body. A bad or missing signature is a 400 and nothing is acted on (D3). */
@@ -239,11 +227,11 @@ export class StripePaymentsService {
   }
 
   /**
-   * Acts on a verified event. `checkout.session.completed` registers the attendee (idempotent: a PaymentIntent already marked is a no-op) or parks the
-   * registration as `paid_pending_record` with an error log for on-call; a failure to write that state throws so Stripe redelivers. Refunds and disputes are
-   * already in Stripe's ledger, which the reconciliation export reads, so they are only acknowledged here (operation and status logged, no ids).
+   * Acts on a verified event. `checkout.session.completed` registers the attendee, and refunds the payment when no registration will be made; a
+   * registration not yet confirmed is a 503 so Stripe redelivers (idempotent on the PaymentIntent). A checkout that expired or failed has its held
+   * submission deleted. Disputes are already in Stripe's ledger, so they are only acknowledged (operation and status logged, no ids).
    */
-  public async handleWebhookEvent(event: StripeEventLike): Promise<'processed' | 'duplicate' | 'ignored'> {
+  public async handleWebhookEvent(req: Request, event: StripeEventLike): Promise<'processed' | 'duplicate' | 'ignored'> {
     // This build is test mode only: a live-mode event is never acted on, whatever key the server holds.
     if (event.livemode === true) {
       return 'ignored';
@@ -251,7 +239,10 @@ export class StripePaymentsService {
 
     switch (event.type) {
       case 'checkout.session.completed':
-        return this.guardStripe('stripe_webhook', () => this.handleCheckoutCompleted(event.data.object));
+        return this.guardStripe('stripe_webhook', () => this.handleCheckoutCompleted(req, event.data.object));
+      case 'checkout.session.expired':
+      case 'checkout.session.async_payment_failed':
+        return this.handleCheckoutAbandoned(req, event.data.object);
       case 'charge.refunded':
       case 'refund.updated':
         // `charge.refunded` fires when a refund is created, even while it is still pending, and `refund.updated` when it settles. A draft is only freed
@@ -266,6 +257,40 @@ export class StripePaymentsService {
     }
   }
 
+  /** What came of a checkout, for the page Stripe sends the person back to. Answers the payer only; anyone else gets a 404. */
+  public async getCheckoutStatus(req: Request, sessionId: string): Promise<EventCheckoutStatusResponse> {
+    const notFound = new ResourceNotFoundError('Checkout', undefined, { operation: 'get_event_checkout_status', service: STRIPE_PAYMENTS_SERVICE });
+    if (!(await this.isEnabled(req)) || !EVENT_PAYMENTS_SESSION_ID_PATTERN.test(sessionId)) {
+      throw notFound;
+    }
+    this.getTestSecretKey();
+    const lfid = getEffectiveUsername(req);
+    return this.guardStripe('get_event_checkout_status', async () => {
+      const client = this.client();
+      const session = await client.checkout.sessions.retrieve(sessionId);
+      if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid) {
+        throw notFound;
+      }
+      const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+      if (!paymentIntentId) {
+        return { status: 'pending' as const };
+      }
+      const intent = await client.paymentIntents.retrieve(paymentIntentId);
+      switch (intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState]) {
+        case 'registered':
+          return { status: 'registered' as const };
+        case 'refunded':
+        case 'refund_pending':
+          return { status: 'refunded' as const };
+        case 'needs_attention':
+        case 'duplicate_payment':
+          return { status: 'attention' as const };
+        default:
+          return { status: 'pending' as const };
+      }
+    });
+  }
+
   /** The refund an event's rule allows for a payment, or the reason it is refused. Pure: does not touch Stripe. */
   public evaluateRefund(
     amountPaidMinor: number,
@@ -273,7 +298,7 @@ export class StripePaymentsService {
     override?: Partial<EventRefundRule> | null,
     currency?: string
   ): EventRefundDecision {
-    return decideRefund(amountPaidMinor, eventStart, resolveRefundRule(override), (this.deps.now ?? (() => new Date()))(), currency);
+    return decideRefund(amountPaidMinor, eventStart, resolveRefundRule(override), this.now(), currency);
   }
 
   /** Refunds a payment under the event's rule. Inside the window it throws a 409 and nothing reaches Stripe. */
@@ -347,7 +372,18 @@ export class StripePaymentsService {
     // settled refund this flow issued for a cancellation frees the draft.
     // 100 is Stripe's page maximum and far above the handful of refunds one payment can carry (refundPayment is idempotent per amount).
     const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 100 }).autoPagingToArray({ limit: 100 });
-    if (!refunds.some((refund) => refund.status === 'succeeded' && refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true')) {
+    const ours = refunds.filter((refund) => refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true');
+    if (!ours.some((refund) => refund.status === 'succeeded')) {
+      // A refused registration whose refund then failed: the person has paid for nothing until someone acts.
+      if (
+        intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refund_pending' &&
+        ours.every((r) => r.status === 'failed' || r.status === 'canceled') &&
+        ours.length > 0
+      ) {
+        await this.setState(client, paymentIntentId, 'needs_attention');
+        this.alert('paid_registration_refund_failed', 'needs_attention');
+        return 'processed';
+      }
       return 'ignored';
     }
     await client.paymentIntents.update(paymentIntentId, {
@@ -466,6 +502,14 @@ export class StripePaymentsService {
     return { eventCode, month, rows: buildReconciliationRows(eventCode, month, entries) };
   }
 
+  private get registrar(): PaidRegistrationRegistrar {
+    return this.deps.registrar ?? new EventServicePaidRegistrationService();
+  }
+
+  private now(): Date {
+    return (this.deps.now ?? (() => new Date()))();
+  }
+
   private get env(): NodeJS.ProcessEnv {
     return this.deps.env ?? process.env;
   }
@@ -477,7 +521,7 @@ export class StripePaymentsService {
     return new Stripe(this.getTestSecretKey()) as unknown as StripeClientLike;
   }
 
-  private async handleCheckoutCompleted(session: Record<string, unknown>): Promise<'processed' | 'duplicate' | 'ignored'> {
+  private async handleCheckoutCompleted(req: Request, session: Record<string, unknown>): Promise<'processed' | 'duplicate' | 'ignored'> {
     if (session['payment_status'] !== 'paid' || typeof session['id'] !== 'string' || typeof session['payment_intent'] !== 'string') {
       return 'ignored';
     }
@@ -489,38 +533,38 @@ export class StripePaymentsService {
     const client = this.client();
     const paymentIntentId = session['payment_intent'];
     const intent = await client.paymentIntents.retrieve(paymentIntentId);
-    if (intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState]) {
+    const current = intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState];
+    // A payment still waiting on its registration is tried again on redelivery; every other state is final here.
+    if (current && current !== 'paid_pending_record') {
       return 'duplicate';
     }
 
     // A second payment for a draft that a sibling payment already recorded is parked for a refund, never registered twice. Two payments racing each other
-    // are both visible only to this alert; the registrar must be idempotent per draft.
+    // are both visible only to this alert; the event service refuses the second one, which refunds it.
     const siblings = (await this.findDraftIntents(metadata.registrationDraftId, metadata.lfid, metadata.eventSlug)).filter(
       (candidate) =>
         candidate.id !== paymentIntentId && !EVENT_PAYMENTS_RELEASED_STATES.includes(candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '')
     );
     if (siblings.length > 0) {
-      logger.error(undefined, 'duplicate_paid_registration', Date.now(), new Error('Draft paid more than once'), {
-        event_code: metadata.eventCode,
-        status: 'duplicate_payment',
-      });
+      this.alert('duplicate_paid_registration', 'duplicate_payment', { event_code: metadata.eventCode });
       if (siblings.some((candidate) => candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState])) {
-        await client.paymentIntents.update(paymentIntentId, {
-          metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: 'duplicate_payment' satisfies EventPaymentRegistrationState },
-        });
+        await this.setState(client, paymentIntentId, 'duplicate_payment');
         return 'processed';
       }
     }
 
-    const registrar = this.deps.registrar ?? new UnsupportedPaidRegistrar();
-    const result = await registrar.register(metadata, { sessionId: session['id'], paymentIntentId, idempotencyKey: this.hash(`register:${paymentIntentId}`) });
-    const state: EventPaymentRegistrationState = result.ok ? 'registered' : 'paid_pending_record';
-    if (!result.ok) {
-      logger.error(undefined, 'paid_registration_pending_record', Date.now(), new Error('Paid registration parked'), {
-        event_code: metadata.eventCode,
-        status: 'paid_pending_record',
-        reason: result.reason,
-      });
+    const amountMinor = session['amount_total'];
+    const currency = session['currency'];
+    let result: PaidRegistrationResult;
+    try {
+      if (typeof amountMinor !== 'number' || typeof currency !== 'string') {
+        result = { outcome: 'attention', reason: 'no_amount' };
+      } else {
+        result = await this.registrar.register(req, metadata, { paymentIntentId, amountMinor, currency });
+      }
+    } catch (error) {
+      const status = (error as { statusCode?: number } | null)?.statusCode;
+      result = { outcome: 'pending', reason: `event_service_${status ?? 'unreachable'}` };
     }
 
     // A cancellation refund can settle while the registrar runs: `refunded` is terminal, so re-read before writing and never overwrite it. Stripe offers
@@ -533,9 +577,83 @@ export class StripePaymentsService {
       });
       return 'processed';
     }
-    await client.paymentIntents.update(paymentIntentId, { metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: state } });
-    logger.info(undefined, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: state });
+
+    const details = { event_code: metadata.eventCode, reason: result.reason };
+    switch (result.outcome) {
+      case 'registered':
+        await this.setState(client, paymentIntentId, 'registered', {
+          ...(result.registrationUid ? { [EVENT_PAYMENT_METADATA_KEYS.registrationUid]: result.registrationUid } : {}),
+          ...(result.cventAttendeeId ? { [EVENT_PAYMENT_METADATA_KEYS.cventAttendeeId]: result.cventAttendeeId } : {}),
+        });
+        break;
+      case 'refused':
+        await this.refundRefused(client, paymentIntentId, details);
+        break;
+      case 'attention':
+        await this.setState(client, paymentIntentId, 'needs_attention');
+        this.alert('paid_registration_needs_attention', 'needs_attention', details);
+        break;
+      default:
+        await this.setState(client, paymentIntentId, 'paid_pending_record');
+        this.alert('paid_registration_pending_record', 'paid_pending_record', details);
+        // Not a 2xx, so Stripe delivers the event again and the registration is completed then.
+        throw new MicroserviceError('Paid registration not yet confirmed', 503, 'REGISTRATION_PENDING', {
+          operation: 'stripe_webhook',
+          service: STRIPE_PAYMENTS_SERVICE,
+        });
+    }
+    logger.info(undefined, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: result.outcome });
     return 'processed';
+  }
+
+  /**
+   * Refunds in full a payment no registration will be made for. Keyed on the PaymentIntent, so a redelivery refunds once. A failure to create it
+   * throws, and Stripe redelivers: the event service answers refused again.
+   */
+  private async refundRefused(client: StripeClientLike, paymentIntentId: string, details: Record<string, unknown>): Promise<void> {
+    const refund = await client.refunds.create(
+      { payment_intent: paymentIntentId, metadata: { [EVENT_PAYMENT_CANCELLATION_REFUND_KEY]: 'true' } },
+      { idempotencyKey: this.hash(`refund-refused:${paymentIntentId}`) }
+    );
+    let state: EventPaymentRegistrationState = refund.status === 'succeeded' ? 'refunded' : 'refund_pending';
+    if (refund.status === 'failed' || refund.status === 'canceled') {
+      state = 'needs_attention';
+    }
+    await this.setState(client, paymentIntentId, state);
+    this.alert('paid_registration_refused', state, details);
+  }
+
+  /** An expired or failed checkout: the held submission is deleted. A failure propagates so Stripe redelivers. */
+  private async handleCheckoutAbandoned(req: Request, session: Record<string, unknown>): Promise<'processed' | 'ignored'> {
+    const holdUid = fromStripeMetadata(session['metadata'] as Record<string, string> | null)?.holdUid;
+    if (!holdUid) {
+      return 'ignored';
+    }
+    await this.registrar.discard(req, holdUid);
+    return 'processed';
+  }
+
+  /** Best effort: the event service also expires a held submission on its own. */
+  private async discardQuietly(req: Request, holdUid: string): Promise<void> {
+    try {
+      await this.registrar.discard(req, holdUid);
+    } catch {
+      logger.warning(req, 'create_event_checkout', 'Held submission not discarded; it expires on its own', {});
+    }
+  }
+
+  private async setState(
+    client: StripeClientLike,
+    paymentIntentId: string,
+    state: EventPaymentRegistrationState,
+    extra: Record<string, string> = {}
+  ): Promise<void> {
+    await client.paymentIntents.update(paymentIntentId, { metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: state, ...extra } });
+  }
+
+  /** An on-call log. Never a payment id, an email or a name. */
+  private alert(operation: string, status: string, details: Record<string, unknown> = {}): void {
+    logger.error(undefined, operation, Date.now(), new Error('Paid registration needs a look'), { ...details, status });
   }
 
   /**

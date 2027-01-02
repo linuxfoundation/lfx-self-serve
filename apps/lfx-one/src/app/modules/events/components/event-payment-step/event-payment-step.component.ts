@@ -7,18 +7,13 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { MessageComponent } from '@components/message/message.component';
+import { EventCheckoutRequest } from '@lfx-one/shared/interfaces';
 
 import { EventPaymentService } from './event-payment.service';
 
 /**
- * The Pay step's container (#7025, D7). Mount it from the Ticket step's paid branch once the register flow (#6529) leaves its slot:
- *
- * ```html
- * <lfx-event-payment-step [slug]="slug" [registrationTypeId]="ticket.registrationTypeId" [registrationDraftId]="draftId" />
- * ```
- *
- * Pressing Pay asks the server for a Stripe Checkout Session and sends the browser to Stripe's hosted page; the card is entered there and never
- * touches LFX. The server answers 404 while the `event-payments-stripe` flag is off, which shows as "payments not available".
+ * The Pay button of a paid ticket (#7025, #8131). Pressing it asks the parent for the checked submission, has the server hold it and open a Stripe
+ * Checkout Session, and sends the browser to Stripe's hosted page; the card is entered there and never touches LFX.
  */
 @Component({
   selector: 'lfx-event-payment-step',
@@ -32,13 +27,11 @@ export class EventPaymentStepComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly slug = input.required<string>();
-  public readonly registrationTypeId = input.required<string>();
-  public readonly registrationDraftId = input.required<string>();
+  /** The submission to pay for, or null when the form has problems the parent is now showing. */
+  public readonly request = input.required<() => EventCheckoutRequest | null>();
 
-  /** Emitted when the checkout could not be started, so the parent can keep the attendee on the Ticket step. */
-  public readonly checkoutFailed = output<void>();
-  /** Emitted when the server says this registration already has a payment, so the parent can show it as paid instead of retrying. */
-  public readonly alreadyPaid = output<void>();
+  /** Emitted when the checkout could not be started, so the parent can show what to fix. */
+  public readonly checkoutFailed = output<unknown>();
 
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -47,23 +40,31 @@ export class EventPaymentStepComponent {
     if (this.submitting() || !isPlatformBrowser(this.platformId)) {
       return;
     }
+    const request = this.request()();
+    if (!request) {
+      return;
+    }
 
     this.submitting.set(true);
     this.errorMessage.set(null);
     this.payments
-      .createCheckout(this.slug(), { registrationTypeId: this.registrationTypeId(), registrationDraftId: this.registrationDraftId() })
+      .createCheckout(this.slug(), request)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ url }) => window.location.assign(url),
         error: (error: unknown) => {
           this.submitting.set(false);
-          if (error instanceof HttpErrorResponse && error.status === 409) {
+          const http = error instanceof HttpErrorResponse ? error : null;
+          if (http?.status === 409 && http.error?.code === 'REGISTRATION_ALREADY_PAID') {
             this.errorMessage.set('This registration has already been paid.');
-            this.alreadyPaid.emit();
+            return;
+          }
+          // The event service's refusals of the submission are the form's to explain; anything else is ours.
+          if (typeof http?.error?.code === 'string' && http.status < 500) {
+            this.checkoutFailed.emit(error);
             return;
           }
           this.errorMessage.set('Payments are not available right now. Please try again later.');
-          this.checkoutFailed.emit();
         },
       });
   }

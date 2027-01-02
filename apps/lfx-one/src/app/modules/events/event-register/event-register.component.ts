@@ -20,6 +20,8 @@ import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
 import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.component';
 import { UserService } from '@app/shared/services/user.service';
+import { EventPaymentStepComponent } from '../components/event-payment-step/event-payment-step.component';
+import { EventPaymentService } from '../components/event-payment-step/event-payment.service';
 import { takeRegisterLinkCode } from '@app/shared/utils/register-link-code.util';
 import {
   COUNTRIES,
@@ -47,6 +49,9 @@ import {
   EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE,
   EVENT_REGISTER_ON_BEHALF_SELF_HINT,
   EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE,
+  EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE,
+  EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
+  EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
@@ -58,6 +63,8 @@ import {
   US_STATES,
 } from '@lfx-one/shared/constants';
 import {
+  EventCheckoutRequest,
+  EventCheckoutStatusResponse,
   EventRegisterDiscountView,
   EventRegisterMode,
   EventRegisterPageState,
@@ -91,6 +98,7 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
     CheckboxComponent,
     CopyCodeComponent,
     DiscountCodeComponent,
+    EventPaymentStepComponent,
     NgTemplateOutlet,
     QrCodeComponent,
     RadioButtonComponent,
@@ -114,6 +122,7 @@ export class EventRegisterComponent {
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute);
   private readonly location = inject(Location);
+  private readonly payments = inject(EventPaymentService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   protected readonly discount = inject(EventRegisterDiscountService);
   private readonly destroyed = signal(false);
@@ -218,6 +227,12 @@ export class EventRegisterComponent {
   private readonly coveringCode = computed(() => this.discount.codeFor(this.selectedTicket()));
   /** A paid ticket is registered for here only with a code that brings it to zero. */
   protected readonly needsPayment = computed(() => this.isPaidTicket() && !this.coveringCode());
+  /** Paying in LFX is on (#8131). */
+  protected readonly paymentsEnabled = signal(false);
+  /** A paid ticket for oneself, with no code in play, is paid for here. */
+  protected readonly paysHere = computed(
+    () => this.paymentsEnabled() && this.needsPayment() && this.mode() === 'self' && ['none', 'free_ticket'].includes(this.discountView().kind)
+  );
   protected readonly showDiscount = computed(() => this.discount.enabled() && (this.form()?.tickets ?? []).some((t) => t.registration === 'cvent'));
   protected readonly discountView = computed<EventRegisterDiscountView>(() =>
     this.discount.view(
@@ -305,6 +320,8 @@ export class EventRegisterComponent {
   private readonly attribution = this.readAttribution();
   /** One per attempt: reused when the same submission is retried, replaced when the person edits or the service rejected the attempt. */
   private idempotencyKey: string | null = null;
+  /** The checkout's id of this attempt, replaced when the person edits. */
+  private draftId: string | null = null;
   /** The code the key above was first sent with: the service refuses a key repeated with another one. */
   private idempotencyCode: string | null = null;
   private contactSeeded = false;
@@ -336,6 +353,7 @@ export class EventRegisterComponent {
       const ticketChanged = this.selectedTicketId() !== this.ticketGroup.controls.ticket.value;
       this.selectedTicketId.set(this.ticketGroup.controls.ticket.value);
       this.idempotencyKey = null;
+      this.draftId = null;
       if (ticketChanged) {
         void this.checkDiscount();
       }
@@ -548,16 +566,9 @@ export class EventRegisterComponent {
     if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || (ticket.registration !== 'native' && !discountCode)) {
       return;
     }
-    const problems = this.validate(form);
-    this.fieldErrors.set(new Set(Object.keys(problems)));
-    this.fieldMessages.set(problems);
-    if (Object.keys(problems).length > 0) {
-      // A reloaded form can leave a problem on a step already passed: show the first one that has any.
-      this.goToStep(Math.min(...Object.keys(problems).map((key) => this.stepOf(key))));
-      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
+    if (!this.checkForm(form)) {
       return;
     }
-    this.errorMessage.set(null);
     this.setView('submitting');
     if (discountCode !== this.idempotencyCode) {
       this.idempotencyKey = null;
@@ -565,6 +576,68 @@ export class EventRegisterComponent {
     }
     this.idempotencyKey ??= crypto.randomUUID();
 
+    const submission = this.submission(form, ticket);
+    const generation = this.generation;
+    const forOther = this.mode() === 'other';
+    const attendee = forOther ? { attendeeEmail: this.attendeeGroup.controls['email'].value.trim() } : {};
+    this.attendeeName.set(forOther ? (submission.contact['first_name'] ?? '') : '');
+
+    try {
+      const result = await firstValueFrom(
+        this.http.post<EventServiceRegistrationStatus>(
+          `/api/events/${encodeURIComponent(this.slug())}/register${forOther ? '/on-behalf' : ''}`,
+          {
+            ...attendee,
+            ...submission,
+            ...(discountCode ? { discountCode } : {}),
+          },
+          { headers: { 'Idempotency-Key': this.idempotencyKey } }
+        )
+      );
+      if (generation !== this.generation) {
+        return; // the page moved to another event while this was on the wire
+      }
+      await this.follow(result, !!discountCode);
+    } catch (error) {
+      if (generation === this.generation) {
+        this.handleSubmitError(error, !!discountCode);
+      }
+    }
+  }
+
+  /** What the Pay button sends: the checked submission, or null with the problems shown. */
+  protected readonly paymentRequest = (): EventCheckoutRequest | null => {
+    const form = this.form();
+    const ticket = this.selectedTicket();
+    if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || !this.paysHere() || !this.checkForm(form)) {
+      return null;
+    }
+    this.draftId ??= crypto.randomUUID();
+    return { registrationDraftId: this.draftId, ...this.submission(form, ticket) };
+  };
+
+  protected onCheckoutFailed(error: unknown): void {
+    // A hold that was refused is over: the next press is a new one.
+    this.draftId = null;
+    this.handleSubmitError(error, false);
+  }
+
+  /** Validates every step, showing the first one with a problem. */
+  private checkForm(form: EventServiceRegistrationForm): boolean {
+    const problems = this.validate(form);
+    this.fieldErrors.set(new Set(Object.keys(problems)));
+    this.fieldMessages.set(problems);
+    if (Object.keys(problems).length > 0) {
+      // A reloaded form can leave a problem on a step already passed: show the first one that has any.
+      this.goToStep(Math.min(...Object.keys(problems).map((key) => this.stepOf(key))));
+      this.errorMessage.set(EVENT_REGISTER_INVALID_FIELDS_MESSAGE);
+      return false;
+    }
+    this.errorMessage.set(null);
+    return true;
+  }
+
+  private submission(form: EventServiceRegistrationForm, ticket: EventServiceFormTicket) {
     const answers: EventServiceAnswer[] = form.questions
       .map((q, i) => ({ question_id: q.id, values: this.answerValues(q, i) }))
       .filter((a) => a.values.length > 0);
@@ -581,37 +654,74 @@ export class EventRegisterComponent {
     if (contact['region_code'] && !contact['country_code']) {
       contact['country_code'] = 'US';
     }
-    const attribution = this.attribution;
-    const generation = this.generation;
-    const forOther = this.mode() === 'other';
-    const attendee = forOther ? { attendeeEmail: this.attendeeGroup.controls['email'].value.trim() } : {};
-    this.attendeeName.set(forOther ? (contact['first_name'] ?? '') : '');
+    return {
+      registrationTypeId: ticket.registration_type_id,
+      admissionItemId: ticket.admission_item_id,
+      formRevision: form.form_revision,
+      answers,
+      contact,
+      ...(Object.keys(this.attribution).length > 0 ? { attribution: this.attribution } : {}),
+    };
+  }
 
-    try {
-      const result = await firstValueFrom(
-        this.http.post<EventServiceRegistrationStatus>(
-          `/api/events/${encodeURIComponent(this.slug())}/register${forOther ? '/on-behalf' : ''}`,
-          {
-            ...attendee,
-            registrationTypeId: ticket.registration_type_id,
-            admissionItemId: ticket.admission_item_id,
-            formRevision: form.form_revision,
-            answers,
-            contact,
-            ...(Object.keys(attribution).length > 0 ? { attribution } : {}),
-            ...(discountCode ? { discountCode } : {}),
-          },
-          { headers: { 'Idempotency-Key': this.idempotencyKey } }
-        )
-      );
+  /** Back from Stripe: waits for the webhook to finish the registration, then shows what came of it. */
+  private async followPayment(sessionId: string, generation: number): Promise<void> {
+    this.setView('confirming');
+    const started = Date.now();
+    let status: EventCheckoutStatusResponse['status'] = 'pending';
+    while (!this.destroyed() && generation === this.generation) {
+      try {
+        status = (await firstValueFrom(this.payments.getCheckoutStatus(this.slug(), sessionId))).status;
+      } catch (error) {
+        // Not this person's checkout, or payments are off: the page shows the event as it stands.
+        if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          void this.load(generation);
+          return;
+        }
+      }
       if (generation !== this.generation) {
-        return; // the page moved to another event while this was on the wire
+        return;
       }
-      await this.follow(result, !!discountCode);
-    } catch (error) {
-      if (generation === this.generation) {
-        this.handleSubmitError(error, !!discountCode);
+      const elapsed = Date.now() - started;
+      if (status !== 'pending' || elapsed >= EVENT_REGISTER_POLL_TOTAL_MS) {
+        break;
       }
+      await new Promise((resolve) =>
+        setTimeout(resolve, elapsed < EVENT_REGISTER_POLL_FAST_WINDOW_MS ? EVENT_REGISTER_POLL_FAST_MS : EVENT_REGISTER_POLL_SLOW_MS)
+      );
+    }
+    if (this.destroyed() || generation !== this.generation) {
+      return;
+    }
+    if (status === 'registered') {
+      await this.showPaidRegistration(generation);
+      return;
+    }
+    const messages = {
+      refunded: EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
+      attention: EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE,
+      pending: EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE,
+    };
+    this.errorMessage.set(messages[status]);
+    this.setView('error');
+  }
+
+  /** The normal success of a registration: the setup's "registered" answer, or the plain confirmation where the lookup is off. */
+  private async showPaidRegistration(generation: number): Promise<void> {
+    try {
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(this.setupUrl()));
+      if (generation !== this.generation) {
+        return;
+      }
+      if (state.kind === 'registered') {
+        this.applyState(state);
+        return;
+      }
+    } catch {
+      // The registration is confirmed either way.
+    }
+    if (generation === this.generation) {
+      this.setView('confirmed');
     }
   }
 
@@ -747,6 +857,25 @@ export class EventRegisterComponent {
     return this.linkCode?.slug === slug ? this.linkCode.code : null;
   }
 
+  /** The Checkout Session Stripe sent the person back from, read once and taken out of the address bar. */
+  private takePaymentReturn(): string | null {
+    const params = this.route.snapshot.queryParamMap;
+    const sessionId = params.get('session_id');
+    if (!this.isBrowser || params.get('payment') !== 'success' || !sessionId) {
+      return null;
+    }
+    const [path, query = ''] = this.location.path().split('?');
+    const left = new URLSearchParams(query);
+    // Already taken: the page was reopened for the same route (register again).
+    if (!left.has('session_id')) {
+      return null;
+    }
+    left.delete('payment');
+    left.delete('session_id');
+    this.location.replaceState(path, left.toString(), this.location.getState());
+    return sessionId;
+  }
+
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
   private setView(view: EventRegisterPageView): void {
     const previous = this.view();
@@ -797,6 +926,8 @@ export class EventRegisterComponent {
     this.cancelNotice.set(null);
     this.idempotencyKey = null;
     this.idempotencyCode = null;
+    this.draftId = null;
+    this.paymentsEnabled.set(false);
     this.modeGroup.controls.mode.setValue(mode, { emitEvent: false });
     this.mode.set(mode);
     this.otherOnly.set(otherOnly);
@@ -811,6 +942,11 @@ export class EventRegisterComponent {
     // The form has not arrived yet, so the code is checked when it does.
     this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
+    const sessionId = this.takePaymentReturn();
+    if (sessionId) {
+      void this.followPayment(sessionId, this.generation);
+      return;
+    }
     void this.load(this.generation);
   }
 
@@ -852,6 +988,7 @@ export class EventRegisterComponent {
       case 'form': {
         this.registerOthers.set(state.registerOthers === true);
         this.discount.enabled.set(state.discountCodes === true);
+        this.paymentsEnabled.set(state.payments === true);
         this.discount.forget();
         this.applyForm(state.form);
         this.setView('form');

@@ -1,10 +1,20 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Request } from 'express';
+
+import type { EventServiceAnswer, EventServiceContactDetails } from './event-service-registration.interface';
+
 /** What the client sends to start a checkout. No price: the server reads it (D1). */
 export interface EventCheckoutRequest {
   registrationTypeId: string;
   registrationDraftId: string;
+  /** The submission the event service holds until the payment succeeds (#8131). */
+  admissionItemId: string;
+  formRevision: string;
+  answers: EventServiceAnswer[];
+  contact?: EventServiceContactDetails;
+  attribution?: Record<string, string>;
   /** Reserved for registering someone else (#7006). Refused with a 400 until that lands; never recorded. */
   onBehalfOf?: string;
 }
@@ -15,17 +25,27 @@ export interface EventCheckoutResponse {
   sessionId: string;
 }
 
-/** Where a paid registration stands. `paid_pending_record` means the payment succeeded but the event service could not record it yet. */
-export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record' | 'refunded' | 'duplicate_payment';
+/**
+ * Where a paid registration stands. `paid_pending_record` means the payment succeeded but the registration is not confirmed yet; `refund_pending`
+ * that it was refused and its refund has not settled; `needs_attention` that an operator has to decide.
+ */
+export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record' | 'refund_pending' | 'refunded' | 'duplicate_payment' | 'needs_attention';
+
+/** What the return page is told about its checkout. */
+export interface EventCheckoutStatusResponse {
+  status: 'pending' | 'registered' | 'refunded' | 'attention';
+}
 
 /** The fields the Checkout Session metadata carries (D2). */
 export interface EventPaymentMetadata {
   eventCode: string;
-  cventEventId: string;
-  /** The public event slug. Always set: this repo has no event-service client yet, so the event_uid is not known here (see eventUid). */
+  cventEventId?: string;
+  /** The public event slug. */
   eventSlug: string;
-  /** The event service uid; left out until an event-service client can resolve it. */
+  /** The event service uid. */
   eventUid?: string;
+  /** The submission the event service holds for this checkout. */
+  holdUid?: string;
   registrationTypeId: string;
   lfid: string;
   registrationDraftId: string;
@@ -76,23 +96,41 @@ export interface EventPaymentsReconciliationResponse {
   rows: EventPaymentsReconciliationRow[];
 }
 
-/**
- * The one thing the webhook needs to record a paid registration. `register` MUST be idempotent on `idempotencyKey` (derived from the PaymentIntent): a redelivery
- * or a failed state write runs it again, and two concurrent deliveries can both reach it.
- *
- * A payment reference is what the event service cannot accept yet (F17).
- */
+/** A submission the event service holds, and the price it says to charge. */
+export interface PaidRegistrationQuote {
+  eventUid: string;
+  holdUid: string;
+  amountMinor: number;
+  currency: string;
+  ticketName: string;
+}
+
+/** What completing a payment came to. `refused` means nothing was or will be registered, so the payment is refunded. */
+export interface PaidRegistrationResult {
+  outcome: 'registered' | 'pending' | 'attention' | 'refused';
+  reason?: string;
+  registrationUid?: string;
+  cventAttendeeId?: string;
+}
+
+/** The event service as the payment flow uses it (#8131). `register` is idempotent on the PaymentIntent. */
 export interface PaidRegistrationRegistrar {
+  prepare(req: Request, slug: string, request: EventCheckoutRequest): Promise<PaidRegistrationQuote>;
   register(
+    req: Request,
     metadata: EventPaymentMetadata,
-    payment: { sessionId: string; paymentIntentId: string; idempotencyKey: string }
-  ): Promise<{ ok: true } | { ok: false; reason: string }>;
+    payment: { paymentIntentId: string; amountMinor: number; currency: string }
+  ): Promise<PaidRegistrationResult>;
+  discard(req: Request, holdUid: string): Promise<void>;
 }
 
 /** The slice of the Stripe SDK this service uses, so specs stand in without the network. */
 export interface StripeClientLike {
   checkout: {
-    sessions: { create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; url: string | null }> };
+    sessions: {
+      create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; url: string | null }>;
+      retrieve(id: string): Promise<{ id: string; payment_intent: string | { id: string } | null; metadata: Record<string, string> | null }>;
+    };
   };
   paymentIntents: {
     retrieve(id: string): Promise<{ id: string; metadata: Record<string, string> | null }>;

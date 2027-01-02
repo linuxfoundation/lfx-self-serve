@@ -117,13 +117,14 @@ export function toStripeMetadata(metadata: EventPaymentMetadata): Record<string,
   const keys = EVENT_PAYMENT_METADATA_KEYS;
   const pairs: [string, string][] = [
     [keys.eventCode, metadata.eventCode],
-    [keys.cventEventId, metadata.cventEventId],
+    [keys.cventEventId, metadata.cventEventId ?? ''],
     [keys.eventSlug, metadata.eventSlug],
     [keys.eventUid, metadata.eventUid ?? ''],
     [keys.registrationTypeId, metadata.registrationTypeId],
     [keys.lfid, metadata.lfid],
     [keys.registrationDraftId, metadata.registrationDraftId],
     [keys.registeredBy, metadata.registeredBy],
+    [keys.holdUid, metadata.holdUid ?? ''],
   ];
   return Object.fromEntries(pairs.filter(([, value]) => value));
 }
@@ -149,5 +150,6 @@ export function fromStripeMetadata(raw: Record<string, string> | null | undefine
     eventUid: raw?.[keys.eventUid] || undefined,
     cventEventId: raw?.[keys.cventEventId] ?? '',
     registeredBy: raw?.[keys.registeredBy] ?? lfid,
+    holdUid: raw?.[keys.holdUid] || undefined,
   };
 }

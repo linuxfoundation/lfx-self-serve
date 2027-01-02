@@ -18,7 +18,7 @@ export class StripeWebhookController {
     try {
       const signature = req.header('stripe-signature');
       const event = this.payments.verifyWebhook(req.body, signature);
-      const outcome = await this.payments.handleWebhookEvent(event);
+      const outcome = await this.payments.handleWebhookEvent(req, event);
       logger.success(req, 'stripe_webhook', startTime, { outcome });
       res.status(200).json({ received: true, outcome });
     } catch (error) {

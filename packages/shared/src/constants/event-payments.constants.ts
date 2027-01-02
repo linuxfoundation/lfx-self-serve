@@ -26,6 +26,11 @@ export const EVENT_PAYMENT_METADATA_KEYS = {
   registeredBy: 'lfx_registered_by',
   /** The registration state, set on the PaymentIntent after the webhook ran: the ledger that keeps a paid registration from being lost. */
   registrationState: 'lfx_registration_state',
+  /** The submission the event service holds for this checkout. */
+  holdUid: 'lfx_hold_uid',
+  /** Set once registered, so finance can reconcile from Stripe. Never a name, an email or a confirmation number. */
+  registrationUid: 'lfx_registration_uid',
+  cventAttendeeId: 'lfx_cvent_attendee_id',
 } as const;
 
 /** Set on the refunds this flow issues for a cancellation: only a settled refund carrying it frees the draft; unrelated partial adjustments do not. */
@@ -33,6 +38,12 @@ export const EVENT_PAYMENT_CANCELLATION_REFUND_KEY = 'lfx_cancellation_refund';
 
 /** Largest value Stripe accepts in one metadata value. */
 export const STRIPE_METADATA_VALUE_MAX_LENGTH = 500;
+
+/** How long a Checkout Session stays payable. Stripe's minimum is 30 minutes; the event service holds the submission for an hour. */
+export const EVENT_CHECKOUT_SESSION_SECONDS = 31 * 60;
+
+/** A Checkout Session id as Stripe writes it in the success URL. */
+export const EVENT_PAYMENTS_SESSION_ID_PATTERN = /^cs_[A-Za-z0-9_]{1,200}$/;
 
 /** Largest webhook body read, in bytes. Stripe events are a few KB. */
 export const STRIPE_WEBHOOK_MAX_BODY_BYTES = 262144;
@@ -82,3 +93,10 @@ export const STRIPE_WHOLE_UNIT_REFUND_CURRENCIES: readonly string[] = ['ISK', 'U
 export const STRIPE_THREE_DECIMAL_CURRENCIES: readonly string[] = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
 /** Ledger states of a payment that no longer holds its registration draft (a refunded or duplicate payment). */
 export const EVENT_PAYMENTS_RELEASED_STATES: readonly string[] = ['refunded', 'duplicate_payment'];
+
+/** What the return page says when a paid checkout did not end in a registration (#8131). */
+export const EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE = 'We could not complete your registration, so your payment is being refunded in full.';
+export const EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE =
+  'We received your payment but could not finish your registration. Our team has been notified; please do not pay again.';
+export const EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE =
+  'We received your payment and are still confirming your registration. You will get a confirmation email; please do not pay again.';
