@@ -11,7 +11,7 @@ export interface CampaignOptionSetting<Id extends string> {
   label: string;
   /** Whether the campaign on screen offers it. One it does not offer counts for nothing. */
   shown: boolean;
-  /** Whether it differs from its default, so the create sends something the user chose. */
+  /** Whether it differs from its default, whoever set it: the user, the brief or a saved draft. */
   changed: boolean;
   /** Whether it holds Create until it is fixed. */
   problem: boolean;

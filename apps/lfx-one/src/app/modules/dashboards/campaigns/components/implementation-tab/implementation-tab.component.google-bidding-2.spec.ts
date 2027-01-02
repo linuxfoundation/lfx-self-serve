@@ -314,6 +314,10 @@ describe('ImplementationTabComponent google bidding', () => {
 
     expect(c['buildCreateRequest'](['google-ads']).keywords[0].cpcBid).toBe(1.25);
     expect(c['googleSearchAdsPayload']().headlinePins).toEqual([{ text: 'B', pinnedField: 'HEADLINE_1' }]);
+    // A restored bid Google would refuse holds Create, so its closed group says so (#8120).
+    expect(c['googleOptionGroups']().bidding).toMatchObject({ changed: ['Bidding strategy', 'Keyword bids'], problem: false });
+    restoreGoogleDraft(fixture, c, { ...draft, googleKeywordBids: { [key]: '-1' } });
+    expect(c['googleOptionGroups']().bidding.problem).toBe(true);
   });
 
   it('sends the countdown only on an explicit yes from the deployment, and holds Create until it has a date (G12)', STATE_ONLY, () => {

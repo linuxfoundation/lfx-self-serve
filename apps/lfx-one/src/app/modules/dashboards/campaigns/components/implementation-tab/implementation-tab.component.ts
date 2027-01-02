@@ -7405,139 +7405,8 @@ export class ImplementationTabComponent implements OnInit {
   /** Display copy campaign-service would refuse on Google's editorial policy (#7421); see {@link initGoogleDisplayCopyPolicyError}. */
   protected readonly googleDisplayCopyPolicyError: Signal<string | null> = this.initGoogleDisplayCopyPolicyError();
 
-  /** Every optional Google setting in the collapsed groups (#8120): whether it is offered, changed from its default, and holding Create. */
-  private readonly googleOptionSettings = computed<CampaignOptionSetting<GoogleOptionGroupId>[]>(() => {
-    void this.campaignFormRevision();
-    const form = this.campaignForm.getRawValue();
-    const channel = this.googleBiddingChannel() !== null;
-    const demographics =
-      this.googleExcludedIncomeRanges().length + this.googleExcludedParentalStatuses().length + this.googleObservedDemographics().length > 0 ||
-      googleDisplayDemographicsCarried(this.googleDisplayDemographics());
-    const bidding =
-      form.googleBiddingStrategy.trim() !== '' ||
-      (this.googleTakesCpcBid() && form.googleCpcBid.trim() !== '') ||
-      (this.googleTakesTargetCpa() && form.googleTargetCpa.trim() !== '') ||
-      (this.googleTakesTargetRoas() && form.googleTargetRoas.trim() !== '');
-    const option = (
-      group: GoogleOptionGroupId,
-      label: string,
-      shown: boolean,
-      changed: boolean,
-      problem: boolean
-    ): CampaignOptionSetting<GoogleOptionGroupId> => ({
-      group,
-      label,
-      shown,
-      changed,
-      problem,
-    });
-    return [
-      option(
-        'audience',
-        'Languages',
-        this.googleLanguagesChannel() !== null,
-        !campaignOptionListIsDefault(this.googleLanguages(), GOOGLE_DEFAULT_LANGUAGES),
-        false
-      ),
-      option('audience', 'Ad schedule', this.googleAdSchedulesAvailable(), this.googleAdSchedules().length > 0, this.googleAdSchedulesError() !== null),
-      option(
-        'audience',
-        'Devices',
-        this.googleDeviceBidModifiersAvailable(),
-        this.googleDeviceBidModifiers().length > 0,
-        this.googleDeviceBidModifiersError() !== null
-      ),
-      option(
-        'audience',
-        'Excluded demographics',
-        this.googleDemographicExclusionsAvailable(),
-        this.googleExcludedAgeRanges().length + this.googleExcludedGenders().length > 0,
-        this.googleDemographicExclusionsError() !== null
-      ),
-      option(
-        'audience',
-        'Excluded locations',
-        this.googleExcludedGeoTargetsAvailable(),
-        this.googleExcludedGeoTargets().length > 0,
-        this.googleExcludedGeoTargetsError() !== null
-      ),
-      option('audience', 'More demographics', channel, demographics, this.googleAdGroupDemographicsError() !== null),
-      option(
-        'audience',
-        'Excluded websites',
-        this.googleExcludedPlacementsAvailable(),
-        form.googleExcludedPlacements.trim() !== '',
-        this.googleExcludedPlacementsError() !== null
-      ),
-      option('audience', 'Optimized targeting', this.googleDisplayOptimizedTargetingAvailable(), this.googleDisplayOptimizedTargeting(), false),
-      option(
-        'audience',
-        'Demand Gen channels',
-        this.googleDemandGenChannelsAvailable(),
-        this.googleDemandGenChannels() !== null,
-        this.googleDemandGenChannelsError() !== null
-      ),
-      option('audience', 'Frequency cap', this.googleFrequencyCapAvailable(), this.googleFrequencyCap() !== null, this.googleFrequencyCapError() !== null),
-      option('audience', 'Excluded content', this.googleContentSuitabilityAvailable(), this.googleExcludedContentLabels().length > 0, false),
-      option(
-        'audience',
-        'Audience segments',
-        this.googleAudienceSegmentsAvailable(),
-        this.googleAudienceSegments().length + this.googleSearchExcludedUserLists().length > 0,
-        false
-      ),
-      option(
-        'audience',
-        'Audience signal',
-        this.performanceMaxAudienceSignalShown(),
-        this.performanceMaxAudienceSignal() !== '',
-        this.performanceMaxAudienceSignalError() !== null
-      ),
-      option('extras', 'Callouts', this.googleCalloutsAvailable(), this.googleCallouts().length > 0, false),
-      option('extras', 'Sitelinks', this.googleSitelinksAvailable(), this.googleSitelinks().length > 0, false),
-      option('extras', 'Structured snippets', this.googleCalloutsAvailable(), this.googleStructuredSnippets().length > 0, false),
-      option(
-        'extras',
-        'Call, promotion or price extensions',
-        this.googleAssetExtensionsAvailable(),
-        this.googleCallExtensions().length + this.googlePromotions().length + this.googlePrices().length > 0,
-        false
-      ),
-      option('extras', 'Lead form', this.googleAssetExtensionsAvailable(), this.googleLeadForm() !== null, this.googleLeadFormError() !== null),
-      option('extras', 'Search partners', this.googleSearchAdsAvailable(), this.googleSearchPartners(), false),
-      option(
-        'extras',
-        'Display path',
-        this.googleSearchAdsAvailable(),
-        (this.googleSearchPath1() + this.googleSearchPath2()).trim() !== '',
-        this.googleSearchPathsError() !== null
-      ),
-      option(
-        'extras',
-        'More ads',
-        this.googleSearchAdsAvailable(),
-        this.googleAdditionalSearchAds().length > 0,
-        this.googleAdditionalSearchAdsError() !== null
-      ),
-      option(
-        'extras',
-        'Negative keywords',
-        this.googleSearchAdsAvailable(),
-        this.googleNegativeKeywordsText().trim() !== '' || this.googleSharedNegativeKeywordLists().length > 0,
-        this.googleNegativeKeywordsError() !== null
-      ),
-      option('bidding', 'Bidding strategy', channel, bidding, this.googleBiddingError() !== null),
-      option('bidding', 'Conversion actions', this.googleTakesConversionActions(), form.googleConversionActions.trim() !== '', false),
-      option(
-        'tracking',
-        'Advanced tracking',
-        this.googleTrackingAvailable(),
-        !isGoogleTrackingDraftEmpty(this.googleTracking()),
-        this.googleTrackingError() !== null
-      ),
-      option('tracking', 'Final URL expansion', this.googlePerformanceMaxFinalUrlExpansionAvailable(), this.googlePerformanceMaxFinalUrlExpansion(), false),
-    ];
-  });
+  /** Every optional Google setting in the collapsed groups (#8120): whether it is offered, set to something other than its default, and holding Create. */
+  private readonly googleOptionSettings: Signal<CampaignOptionSetting<GoogleOptionGroupId>[]> = this.initGoogleOptionSettings();
   /** The groups as the page shows them, closed until the user or a problem opens one. */
   protected readonly googleOptionGroups = computed(() => googleOptionGroupViews(this.googleOptionSettings()));
   protected readonly googleOptionGroupsShown = computed(() => Object.values(this.googleOptionGroups()).some((group) => group.shown));
@@ -17263,6 +17132,149 @@ export class ImplementationTabComponent implements OnInit {
       const count = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value).length;
       if (count === 0) return '';
       return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take placement exclusions, so the ${count} you entered will not be sent. Switch the channel back to Display to send them.`;
+    });
+  }
+
+  /** See `googleOptionSettings`. A setting that can hold Create passes its own error, so its group opens on it. */
+  private initGoogleOptionSettings(): Signal<CampaignOptionSetting<GoogleOptionGroupId>[]> {
+    return computed<CampaignOptionSetting<GoogleOptionGroupId>[]>(() => {
+      void this.campaignFormRevision();
+      const form = this.campaignForm.getRawValue();
+      const channel = this.googleBiddingChannel() !== null;
+      const demographics =
+        this.googleExcludedIncomeRanges().length + this.googleExcludedParentalStatuses().length + this.googleObservedDemographics().length > 0 ||
+        googleDisplayDemographicsCarried(this.googleDisplayDemographics());
+      const bidding =
+        form.googleBiddingStrategy.trim() !== '' ||
+        (this.googleTakesCpcBid() && form.googleCpcBid.trim() !== '') ||
+        (this.googleTakesTargetCpa() && form.googleTargetCpa.trim() !== '') ||
+        (this.googleTakesTargetRoas() && form.googleTargetRoas.trim() !== '');
+      const option = (
+        group: GoogleOptionGroupId,
+        label: string,
+        shown: boolean,
+        changed: boolean,
+        problem: boolean
+      ): CampaignOptionSetting<GoogleOptionGroupId> => ({
+        group,
+        label,
+        shown,
+        changed,
+        problem,
+      });
+      return [
+        option(
+          'audience',
+          'Languages',
+          this.googleLanguagesChannel() !== null,
+          !campaignOptionListIsDefault(this.googleLanguages(), GOOGLE_DEFAULT_LANGUAGES),
+          false
+        ),
+        option('audience', 'Ad schedule', this.googleAdSchedulesAvailable(), this.googleAdSchedules().length > 0, this.googleAdSchedulesError() !== null),
+        option(
+          'audience',
+          'Devices',
+          this.googleDeviceBidModifiersAvailable(),
+          this.googleDeviceBidModifiers().length > 0,
+          this.googleDeviceBidModifiersError() !== null
+        ),
+        option(
+          'audience',
+          'Excluded demographics',
+          this.googleDemographicExclusionsAvailable(),
+          this.googleExcludedAgeRanges().length + this.googleExcludedGenders().length > 0,
+          this.googleDemographicExclusionsError() !== null
+        ),
+        option(
+          'audience',
+          'Excluded locations',
+          this.googleExcludedGeoTargetsAvailable(),
+          this.googleExcludedGeoTargets().length > 0,
+          this.googleExcludedGeoTargetsError() !== null
+        ),
+        option('audience', 'More demographics', channel, demographics, this.googleAdGroupDemographicsError() !== null),
+        option(
+          'audience',
+          'Excluded websites',
+          this.googleExcludedPlacementsAvailable(),
+          form.googleExcludedPlacements.trim() !== '',
+          this.googleExcludedPlacementsError() !== null
+        ),
+        option('audience', 'Optimized targeting', this.googleDisplayOptimizedTargetingAvailable(), this.googleDisplayOptimizedTargeting(), false),
+        option(
+          'audience',
+          'Demand Gen channels',
+          this.googleDemandGenChannelsAvailable(),
+          this.googleDemandGenChannels() !== null,
+          this.googleDemandGenChannelsError() !== null
+        ),
+        option('audience', 'Frequency cap', this.googleFrequencyCapAvailable(), this.googleFrequencyCap() !== null, this.googleFrequencyCapError() !== null),
+        option('audience', 'Excluded content', this.googleContentSuitabilityAvailable(), this.googleExcludedContentLabels().length > 0, false),
+        option(
+          'audience',
+          'Audience segments',
+          this.googleAudienceSegmentsAvailable(),
+          this.googleAudienceSegments().length + this.googleSearchExcludedUserLists().length > 0,
+          this.googleAudienceSegmentsInvalidPosition() !== null
+        ),
+        option(
+          'audience',
+          'Audience signal',
+          this.performanceMaxAudienceSignalShown(),
+          this.performanceMaxAudienceSignal() !== '',
+          this.performanceMaxAudienceSignalError() !== null
+        ),
+        option('extras', 'Callouts', this.googleCalloutsAvailable(), this.googleCallouts().length > 0, false),
+        option('extras', 'Sitelinks', this.googleSitelinksAvailable(), this.googleSitelinks().length > 0, false),
+        option('extras', 'Structured snippets', this.googleCalloutsAvailable(), this.googleStructuredSnippets().length > 0, false),
+        option(
+          'extras',
+          'Call, promotion or price extensions',
+          this.googleAssetExtensionsAvailable(),
+          this.googleCallExtensions().length + this.googlePromotions().length + this.googlePrices().length > 0,
+          false
+        ),
+        option('extras', 'Lead form', this.googleAssetExtensionsAvailable(), this.googleLeadForm() !== null, this.googleLeadFormError() !== null),
+        option('extras', 'Search partners', this.googleSearchAdsAvailable(), this.googleSearchPartners(), false),
+        option(
+          'extras',
+          'Display path',
+          this.googleSearchAdsAvailable(),
+          (this.googleSearchPath1() + this.googleSearchPath2()).trim() !== '',
+          this.googleSearchPathsError() !== null
+        ),
+        option(
+          'extras',
+          'More ads',
+          this.googleSearchAdsAvailable(),
+          this.googleAdditionalSearchAds().length > 0,
+          this.googleAdditionalSearchAdsError() !== null
+        ),
+        option(
+          'extras',
+          'Negative keywords',
+          this.googleSearchAdsAvailable(),
+          this.googleNegativeKeywordsText().trim() !== '' || this.googleSharedNegativeKeywordLists().length > 0,
+          this.googleNegativeKeywordsError() !== null
+        ),
+        option('bidding', 'Bidding strategy', channel, bidding, this.googleBiddingError() !== null),
+        option(
+          'bidding',
+          'Keyword bids',
+          this.googleKeywordBidsAvailable(),
+          this.googleKeywordBidTableRows().some((row) => row.bid.trim() !== ''),
+          this.googleKeywordBidsError() !== null
+        ),
+        option('bidding', 'Conversion actions', this.googleTakesConversionActions(), form.googleConversionActions.trim() !== '', false),
+        option(
+          'tracking',
+          'Advanced tracking',
+          this.googleTrackingAvailable(),
+          !isGoogleTrackingDraftEmpty(this.googleTracking()),
+          this.googleTrackingError() !== null
+        ),
+        option('tracking', 'Final URL expansion', this.googlePerformanceMaxFinalUrlExpansionAvailable(), this.googlePerformanceMaxFinalUrlExpansion(), false),
+      ];
     });
   }
 

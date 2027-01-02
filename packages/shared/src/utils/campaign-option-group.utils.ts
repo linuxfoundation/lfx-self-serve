@@ -22,9 +22,9 @@ export function googleOptionGroupViews(settings: readonly CampaignOptionSetting<
   >;
 }
 
-/** The closed group's status line: a problem first, then what was changed, so nothing the create sends is hidden. */
+/** The closed group's status line: a problem first, then what is set, by the user, the brief or a saved draft, so nothing the create sends is hidden. */
 export function campaignOptionGroupStatus(view: CampaignOptionGroupView): string {
-  const changed = view.changed.length > 0 ? `Changed: ${view.changed.join(', ')}` : '';
+  const changed = view.changed.length > 0 ? `Set: ${view.changed.join(', ')}` : '';
   if (view.problem) return changed === '' ? CAMPAIGN_OPTION_GROUP_PROBLEM : `${CAMPAIGN_OPTION_GROUP_PROBLEM}. ${changed}`;
   return changed === '' ? CAMPAIGN_OPTION_GROUP_DEFAULT : changed;
 }

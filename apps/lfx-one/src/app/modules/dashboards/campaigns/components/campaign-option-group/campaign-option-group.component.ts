@@ -7,7 +7,7 @@ import { campaignOptionGroupStatus } from '@lfx-one/shared/utils';
 
 /**
  * One collapsed group of optional settings on Implement (#8120). Closed, it says whether everything in it is at its default
- * or what was changed. It opens by itself when a setting in it holds Create. Its content is always rendered, so closing it
+ * or what is set. It opens by itself when a setting in it holds Create. Its content is always rendered, so closing it
  * loses nothing.
  */
 @Component({

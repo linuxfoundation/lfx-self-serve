@@ -36,9 +36,9 @@ describe('campaignOptionGroupView', () => {
 describe('campaignOptionGroupStatus', () => {
   it.each([
     [{ shown: true, changed: [], problem: false }, 'Using defaults'],
-    [{ shown: true, changed: ['Languages', 'Devices'], problem: false }, 'Changed: Languages, Devices'],
+    [{ shown: true, changed: ['Languages', 'Devices'], problem: false }, 'Set: Languages, Devices'],
     [{ shown: true, changed: [], problem: true }, 'Needs a fix'],
-    [{ shown: true, changed: ['Languages'], problem: true }, 'Needs a fix. Changed: Languages'],
+    [{ shown: true, changed: ['Languages'], problem: true }, 'Needs a fix. Set: Languages'],
   ])('%o reads "%s"', (view, text) => {
     expect(campaignOptionGroupStatus(view)).toBe(text);
   });

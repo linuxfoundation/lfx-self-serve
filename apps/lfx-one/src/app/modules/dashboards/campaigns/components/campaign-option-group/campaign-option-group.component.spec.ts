@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CampaignOptionGroupComponent } from './campaign-option-group.component';
 
 @Component({
+  selector: 'lfx-option-group-host',
   imports: [CampaignOptionGroupComponent],
   template: `<lfx-campaign-option-group title="Who sees the ads" [view]="view()"><input data-testid="inside" /></lfx-campaign-option-group>`,
 })
@@ -34,7 +35,7 @@ describe('CampaignOptionGroupComponent', () => {
     fixture.componentInstance.view.set({ shown: true, changed: ['Devices'], problem: true });
     fixture.detectChanges();
     expect(details().open).toBe(true);
-    expect(details().textContent).toContain('Needs a fix. Changed: Devices');
+    expect(details().textContent).toContain('Needs a fix. Set: Devices');
     details().dispatchEvent(new Event('toggle'));
 
     fixture.componentInstance.view.set({ shown: true, changed: ['Devices'], problem: false });
