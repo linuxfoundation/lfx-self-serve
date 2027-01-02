@@ -279,6 +279,7 @@ describe('MarketingOsAdminComputersComponent', () => {
     press('computers-stop');
     fixture.detectChanges();
     expect(find('computers-stop-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(find('computers-stop-dialog')?.getAttribute('data-dd-action-name')).toBe('Marketing OS stop computer');
     press('computers-stop-confirm');
     await fixture.whenStable();
     const field = find('computers-limit-hours')?.querySelector('input') as HTMLInputElement;

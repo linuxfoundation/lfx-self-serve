@@ -199,6 +199,7 @@
     [heading]="'Stop ' + stopping()?.personId + '’s computer?'"
     subtitle="It will be asked to finish its current step, then save and sleep. They can start it again when there is room."
     data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS stop computer"
     data-testid="marketing-os-computers-stop-dialog">
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" (click)="dialog?.close(false)" data-testid="marketing-os-computers-stop-cancel">Cancel</lfx-ui-button>
