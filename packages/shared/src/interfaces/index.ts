@@ -534,3 +534,5 @@ export * from './confirm-company.interface';
 export * from './campaign-meta-spending-limit.interface';
 export * from './campaign-meta-ad-add.interface';
 export * from './campaign-meta-ad-add-form.interface';
+export * from './marketing-os-websites-audit.interface';
+export * from './marketing-os-websites-editor.interface';

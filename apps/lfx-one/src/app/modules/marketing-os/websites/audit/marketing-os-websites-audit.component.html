@@ -1,0 +1,151 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (error()) {
+  <div role="alert" class="row">{{ error() }} <lfx-ui-button variant="secondary" (click)="load()" data-testid="sites-retry">Try again</lfx-ui-button></div>
+} @else if (sites(); as visible) {
+  @if (siteId()) {
+    @if (current(); as site) {
+      @for (key of [routeKey()]; track key) {
+        <lfx-website-overview [site]="site" [development]="development()" [root]="root" />
+      }
+    } @else {
+      <lfx-ui-empty-state
+        heading="Website unavailable"
+        description="Choose a website shared with you in this project."
+        icon="fa-light fa-lock"
+        data-testid="sites-unavailable">
+        <a empty-state-action [routerLink]="root" [queryParams]="{ check: null, item: null, panel: null }" queryParamsHandling="merge">Websites</a>
+      </lfx-ui-empty-state>
+    }
+  } @else {
+    <main class="content" data-testid="marketing-os-websites">
+      <header>
+        <h1>Websites</h1>
+        <p class="muted">Check a website and plan improvements.</p>
+      </header>
+      @if (reviews().length || reviewFailed()) {
+        <section class="stack">
+          <h2>Needs you</h2>
+          <p class="muted">Review changes before they go live.</p>
+          @if (reviewFailed()) {
+            <div class="row" role="alert">
+              Couldn’t load reviews. <lfx-ui-button variant="secondary" (click)="loadReviews()" data-testid="sites-reviews-retry">Try again</lfx-ui-button>
+            </div>
+          }
+          @for (review of reviews(); track review.reviewId) {
+            <a
+              class="row card"
+              [routerLink]="[root, review.siteId, 'edit', review.itemId]"
+              [queryParams]="{ type: 'page', review: review.reviewId }"
+              queryParamsHandling="merge"
+              data-testid="sites-review">
+              <div>
+                <strong>{{ review.title }}</strong>
+                <p class="muted">Requested {{ review.createdAt | date: 'mediumDate' }}</p>
+              </div>
+              <span>Open →</span>
+            </a>
+          }
+        </section>
+      }
+      <section class="stack">
+        <div class="row">
+          <h2>Sites</h2>
+          @if (visible.length) {
+            <div class="actions" role="group" aria-label="Site layout">
+              <lfx-ui-button
+                icon="fa-light fa-grid-2"
+                [variant]="list() ? 'tertiary' : 'secondary'"
+                [ariaPressed]="!list()"
+                (click)="list.set(false)"
+                data-testid="sites-cards"
+                >Cards</lfx-ui-button
+              >
+              <lfx-ui-button
+                icon="fa-light fa-list"
+                [variant]="list() ? 'secondary' : 'tertiary'"
+                [ariaPressed]="list()"
+                (click)="list.set(true)"
+                data-testid="sites-list"
+                >List</lfx-ui-button
+              >
+            </div>
+          }
+        </div>
+        <div class="stack" [class.cards]="!list()">
+          @for (site of visible; track site.id) {
+            <a
+              class="card site-card"
+              [class.row]="list()"
+              [class.stack]="!list()"
+              [class.site-card--list]="list()"
+              [routerLink]="[root, site.id]"
+              queryParamsHandling="merge"
+              data-testid="sites-open">
+              <div class="site-preview-frame" [class.site-preview-frame--thumb]="list()" data-testid="sites-preview-frame">
+                @if (!list()) {
+                  <div class="site-preview-bar" aria-hidden="true">
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-url">{{ site.address }}</span>
+                  </div>
+                }
+                @if (previews()[site.id]; as shot) {
+                  <img class="site-preview-img" [src]="shot.dataUrl" [alt]="site.name + ' homepage preview'" loading="lazy" data-testid="sites-preview-img" />
+                } @else if (previews()[site.id] === null) {
+                  <div class="site-preview-placeholder">Preview unavailable</div>
+                } @else {
+                  <div class="site-preview-placeholder">
+                    <lfx-ui-spinner [size]="16" label="Capturing site preview" />
+                    @if (!list()) {
+                      <span>Loading preview…</span>
+                    }
+                  </div>
+                }
+              </div>
+              <div class="flex min-w-0 flex-1 flex-col gap-[8px]">
+                <div class="flex flex-wrap items-center justify-between gap-[8px]">
+                  <div>
+                    <strong class="text-[16px]">{{ site.name }}</strong>
+                    <p class="muted">{{ site.address }}</p>
+                  </div>
+                  @if (editorFor(site)) {
+                    <lfx-ui-badge tone="success">WordPress connected</lfx-ui-badge>
+                  }
+                </div>
+                <div class="actions muted">
+                  @if (summaries()[site.id]; as summary) {
+                    @if (summary.running) {
+                      <span>Audit in progress</span>
+                    } @else if (summary.last?.result; as result) {
+                      @if (result.score.score !== null) {
+                        <lfx-ui-badge [tone]="result.score.score >= 80 ? 'success' : 'warning'">Health {{ result.score.score }}</lfx-ui-badge>
+                      }
+                      <span>Checked {{ summary.last?.endedAt | date: 'mediumDate' }}</span>
+                    } @else {
+                      <span>No completed audit</span>
+                    }
+                  } @else if (summaries()[site.id] === null) {
+                    <span>Score unavailable</span>
+                  } @else {
+                    <lfx-ui-spinner [size]="16" label="Loading health score" />
+                  }
+                </div>
+              </div>
+            </a>
+          } @empty {
+            <lfx-ui-empty-state
+              heading="No websites to check"
+              description="Ask a Marketing OS administrator to share an approved website with you."
+              icon="fa-light fa-globe"
+              data-testid="sites-empty" />
+          }
+        </div>
+      </section>
+    </main>
+  }
+} @else {
+  <lfx-ui-spinner label="Loading websites" data-testid="sites-loading" />
+}

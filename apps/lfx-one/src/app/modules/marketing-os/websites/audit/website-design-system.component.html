@@ -1,0 +1,398 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[20px]" data-testid="sites-design-system">
+  <div class="row">
+    <div class="flex flex-col gap-[4px]">
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <h1>Design System</h1>
+        @if (overview()?.current; as current) {
+          <lfx-ui-badge tone="accent">v{{ current.version }}</lfx-ui-badge>
+          <lfx-ui-badge tone="neutral">{{ current.source }}</lfx-ui-badge>
+        }
+      </div>
+      <p class="muted">Living visual tokens, logos, reusable images/illustrations, full page layouts, and site voice extracted from {{ site().address }}.</p>
+    </div>
+    <div class="actions">
+      @if (overview()?.versions?.length) {
+        <lfx-ui-button variant="secondary" size="small" (click)="showVersions.set(!showVersions())" data-testid="design-toggle-versions"
+          >History ({{ overview()?.versions?.length }})</lfx-ui-button
+        >
+      }
+      @if (!editing() && overview()?.current) {
+        <lfx-ui-button variant="secondary" size="small" (click)="startEdit()" data-testid="design-edit-btn">Edit Tokens</lfx-ui-button>
+      }
+      <lfx-ui-button size="small" [loading]="extracting()" (click)="reextract()" data-testid="design-reextract-btn">Extract from Live Site</lfx-ui-button>
+    </div>
+  </div>
+
+  @if (notice()) {
+    <lfx-ui-note variant="success" role="status" data-testid="design-notice">{{ notice() }}</lfx-ui-note>
+  }
+  @if (error()) {
+    <lfx-ui-note variant="warning" announce data-testid="design-error">
+      {{ error() }}
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  @if (loading() && !overview()) {
+    <div class="flex items-center gap-[10px] py-[24px]">
+      <lfx-ui-spinner [size]="20" label="Extracting design system" />
+      <span class="muted">Extracting live tokens, logos, images, and layouts from {{ site().address }}…</span>
+    </div>
+  } @else if (overview()?.current; as current) {
+    @if (showVersions() && overview()?.versions; as versions) {
+      <section class="card flex flex-col gap-[10px]" data-testid="design-version-history">
+        <div class="row">
+          <h3>Version History</h3>
+          <lfx-ui-button variant="tertiary" size="small" (click)="showVersions.set(false)">Close</lfx-ui-button>
+        </div>
+        <div class="flex flex-col divide-y divide-ui-neutral-200">
+          @for (v of versions; track v.version) {
+            <div class="flex flex-wrap items-center justify-between gap-[10px] py-[10px]">
+              <div class="flex flex-col gap-[2px]">
+                <div class="flex items-center gap-[8px]">
+                  <strong>v{{ v.version }}</strong>
+                  <lfx-ui-badge tone="neutral">{{ v.source }}</lfx-ui-badge>
+                  <span class="muted">{{ v.updatedAt | date: 'medium' }}</span>
+                </div>
+                <span class="muted">{{ v.summary }}</span>
+              </div>
+              @if (v.version !== current.version) {
+                <lfx-ui-button variant="secondary" size="small" [loading]="saving()" (click)="restoreVersion(v.version)">Restore</lfx-ui-button>
+              } @else {
+                <lfx-ui-badge tone="success">Current</lfx-ui-badge>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    @if (editing()) {
+      <!-- MOS-66 compliant Swatch Editor + shared LFX UIKit controls -->
+      <section class="card flex flex-col gap-[14px]" data-testid="design-editor-form">
+        <h3>Edit Design System Tokens &amp; Voice</h3>
+        <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-2 lg:grid-cols-3">
+          @for (color of editColors(); track color.name; let i = $index) {
+            <div class="flex flex-col gap-[4px]" [attr.data-testid]="'design-swatch-field-' + i">
+              <div class="flex items-end gap-[8px]">
+                <input
+                  #picker
+                  type="color"
+                  class="mb-[2px] h-[36px] w-[36px] shrink-0 cursor-pointer rounded-[8px] border border-ui-neutral-300 bg-white p-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+                  [value]="color.lastValid"
+                  [attr.aria-label]="'Pick color for ' + color.name"
+                  (input)="updateColorValue(i, picker.value)"
+                  [attr.data-testid]="'design-swatch-picker-' + i" />
+                <lfx-ui-input
+                  class="min-w-0 flex-1"
+                  [label]="color.name + ' (' + color.role + ')'"
+                  placeholder="#1A2B3C"
+                  [value]="color.value"
+                  [error]="color.error"
+                  [disabled]="saving()"
+                  (valueChange)="updateColorValue(i, $event)"
+                  [attr.data-testid]="'design-swatch-input-' + i" />
+              </div>
+            </div>
+          }
+        </div>
+        <lfx-ui-textarea
+          label="Voice & Tone"
+          [value]="editVoice()"
+          (valueChange)="editVoice.set($event)"
+          [disabled]="saving()"
+          data-testid="design-edit-voice" />
+        <lfx-ui-textarea
+          label="Writing Style Guidelines"
+          [value]="editStyle()"
+          (valueChange)="editStyle.set($event)"
+          [disabled]="saving()"
+          data-testid="design-edit-style" />
+        <lfx-ui-input
+          label="Change Note (optional)"
+          placeholder="Describe what changed in this version"
+          [value]="editSummary()"
+          (valueChange)="editSummary.set($event)"
+          [disabled]="saving()"
+          data-testid="design-edit-summary" />
+        <div class="flex justify-end gap-[8px]">
+          <lfx-ui-button variant="secondary" size="small" (click)="editing.set(false)" [disabled]="saving()">Cancel</lfx-ui-button>
+          <lfx-ui-button size="small" [loading]="saving()" [disabled]="hasInvalidSwatches()" (click)="saveEdits()" data-testid="design-save-btn">
+            Save New Version
+          </lfx-ui-button>
+        </div>
+      </section>
+    }
+
+    <!-- 1. Logos & Brand Marks -->
+    <section class="card flex flex-col gap-[12px]" data-testid="design-logos">
+      <div class="row">
+        <div>
+          <h2>Logos &amp; Brand Marks</h2>
+          <p class="muted">Extracted from {{ site().address }} for reuse across new pages, headers, and posts.</p>
+        </div>
+        <span class="muted">{{ current.content.logos.length }} logo(s)</span>
+      </div>
+      @if (current.content.logos.length > 0) {
+        <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-2 md:grid-cols-4">
+          @for (logo of current.content.logos; track logo.url) {
+            <div class="flex flex-col overflow-hidden rounded-[10px] border border-ui-neutral-200 bg-white">
+              <div
+                class="flex h-[84px] items-center justify-center border-b border-ui-neutral-200 p-[14px]"
+                [class.bg-ui-neutral-900]="logo.variant === 'light'"
+                [class.bg-ui-neutral-50]="logo.variant !== 'light'">
+                <img [src]="logo.url" [alt]="logo.label" class="max-h-[52px] max-w-full object-contain" />
+              </div>
+              <div class="flex items-center justify-between gap-[6px] p-[10px]">
+                <strong class="line-clamp-1 text-[12px] text-ui-neutral-900">{{ logo.label }}</strong>
+                <lfx-ui-badge tone="neutral">{{ logo.variant || 'primary' }}</lfx-ui-badge>
+              </div>
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="muted">No logo assets cached yet. Click <strong>Extract from Live Site</strong> to capture brand logos and marks.</p>
+      }
+    </section>
+
+    <!-- 2. Reusable Visual Assets (Images, Illustrations, Diagrams + Connected WP Media) -->
+    <section class="card flex flex-col gap-[12px]" data-testid="design-visual-assets">
+      <div class="row">
+        <div>
+          <h2>Images, Illustrations &amp; Visual Patterns</h2>
+          <p class="muted">Extracted graphics from {{ site().address }} and connected WordPress media available to insert into new pages and posts.</p>
+        </div>
+        <span class="muted">{{ (current.content.mediaAssets?.length ?? 0) + wpMedia().length }} asset(s)</span>
+      </div>
+      @if ((current.content.mediaAssets?.length ?? 0) > 0 || wpMedia().length > 0) {
+        <div class="grid grid-cols-2 gap-[12px] sm:grid-cols-3 md:grid-cols-4">
+          @for (asset of current.content.mediaAssets ?? []; track asset.id) {
+            <div class="flex flex-col overflow-hidden rounded-[10px] border border-ui-neutral-200 bg-white">
+              <div class="flex h-[112px] items-center justify-center overflow-hidden border-b border-ui-neutral-200 bg-ui-neutral-50 p-[6px]">
+                <img [src]="asset.url" [alt]="asset.alt" class="max-h-full max-w-full object-contain" />
+              </div>
+              <div class="flex flex-col gap-[4px] p-[10px]">
+                <div class="flex items-center justify-between gap-[6px]">
+                  <strong class="line-clamp-1 text-[12px] text-ui-neutral-900">{{ asset.label }}</strong>
+                  <lfx-ui-badge tone="neutral">{{ asset.kind }}</lfx-ui-badge>
+                </div>
+                <span class="text-[11px] text-ui-neutral-500">Live site</span>
+              </div>
+            </div>
+          }
+          @for (media of wpMedia().slice(0, 8); track media.id) {
+            <div class="flex flex-col overflow-hidden rounded-[10px] border border-ui-neutral-200 bg-white">
+              <div class="flex h-[112px] items-center justify-center overflow-hidden border-b border-ui-neutral-200 bg-ui-neutral-50 p-[6px]">
+                <img [src]="media.url" [alt]="media.alt || media.name" class="max-h-full max-w-full object-cover" />
+              </div>
+              <div class="flex flex-col gap-[4px] p-[10px]">
+                <div class="flex items-center justify-between gap-[6px]">
+                  <strong class="line-clamp-1 text-[12px] text-ui-neutral-900">{{ media.alt || media.name }}</strong>
+                  <lfx-ui-badge tone="accent">WP Media</lfx-ui-badge>
+                </div>
+                <span class="text-[11px] text-ui-neutral-500">ID #{{ media.id }}</span>
+              </div>
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="muted">Click <strong>Extract from Live Site</strong> to capture hero graphics, illustrations, and diagrams.</p>
+      }
+    </section>
+
+    <!-- 3. Full Reusable Page & Post Layouts -->
+    <section class="card flex flex-col gap-[14px]" data-testid="design-layouts">
+      <div class="row">
+        <div>
+          <h2>Reusable Page &amp; Post Layouts</h2>
+          <p class="muted">Complete, brand-styled multi-section layouts ready to apply directly to a new page or blog post.</p>
+        </div>
+        <span class="muted">{{ current.content.layouts?.length ?? 0 }} layout(s)</span>
+      </div>
+      @if (current.content.layouts?.length) {
+        <div class="grid grid-cols-1 gap-[14px] md:grid-cols-2">
+          @for (layout of current.content.layouts ?? []; track layout.id) {
+            <div
+              class="flex flex-col justify-between gap-[12px] rounded-[12px] border border-ui-neutral-200 bg-ui-neutral-50 p-[14px]"
+              [attr.data-testid]="'design-layout-' + layout.id">
+              <div class="flex flex-col gap-[8px]">
+                <div class="flex items-center justify-between gap-[8px]">
+                  <strong class="text-[15px] text-ui-neutral-900">{{ layout.name }}</strong>
+                  <lfx-ui-badge tone="accent">{{ layout.targetType === 'post' ? 'Post layout' : 'Page layout' }}</lfx-ui-badge>
+                </div>
+                <p class="muted">{{ layout.description }}</p>
+                <div class="flex flex-wrap gap-[6px]">
+                  @for (sec of layout.sections; track sec) {
+                    <lfx-ui-badge tone="neutral">{{ sec }}</lfx-ui-badge>
+                  }
+                </div>
+              </div>
+              @if (canCreate()) {
+                <div class="flex justify-end">
+                  <lfx-ui-button size="small" (click)="useLayoutTemplate(layout)" [attr.data-testid]="'design-use-layout-' + layout.id">
+                    Apply Layout to New {{ layout.targetType === 'post' ? 'Post' : 'Page' }} →
+                  </lfx-ui-button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="muted">Click <strong>Extract from Live Site</strong> to generate full page layouts from {{ site().address }}.</p>
+      }
+    </section>
+
+    <!-- 4. Color Palette -->
+    <section class="card flex flex-col gap-[12px]" data-testid="design-colors">
+      <div class="row">
+        <h2>Color Palette</h2>
+        <span class="muted">{{ current.content.colors.length }} tokens</span>
+      </div>
+      <div class="grid grid-cols-2 gap-[12px] sm:grid-cols-3 md:grid-cols-6">
+        @for (color of current.content.colors; track color.name + color.value) {
+          <div class="flex flex-col overflow-hidden rounded-[10px] border border-ui-neutral-200 bg-white">
+            <div class="h-[64px] w-full border-b border-ui-neutral-200" [style.background]="color.value"></div>
+            <div class="flex flex-col gap-[2px] p-[10px]">
+              <strong class="text-[13px] text-ui-neutral-900">{{ color.name }}</strong>
+              <span class="font-mono text-[12px] text-ui-neutral-600">{{ color.value }}</span>
+              <span class="text-[11px] text-ui-neutral-500">{{ color.role }}</span>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- 5. Typography & Type Scale -->
+    <section class="card flex flex-col gap-[14px]" data-testid="design-typography">
+      <div class="row">
+        <h2>Typography &amp; Type Scale</h2>
+        <span class="muted">Container max width: {{ current.content.containerMaxWidth }}</span>
+      </div>
+      <div class="grid grid-cols-1 gap-[10px] sm:grid-cols-3">
+        @for (font of current.content.fonts; track font.name) {
+          <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-ui-neutral-500">{{ font.role }}</span>
+            <strong class="text-[18px] text-ui-neutral-900" [style.font-family]="font.family">{{ font.name }}</strong>
+            <span class="font-mono text-[11px] text-ui-neutral-500">{{ font.family }}</span>
+          </div>
+        }
+      </div>
+      <div class="flex flex-col divide-y divide-ui-neutral-200">
+        @for (step of current.content.typeScale; track step.name) {
+          <div class="flex flex-wrap items-baseline justify-between gap-[12px] py-[10px]">
+            <span
+              class="text-ui-neutral-900"
+              [style.font-family]="step.fontFamily"
+              [style.font-size]="step.fontSize"
+              [style.font-weight]="step.fontWeight"
+              [style.line-height]="step.lineHeight"
+              >{{ step.name }} — The quick brown fox</span
+            >
+            <span class="font-mono text-[12px] text-ui-neutral-500">{{ step.tag }} · {{ step.fontSize }} / {{ step.lineHeight }} · {{ step.fontWeight }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- 6. Buttons, Cards & Spacing -->
+    <div class="grid grid-cols-1 gap-[16px] md:grid-cols-2">
+      <section class="card flex flex-col gap-[12px]" data-testid="design-components">
+        <h2>Buttons &amp; Surfaces</h2>
+        <div class="flex flex-wrap items-center gap-[10px]">
+          @for (btn of current.content.buttons; track btn.name) {
+            <span
+              class="inline-block"
+              [style.background]="btn.backgroundColor"
+              [style.color]="btn.textColor"
+              [style.border]="'1px solid ' + btn.borderColor"
+              [style.border-radius]="btn.borderRadius"
+              [style.padding]="btn.padding"
+              [style.font-size]="btn.fontSize"
+              [style.font-weight]="btn.fontWeight"
+              >{{ btn.name }}</span
+            >
+          }
+        </div>
+        <div class="grid grid-cols-1 gap-[10px] sm:grid-cols-2">
+          @for (card of current.content.cards; track card.name) {
+            <div
+              [style.background]="card.backgroundColor"
+              [style.color]="card.textColor"
+              [style.border]="'1px solid ' + card.borderColor"
+              [style.border-radius]="card.borderRadius"
+              [style.padding]="'14px'">
+              <strong class="block text-[14px]">{{ card.name }}</strong>
+              <span class="text-[12px] opacity-75">Radius {{ card.borderRadius }} · Padding {{ card.padding }}</span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section class="card flex flex-col gap-[12px]" data-testid="design-spacing">
+        <h2>Spacing Rhythm</h2>
+        <div class="flex flex-col gap-[8px]">
+          @for (sp of current.content.spacing; track sp.name) {
+            <div class="flex items-center gap-[10px]">
+              <span class="w-[36px] font-mono text-[12px] font-semibold text-ui-neutral-700">{{ sp.name }}</span>
+              <span class="w-[46px] font-mono text-[12px] text-ui-neutral-500">{{ sp.value }}</span>
+              <span class="h-[10px] rounded-[4px] bg-ui-accent-500" [style.width]="sp.value"></span>
+              <span class="text-[12px] text-ui-neutral-600">{{ sp.usage }}</span>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- 7. Reusable On-Brand Section Patterns -->
+    <section class="card flex flex-col gap-[14px]" data-testid="design-patterns">
+      <div class="row">
+        <div>
+          <h2>Section Patterns</h2>
+          <p class="muted">Reusable on-brand building blocks styled with {{ site().name }}’s extracted tokens.</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 gap-[12px] md:grid-cols-2">
+        @for (pattern of current.content.patterns; track pattern.id) {
+          <div class="flex flex-col justify-between gap-[10px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[14px]">
+            <div class="flex flex-col gap-[4px]">
+              <div class="flex items-center justify-between gap-[8px]">
+                <strong class="text-[15px] text-ui-neutral-900">{{ pattern.name }}</strong>
+                <lfx-ui-badge tone="neutral">{{ pattern.kind }}</lfx-ui-badge>
+              </div>
+              <p class="muted">{{ pattern.description }}</p>
+            </div>
+            @if (canCreate()) {
+              <div class="flex gap-[8px]">
+                <lfx-ui-button
+                  variant="secondary"
+                  size="small"
+                  (click)="usePattern.emit({ pattern, type: patternTarget(pattern) })"
+                  [attr.data-testid]="'design-use-pattern-' + pattern.id">
+                  {{ pattern.kind === 'article' ? 'New Post from Pattern →' : 'New Page from Pattern →' }}
+                </lfx-ui-button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- 8. Voice & Writing Guidelines -->
+    <section class="card flex flex-col gap-[12px]" data-testid="design-voice">
+      <h2>Site Voice &amp; Writing Guidelines</h2>
+      <p>{{ current.content.voiceAndTone }}</p>
+      <div class="grid grid-cols-1 gap-[10px] sm:grid-cols-3">
+        @for (attr of current.content.voiceAttributes; track attr.name) {
+          <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]">
+            <strong class="text-[14px] text-ui-neutral-900">{{ attr.name }}</strong>
+            <span class="muted">{{ attr.description }}</span>
+          </div>
+        }
+      </div>
+      <p class="muted"><strong>Writing style:</strong> {{ current.content.writingStyle }}</p>
+    </section>
+  }
+</div>

@@ -398,6 +398,28 @@ export class MarketingOsController {
     addShutdownHook(closeMarketingOsStreams);
   }
 
+  public websiteRead(template: string, query: readonly string[]): RequestHandler {
+    return this.jsonHandler('marketing_os_website_read', (req, projectUid) => {
+      const search: Record<string, string> = {};
+      for (const [key, value] of Object.entries(req.query)) {
+        if (!query.includes(key) || typeof value !== 'string' || value.length > 200) throw invalid('query', 'Check the website filters.');
+        search[key] = value;
+      }
+      return this.service.website(req, projectUid, websitePath(template, req), 'GET', search);
+    });
+  }
+
+  public websiteWrite(template: string, limit: number, fields: readonly string[]): RequestHandler {
+    return this.jsonHandler('marketing_os_website_write', (req, projectUid) => {
+      const body = jsonObject(req.body, limit);
+      if (Object.keys(body).some((key) => !fields.includes(key))) throw invalid('body', 'Unexpected website field.');
+      if ((template.endsWith('/publish') || template.endsWith('/rollback')) && body['confirm'] !== true) {
+        throw invalid('confirm', 'Confirm the website change first.');
+      }
+      return this.service.website(req, projectUid, websitePath(template, req), 'POST', undefined, body);
+    });
+  }
+
   public readonly downloadFile: RequestHandler = async (req, res, next) => {
     try {
       const bytes = await this.service.downloadFile(req, projectId(req.params['projectUid']), uuid(req.params['fileId'], 'fileId'));
@@ -599,6 +621,14 @@ function uuid(value: unknown, field: string): string {
 function id(value: unknown, field: string): string {
   if (typeof value !== 'string' || !MARKETING_OS_ID_PATTERN.test(value)) throw invalid(field, `${field} is not valid`);
   return value;
+}
+
+// Resolve only named parameters in the server's route template, never the incoming URL.
+function websitePath(template: string, req: Request): string {
+  return template.replace(/:([a-z]+)/g, (_, name: string) => {
+    const value = req.params[name];
+    return name === 'rule' ? id(value, name) : uuid(value, name);
+  });
 }
 
 function playbookUrl(value: unknown): string {

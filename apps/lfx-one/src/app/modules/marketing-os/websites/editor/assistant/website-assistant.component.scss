@@ -1,0 +1,239 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bot-panel {
+  @apply rounded-[12px] border border-ui-neutral-200 bg-white;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  height: 100%;
+  min-height: 480px;
+  padding: 12px;
+}
+.bot-header {
+  @apply border-b border-ui-neutral-100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.bot-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  h2 {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0;
+  }
+}
+.transcript {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 180px;
+  max-height: calc(100dvh - 420px);
+  padding-right: 2px;
+}
+.empty-chat {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 12px;
+}
+.empty-chat__copy {
+  @apply text-ui-neutral-500;
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 240px;
+}
+.batch-drawer {
+  @apply rounded-[10px] border border-ui-accent-200 bg-ui-accent-50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.chat-turn--user {
+  @apply rounded-[12px] bg-ui-neutral-100 text-ui-neutral-900;
+  padding: 9px 12px;
+}
+.chat-turn--assistant {
+  background: transparent;
+  padding: 2px 2px;
+}
+.chat-turn__meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.chat-turn__text {
+  white-space: pre-wrap;
+  margin: 0;
+}
+.proposals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.proposal-card {
+  @apply rounded-[8px] border border-ui-neutral-200 bg-white;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.proposal-before {
+  @apply rounded-[6px] bg-ui-neutral-100 text-ui-neutral-600;
+  padding: 5px 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  text-decoration: none;
+}
+.proposal-textarea {
+  @apply rounded-[8px] border border-ui-neutral-300 bg-white text-ui-neutral-900;
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  &:focus {
+    @apply border-ui-accent-600 shadow-focus outline-none;
+  }
+}
+
+/* Unified minimalist composer with chips directly above the input + Tab-complete ghost hint */
+.composer-box {
+  @apply rounded-[10px] border border-ui-neutral-300 bg-white;
+  display: flex;
+  flex-direction: column;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+  &:focus-within {
+    @apply border-ui-accent-600 shadow-focus;
+  }
+}
+.chip-strip {
+  @apply border-b border-ui-neutral-100 bg-ui-neutral-50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  border-top-left-radius: 9px;
+  border-top-right-radius: 9px;
+}
+.context-chip {
+  @apply rounded-full border border-ui-accent-300 bg-ui-accent-50 text-ui-accent-900;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.chip-snippet {
+  @apply text-ui-accent-700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 110px;
+}
+.chip-remove {
+  @apply text-ui-accent-700;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  &:hover {
+    @apply text-ui-neutral-900;
+  }
+}
+.input-wrap {
+  position: relative;
+}
+.ghost-overlay {
+  @apply text-ui-neutral-400;
+  position: absolute;
+  inset: 0;
+  padding: 9px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tab-pill {
+  @apply rounded border border-ui-neutral-200 bg-ui-neutral-50 text-ui-neutral-500;
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+.composer-textarea {
+  @apply text-ui-neutral-900;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 76px;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  &:focus {
+    outline: none;
+  }
+}
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 7px;
+}
+.tab-accept-link {
+  @apply text-ui-neutral-500;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  cursor: pointer;
+  &:hover {
+    @apply text-ui-accent-700;
+  }
+}
+.hint {
+  @apply text-ui-neutral-600;
+  font-size: 12px;
+  line-height: 1.4;
+}

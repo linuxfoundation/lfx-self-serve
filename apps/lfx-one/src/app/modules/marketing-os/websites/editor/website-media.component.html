@@ -1,0 +1,43 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+@if (!shown()) {
+  <lfx-ui-button variant="secondary" data-testid="media-open" [disabled]="disabled()" (click)="load()">Choose from WordPress</lfx-ui-button>
+} @else {
+  <div class="flex min-w-0 flex-col gap-2">
+    <lfx-ui-input label="Search images" [maxlength]="120" [(value)]="search" (keydown.enter)="load()" />
+    <lfx-ui-button variant="secondary" [disabled]="busy() || disabled()" (click)="load()">Search library</lfx-ui-button>
+    @if (busy()) {
+      <p role="status">Loading images…</p>
+    }
+    @if (error()) {
+      <lfx-ui-note variant="error" announce>{{ error() }}</lfx-ui-note>
+    }
+    @if (results(); as data) {
+      <div class="grid grid-cols-2 gap-2">
+        @for (image of data.rows; track image.id) {
+          <button
+            type="button"
+            [attr.data-testid]="'media-pick-' + image.id"
+            class="min-w-0 rounded border border-ui-neutral-200 p-1 text-left hover:border-ui-accent-600 focus-visible:outline"
+            [disabled]="disabled()"
+            (click)="pick.emit(image.id); shown.set(false)">
+            <img class="aspect-video w-full object-contain" [src]="image.url" [alt]="image.alt" referrerpolicy="no-referrer" loading="lazy" />
+            <span class="block truncate" [title]="image.name">{{ image.name }}</span>
+            <span class="text-ui-neutral-600">Image {{ image.id }}</span>
+          </button>
+        } @empty {
+          <p class="col-span-2">No matching images on this page.</p>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        @if (page() > 1) {
+          <lfx-ui-button variant="secondary" size="small" [disabled]="disabled()" (click)="move(-1)">Previous</lfx-ui-button>
+        }
+        @if (data.more) {
+          <lfx-ui-button variant="secondary" size="small" [disabled]="disabled()" (click)="move(1)">Next</lfx-ui-button>
+        }
+        <lfx-ui-button variant="tertiary" size="small" (click)="shown.set(false)">Close library</lfx-ui-button>
+      </div>
+    }
+  </div>
+}

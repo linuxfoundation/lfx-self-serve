@@ -1,0 +1,199 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (available() && !(view() === 'Compare' && mode() === 'Per change')) {
+  <div class="tools">
+    @if (userHidden()) {
+      <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-image" [disabled]="busy()" (click)="showAndRender()" data-testid="visual-render">
+        Show rendered page
+      </lfx-ui-button>
+    } @else {
+      @if (view() === 'Draft' && canEdit() && matches().length > 0) {
+        <div class="mode-toggle" role="group" aria-label="Rendered page cursor mode" data-testid="visual-interaction-mode">
+          <lfx-ui-button
+            size="small"
+            [variant]="interactionMode() === 'select' ? 'secondary-accent' : 'tertiary'"
+            [ariaPressed]="interactionMode() === 'select'"
+            icon="fa-light fa-arrow-pointer"
+            (click)="switchMode('select')"
+            data-testid="visual-mode-select">
+            Select{{ selectedIds().length ? ' (' + selectedIds().length + ')' : '' }}
+          </lfx-ui-button>
+          <lfx-ui-button
+            size="small"
+            [variant]="interactionMode() === 'edit' ? 'secondary-accent' : 'tertiary'"
+            [ariaPressed]="interactionMode() === 'edit'"
+            icon="fa-light fa-pen-to-square"
+            (click)="switchMode('edit')"
+            data-testid="visual-mode-edit">
+            Edit text
+          </lfx-ui-button>
+        </div>
+      }
+
+      <lfx-ui-button variant="tertiary" size="small" icon="fa-light fa-rotate" [disabled]="busy()" (click)="render(true)" data-testid="visual-render">
+        Refresh
+      </lfx-ui-button>
+      <lfx-ui-button variant="tertiary" size="small" (click)="hide()" data-testid="visual-hide">Hide</lfx-ui-button>
+
+      @if (busy()) {
+        <span class="tools detail" role="status"><lfx-ui-spinner [size]="14" label="Loading rendered page" />Rendering…</span>
+      } @else if (stalePreview()) {
+        <span class="detail" role="status">Updating…</span>
+      }
+    }
+  </div>
+
+  @if (error()) {
+    <lfx-ui-note variant="warning" announce>{{ error() }}</lfx-ui-note>
+  }
+
+  @if (!userHidden() && result(); as image) {
+    <div class="tools detail" role="status">
+      <span>{{ image.sections }} {{ image.sections === 1 ? 'section' : 'sections' }} · {{ image.images }} {{ image.images === 1 ? 'image' : 'images' }}</span>
+      @if (matches().length && view() === 'Draft') {
+        @if (interactionMode() === 'select') {
+          <span>Click elements to attach them to Website Bot.</span>
+        } @else {
+          <span>Click any highlighted text to edit it in place.</span>
+        }
+      }
+      @if (slider()) {
+        <span>Drag handle to compare Live vs Draft.</span>
+      }
+    </div>
+
+    @if (image.missing) {
+      <lfx-ui-note variant="warning">
+        {{ image.missing }} {{ image.missing === 1 ? 'change is' : 'changes are' }} missing from the preview. Check the text comparison below.
+      </lfx-ui-note>
+    }
+
+    <div
+      #sliderStage
+      class="canvas"
+      [class.compare]="view() === 'Compare'"
+      [class.slider]="slider()"
+      [class.phone]="phone()"
+      [class.select-cursor]="view() === 'Draft' && interactionMode() === 'select'"
+      tabindex="0"
+      role="region"
+      aria-label="WordPress rendered page preview"
+      (pointerdown)="slider() && startSliderDrag($event)"
+      data-testid="visual-canvas">
+      @if (slider()) {
+        <div class="slider-stage" data-testid="visual-slider-stage">
+          @if (image.draft; as draft) {
+            <figure class="slider-layer slider-draft">
+              <span class="corner-badge corner-badge--draft">Draft</span>
+              <img [src]="'data:image/jpeg;base64,' + draft.jpeg" alt="Draft rendered WordPress page" draggable="false" />
+            </figure>
+          }
+          @if (image.live; as live) {
+            <figure class="slider-layer slider-live" [style.clip-path]="'inset(0 ' + (100 - split()) + '% 0 0)'">
+              <span class="corner-badge corner-badge--live">Live · WordPress</span>
+              <img [src]="'data:image/jpeg;base64,' + live.jpeg" alt="Live rendered WordPress page" draggable="false" />
+            </figure>
+          }
+          <button
+            type="button"
+            class="divider-handle"
+            role="slider"
+            aria-label="Compare Live and Draft rendered pages"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-valuenow]="split()"
+            [attr.aria-valuetext]="split() + '% Live, ' + (100 - split()) + '% Draft'"
+            [style.left.%]="split()"
+            (pointerdown)="startSliderDrag($event)"
+            (keydown)="onSliderKeydown($event)"
+            data-testid="visual-slider-handle">
+            <span class="divider-line" aria-hidden="true"></span>
+            <span class="divider-knob" aria-hidden="true">
+              <i class="fa-light fa-arrows-left-right"></i>
+            </span>
+          </button>
+        </div>
+      } @else {
+        @if (image.live; as live) {
+          <figure class="live">
+            <figcaption>Live · WordPress</figcaption>
+            <img [src]="'data:image/jpeg;base64,' + live.jpeg" alt="Live WordPress development page" />
+          </figure>
+        }
+        @if (image.draft; as draft) {
+          <figure>
+            @if (view() === 'Compare') {
+              <figcaption>Draft</figcaption>
+            }
+            <div class="target">
+              <img [src]="'data:image/jpeg;base64,' + draft.jpeg" alt="Draft text on the WordPress development page" />
+              @for (match of matches(); track match.part.id) {
+                <button
+                  type="button"
+                  class="hotspot"
+                  [class.hotspot--selected]="match.selected"
+                  [class.hotspot--changed]="match.changed"
+                  [class.hotspot--editing]="editingBox()?.part?.id === match.part.id"
+                  [attr.aria-label]="(interactionMode() === 'select' ? 'Select ' : 'Edit ') + match.part.label"
+                  [attr.aria-pressed]="interactionMode() === 'select' ? match.selected : null"
+                  [title]="match.part.label + (interactionMode() === 'select' ? ' — Click to attach to Website Bot' : ' — Click to edit in place')"
+                  [style.left.%]="match.box.x"
+                  [style.top.%]="match.box.y"
+                  [style.width.%]="match.box.w"
+                  [style.height.%]="match.box.h"
+                  (click)="onBoxClick(match)"
+                  [attr.data-part-id]="match.part.id"
+                  data-testid="visual-field">
+                  @if (match.selected) {
+                    <span class="hotspot-tag"><i class="fa-light fa-arrow-pointer" aria-hidden="true"></i></span>
+                  }
+                </button>
+              }
+
+              @if (view() === 'Draft' && canEdit() && editingBox(); as active) {
+                <div
+                  class="inline-popover"
+                  role="dialog"
+                  [attr.aria-label]="'Edit ' + active.part.label"
+                  [style.top.%]="popoverTop(active.box)"
+                  (click)="$event.stopPropagation()"
+                  (keydown.escape)="cancelInlineEdit()"
+                  data-testid="visual-inline-editor">
+                  <div class="inline-popover__head">
+                    <strong>{{ active.part.label }}</strong>
+                    <span class="inline-popover__hint">Enter saves · Esc cancels</span>
+                  </div>
+                  <textarea
+                    #inlineTextarea
+                    class="inline-popover__textarea"
+                    rows="4"
+                    [attr.aria-label]="'Edit ' + active.part.label"
+                    [value]="active.text"
+                    (input)="onInlineInput($any($event.target).value)"
+                    (keydown)="onInlineKeydown($event)"
+                    data-testid="visual-inline-textarea"></textarea>
+                  <div class="inline-popover__actions">
+                    <lfx-ui-button variant="tertiary" size="small" icon="fa-light fa-sparkles" (click)="handoffToBot()" data-testid="visual-inline-ask-bot">
+                      Ask Bot
+                    </lfx-ui-button>
+                    <div class="inline-popover__right">
+                      <lfx-ui-button variant="secondary" size="small" (click)="cancelInlineEdit()" data-testid="visual-inline-cancel"> Cancel </lfx-ui-button>
+                      <lfx-ui-button
+                        size="small"
+                        [disabled]="active.text === active.originalText"
+                        (click)="commitInlineEdit()"
+                        data-testid="visual-inline-save">
+                        Save
+                      </lfx-ui-button>
+                    </div>
+                  </div>
+                </div>
+              }
+            </div>
+          </figure>
+        }
+      }
+    </div>
+  }
+}

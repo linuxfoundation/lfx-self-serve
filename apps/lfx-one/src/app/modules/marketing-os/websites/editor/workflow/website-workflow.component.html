@@ -1,0 +1,51 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (pending()) {
+  <lfx-ui-button variant="secondary" data-testid="workflow-check" [disabled]="disabled()" (click)="check()">Check WordPress again</lfx-ui-button>
+} @else if (editor.canSend() && reviewers().length) {
+  @if (pages(); as rows) {
+    <h3 class="font-semibold">Review several pages</h3>
+    @if (rows.length > 1) {
+      <p>Choose 2 to 10 pages. Your reviewer will see all saved changes on each selected page.</p>
+      @for (row of rows; track row.item.id) {
+        <lfx-ui-checkbox
+          [label]="(row.title || 'Untitled page') + ' · ' + row.item.id"
+          [disabled]="disabled() || (selected().length >= 10 && !selected().includes(row.item.id))"
+          [checked]="selected().includes(row.item.id)"
+          (checkedChange)="choose(row.item.id, $event)" />
+        @if (selected().includes(row.item.id)) {
+          @for (change of row.changes; track change.id) {
+            <p class="pl-6 whitespace-pre-wrap">
+              <strong>{{ change.label }}</strong>
+              <del class="block">{{ words(change.before) || '(empty)' }}</del>
+              <ins class="block">{{ words(change.after) || '(empty)' }}</ins>
+            </p>
+          }
+        }
+      }
+      <lfx-ui-select label="Review these pages with" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="disabled()">
+        @for (person of reviewers(); track person.id) {
+          <lfx-ui-option [value]="person.id" [label]="person.name" />
+        }
+      </lfx-ui-select>
+      <lfx-ui-button [disabled]="disabled() || chosen().length < 2 || !reviewer()" (click)="send()" data-testid="workflow-send">
+        Send {{ chosen().length }} pages for review
+      </lfx-ui-button>
+    } @else {
+      <p>Save changes on at least two pages and resolve any conflicts before submitting them together.</p>
+    }
+    <lfx-ui-button variant="tertiary" [disabled]="!!busy()" (click)="close()">Close</lfx-ui-button>
+  } @else {
+    <lfx-ui-button variant="tertiary" [disabled]="disabled()" (click)="load()" data-testid="workflow-load">Review several pages</lfx-ui-button>
+  }
+}
+@if (busy()) {
+  <p role="status">{{ busy() }}</p>
+}
+@if (message()) {
+  <lfx-ui-note variant="secondary" announce>{{ message() }}</lfx-ui-note>
+}
+@if (error()) {
+  <lfx-ui-note variant="error" announce>{{ error() }}</lfx-ui-note>
+}

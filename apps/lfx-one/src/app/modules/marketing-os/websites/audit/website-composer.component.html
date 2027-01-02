@@ -1,0 +1,504 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-[16px]" data-testid="website-composer">
+  <!-- Full-screen immersive header with breadcrumb back to All Posts / All Pages -->
+  <header class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[12px]">
+    <div class="flex flex-col gap-[4px]">
+      <nav class="flex flex-wrap items-center gap-[6px] text-[13px] text-ui-neutral-600" aria-label="Editor breadcrumb" data-testid="composer-breadcrumb">
+        <button
+          type="button"
+          class="inline-flex items-center gap-[6px] font-medium text-ui-accent-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+          (click)="requestClose()"
+          data-testid="composer-back">
+          <i class="fa-light fa-arrow-left" aria-hidden="true"></i>
+          All {{ breadcrumbSection() }}
+        </button>
+        <span aria-hidden="true">/</span>
+        <span>{{ heading() }}</span>
+      </nav>
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <h1 class="text-[22px] font-bold text-ui-neutral-900">{{ title() || heading() }}</h1>
+        <lfx-ui-badge [tone]="currentStatus() === 'publish' ? 'success' : 'neutral'">
+          {{ currentStatus() === 'publish' ? 'Published' : 'Draft' }}
+        </lfx-ui-badge>
+        @if (hasUnsavedChanges()) {
+          <lfx-ui-badge tone="accent" data-testid="composer-unsaved-badge">Unsaved edits</lfx-ui-badge>
+        }
+        <span class="muted">Target: {{ devSite().address }}</span>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-[8px]">
+      @if (loadState() === 'ready') {
+        <div class="flex items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-ui-neutral-50 p-[2px]" role="group" aria-label="Editor layout">
+          <lfx-ui-button
+            size="small"
+            [variant]="viewMode() === 'write' ? 'secondary-accent' : 'tertiary'"
+            [ariaPressed]="viewMode() === 'write'"
+            (click)="viewMode.set('write')"
+            data-testid="composer-mode-write"
+            >Write</lfx-ui-button
+          >
+          <lfx-ui-button
+            size="small"
+            [variant]="viewMode() === 'split' ? 'secondary-accent' : 'tertiary'"
+            [ariaPressed]="viewMode() === 'split'"
+            (click)="viewMode.set('split')"
+            data-testid="composer-mode-split"
+            >Split</lfx-ui-button
+          >
+          <lfx-ui-button
+            size="small"
+            [variant]="viewMode() === 'preview' ? 'secondary-accent' : 'tertiary'"
+            [ariaPressed]="viewMode() === 'preview'"
+            (click)="viewMode.set('preview')"
+            data-testid="composer-mode-preview"
+            >Preview</lfx-ui-button
+          >
+        </div>
+
+        <lfx-ui-button
+          size="small"
+          [variant]="showSerpDrawer() ? 'secondary-accent' : 'tertiary'"
+          [ariaExpanded]="showSerpDrawer()"
+          icon="fa-light fa-magnifying-glass-chart"
+          (click)="showSerpDrawer.set(!showSerpDrawer())"
+          data-testid="composer-toggle-serp">
+          SERP
+        </lfx-ui-button>
+
+        @if (mediaAssets().length > 0 || logos().length > 0) {
+          <lfx-ui-button
+            size="small"
+            [variant]="showAssetsDrawer() ? 'secondary-accent' : 'tertiary'"
+            [ariaExpanded]="showAssetsDrawer()"
+            icon="fa-light fa-images"
+            (click)="showAssetsDrawer.set(!showAssetsDrawer())"
+            data-testid="composer-toggle-assets">
+            Assets
+          </lfx-ui-button>
+        }
+
+        <lfx-ui-button
+          size="small"
+          [variant]="botOpen() ? 'secondary-accent' : 'secondary'"
+          [ariaExpanded]="botOpen()"
+          icon="fa-light fa-sparkles"
+          (click)="botOpen.set(!botOpen())"
+          data-testid="composer-toggle-bot">
+          Website Bot
+        </lfx-ui-button>
+      }
+      <lfx-ui-button variant="tertiary" size="small" (click)="requestClose()" data-testid="composer-close">Close</lfx-ui-button>
+    </div>
+  </header>
+
+  <!-- Unsaved-changes guard banner on Close / Back -->
+  @if (confirmingDiscard()) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-[12px] rounded-[10px] border border-ui-warning-300 bg-ui-warning-50 px-[14px] py-[12px]"
+      role="alertdialog"
+      aria-label="Discard unsaved changes"
+      data-testid="composer-discard-confirm">
+      <span class="text-[14px] font-medium text-ui-warning-900">You have unsaved edits. Leave without saving?</span>
+      <div class="actions">
+        <lfx-ui-button variant="secondary" size="small" (click)="confirmingDiscard.set(false)" data-testid="composer-keep-editing">Keep editing</lfx-ui-button>
+        <lfx-ui-button size="small" (click)="confirmDiscardAndClose()" data-testid="composer-confirm-discard">Discard &amp; leave</lfx-ui-button>
+      </div>
+    </div>
+  }
+
+  <!-- Pattern replacement guard banner -->
+  @if (pendingPattern(); as pattern) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-[12px] rounded-[10px] border border-ui-warning-300 bg-ui-warning-50 px-[14px] py-[12px]"
+      role="alertdialog"
+      aria-label="Replace content with pattern"
+      data-testid="composer-pattern-confirm">
+      <span class="text-[14px] font-medium text-ui-warning-900">
+        Replace your current unsaved content with the <strong>{{ pattern.name }}</strong> pattern?
+      </span>
+      <div class="actions">
+        <lfx-ui-button variant="secondary" size="small" (click)="pendingPattern.set(null)">Keep current content</lfx-ui-button>
+        <lfx-ui-button size="small" (click)="confirmReplacePattern()" data-testid="composer-confirm-pattern">Replace content</lfx-ui-button>
+      </div>
+    </div>
+  }
+
+  @if (loadState() === 'loading') {
+    <div class="flex items-center gap-[10px] py-[32px]" role="status">
+      <lfx-ui-spinner [size]="20" label="Loading content" />
+      <span class="muted">Loading {{ itemType() }} from {{ devSite().address }}…</span>
+    </div>
+  } @else if (loadState() === 'error') {
+    <lfx-ui-note variant="error" announce data-testid="composer-load-error">
+      {{ error() }}
+      <div note-action class="flex items-center gap-[8px]">
+        <lfx-ui-button variant="secondary" size="small" (click)="retryLoad()" data-testid="composer-retry-load">Retry</lfx-ui-button>
+        <lfx-ui-button variant="tertiary" size="small" (click)="closed.emit()" data-testid="composer-error-close">Close</lfx-ui-button>
+      </div>
+    </lfx-ui-note>
+  } @else {
+    @if (error()) {
+      <lfx-ui-note variant="error" announce data-testid="composer-error">{{ error() }}</lfx-ui-note>
+    }
+
+    @if (receipt(); as done) {
+      <lfx-ui-note variant="success" role="status" data-testid="composer-receipt">
+        @if (done.status === 'publish') {
+          Published {{ done.type }} #{{ done.id }} (“{{ done.title }}”) to {{ devSite().address }}.
+          <a [href]="done.link" target="_blank" rel="noopener noreferrer" class="ml-[6px] underline" data-testid="composer-live-link">View live →</a>
+        } @else {
+          Saved draft {{ done.type }} #{{ done.id }} (“{{ done.title }}”) on {{ devSite().address }}.
+        }
+      </lfx-ui-note>
+    }
+
+    @if (verifyingLive()) {
+      <div class="flex items-center gap-[8px] text-[13px] text-ui-neutral-600" role="status">
+        <lfx-ui-spinner [size]="14" label="Verifying live page" />
+        <span>Looper: verifying rendered page on {{ devSite().address }}…</span>
+      </div>
+    } @else if (liveVerification(); as verify) {
+      <lfx-ui-note [variant]="verify.ok ? 'success' : 'warning'" role="status" data-testid="composer-looper-verdict">
+        <strong>Looper Verification:</strong> HTTP {{ verify.httpStatus }} ·
+        {{ verify.titleRendered ? 'Updated title rendered live' : 'Title mismatch on live HTML' }} ·
+        {{ verify.ogTagsFound ? 'OpenGraph present' : 'OG tags missing' }} · {{ verify.jsonLdFound ? 'JSON-LD present' : 'JSON-LD not detected' }}.
+      </lfx-ui-note>
+    }
+
+    <!-- Secondary SERP Drawer (kept out of primary 2-panel layout) -->
+    @if (showSerpDrawer()) {
+      <section class="card flex flex-col gap-[8px]" data-testid="composer-serp-preview">
+        <div class="row">
+          <div class="actions">
+            <strong class="text-[13px] text-ui-neutral-900">Google SERP &amp; AI Citation Card</strong>
+            <span class="text-[12px] text-ui-neutral-500">{{ title().length }}/60 title · {{ excerpt().length }}/160 summary</span>
+          </div>
+          <lfx-ui-button variant="tertiary" size="small" (click)="showSerpDrawer.set(false)">Close</lfx-ui-button>
+        </div>
+        <div class="flex flex-col gap-[2px] rounded-[8px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]">
+          <span class="truncate text-[12px] text-ui-neutral-500">{{ serpUrl() }}</span>
+          <strong class="text-[16px] text-ui-accent-700">{{ title() || 'Untitled ' + itemType() }}</strong>
+          <p class="text-[13px] text-ui-neutral-700">
+            {{ excerpt() || 'Add a direct-answer summary so Google and AI answer engines accurately quote this page.' }}
+          </p>
+        </div>
+      </section>
+    }
+
+    <!-- Secondary Brand Assets Drawer -->
+    @if (showAssetsDrawer() && (mediaAssets().length > 0 || logos().length > 0)) {
+      <section class="card flex flex-col gap-[8px]" data-testid="composer-assets-grid">
+        <div class="row">
+          <strong class="text-[13px] text-ui-neutral-900">Insert Brand Logo or Visual Asset</strong>
+          <lfx-ui-button variant="tertiary" size="small" (click)="showAssetsDrawer.set(false)">Close</lfx-ui-button>
+        </div>
+        <div class="grid grid-cols-2 gap-[8px] sm:grid-cols-6">
+          @for (logo of logos(); track logo.url) {
+            <button
+              type="button"
+              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              (click)="insertAsset(logo.url, logo.label)">
+              <img [src]="logo.url" [alt]="logo.label" class="h-[32px] max-w-full object-contain" />
+              <span class="line-clamp-1 text-[11px] text-ui-neutral-700">{{ logo.label }}</span>
+            </button>
+          }
+          @for (asset of mediaAssets().slice(0, 8); track asset.id) {
+            <button
+              type="button"
+              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              (click)="insertAsset(asset.url, asset.alt)">
+              <img [src]="asset.url" [alt]="asset.alt" class="h-[44px] w-full rounded-[4px] object-cover" />
+              <span class="line-clamp-1 text-[11px] text-ui-neutral-700">{{ asset.label }}</span>
+            </button>
+          }
+        </div>
+      </section>
+    }
+
+    <!-- Strictly 2 Primary Panels: (1) Document Workspace + (2) Collapsible Minimalistic Website Bot -->
+    <div class="composer-shell" [class.composer-shell--with-bot]="botOpen()">
+      <div class="grid min-w-0 grid-cols-1 items-stretch gap-[16px]" [class.xl:grid-cols-2]="viewMode() === 'split'">
+        @if (viewMode() !== 'preview') {
+          <div class="card flex h-full flex-col gap-[14px]">
+            @if (patterns().length > 0 && !currentId()) {
+              <div class="flex flex-col gap-[6px]">
+                <span class="label-12 font-medium text-ui-neutral-700">Start from a Design System pattern</span>
+                <div class="flex flex-wrap gap-[8px]">
+                  @for (pattern of patterns(); track pattern.id) {
+                    <lfx-ui-button
+                      variant="secondary"
+                      size="small"
+                      (click)="requestApplyPattern(pattern)"
+                      [attr.data-testid]="'composer-pattern-' + pattern.id"
+                      >{{ pattern.name }}</lfx-ui-button
+                    >
+                  }
+                </div>
+              </div>
+            }
+
+            <div class="grid grid-cols-1 gap-[12px]">
+              <lfx-ui-input
+                label="Title"
+                [placeholder]="itemType() === 'post' ? 'Announcing Community Highlights' : 'Community Resources'"
+                [value]="title()"
+                (valueChange)="onTitleChange($event)"
+                [disabled]="!canWrite()"
+                data-testid="composer-title" />
+              <lfx-ui-input
+                label="URL Slug"
+                placeholder="auto-generated-from-title"
+                [value]="slug()"
+                (valueChange)="onSlugChange($event)"
+                [disabled]="!canWrite()"
+                data-testid="composer-slug" />
+            </div>
+
+            @if (itemType() === 'post') {
+              <lfx-ui-textarea
+                class="composer-excerpt-field"
+                label="Summary / Excerpt (Meta Description · 130–160 chars)"
+                placeholder="Short direct-answer summary shown in blog listings, Google snippets, and AI citations"
+                [value]="excerpt()"
+                (valueChange)="onExcerptChange($event)"
+                [disabled]="!canWrite()"
+                [hint]="excerpt().length + ' / 160 characters'"
+                data-testid="composer-excerpt" />
+
+              @if (categories().length > 0) {
+                <div class="flex flex-col gap-[6px]">
+                  <span class="label-12 font-medium text-ui-neutral-700" id="composer-categories-label">Categories</span>
+                  <div class="flex flex-wrap gap-[6px]" role="group" aria-labelledby="composer-categories-label">
+                    @for (cat of categories(); track cat.id) {
+                      <button
+                        type="button"
+                        class="rounded-full border px-[12px] py-[4px] text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+                        [attr.aria-pressed]="selectedCategories().includes(cat.id)"
+                        [class.border-ui-accent-600]="selectedCategories().includes(cat.id)"
+                        [class.bg-ui-accent-50]="selectedCategories().includes(cat.id)"
+                        [class.text-ui-accent-800]="selectedCategories().includes(cat.id)"
+                        [class.border-ui-neutral-300]="!selectedCategories().includes(cat.id)"
+                        [class.bg-white]="!selectedCategories().includes(cat.id)"
+                        [class.text-ui-neutral-700]="!selectedCategories().includes(cat.id)"
+                        (click)="toggleCategory(cat.id)"
+                        [attr.data-testid]="'composer-category-' + cat.slug">
+                        {{ cat.name }}
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            }
+
+            <lfx-ui-textarea
+              class="composer-content-field"
+              label="Content (WordPress Blocks, HTML, or plain text)"
+              placeholder="Write your content, or ask Website Bot on the right for SEO & AEO recommendations…"
+              [value]="content()"
+              (valueChange)="onContentChange($event)"
+              [disabled]="!canWrite()"
+              data-testid="composer-content" />
+          </div>
+        }
+
+        @if (viewMode() !== 'write') {
+          <section class="card flex h-full flex-col gap-[10px]" data-testid="composer-preview">
+            <div class="row">
+              <div class="flex items-center gap-[8px]">
+                <h2 class="text-[15px] font-semibold text-ui-neutral-900">Isolated Preview</h2>
+                <lfx-ui-badge tone="neutral">Sanitized</lfx-ui-badge>
+              </div>
+              <span class="muted">Zero scripts</span>
+            </div>
+            <iframe
+              sandbox=""
+              title="Isolated content preview"
+              [srcdoc]="isolatedPreviewDoc()"
+              class="min-h-[540px] w-full flex-1 rounded-[10px] border border-ui-neutral-200 bg-white"
+              data-testid="composer-preview-frame"></iframe>
+          </section>
+        }
+      </div>
+
+      <!-- Collapsible Minimalistic Website Bot Panel (identical pattern to Page Editor) -->
+      @if (botOpen()) {
+        <aside class="composer-bot-panel" aria-label="Website Bot" data-testid="composer-bot-panel">
+          <header class="composer-bot-header">
+            <div class="flex items-center gap-[6px]">
+              <i class="fa-light fa-sparkles text-ui-accent-700" aria-hidden="true"></i>
+              <h2 class="text-[14px] font-semibold text-ui-neutral-900">Website Bot</h2>
+            </div>
+            <lfx-ui-button
+              variant="tertiary"
+              size="small"
+              icon="fa-light fa-sidebar-flip"
+              ariaLabel="Collapse Website Bot panel"
+              [iconOnly]="true"
+              (click)="botOpen.set(false)"
+              data-testid="composer-bot-collapse" />
+          </header>
+
+          <div class="composer-bot-transcript" aria-live="polite" data-testid="composer-bot-transcript">
+            @if (recsError()) {
+              <lfx-ui-note variant="warning" announce data-testid="composer-recs-error">{{ recsError() }}</lfx-ui-note>
+            }
+
+            @if (botMessages().length === 0 && !findingRecs()) {
+              <div class="composer-bot-empty">
+                <p>Choose the fields you want Website Bot to check, then select Analyze selected fields.</p>
+              </div>
+            }
+
+            @for (msg of botMessages(); track msg.id) {
+              <article class="composer-bot-turn" [class.composer-bot-turn--user]="msg.role === 'user'">
+                <strong class="text-[12px]">{{ msg.role === 'user' ? 'You' : 'Website Bot' }}</strong>
+                <p class="m-0">{{ msg.text }}</p>
+
+                @if (msg.result; as recs) {
+                  @let stale = isTurnStale(msg.editVersion);
+                  <div class="mt-[6px] flex flex-col gap-[8px]" data-testid="composer-recommendations-panel">
+                    <div class="flex flex-wrap items-center justify-between gap-[6px]">
+                      <div class="flex items-center gap-[6px]">
+                        <lfx-ui-badge tone="accent">SEO {{ recs.seoScore }}/100</lfx-ui-badge>
+                        <lfx-ui-badge tone="accent">AEO {{ recs.aeoScore }}/100</lfx-ui-badge>
+                      </div>
+                      @if (recs.recommendations.length > 0) {
+                        <lfx-ui-button size="small" [disabled]="stale || !canWrite()" (click)="applyAllForTurn(msg.id)" data-testid="composer-apply-all-recs">
+                          Apply All ({{ recs.recommendations.length }})
+                        </lfx-ui-button>
+                      }
+                    </div>
+                    @if (stale) {
+                      <p class="m-0 text-[11px] text-ui-neutral-500">Document changed since this analysis. Re-run analysis for fresh suggestions.</p>
+                    }
+
+                    @for (rec of recs.recommendations; track rec.id) {
+                      <div
+                        class="flex flex-col gap-[6px] rounded-[8px] border border-ui-neutral-200 bg-white p-[9px]"
+                        [attr.data-testid]="'composer-rec-' + rec.id">
+                        <div class="flex items-center justify-between gap-[6px]">
+                          <strong class="text-[12px] text-ui-neutral-900">{{ rec.label }}</strong>
+                          <lfx-ui-badge [tone]="rec.category === 'aeo' ? 'accent' : 'neutral'">{{ rec.category.toUpperCase() }}</lfx-ui-badge>
+                        </div>
+                        <p class="m-0 text-[12px] text-ui-neutral-600">{{ rec.reason }}</p>
+                        <div
+                          class="max-h-[140px] overflow-y-auto rounded-[6px] bg-ui-neutral-50 px-[8px] py-[5px] font-mono text-[11px] text-ui-neutral-800 whitespace-pre-wrap">
+                          {{ rec.suggestedValue }}
+                        </div>
+                        <div class="flex justify-end">
+                          @if (msg.appliedIds?.includes(rec.id)) {
+                            <lfx-ui-badge tone="success">Applied</lfx-ui-badge>
+                          } @else {
+                            <lfx-ui-button variant="secondary" size="small" [disabled]="stale || !canWrite()" (click)="applyRecommendationForTurn(msg.id, rec)"
+                              >Apply</lfx-ui-button
+                            >
+                          }
+                        </div>
+                      </div>
+                    }
+
+                    <div class="flex flex-wrap items-center gap-[6px]">
+                      @for (chk of recs.prePublishChecks; track chk.id) {
+                        <lfx-ui-badge [tone]="chk.status === 'pass' ? 'success' : 'warning'">
+                          {{ chk.status === 'pass' ? '✓' : '!' }} {{ chk.label }}
+                        </lfx-ui-badge>
+                      }
+                      <lfx-ui-button variant="tertiary" size="small" (click)="showJsonLd.set(!showJsonLd())" data-testid="composer-toggle-jsonld">
+                        {{ showJsonLd() ? 'Hide JSON-LD' : 'JSON-LD' }}
+                      </lfx-ui-button>
+                    </div>
+                    @if (showJsonLd()) {
+                      <pre class="overflow-x-auto rounded-[8px] bg-ui-neutral-900 p-[10px] font-mono text-[11px] text-ui-neutral-100">{{ recs.jsonLd }}</pre>
+                    }
+                  </div>
+                }
+              </article>
+            }
+
+            @if (findingRecs()) {
+              <div class="composer-bot-turn flex items-center gap-[8px]" role="status">
+                <lfx-ui-spinner [size]="14" label="Analyzing content" />
+                <span class="text-[12px] text-ui-neutral-600">Analyzing {{ itemType() }} for SEO &amp; AEO…</span>
+              </div>
+            }
+          </div>
+
+          <!-- Minimalist scoped SEO & AEO Bot action bar (honest to recommendItem contract) -->
+          <div class="composer-bot-input-box" data-testid="composer-bot-input-box">
+            <div class="composer-bot-chips" role="group" aria-label="Target fields">
+              @for (field of ['title', 'excerpt', 'content']; track field) {
+                @if (field !== 'excerpt' || itemType() === 'post') {
+                  <button
+                    type="button"
+                    class="composer-bot-chip"
+                    [class.composer-bot-chip--active]="activeBotTargets().includes($any(field))"
+                    [attr.aria-pressed]="activeBotTargets().includes($any(field))"
+                    (click)="toggleBotTarget($any(field))">
+                    {{ field === 'title' ? 'Title & Slug' : field === 'excerpt' ? 'Excerpt' : 'Content' }}
+                  </button>
+                }
+              }
+            </div>
+            <div class="flex flex-col gap-[8px] p-[10px]">
+              <p class="m-0 text-[12px] text-ui-neutral-600">
+                Scoped to: <strong>{{ botScopeSummary() }}</strong>
+              </p>
+              <lfx-ui-button
+                size="small"
+                icon="fa-light fa-sparkles"
+                [loading]="findingRecs()"
+                [disabled]="!canWrite() || activeBotTargets().length === 0"
+                (click)="runScopedAnalysis()"
+                data-testid="composer-find-recommendations">
+                Analyze selected fields
+              </lfx-ui-button>
+            </div>
+          </div>
+        </aside>
+      }
+    </div>
+
+    <!-- Action Bar with Publish-Status Safeguard -->
+    @if (confirmingPublish()) {
+      <div
+        class="flex flex-wrap items-center justify-between gap-[12px] rounded-[10px] border border-ui-warning-300 bg-ui-warning-50 px-[14px] py-[12px]"
+        data-testid="composer-publish-confirm">
+        <span class="text-[14px] font-medium text-ui-warning-900">
+          {{ isPublished() ? 'Update live published' : 'Publish this' }} {{ itemType() }} on <strong>{{ devSite().address }}</strong
+          >?
+        </span>
+        <div class="actions">
+          <lfx-ui-button variant="secondary" size="small" (click)="confirmingPublish.set(false)" [disabled]="busy()" data-testid="composer-publish-cancel"
+            >Cancel</lfx-ui-button
+          >
+          <lfx-ui-button size="small" [loading]="busy()" (click)="confirmPublish()" data-testid="composer-publish-confirm-btn">
+            {{ isPublished() ? 'Confirm & Update Published' : 'Confirm & Publish' }}
+          </lfx-ui-button>
+        </div>
+      </div>
+    } @else {
+      <div class="flex flex-wrap items-center justify-between gap-[12px] border-t border-ui-neutral-200 pt-[12px]">
+        <div class="text-[12px] text-ui-neutral-600">
+          @if (isPublished()) {
+            <span data-testid="composer-published-guard-note">
+              This {{ itemType() }} is live. Save Draft is disabled here so live content is never silently unpublished.
+            </span>
+          }
+        </div>
+        <div class="flex flex-wrap items-center gap-[8px]">
+          @if (!isPublished()) {
+            <lfx-ui-button variant="secondary" size="small" [loading]="busy()" [disabled]="!canWrite()" (click)="saveDraft()" data-testid="composer-save-draft"
+              >Save Draft</lfx-ui-button
+            >
+          }
+          <lfx-ui-button size="small" [loading]="busy()" [disabled]="!canWrite()" (click)="requestPublish()" data-testid="composer-publish">
+            {{ isPublished() ? 'Update Published' : 'Publish to WordPress' }}
+          </lfx-ui-button>
+        </div>
+      </div>
+    }
+  }
+</section>

@@ -1,0 +1,385 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (error()) {
+  <div role="alert" class="row">
+    {{ error() }} <lfx-ui-button variant="secondary" (click)="load()" data-testid="sites-report-retry">Try again</lfx-ui-button>
+  </div>
+} @else if (check(); as audit) {
+  @if (detail(); as report) {
+    @let finding = report.finding;
+    <article class="stack" data-testid="sites-page-report">
+      <h1>{{ report.group.title }}</h1>
+      <p class="muted">{{ finding.page || 'Whole site' }} · {{ audit.endedAt | date: 'mediumDate' }}</p>
+      <p>{{ report.group.why }}</p>
+      <div>
+        <h3>Now</h3>
+        <p>{{ finding.found }}</p>
+        @if (finding.quote) {
+          <blockquote>
+            <bdi>{{ finding.quote }}</bdi>
+          </blockquote>
+        }
+      </div>
+      @if (finding.linkedFrom; as links) {
+        <div>
+          <h3>Linked from {{ links.pages }} pages</h3>
+          @for (source of links.sources; track $index) {
+            <p>
+              <bdi>{{ source }}</bdi>
+            </p>
+          }
+        </div>
+      }
+      <div>
+        <h3>What to change</h3>
+        <p>{{ report.group.fix }}</p>
+      </div>
+      @if (matching()) {
+        <lfx-ui-spinner label="Looking for the development page" />
+      } @else if (matchError()) {
+        <div role="alert" class="actions">
+          {{ matchError() }} <lfx-ui-button variant="secondary" (click)="match()" data-testid="sites-match-retry">Try again</lfx-ui-button>
+        </div>
+      } @else if (page(); as target) {
+        @if (development(); as dev) {
+          <p>Check the text on {{ dev.address }}{{ target.path }} before changing the draft.</p>
+          <a
+            class="primary"
+            [routerLink]="[root(), dev.id, 'edit', target.id]"
+            [queryParams]="{ type: 'page', check: audit.id, item: report.group.rule, finding: finding.position, fromSite: site().id, panel: null }"
+            queryParamsHandling="merge"
+            data-testid="sites-implement">
+            {{ auditFix(report.group.rule) ? 'Review a fix with Website Bot' : 'Open development editor' }} →
+          </a>
+        }
+      } @else {
+        @if (development() && finding.page) {
+          <p>No matching development page was found.</p>
+        }
+        <p class="muted">Copy the brief for your developer to make this change.</p>
+      }
+      <div class="actions">
+        <lfx-ui-button variant="secondary" (click)="reviewBrief()" data-testid="sites-brief">Review developer brief</lfx-ui-button>
+        <lfx-ui-button variant="tertiary" (click)="review()" data-testid="sites-more-findings">Other findings</lfx-ui-button>
+      </div>
+    </article>
+  } @else if (audit.result; as result) {
+    <div class="stack report" data-testid="sites-report">
+      @if (full()) {
+        <div class="row">
+          <h2>Where the site stands</h2>
+          <div class="actions">
+            <span role="status">{{ copyStatus() }}</span>
+            <lfx-ui-button variant="secondary" icon="fa-light fa-copy" (click)="copy()" data-testid="sites-copy-link">Copy report link</lfx-ui-button>
+          </div>
+        </div>
+        @if (fixes().length) {
+          <section class="panel stack" data-testid="sites-plan">
+            <div class="row">
+              <h2>
+                @if (selected().length) {
+                  Start with {{ selected().length }} {{ selected().length === 1 ? 'fix' : 'fixes' }}
+                } @else {
+                  Choose fixes
+                }
+              </h2>
+              <lfx-ui-button variant="secondary" [ariaExpanded]="compare()" (click)="compare.set(!compare())" data-testid="sites-compare">{{
+                compare() ? 'Hide choices' : 'Compare fixes'
+              }}</lfx-ui-button>
+            </div>
+            @if (compare()) {
+              <div class="choices" role="region" aria-label="Recommended fixes" tabindex="0">
+                @for (fix of fixes(); track fix.id) {
+                  <div class="stack choice">
+                    <lfx-ui-checkbox
+                      [label]="fix.title"
+                      [checked]="chosen().includes(fix.id)"
+                      (checkedChange)="choose(fix.id, $event)"
+                      data-testid="sites-select-fix" />
+                    <p>{{ fix.fix }}</p>
+                    @if (fix.examples[0]; as example) {
+                      <p class="muted">
+                        Example · <bdi>{{ example }}</bdi>
+                      </p>
+                    }
+                    <p class="muted">
+                      {{ fix.severity }} · {{ fix.effort }} ·
+                      @if (fix.pages) {
+                        {{ fix.pages | number }} {{ fix.pages === 1 ? 'affected page' : 'affected pages' }}
+                      } @else {
+                        Whole site
+                      }
+                      @if (fix.shared) {
+                        · Shared fix
+                      }
+                      @if (fix.gain > 0) {
+                        · Estimated gain {{ fix.gain | number: '1.0-2' }} points
+                      }
+                    </p>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p>
+                @for (fix of selected(); track fix.id; let last = $last) {
+                  {{ fix.title }}
+                  @if (!last) {
+                    ·
+                  }
+                }
+              </p>
+            }
+            @let estimate = projected();
+            @if (estimate !== null && result.score.score !== null) {
+              <p aria-live="polite" aria-atomic="true">
+                <strong>{{ result.score.score }}</strong> measured → <strong>{{ estimate }}</strong> projected
+              </p>
+              <div class="projection" aria-hidden="true">
+                <span [style.width.%]="result.score.score"></span>
+                <span [style.width.%]="estimate - result.score.score"></span>
+              </div>
+            }
+            <div class="row">
+              <span class="muted">Run another audit after making changes to verify the score.</span>
+              <lfx-ui-button [disabled]="!selected().length" (click)="reviewBrief()" data-testid="sites-plan-brief">Review brief</lfx-ui-button>
+            </div>
+          </section>
+        }
+      }
+      <section class="panel row" data-testid="sites-health">
+        <div class="health-score">
+          @if (result.score.score !== null) {
+            <lfx-ui-gauge label="Website Health" [size]="76" [value]="result.score.score" />
+          }
+          <div>
+            <h2>Website Health</h2>
+            <p>
+              {{ result.score.pages | number }} {{ result.score.pages === 1 ? 'page' : 'pages' }} scored ·
+              {{ result.complete ? 'Complete audit' : 'Partial audit' }}
+            </p>
+            @if (result.score.score === null) {
+              <p>No score available</p>
+            }
+            @if (overview().last?.id === audit.id && overview().before; as prior) {
+              <p class="muted">
+                @if (prior.change === null) {
+                  Not comparable because the {{ prior.because === 'pages' ? 'pages' : 'scoring rules' }} changed.
+                } @else if (prior.change === 0) {
+                  Unchanged since the previous comparable audit
+                } @else {
+                  {{ prior.change > 0 ? '+' : '' }}{{ prior.change }} points since {{ prior.endedAt | date: 'mediumDate' }}
+                }
+              </p>
+            }
+            @if (result.criticalPages || result.criticalSite) {
+              <p class="critical">
+                @if (result.criticalPages) {
+                  {{ result.criticalPages | number }} critical {{ result.criticalPages === 1 ? 'URL' : 'URLs' }}
+                }
+                @if (result.criticalPages && result.criticalSite) {
+                  ·
+                }
+                @if (result.criticalSite) {
+                  {{ result.criticalSite | number }} site-wide critical {{ result.criticalSite === 1 ? 'issue' : 'issues' }}
+                }
+              </p>
+            }
+            @if (result.staysOut) {
+              <p>This website asks search engines to stay out.</p>
+            }
+            <div class="actions muted">
+              Checked {{ audit.endedAt | date: 'mediumDate' }}
+              <button type="button" (click)="coverage()" data-testid="sites-coverage">Coverage</button>
+            </div>
+          </div>
+        </div>
+        <div class="stack">
+          <p>
+            <strong>{{ result.findings | number }}</strong> to review
+          </p>
+          @if (groups().length) {
+            <lfx-ui-button trailingIcon="fa-light fa-arrow-right" (click)="review()" data-testid="sites-findings">Review all findings</lfx-ui-button>
+          }
+        </div>
+      </section>
+      @if (full() && result.score.parts.length) {
+        <details class="card">
+          <summary>Score details</summary>
+          @for (part of result.score.parts; track part.id) {
+            <h3 class="mt-3 capitalize">{{ part.id }} · {{ part.weight }}%</h3>
+            @for (test of part.tests; track test.id) {
+              <p class="row">
+                <span>{{ tests[test.id] }}</span> {{ test.passed | number }} of {{ test.total | number }} passed
+              </p>
+            }
+          }
+        </details>
+      }
+      <section class="stack">
+        <div class="row">
+          <h2>What we found</h2>
+          <p class="muted">{{ result.score.pages | number }} distinct pages checked</p>
+        </div>
+        <div class="panel stack">
+          @for (topic of result.topics; track topic.id) {
+            <div class="topic">
+              @if (topic.state === 'measured') {
+                <button type="button" [disabled]="!topic.pages" (click)="review(topic.id)" data-testid="sites-topic">{{ topicNames[topic.id] }}</button>
+                <progress [value]="topic.pages" [max]="topic.total || 1" [attr.aria-label]="topicNames[topic.id]"></progress>
+                <span
+                  >{{ topic.atLeast ? 'At least ' : '' }}{{ topic.pages | number }} · <strong>{{ share(topic) }}</strong></span
+                >
+              } @else {
+                <span>{{ topicNames[topic.id] }}</span>
+                <span class="muted col-end-[-1]">
+                  @switch (topic.state) {
+                    @case ('needs-person') {
+                      Manual review
+                    }
+                    @case ('not-compared') {
+                      Not compared
+                    }
+                    @default {
+                      Not measured
+                    }
+                  }
+                </span>
+              }
+            </div>
+          }
+        </div>
+      </section>
+      @if (full()) {
+        <section class="stack">
+          <h2>Findings</h2>
+          @for (row of groups(); track row.rule) {
+            <button type="button" class="row card" (click)="show(row)" data-testid="sites-group">
+              <span>{{ row.title }}</span
+              ><span [class.critical]="row.severity === 'critical'">{{ row.severity }} · {{ row.count | number }} →</span>
+            </button>
+          } @empty {
+            <p>No findings on the pages checked.</p>
+          }
+        </section>
+      }
+    </div>
+  }
+} @else {
+  <lfx-ui-spinner label="Opening report" />
+}
+
+<ng-template #panel>
+  @let id = check()?.id;
+  @let kind = mode();
+  @let active = group();
+  @let topic = filter();
+  @let title = kind === 'coverage' ? 'Pages checked' : 'Developer brief';
+  @let findingsTitle = topic ? topicNames[topic] : 'All findings';
+  @let heading = kind === 'findings' ? findingsTitle : title;
+  <lfx-ui-drawer [heading]="kind === 'group' && active ? active.title : heading" [subtitle]="site().name" data-testid="sites-drawer">
+    <div class="stack drawer">
+      @switch (kind) {
+        @case ('brief') {
+          <lfx-ui-textarea
+            class="[&_textarea]:h-[55dvh] [&_textarea]:max-h-[70dvh]"
+            [(value)]="brief"
+            label="Edit the brief before copying"
+            (valueChange)="copyStatus.set('')"
+            data-testid="sites-brief-text" />
+          <lfx-ui-button [disabled]="!brief().trim()" (click)="copy(brief())" data-testid="sites-copy-brief">Copy developer brief</lfx-ui-button>
+          <p role="status">{{ copyStatus() }}</p>
+        }
+        @case ('coverage') {
+          <lfx-ui-button variant="secondary" (click)="toggleUnread()" data-testid="sites-unread">{{
+            unread() ? 'Show all URLs' : 'Show only unchecked URLs'
+          }}</lfx-ui-button>
+          @if (check()?.result; as result) {
+            @for (gap of result.gaps; track gap) {
+              <p>{{ gaps[gap] }}</p>
+            }
+            <p class="muted">robots.txt {{ result.files.robots }} · Sitemap {{ result.files.sitemap }} · llms.txt {{ result.files.llms }}</p>
+          }
+          @for (address of addresses(); track address.position) {
+            <div class="choice">
+              <strong
+                ><bdi>{{ address.url }}</bdi></strong
+              >
+              <p>
+                {{ states[address.state] }}
+                @if (address.status) {
+                  · HTTP {{ address.status }}
+                }
+                @if (address.reason) {
+                  · {{ address.reason }}
+                }
+              </p>
+              @if (address.finalUrl && address.finalUrl !== address.url) {
+                <p>
+                  Redirects to <bdi>{{ address.finalUrl }}</bdi>
+                </p>
+              }
+              @for (row of examples().get(address.finalUrl || address.url); track row.rule) {
+                <button type="button" class="block" (click)="show(row)" data-testid="sites-coverage-finding">{{ row.title }} →</button>
+              }
+            </div>
+          } @empty {
+            @if (!loading() && !rowError()) {
+              <p>No matching URLs.</p>
+            }
+          }
+        }
+        @case ('findings') {
+          @for (row of filtered(); track row.rule) {
+            <button type="button" class="stack card" (click)="show(row)" data-testid="sites-drawer-group">
+              <strong>{{ row.title }}</strong>
+              <span>{{ row.severity }} · {{ row.count | number }} {{ row.count === 1 ? 'finding' : 'findings' }} →</span>
+            </button>
+          } @empty {
+            <p>No findings for this topic.</p>
+          }
+        }
+        @case ('group') {
+          @if (active) {
+            <p>{{ active.why }}</p>
+            <div>
+              <h3>What to change</h3>
+              <p>{{ active.fix }}</p>
+            </div>
+            @for (finding of findings(); track finding.position) {
+              <div class="stack choice">
+                <strong
+                  ><bdi>{{ finding.page || 'Whole site' }}</bdi></strong
+                >
+                <p>{{ finding.found }}</p>
+                @if (finding.quote) {
+                  <blockquote>
+                    <bdi>{{ finding.quote }}</bdi>
+                  </blockquote>
+                }
+                <a
+                  [routerLink]="[root(), site().id, 'pages', finding.position]"
+                  [queryParams]="{ check: id, item: active.rule, panel: null }"
+                  queryParamsHandling="merge"
+                  data-testid="sites-review-finding"
+                  >Review finding →</a
+                >
+              </div>
+            }
+          }
+        }
+      }
+      @if (kind === 'coverage' || kind === 'group') {
+        @if (rowError()) {
+          <div role="alert">
+            {{ rowError() }} <lfx-ui-button variant="secondary" (click)="loadRows()" data-testid="sites-rows-retry">Try again</lfx-ui-button>
+          </div>
+        } @else if (loading()) {
+          <lfx-ui-spinner label="Loading results" />
+        } @else if (more()) {
+          <lfx-ui-button variant="secondary" (click)="loadRows()" data-testid="sites-more">Show more</lfx-ui-button>
+        }
+      }
+    </div>
+  </lfx-ui-drawer>
+</ng-template>

@@ -129,6 +129,7 @@ export const MARKETING_OS_LABEL = {
 export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGroup)[] = [
   { page: 'chat', label: 'CMO Agent', icon: 'lfx-icon-cmo-agent' },
   { page: 'approvals', label: 'Inbox', icon: 'fa-light fa-inbox' },
+  { page: 'sites', label: 'Websites', icon: 'fa-light fa-globe' },
   { page: 'plans', label: 'Plans', icon: 'fa-light fa-clipboard-list' },
   {
     group: 'spaces',

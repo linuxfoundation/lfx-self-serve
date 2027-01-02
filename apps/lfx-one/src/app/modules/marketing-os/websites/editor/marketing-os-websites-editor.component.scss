@@ -1,0 +1,226 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+:host {
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+}
+.editor,
+.confirmation {
+  @apply font-inter text-ui-neutral-900;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.editor {
+  max-width: 1320px;
+  padding: 20px clamp(10px, 3cqw, 40px) 48px;
+  margin-inline: auto;
+}
+.stack,
+.row,
+.actions {
+  display: flex;
+  min-width: 0;
+  gap: 14px;
+}
+.stack {
+  flex-direction: column;
+}
+.stack[hidden],
+.inspector[hidden] {
+  display: none;
+}
+.row,
+.actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.row {
+  justify-content: space-between;
+}
+.gap-tight {
+  gap: 4px;
+}
+h1 {
+  font-size: clamp(22px, 3cqw, 30px);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+strong,
+h3 {
+  font-weight: 600;
+}
+.muted {
+  @apply text-ui-neutral-600;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.toolbar {
+  @apply border-y border-ui-neutral-200;
+  padding-block: 8px;
+  gap: 10px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+  gap: 20px;
+  align-items: stretch;
+}
+.tool-drawer {
+  @apply rounded-ui-lg border border-ui-neutral-200 bg-white;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.workspace.full {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace.review {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 36px;
+}
+.inspector {
+  max-height: max(520px, calc(100dvh - 240px));
+  min-width: 0;
+}
+.canvas {
+  max-height: max(520px, calc(100dvh - 240px));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+:host ::ng-deep .tool-drawer lfx-ui-textarea textarea {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.canvas {
+  @apply border border-ui-neutral-200 rounded-ui-lg;
+  width: 100%;
+  margin-inline: auto;
+  padding: clamp(10px, 2cqw, 28px);
+  gap: 8px;
+}
+.phone {
+  max-width: 390px;
+}
+.entry {
+  @apply border-t border-ui-neutral-200;
+  padding-top: 14px;
+}
+.part,
+.comparison {
+  @apply rounded-ui-sm;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  gap: 5px;
+  padding: 10px;
+}
+.part:enabled {
+  cursor: pointer;
+  &:hover {
+    @apply bg-ui-neutral-100;
+  }
+  &:focus-visible {
+    @apply shadow-focus outline-none;
+  }
+}
+.part[aria-pressed='true'] {
+  @apply bg-ui-accent-50 ring-1 ring-inset ring-ui-accent-600;
+}
+.different {
+  @apply bg-ui-accent-50;
+}
+.words,
+del,
+ins,
+.pair span,
+.overlay div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.words {
+  font-size: 15px;
+}
+.part[data-kind='title'] .words {
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.part[data-kind='heading'] .words {
+  font-size: 19px;
+  font-weight: 600;
+}
+.part[data-kind='button'] .words {
+  @apply text-ui-accent-700;
+  font-weight: 500;
+}
+.part[data-kind='list-item'] .words {
+  display: list-item;
+  margin-inline-start: 16px;
+  list-style: disc;
+}
+del,
+ins {
+  @apply rounded-ui-sm;
+  padding: 8px;
+  text-decoration: none;
+}
+del {
+  @apply bg-ui-neutral-100;
+}
+ins {
+  @apply bg-ui-accent-50 text-ui-accent-800;
+}
+.pair,
+.overlay {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.overlay {
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  div {
+    grid-area: 1/1;
+  }
+  div:first-child {
+    clip-path: inset(0 calc(100% - var(--split)) 0 0);
+  }
+  div:last-child {
+    clip-path: inset(0 0 0 var(--split));
+  }
+  &::after {
+    @apply bg-ui-accent-600;
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: var(--split);
+    width: 2px;
+  }
+}
+@container (max-width: 750px) {
+  .workspace,
+  .workspace.review {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .inspector,
+  .canvas {
+    max-height: none;
+    overflow-y: visible;
+    scrollbar-gutter: auto;
+  }
+  .filter {
+    width: 100%;
+  }
+}
