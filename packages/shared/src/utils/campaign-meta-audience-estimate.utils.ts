@@ -84,7 +84,8 @@ export function metaAudienceEstimateFromPayload(payload: unknown): MetaAudienceE
 /** The estimate as a sentence. */
 export function metaAudienceEstimateText(estimate: MetaAudienceEstimate): string {
   if (estimate.status !== 'available') {
-    return estimate.status === 'not_ready' ? META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE : META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE;
+    const message = estimate.status === 'not_ready' ? META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE : META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE;
+    return estimate.countries.length > 0 ? `${message} Countries asked about: ${estimate.countries.join(', ')}.` : message;
   }
   const count = (value: number): string => value.toLocaleString('en-US');
   const size = estimate.lower === estimate.upper ? `About ${count(estimate.lower)}` : `${count(estimate.lower)} to ${count(estimate.upper)}`;

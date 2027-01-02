@@ -89,6 +89,8 @@ describe('metaAudienceEstimateText', () => {
     [{ status: 'available', lower: 1000, upper: 1000, countries: [] }, 'About 1,000 people who match were active in the past month.'],
     [{ status: 'not_ready', countries: [] }, META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE],
     [{ status: 'unavailable', countries: [] }, META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE],
+    [{ status: 'not_ready', countries: ['US'] }, `${META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE} Countries asked about: US.`],
+    [{ status: 'unavailable', countries: ['US', 'CA'] }, `${META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE} Countries asked about: US, CA.`],
   ])('says %o', (estimate, text) => {
     expect(metaAudienceEstimateText(estimate)).toBe(text);
   });

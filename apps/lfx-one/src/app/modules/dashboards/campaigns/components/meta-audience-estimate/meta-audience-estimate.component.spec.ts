@@ -40,6 +40,10 @@ describe('MetaAudienceEstimateComponent', () => {
     expect(estimateMetaAudience).toHaveBeenCalledWith('tlf', { geoTargets: ['US'] });
     expect(text('meta-audience-estimate-result')).toContain('1,000 to 2,000 people');
     expect(text('meta-audience-estimate-outdated')).toBeUndefined();
+    fixture.componentRef.setInput('hold', 'Clear the chat app.');
+    fixture.detectChanges();
+    expect(text('meta-audience-estimate-outdated')).toContain('Estimate again');
+    fixture.componentRef.setInput('hold', null);
     fixture.componentRef.setInput('config', { geoTargets: ['CA'] });
     fixture.detectChanges();
     expect(text('meta-audience-estimate-outdated')).toContain('Estimate again');

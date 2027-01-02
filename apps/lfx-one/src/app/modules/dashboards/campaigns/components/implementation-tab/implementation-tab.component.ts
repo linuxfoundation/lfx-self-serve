@@ -875,6 +875,7 @@ import {
   metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
+  metaCreateControlsRequested,
   metaCreateControlsShown,
   metaCreateControlsUnanswered,
   metaAdScheduleRefusal,
@@ -4929,7 +4930,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaEstimateConfig = computed<MetaAudienceEstimateConfig>(() => metaAudienceEstimateConfig(this.metaAudienceFieldsNow()));
   protected readonly metaEstimateHold = computed<string | null>(() =>
     metaAudienceEstimateHold(
-      this.metaAudienceFieldsNow(),
+      // With what the draft asks for, confirmed or not: a call or chat this deployment hasn't confirmed still changes the goal.
+      { ...metaCreateControlsRequested(this.metaCreateControls()), ...this.metaAudienceFieldsNow() },
       this.metaHasAdSets(),
       this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0
     )

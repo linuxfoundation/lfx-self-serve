@@ -34,7 +34,9 @@ export class MetaAudienceEstimateComponent {
   protected readonly result = computed<{ text: string; outdated: boolean } | null>(() => {
     const state = this.state();
     if (state.status !== 'ready') return null;
-    return { text: metaAudienceEstimateText(state.estimate), outdated: state.key !== metaAudienceEstimateKey(this.projectSlug(), this.config()) };
+    // Settings no estimate can be asked with aren't all in the key, so a hold marks the last one too.
+    const outdated = this.hold() !== null || state.key !== metaAudienceEstimateKey(this.projectSlug(), this.config());
+    return { text: metaAudienceEstimateText(state.estimate), outdated };
   });
 
   protected readonly errorText = computed<string>(() => {
