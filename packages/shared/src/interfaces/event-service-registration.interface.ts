@@ -128,7 +128,14 @@ export type EventRegisterPageView = 'loading' | 'form' | 'submitting' | 'confirm
 
 /** What the BFF tells the register page about an event: one of these, never a Cvent shape. */
 export type EventRegisterPageState =
-  | { kind: 'form'; form: EventServiceRegistrationForm; discountCodes?: boolean; registerOthers?: boolean }
+  | {
+      kind: 'form';
+      form: EventServiceRegistrationForm;
+      discountCodes?: boolean;
+      registerOthers?: boolean;
+      /** Whether a paid ticket is paid for in LFX (#8131). */
+      payments?: boolean;
+    }
   | {
       kind: 'registered';
       ticketName?: string;
@@ -201,6 +208,40 @@ export interface EventRegisterOnBehalfRequest extends EventRegisterSubmitRequest
 
 /** What the register page's confirmation header takes from the "registered" answer. */
 export type RegisteredDetails = Pick<Extract<EventRegisterPageState, { kind: 'registered' }>, 'eventName' | 'startDate' | 'endDate' | 'timezone'>;
+
+/** `POST /events/{event_uid}/paid-registrations` body (#8131). */
+export interface EventServicePaidHoldRequest {
+  draft_id: string;
+  registration_type_id: string;
+  admission_item_id: string;
+  form_revision: string;
+  answers: EventServiceAnswer[];
+  contact?: EventServiceContactDetails;
+  attribution?: Record<string, string>;
+}
+
+export interface EventServicePaidHold {
+  hold_uid: string;
+  amount_minor: number;
+  currency: string;
+  ticket_name: string;
+}
+
+/** `POST /paid-registrations/{hold_uid}/complete`, called with the application's token only. */
+export interface EventServicePaidCompleteRequest {
+  event_uid: string;
+  principal: string;
+  payment_intent_id: string;
+  amount_minor: number;
+  currency: string;
+}
+
+export interface EventServicePaidResult {
+  outcome: 'registered' | 'pending' | 'attention' | 'refused';
+  reason?: string;
+  registration_uid?: string;
+  cvent_attendee_id?: string;
+}
 
 /** What the register page's event look shows above the form (#8130): the public event page's own read, and whether that page is served. */
 export interface EventRegisterLook {

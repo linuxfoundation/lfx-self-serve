@@ -23,11 +23,14 @@ vi.mock('../services/event-service-registration.service', () => ({
     public checkDiscount = service.checkDiscount;
   },
 }));
-const flag = vi.hoisted(() => ({ enabled: true, discounts: true }));
+const flag = vi.hoisted(() => ({ enabled: true, discounts: true, payments: false }));
 vi.mock('../services/launchdarkly-server.service', () => ({
   LaunchDarklyServerService: {
     getInstance: () => ({
-      isFlagEnabled: async (_req: unknown, key: string) => (key === 'event-registration-discounts' ? flag.discounts : flag.enabled),
+      isFlagEnabled: async (_req: unknown, key: string) => {
+        if (key === 'event-payments-stripe') return flag.payments;
+        return key === 'event-registration-discounts' ? flag.discounts : flag.enabled;
+      },
     }),
   },
 }));
@@ -63,6 +66,7 @@ describe('EventServiceRegistrationController', () => {
     vi.clearAllMocks();
     flag.enabled = true;
     flag.discounts = true;
+    flag.payments = false;
   });
 
   describe('the event header read (#8130)', () => {
@@ -166,15 +170,23 @@ describe('EventServiceRegistrationController', () => {
     const submitBody = { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [], discountCode: 'LFXSECRET99' };
     const logged = () => JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn).mock.calls.map((args: unknown[]) => args.slice(1))));
 
+    it('setup tells the page whether a paid ticket is paid for here', async () => {
+      service.getPageState.mockResolvedValue({ kind: 'form', form: {} });
+      flag.payments = true;
+      const c = call();
+      await controller.getSetup(c.req, c.res as never, c.next);
+      expect(c.res.json).toHaveBeenCalledWith(expect.objectContaining({ payments: true }));
+    });
+
     it('setup tells the page whether the person has the discounts flag', async () => {
       service.getPageState.mockResolvedValue({ kind: 'form', form: {} });
       const on = call();
       await controller.getSetup(on.req, on.res as never, on.next);
-      expect(on.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: true });
+      expect(on.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: true, payments: false });
       flag.discounts = false;
       const off = call();
       await controller.getSetup(off.req, off.res as never, off.next);
-      expect(off.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: false });
+      expect(off.res.json).toHaveBeenCalledWith({ kind: 'form', form: {}, registerOthers: true, discountCodes: false, payments: false });
     });
 
     it('proxies a check with the trimmed code and never logs it', async () => {
@@ -414,7 +426,7 @@ describe('EventServiceRegistrationController', () => {
       service.getPageState.mockResolvedValueOnce(form);
       let c = call({ impersonating: true });
       await controller.getSetup(c.req, c.res as never, c.next);
-      expect(c.res.json).toHaveBeenCalledWith({ ...form, registerOthers: true, discountCodes: true });
+      expect(c.res.json).toHaveBeenCalledWith({ ...form, registerOthers: true, discountCodes: true, payments: false });
 
       service.getStatus.mockResolvedValueOnce({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'CONF-1' });
       c = call({ params: { registrationUid: 'r1' } });

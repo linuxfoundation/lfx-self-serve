@@ -3,18 +3,24 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./registration-setup.service', () => ({ RegistrationSetupService: class {} }));
+vi.mock('./event-uid-resolver.service', () => ({
+  EventUidResolver: class {
+    public lookUpEventId = async (_req: unknown, value: string) => (value === 'a0CPV00000AbCdE' ? 'served' : 'not_id');
+    public isServedKey = async () => false;
+  },
+}));
+vi.mock('./event-service-paid-registration.service', () => ({ EventServicePaidRegistrationService: class {} }));
 vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => false }) } }));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(), success: vi.fn() } }));
 vi.mock('stripe', () => ({ default: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe' }));
 
 import { STRIPE_TEST_SECRET_KEY_PREFIX } from '@lfx-one/shared/constants';
-import type { PaidRegistrationRegistrar, StripeClientLike } from '@lfx-one/shared/interfaces';
+import type { PaidRegistrationQuote, PaidRegistrationRegistrar, PaidRegistrationResult, StripeClientLike } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { logger } from './logger.service';
-import { StripePaymentsService, UnsupportedPaidRegistrar } from './stripe-payments.service';
+import { StripePaymentsService } from './stripe-payments.service';
 
 interface CheckoutParams {
   line_items: { price_data: Record<string, unknown> }[];
@@ -28,29 +34,31 @@ const TEST_KEY = `${STRIPE_TEST_SECRET_KEY_PREFIX}fixture`;
 const LIVE_KEY = ['sk', 'live', 'fixture'].join('_');
 const ENV = { STRIPE_SECRET_KEY: TEST_KEY, STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'), PCC_BASE_URL: 'https://one.example' };
 
-const readySetup = (price: number | null = 250, extra: Record<string, unknown> = {}, code: string | null = 'EVT1') => ({
-  getSetup: vi.fn(async () => ({
-    status: 'ready' as const,
-    setup: {
-      eventSlug: 'evt-2027',
-      cventEventId: 'cv-1',
-      event: { id: 'cv-1', name: 'Test Event', code: code as string, startDate: '2027-06-01T00:00:00Z' },
-      tickets: [{ registrationTypeId: 'rt-1', registrationTypeName: 'General', price, currency: 'USD', isFree: price === 0, handoff: false, ...extra }],
-      questions: [],
-    },
-  })),
+const quote = (extra: Partial<PaidRegistrationQuote> = {}): PaidRegistrationQuote => ({
+  eventUid: 'event-uid-1',
+  holdUid: 'hold-1',
+  amountMinor: 25000,
+  currency: 'USD',
+  ticketName: 'General',
+  ...extra,
+});
+
+const makeRegistrar = (result: PaidRegistrationResult = { outcome: 'registered' }, price: Partial<PaidRegistrationQuote> = {}) => ({
+  prepare: vi.fn<PaidRegistrationRegistrar['prepare']>(async () => quote(price)),
+  register: vi.fn<PaidRegistrationRegistrar['register']>(async () => result),
+  discard: vi.fn<PaidRegistrationRegistrar['discard']>(async () => undefined),
 });
 
 const makeClient = (overrides: Partial<StripeClientLike> = {}) => {
   const create = vi.fn<StripeClientLike['checkout']['sessions']['create']>(async () => ({ id: 'cs_test_1', url: 'https://checkout.stripe.example/pay' }));
   const client = {
-    checkout: { sessions: { create } },
+    checkout: { sessions: { create, retrieve: vi.fn() } },
     paymentIntents: {
       retrieve: vi.fn(async () => ({ id: 'pi_1', metadata: {} })),
       update: vi.fn(async () => ({})),
       search: vi.fn(() => ({ autoPagingToArray: async () => [] })),
     },
-    refunds: { create: vi.fn(async () => ({ id: 're_1', status: 'succeeded' })), list: vi.fn() },
+    refunds: { create: vi.fn(async () => ({ id: 're_1', status: 'succeeded' })), list: vi.fn(() => ({ autoPagingToArray: async () => [] })) },
     disputes: { list: vi.fn() },
     webhooks: { constructEvent: vi.fn() },
     ...overrides,
@@ -63,19 +71,26 @@ const service = (
     client?: StripeClientLike;
     env?: NodeJS.ProcessEnv;
     enabled?: boolean;
-    setup?: ReturnType<typeof readySetup>;
     registrar?: PaidRegistrationRegistrar;
+    registration?: boolean;
+    eventIds?: ConstructorParameters<typeof StripePaymentsService>[0] extends infer D ? (D extends { eventIds?: infer E } ? E : never) : never;
   } = {}
 ) =>
   new StripePaymentsService({
     client: () => opts.client ?? makeClient().client,
     env: opts.env ?? ENV,
-    flags: { isFlagEnabled: vi.fn(async () => opts.enabled ?? true) },
-    setup: (opts.setup ?? readySetup()) as never,
-    registrar: opts.registrar,
+    flags: { isFlagEnabled: vi.fn(async (_req, key) => (key === 'event-registration' ? (opts.registration ?? true) : (opts.enabled ?? true))) },
+    registrar: opts.registrar ?? makeRegistrar(),
+    ...(opts.eventIds ? { eventIds: opts.eventIds } : {}),
   });
 
-const body = { registrationTypeId: 'rt-1', registrationDraftId: 'draft-12345678' };
+const body = {
+  registrationTypeId: 'rt-1',
+  registrationDraftId: 'draft-12345678',
+  admissionItemId: 'item-1',
+  formRevision: 'rev-1',
+  answers: [],
+};
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -88,9 +103,10 @@ describe('createCheckoutSession', () => {
     const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams;
     expect(params.line_items[0]?.price_data).toMatchObject({ currency: 'usd', unit_amount: 25000 });
     expect(params.metadata).toMatchObject({
-      lfx_event_code: 'EVT1',
+      lfx_event_code: 'evt-2027',
       lfx_event_slug: 'evt-2027',
-      lfx_cvent_event_id: 'cv-1',
+      lfx_event_uid: 'event-uid-1',
+      lfx_hold_uid: 'hold-1',
       lfx_registration_type_id: 'rt-1',
       lfx_lfid: 'jdoe',
       lfx_registration_draft_id: 'draft-12345678',
@@ -106,6 +122,18 @@ describe('createCheckoutSession', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('is a 404 for someone who may not register here, and holds nothing', async () => {
+    const registrar = makeRegistrar();
+    await expect(service({ registrar, registration: false }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
+    expect(registrar.prepare).not.toHaveBeenCalled();
+  });
+
+  it('takes an event id as the route key, without lowercasing it', async () => {
+    const registrar = makeRegistrar();
+    await service({ registrar }).createCheckoutSession(req, 'a0CPV00000AbCdE', body);
+    expect(registrar.prepare).toHaveBeenCalledWith(req, 'a0CPV00000AbCdE', body);
+  });
+
   it.each([[LIVE_KEY], [''], [undefined]])('refuses a non-test key (%s)', async (key) => {
     const { client, create } = makeClient();
     const env = { ...ENV, STRIPE_SECRET_KEY: key } as NodeJS.ProcessEnv;
@@ -113,40 +141,32 @@ describe('createCheckoutSession', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it.each([[null], [0]])('never charges a ticket whose price is %s', async (price) => {
+  it('charges what the event service priced, and keeps the held submission on the session', async () => {
     const { client, create } = makeClient();
-    await expect(service({ client, setup: readySetup(price) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
-    expect(create).not.toHaveBeenCalled();
-  });
+    const registrar = makeRegistrar({ outcome: 'registered' }, { currency: 'JPY', amountMinor: 5000 });
+    await service({ client, registrar }).createCheckoutSession(req, 'evt-2027', body);
+    const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams & { payment_method_types: string[]; success_url: string; expires_at: number };
 
-  it.each([
-    ['JPY', 5000, 5000],
-    ['usd', 250, 25000],
-  ])('counts a %s price in that currency smallest unit', async (currency, price, unitAmount) => {
-    const { client, create } = makeClient();
-    await service({ client, setup: readySetup(price, { currency }) }).createCheckoutSession(req, 'evt-2027', body);
-    const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams & { payment_method_types: string[] };
-    expect(params.line_items[0]?.price_data).toMatchObject({ unit_amount: unitAmount });
+    expect(registrar.prepare).toHaveBeenCalledWith(req, 'evt-2027', body);
+    expect(params.line_items[0]?.price_data).toMatchObject({ currency: 'jpy', unit_amount: 5000 });
     expect(params.payment_method_types).toEqual(['card']);
+    expect(params.metadata).toMatchObject({ lfx_hold_uid: 'hold-1', lfx_event_uid: 'event-uid-1', lfx_event_code: 'evt-2027' });
+    expect(params.success_url).toContain('session_id={CHECKOUT_SESSION_ID}');
+    expect(params.expires_at).toBeGreaterThan(Date.now() / 1000 + 30 * 60);
   });
 
-  it('keeps a blank Cvent event code from losing the paid session', async () => {
+  it('codes a slug the reconciliation could not export with the event id', async () => {
     const { client, create } = makeClient();
-    await service({ client, setup: readySetup(250, {}, '  ') }).createCheckoutSession(req, 'evt-2027', body);
-    const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams;
-    expect(params.metadata['lfx_event_code']).toBe('evt-2027');
+    await service({ client }).createCheckoutSession(req, `a${'b'.repeat(70)}`, body);
+    expect((create.mock.calls[0]?.[0] as unknown as CheckoutParams).metadata['lfx_event_code']).toBe('event-uid-1');
   });
 
-  it('uses the slug when the Cvent code is one the reconciliation could not export, and refuses when neither fits', async () => {
+  it('discards the held submission when no session could be opened', async () => {
     const { client, create } = makeClient();
-    await service({ client, setup: readySetup(250, {}, 'EVT.2027') }).createCheckoutSession(req, 'evt-2027', body);
-    expect((create.mock.calls[0]?.[0] as unknown as CheckoutParams).metadata['lfx_event_code']).toBe('evt-2027');
-
-    const longSlug = `a${'b'.repeat(70)}`;
-    await expect(service({ client, setup: readySetup(250, {}, 'EVT.2027') }).createCheckoutSession(req, longSlug, body)).rejects.toMatchObject({
-      statusCode: 404,
-    });
-    expect(create).toHaveBeenCalledTimes(1);
+    create.mockRejectedValue(new Error('stripe down'));
+    const registrar = makeRegistrar();
+    await expect(service({ client, registrar }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 502 });
+    expect(registrar.discard).toHaveBeenCalledWith(req, 'hold-1');
   });
 
   it('refuses a second checkout for a draft that already has a succeeded payment', async () => {
@@ -164,22 +184,24 @@ describe('createCheckoutSession', () => {
     expect(query.query).toContain("metadata['lfx_event_slug']:'evt-2027'");
   });
 
-  it('allows a new checkout once the draft payment is refunded, with a fresh idempotency key', async () => {
+  it('allows a new checkout once the draft payment is refunded, with its own idempotency key', async () => {
     const { client, create } = makeClient();
     const search = client.paymentIntents.search as ReturnType<typeof vi.fn>;
-    await service({ client }).createCheckoutSession(req, 'evt-2027', body);
+    const registrar = makeRegistrar();
+    registrar.prepare.mockResolvedValueOnce(quote()).mockResolvedValueOnce(quote({ holdUid: 'hold-2' }));
+    await service({ client, registrar }).createCheckoutSession(req, 'evt-2027', body);
     search.mockReturnValue({ autoPagingToArray: async () => [{ id: 'pi_old', metadata: { lfx_registration_state: 'refunded' } }] });
-    await expect(service({ client }).createCheckoutSession(req, 'evt-2027', body)).resolves.toMatchObject({ sessionId: 'cs_test_1' });
+    await expect(service({ client, registrar }).createCheckoutSession(req, 'evt-2027', body)).resolves.toMatchObject({ sessionId: 'cs_test_1' });
     const keys = create.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
     expect(keys[0]).not.toBe(keys[1]);
   });
 
   it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
     const { client, create } = makeClient();
-    await expect(service({ client, setup: readySetup(10, { currency: 'KWD' }) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({
-      statusCode: 404,
-    });
+    const registrar = makeRegistrar({ outcome: 'registered' }, { currency: 'KWD' });
+    await expect(service({ client, registrar }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
     expect(create).not.toHaveBeenCalled();
+    expect(registrar.discard).toHaveBeenCalled();
   });
 
   it('turns a Stripe failure into a 502 that carries no payment id', async () => {
@@ -192,12 +214,11 @@ describe('createCheckoutSession', () => {
     expect(JSON.stringify([error.message, vi.mocked(logger.warning).mock.calls])).not.toMatch(/pi_secret/);
   });
 
-  it('refuses a handoff ticket, an unknown ticket and on-behalf-of', async () => {
-    await expect(service({ setup: readySetup(250, { handoff: true }) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({
-      statusCode: 404,
-    });
-    await expect(service().createCheckoutSession(req, 'evt-2027', { ...body, registrationTypeId: 'nope' })).rejects.toMatchObject({ statusCode: 404 });
-    await expect(service().createCheckoutSession(req, 'evt-2027', { ...body, onBehalfOf: 'someone' })).rejects.toMatchObject({ statusCode: 400 });
+  it('refuses on-behalf-of and an incomplete submission before holding anything', async () => {
+    const registrar = makeRegistrar();
+    await expect(service({ registrar }).createCheckoutSession(req, 'evt-2027', { ...body, onBehalfOf: 'someone' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service({ registrar }).createCheckoutSession(req, 'evt-2027', { ...body, formRevision: '' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(registrar.prepare).not.toHaveBeenCalled();
   });
 });
 
@@ -206,12 +227,16 @@ describe('webhook', () => {
     id: 'cs_test_1',
     payment_status: 'paid',
     payment_intent: 'pi_1',
+    amount_total: 25000,
+    currency: 'usd',
     metadata: {
       lfx_event_code: 'EVT1',
       lfx_event_slug: 'evt-2027',
       lfx_registration_type_id: 'rt-1',
       lfx_lfid: 'jdoe',
       lfx_registration_draft_id: 'draft-12345678',
+      lfx_event_uid: 'event-uid-1',
+      lfx_hold_uid: 'hold-1',
     },
   };
   const completed = { id: 'evt_1', type: 'checkout.session.completed', data: { object: session } };
@@ -232,14 +257,108 @@ describe('webhook', () => {
     expect(() => service({ client }).verifyWebhook({ parsed: true }, 'sig')).toThrowError(expect.objectContaining({ statusCode: 400 }));
   });
 
-  it('parks the registration as paid_pending_record and alerts when the event service cannot take it', async () => {
+  it('registers with the amount paid and records the Cvent attendee and registration ids', async () => {
     const { client } = makeClient();
-    await expect(service({ client, registrar: new UnsupportedPaidRegistrar() }).handleWebhookEvent(completed)).resolves.toBe('processed');
+    const registrar = makeRegistrar({ outcome: 'registered', registrationUid: 'reg-1', cventAttendeeId: 'att-1' });
+    await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
 
+    expect(registrar.register).toHaveBeenCalledWith(req, expect.objectContaining({ holdUid: 'hold-1', lfid: 'jdoe' }), {
+      paymentIntentId: 'pi_1',
+      amountMinor: 25000,
+      currency: 'usd',
+    });
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', {
+      metadata: { lfx_registration_state: 'registered', lfx_registration_uid: 'reg-1', lfx_cvent_attendee_id: 'att-1' },
+    });
+    expect(client.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it('refunds in full a payment the event service refuses, and logs no ids', async () => {
+    const { client } = makeClient();
+    const registrar = makeRegistrar({ outcome: 'refused', reason: 'price_mismatch' });
+    await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
+
+    expect(client.refunds.create).toHaveBeenCalledWith(
+      { payment_intent: 'pi_1', metadata: { lfx_cancellation_refund: 'true' } },
+      { idempotencyKey: expect.any(String) }
+    );
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+    expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toMatch(/pi_1|cs_test_1|jdoe/);
+  });
+
+  it('keeps a refused payment as refund_pending until the refund settles', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
+    await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refund_pending' } });
+  });
+
+  it('flags a refund that failed before refund_pending was written', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
+    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
+      autoPagingToArray: async () => [{ id: 're_1', status: 'failed', metadata: { lfx_cancellation_refund: 'true' } }],
+    });
+    await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).toHaveBeenLastCalledWith('pi_1', { metadata: { lfx_registration_state: 'needs_attention' } });
+  });
+
+  it('keeps a registration another delivery recorded while this one got no answer', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-12345678' } })
+      .mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'registered' } });
+    await expect(service({ client, registrar: makeRegistrar({ outcome: 'pending' }) }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
+    expect(client.paymentIntents.update).not.toHaveBeenCalled();
+  });
+
+  it('does not move a payment already marked refunded back to refund_pending', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'refunded' } });
+    await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).not.toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refund_pending' } });
+  });
+
+  it('records nothing when the refund cannot be made, so Stripe redelivers', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('stripe down'));
+    await expect(service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed)).rejects.toMatchObject({
+      statusCode: 502,
+    });
+    expect(client.paymentIntents.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['pending', makeRegistrar({ outcome: 'pending' })],
+    ['unreachable', { ...makeRegistrar(), register: vi.fn(async () => Promise.reject(Object.assign(new Error('down'), { statusCode: 503 }))) }],
+  ])('parks a registration that is %s and answers 503 so Stripe redelivers', async (_, registrar) => {
+    const { client } = makeClient();
+    await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).rejects.toMatchObject({ statusCode: 503 });
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'paid_pending_record' } });
-    const alert = vi.mocked(logger.error).mock.calls[0];
-    expect(alert[1]).toBe('paid_registration_pending_record');
-    expect(JSON.stringify(alert)).not.toMatch(/pi_1|cs_test_1|jdoe/);
+    expect(client.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it('tries a parked payment again on redelivery', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'paid_pending_record' } });
+    const registrar = makeRegistrar();
+    await service({ client, registrar }).handleWebhookEvent(req, completed);
+    expect(registrar.register).toHaveBeenCalledOnce();
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'registered' } });
+  });
+
+  it('flags a payment an operator has to decide on, without refunding it', async () => {
+    const { client } = makeClient();
+    await service({ client, registrar: makeRegistrar({ outcome: 'attention' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'needs_attention' } });
+    expect(client.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['checkout.session.expired', 'checkout.session.async_payment_failed'])('discards the held submission on %s', async (type) => {
+    const registrar = makeRegistrar();
+    await expect(service({ registrar }).handleWebhookEvent(req, { ...completed, type })).resolves.toBe('processed');
+    expect(registrar.discard).toHaveBeenCalledWith(req, 'hold-1');
   });
 
   it('never overwrites a refunded state that settled while the registrar was running', async () => {
@@ -247,31 +366,22 @@ describe('webhook', () => {
     (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>)
       .mockResolvedValueOnce({ id: 'pi_1', metadata: {} })
       .mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_state: 'refunded' } });
-    const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
-    await expect(service({ client, registrar }).handleWebhookEvent(completed)).resolves.toBe('processed');
+    await expect(service({ client }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
 
     expect(client.paymentIntents.update).not.toHaveBeenCalled();
   });
 
-  it('records the registration as registered when the event service accepts it', async () => {
-    const { client } = makeClient();
-    const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
-    await service({ client, registrar }).handleWebhookEvent(completed);
-
-    expect(registrar.register).toHaveBeenCalledOnce();
-    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'registered' } });
-  });
-
-  it('parks a second payment for a draft a sibling already recorded, instead of registering it twice', async () => {
+  it('lets the event service arbitrate a second payment for a draft, and refunds the one it refuses', async () => {
     const { client } = makeClient();
     (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue({
-      autoPagingToArray: async () => [{ id: 'pi_first', metadata: { lfx_registration_state: 'registered' } }],
+      autoPagingToArray: async () => [{ id: 'pi_first', metadata: { lfx_registration_state: 'paid_pending_record' } }],
     });
-    const registrar = { register: vi.fn() };
+    const registrar = makeRegistrar({ outcome: 'refused', reason: 'already_registered' });
 
-    await expect(service({ client, registrar }).handleWebhookEvent(completed)).resolves.toBe('processed');
-    expect(registrar.register).not.toHaveBeenCalled();
-    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'duplicate_payment' } });
+    await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
+    expect(registrar.register).toHaveBeenCalled();
+    expect(client.refunds.create).toHaveBeenCalled();
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
     expect(vi.mocked(logger.error).mock.calls[0]?.[1]).toBe('duplicate_paid_registration');
   });
 
@@ -283,8 +393,8 @@ describe('webhook', () => {
         { id: 'pi_dup', metadata: { lfx_registration_state: 'duplicate_payment' } },
       ],
     });
-    const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
-    await service({ client, registrar }).handleWebhookEvent(completed);
+    const registrar = makeRegistrar();
+    await service({ client, registrar }).handleWebhookEvent(req, completed);
     const { query } = (client.paymentIntents.search as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { query: string };
     expect(query).toContain("metadata['lfx_lfid']:");
     expect(query).toContain("metadata['lfx_event_slug']:");
@@ -294,9 +404,9 @@ describe('webhook', () => {
   it('is a no-op for a duplicate delivery', async () => {
     const { client } = makeClient();
     (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'registered' } });
-    const registrar = { register: vi.fn() };
+    const registrar = makeRegistrar();
 
-    await expect(service({ client, registrar }).handleWebhookEvent(completed)).resolves.toBe('duplicate');
+    await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).resolves.toBe('duplicate');
     expect(registrar.register).not.toHaveBeenCalled();
     expect(client.paymentIntents.update).not.toHaveBeenCalled();
   });
@@ -304,21 +414,21 @@ describe('webhook', () => {
   it('lets a failure to write the state propagate so Stripe redelivers', async () => {
     const { client } = makeClient();
     (client.paymentIntents.update as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('stripe down'));
-    await expect(service({ client }).handleWebhookEvent(completed)).rejects.toMatchObject({ statusCode: 502 });
+    await expect(service({ client }).handleWebhookEvent(req, completed)).rejects.toMatchObject({ statusCode: 502 });
   });
 
   it('never acts on a live-mode event', async () => {
-    const registrar = { register: vi.fn() };
-    await expect(service({ registrar }).handleWebhookEvent({ ...completed, livemode: true })).resolves.toBe('ignored');
+    const registrar = makeRegistrar();
+    await expect(service({ registrar }).handleWebhookEvent(req, { ...completed, livemode: true })).resolves.toBe('ignored');
     expect(registrar.register).not.toHaveBeenCalled();
   });
 
   it('ignores unpaid sessions, foreign sessions and unknown events', async () => {
     const svc = service();
-    await expect(svc.handleWebhookEvent({ ...completed, data: { object: { ...session, payment_status: 'unpaid' } } })).resolves.toBe('ignored');
-    await expect(svc.handleWebhookEvent({ ...completed, data: { object: { ...session, metadata: {} } } })).resolves.toBe('ignored');
-    await expect(svc.handleWebhookEvent({ id: 'e', type: 'customer.created', data: { object: {} } })).resolves.toBe('ignored');
-    await expect(svc.handleWebhookEvent({ id: 'e', type: 'charge.refunded', data: { object: {} } })).resolves.toBe('ignored');
+    await expect(svc.handleWebhookEvent(req, { ...completed, data: { object: { ...session, payment_status: 'unpaid' } } })).resolves.toBe('ignored');
+    await expect(svc.handleWebhookEvent(req, { ...completed, data: { object: { ...session, metadata: {} } } })).resolves.toBe('ignored');
+    await expect(svc.handleWebhookEvent(req, { id: 'e', type: 'customer.created', data: { object: {} } })).resolves.toBe('ignored');
+    await expect(svc.handleWebhookEvent(req, { id: 'e', type: 'charge.refunded', data: { object: {} } })).resolves.toBe('ignored');
   });
 
   describe('charge.refunded / refund.updated', () => {
@@ -337,17 +447,17 @@ describe('webhook', () => {
 
     it('marks the payment refunded once a refund has succeeded', async () => {
       const client = withRefunds(['succeeded']);
-      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('processed');
+      await expect(service({ client }).handleWebhookEvent(req, refunded)).resolves.toBe('processed');
       expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
     });
 
     it('keeps a pending refund from freeing the draft, then frees it when refund.updated reports success', async () => {
       const pending = withRefunds(['pending']);
-      await expect(service({ client: pending }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      await expect(service({ client: pending }).handleWebhookEvent(req, refunded)).resolves.toBe('ignored');
       expect(pending.paymentIntents.update).not.toHaveBeenCalled();
 
       const settled = withRefunds(['succeeded']);
-      await expect(service({ client: settled }).handleWebhookEvent(updated)).resolves.toBe('processed');
+      await expect(service({ client: settled }).handleWebhookEvent(req, updated)).resolves.toBe('processed');
       expect(settled.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
     });
 
@@ -356,14 +466,16 @@ describe('webhook', () => {
       (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
         autoPagingToArray: async () => [{ id: 're_x', created: 1, amount: 1, currency: 'usd', status: 'succeeded', metadata: {} }],
       });
-      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      await expect(service({ client }).handleWebhookEvent(req, refunded)).resolves.toBe('ignored');
       expect(client.paymentIntents.update).not.toHaveBeenCalled();
     });
 
     it('does not free the draft when the refund failed or was cancelled', async () => {
       for (const status of ['failed', 'canceled']) {
         const client = withRefunds([status]);
-        await expect(service({ client }).handleWebhookEvent({ ...updated, data: { object: { ...updated.data.object, status } } })).resolves.toBe('ignored');
+        await expect(service({ client }).handleWebhookEvent(req, { ...updated, data: { object: { ...updated.data.object, status } } })).resolves.toBe(
+          'ignored'
+        );
         expect(client.paymentIntents.update).not.toHaveBeenCalled();
       }
     });
@@ -372,12 +484,67 @@ describe('webhook', () => {
       const { client } = makeClient();
       const retrieve = client.paymentIntents.retrieve as ReturnType<typeof vi.fn>;
       retrieve.mockResolvedValueOnce({ id: 'pi_1', metadata: {} });
-      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      await expect(service({ client }).handleWebhookEvent(req, refunded)).resolves.toBe('ignored');
       retrieve.mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1', lfx_registration_state: 'refunded' } });
-      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      await expect(service({ client }).handleWebhookEvent(req, refunded)).resolves.toBe('ignored');
       expect(client.paymentIntents.update).not.toHaveBeenCalled();
       expect(client.refunds.list).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('getCheckoutStatus', () => {
+  const returned = (state?: string, lfid = 'jdoe') => {
+    const { client } = makeClient();
+    (client.checkout.sessions.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 'cs_test_1',
+      payment_intent: 'pi_1',
+      metadata: { lfx_lfid: lfid, lfx_event_slug: 'evt-2027', lfx_event_uid: 'uid-2027' },
+    });
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: state ? { lfx_registration_state: state } : {} });
+    return client;
+  };
+
+  it.each([
+    [undefined, 'pending'],
+    ['paid_pending_record', 'pending'],
+    ['registered', 'registered'],
+    ['refunded', 'refunded'],
+    ['refund_pending', 'refunding'],
+    ['needs_attention', 'attention'],
+    ['duplicate_payment', 'attention'],
+  ])('answers the payer for state %s with %s', async (state, status) => {
+    await expect(service({ client: returned(state) }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({ status });
+  });
+
+  it('answers under another key of the same event', async () => {
+    const eventIds = { lookUpEventId: vi.fn(), isServedKey: vi.fn(), resolve: vi.fn(async () => ({ eventUid: 'uid-2027' })) };
+    await expect(service({ client: returned('registered'), eventIds }).getCheckoutStatus(req, 'evt-canonical', 'cs_test_1')).resolves.toEqual({
+      status: 'registered',
+    });
+  });
+
+  it('is a 404 for a session id Stripe does not know', async () => {
+    const client = returned('registered');
+    (client.checkout.sessions.retrieve as ReturnType<typeof vi.fn>).mockRejectedValue({ type: 'StripeInvalidRequestError', code: 'resource_missing' });
+    await expect(service({ client }).getCheckoutStatus(req, 'evt-2027', 'cs_test_gone')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('still answers the payer once new checkouts are switched off', async () => {
+    await expect(service({ client: returned('registered'), enabled: false }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({
+      status: 'registered',
+    });
+  });
+
+  it('is a 404 for anyone else, and for an id that is not a session', async () => {
+    await expect(service({ client: returned('registered', 'someone') }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    const eventIds = { lookUpEventId: vi.fn(), isServedKey: vi.fn(), resolve: vi.fn(async () => ({ eventUid: 'uid-other' })) };
+    await expect(service({ client: returned('registered'), eventIds }).getCheckoutStatus(req, 'EVT-2027', 'cs_test_1')).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(service().getCheckoutStatus(req, 'evt-2027', '../x')).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 

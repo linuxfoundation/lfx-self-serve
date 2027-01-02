@@ -60,6 +60,7 @@ router.delete('/:slug/register/:registrationUid', blockDuringImpersonation, (req
 // Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.
 router.get('/payments/reconciliation', (req, res, next) => eventPaymentsController.getReconciliation(req, res, next));
 router.post('/:slug/checkout', blockDuringImpersonation, (req, res, next) => eventPaymentsController.createCheckout(req, res, next));
+router.get('/:slug/checkout/:sessionId', blockDuringImpersonation, (req, res, next) => eventPaymentsController.getCheckoutStatus(req, res, next));
 // A registered event whose row has no usable slug is keyed by its event id alone.
 router.get('/by-event/:eventId/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
 router.get('/by-event/:eventId/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));

@@ -365,8 +365,3 @@ export interface RegisterTarget {
   href: string;
   internal: boolean;
 }
-
-/** The one thing Stripe checkout needs from setup (ticket prices); lets tests stand in. */
-export interface RegistrationSetupReader {
-  getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
-}

@@ -8,7 +8,7 @@ import { StripePaymentsService } from '../services/stripe-payments.service';
 
 /**
  * `POST /webhooks/stripe`. The body is the raw bytes (`express.raw`), because the signature is computed over them. A bad signature is a 400;
- * a failure while recording a paid registration is a 500 so Stripe redelivers it. Nothing here logs a payment id, an email or a name.
+ * a failure while recording a paid registration is a 502 or 503 so Stripe redelivers it. Nothing here logs a payment id, an email or a name.
  */
 export class StripeWebhookController {
   public constructor(private readonly payments: StripePaymentsService = new StripePaymentsService()) {}
@@ -18,7 +18,7 @@ export class StripeWebhookController {
     try {
       const signature = req.header('stripe-signature');
       const event = this.payments.verifyWebhook(req.body, signature);
-      const outcome = await this.payments.handleWebhookEvent(event);
+      const outcome = await this.payments.handleWebhookEvent(req, event);
       logger.success(req, 'stripe_webhook', startTime, { outcome });
       res.status(200).json({ received: true, outcome });
     } catch (error) {

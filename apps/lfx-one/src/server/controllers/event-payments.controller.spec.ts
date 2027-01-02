@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/stripe-payments.service', () => ({ StripePaymentsService: class {} }));
 vi.mock('../services/access-check.service', () => ({ AccessCheckService: class {} }));
 vi.mock('../helpers/formation-team.helper', () => ({ checkLfStaffMembership: vi.fn() }));
-vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(() => 1), success: vi.fn() } }));
+vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(() => 1), success: vi.fn(), warning: vi.fn() } }));
 
 import type { NextFunction, Request, Response } from 'express';
+
+import { MicroserviceError } from '../errors';
 
 import { checkLfStaffMembership } from '../helpers/formation-team.helper';
 import type { AccessCheckService } from '../services/access-check.service';
@@ -62,6 +64,27 @@ describe('EventPaymentsController.getReconciliation', () => {
     getReconciliation.mockResolvedValue({ eventCode: 'EVT1', month: '2027-03', rows: [] });
     const { json, next } = await call({ eventCode: 'EVT1', month: '2027-03' });
     expect(json).toHaveBeenCalledWith({ eventCode: 'EVT1', month: '2027-03', rows: [] });
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('EventPaymentsController.createCheckout', () => {
+  it('keeps the event service code of a refused submission and nothing else of its body', async () => {
+    const createCheckoutSession = vi.fn(async () => {
+      throw new MicroserviceError('refused', 409, 'CONFLICT', { errorBody: { code: 'form_changed', message: 'typed text' } });
+    });
+    const json = vi.fn();
+    const res = { status: vi.fn(() => ({ json })), setHeader: vi.fn() } as unknown as Response;
+    const next = vi.fn();
+
+    await new EventPaymentsController({ createCheckoutSession } as unknown as StripePaymentsService, {} as AccessCheckService).createCheckout(
+      { body: {}, params: { slug: 'evt-2027' } } as unknown as Request,
+      res,
+      next as unknown as NextFunction
+    );
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(json).toHaveBeenCalledWith({ error: expect.any(String), code: 'form_changed' });
     expect(next).not.toHaveBeenCalled();
   });
 });
