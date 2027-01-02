@@ -521,16 +521,27 @@ export class PersonaService {
   }
 
   /**
-   * The held project lists, less the unconfirmed rows `response` leaves out. A row without `tierResolved` was only kept because
-   * its batch lookup failed, so a later answer that omits it wins: the caller can't open that project.
+   * Merges a later bootstrap answer into the held project lists, by uid. A confirmed (`tierResolved`) row is kept as held;
+   * otherwise the answer's row wins, so it can upgrade or add one. A held unconfirmed row was only kept because its batch
+   * lookup failed, so an answer that omits it drops it: the caller can't open that project.
    */
   private reconcileProjectLists(response: PersonaApiResponse): Pick<PersonaApiResponse, 'projects' | 'personaProjects'> {
-    const listed = new Set(response.projects.map((project) => project.projectUid));
-    const projects = this.detectedProjects().filter((project) => project.tierResolved || listed.has(project.projectUid));
-    const kept = new Set(projects.map((project) => project.projectUid));
-    const personaProjects = Object.fromEntries(
-      Object.entries(this.personaProjects()).map(([persona, rows]) => [persona, rows.filter((row) => kept.has(row.projectUid))])
+    const confirmed = new Map(
+      this.detectedProjects()
+        .filter((project) => project.tierResolved)
+        .map((project) => [project.projectUid, project])
     );
+    const listed = new Set(response.projects.map((project) => project.projectUid));
+    const projects = [
+      ...response.projects.map((project) => confirmed.get(project.projectUid) ?? project),
+      ...[...confirmed.values()].filter((project) => !listed.has(project.projectUid)),
+    ];
+    const personaProjects: PersonaApiResponse['personaProjects'] = {};
+    for (const { projectUid, projectSlug, projectName, personas } of projects) {
+      for (const persona of personas) {
+        (personaProjects[persona] ??= []).push({ projectUid, projectSlug, projectName });
+      }
+    }
     return { projects, personaProjects };
   }
 
