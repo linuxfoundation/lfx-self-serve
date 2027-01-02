@@ -4621,7 +4621,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaPlacementsInForce = computed<MetaPlacement>(() =>
     metaPlacementsInForce(this.metaPlacements(), this.metaCreateControls().advantagePlacements)
   );
-  /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
+  /** Meta Pixel id. Only read, and only required, where `metaRequiresPixel`: Conversions, and Leads with a conversion event (#8095). */
   protected readonly metaPixelId = signal('');
   /**
    * What the browser last learned about each pasted Google or Reddit image URL, keyed by the URL itself, so a

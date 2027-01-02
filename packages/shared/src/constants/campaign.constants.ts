@@ -1517,9 +1517,9 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form, a conversion event, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
-  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
+  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.conversionEvent` and a pixel (#8095) or `metaConfig.customConversionId` (#7979) it builds a
   // website leads campaign, and with `metaConfig.callPhoneNumber` (#7984) a phone call campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
@@ -1588,11 +1588,11 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form, a conversion event, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
- * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
- * conversion (#7979) or a phone number (#7984) in its place.
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a conversion
+ * event (#8095), a custom conversion (#7979) or a phone number (#7984) in its place.
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
  * persisted `leads` brief without any of them still dispatches — as traffic — and still renders a name.
@@ -1798,8 +1798,16 @@ export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEA
  * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
  */
 export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
-/** The events a website leads campaign may optimize for (#8095; lfx-v2-campaign-service#1134): `META_CONVERSION_EVENTS` without PURCHASE. */
-export const META_WEBSITE_LEAD_EVENTS: readonly string[] = ['LEAD', 'COMPLETE_REGISTRATION', 'SUBMIT_APPLICATION', 'SUBSCRIBE'];
+/**
+ * The events a website leads campaign may optimize for (#8095; lfx-v2-campaign-service#1134): `META_CONVERSION_EVENTS` without PURCHASE.
+ * Its own list, as in campaign-service, so an event added to Conversions isn't offered on Leads too. `LEAD` comes first in the dropdown.
+ */
+export const META_WEBSITE_LEAD_EVENTS: readonly string[] = [
+  'LEAD',
+  'COMPLETE_REGISTRATION',
+  'SUBMIT_APPLICATION',
+  'SUBSCRIBE',
+] satisfies (typeof META_CONVERSION_EVENTS)[number][];
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_CLICK_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 /**
