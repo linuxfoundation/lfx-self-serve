@@ -77,6 +77,10 @@ describe('what a chosen custom conversion replaces (#7979)', () => {
     expect(metaCustomConversionChosen({ customConversionId }, objective)).toBe(expected);
   });
 
+  it('leaves out the optimization goal on leads without a lead form (#8094)', () => {
+    expect(metaAdOptionsInForce({ callToAction: 'SIGN_UP', optimizationGoal: 'QUALITY_LEAD' }, false, true)).toEqual({ callToAction: 'SIGN_UP' });
+  });
+
   it('leaves out only the conversion event, and keeps the choices whole otherwise', () => {
     const options = { callToAction: 'SIGN_UP', conversionEvent: 'LEAD', attributionSetting: '7D_CLICK' };
     expect(metaAdOptionsInForce(options, true)).toEqual({ callToAction: 'SIGN_UP', attributionSetting: '7D_CLICK' });

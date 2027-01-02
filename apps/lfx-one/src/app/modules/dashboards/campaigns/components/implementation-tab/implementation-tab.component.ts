@@ -517,6 +517,7 @@ import type {
   MetaDeviceOsDraft,
   MetaAdOptionKey,
   MetaAdOptions,
+  MetaAdOptionsEnabled,
   MetaAdOptionView,
   MetaImageField,
   MetaVariantVideoDraft,
@@ -944,6 +945,7 @@ import {
   metaPixelValid,
   metaPlacementIsSelectable,
   metaMorePlacementsUseInstagram,
+  metaOptimizationGoalConflict,
   metaPlacementOverrides,
   metaPlacementsInForce,
   metaPreviewImageLabel,
@@ -2036,10 +2038,11 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
-   * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, `metaMoreOptimizationGoalsEnabled` (#8094) and
+   * `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows the dropdown; `null` (unanswered) and
+   * `false` hide it and send nothing. The goal dropdown lists each goal only while the flag of its own group is on.
    */
-  public readonly metaAdOptionsEnabled = input<Partial<Record<MetaAdOptionKey, boolean | null>>>({});
+  public readonly metaAdOptionsEnabled = input<MetaAdOptionsEnabled>({});
 
   /**
    * Whether THIS caller may create a Meta lead ad (#5940) — `CampaignListResult.metaLeadFormsEnabled`: the
@@ -5869,7 +5872,7 @@ export class ImplementationTabComponent implements OnInit {
     () => metaDetailedTargetingRefusal(this.metaDetailedTargetingRequested())?.message ?? null
   );
 
-  /** Whether the Meta create carries manual bidding, a link-click bid cap that refuses LANDING_PAGE_VIEWS (#5934). */
+  /** Whether the Meta create carries manual bidding, a link-click bid cap that refuses every other goal (#5934). */
   private readonly metaManualBidding = computed<boolean>(() => this.biddingField('meta-ads').bidding?.strategy === 'manual');
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
@@ -5877,7 +5880,20 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** Why the Meta ad choices cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaAdOptionsError = computed<string | null>(
-    () => metaAdOptionsRefusal(this.metaAdOptions(), this.metaObjective(), this.metaManualBidding())?.message ?? null
+    () =>
+      (
+        metaAdOptionsRefusal(this.metaAdOptionsHeld(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested()) ??
+        metaOptimizationGoalConflict({
+          optimizationGoal: this.metaAdOptionsHeld().optimizationGoal,
+          ...this.metaDeliveryRequested(),
+          ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
+          ...this.metaCreativesField(),
+        })
+      )?.message ?? null
+  );
+  /** The Meta ad choices in force (#8094): those a custom conversion, or leads without a lead form, leaves out are kept but not sent. */
+  private readonly metaAdOptionsHeld = computed<MetaAdOptions>(() =>
+    metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion(), this.metaObjective() === 'leads' && !this.metaLeadFormRequested())
   );
   /** Whether the create carries a lead form (#5940): only `leads` without a custom conversion or a phone number, and only for a caller who may send one. */
   protected readonly metaLeadFormRequested = computed<boolean>(
@@ -16451,12 +16467,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initMetaAdOptionsBlock(): Signal<CampaignBiddingCapabilityBlock | null> {
     return computed(() =>
-      metaAdOptionsBlock(
-        metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion()),
-        this.metaAdOptionsEnabled(),
-        this.createCapabilityRead(),
-        this.briefPersistence().briefId
-      )
+      metaAdOptionsBlock(this.metaAdOptionsHeld(), this.metaAdOptionsEnabled(), this.createCapabilityRead(), this.briefPersistence().briefId)
     );
   }
 
@@ -19466,7 +19477,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The Meta ad choices for the request: each only on an explicit yes, "Not set" never sent. */
   private metaAdOptionsField(): MetaAdOptions {
-    return metaAdOptionsForCreate(metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion()), this.metaAdOptionsEnabled());
+    return metaAdOptionsForCreate(this.metaAdOptionsHeld(), this.metaAdOptionsEnabled());
   }
 
   /** Clears the schedule off a daily budget and the cap off any objective but awareness (#5904 row 5). */

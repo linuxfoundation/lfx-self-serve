@@ -1799,7 +1799,17 @@ export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEA
  */
 export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
-export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
+export const META_CLICK_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
+/**
+ * The optimization goals campaign-service takes on each objective (#8094; lfx-v2-campaign-service#1159), its default first.
+ * Leads takes them only with a lead form. Every goal but the two `META_CLICK_OPTIMIZATION_GOALS` answers to
+ * `metaMoreOptimizationGoalsEnabled`.
+ */
+export const META_OPTIMIZATION_GOALS_BY_OBJECTIVE: Readonly<Partial<Record<MetaObjective, readonly string[]>>> = {
+  traffic: [...META_CLICK_OPTIMIZATION_GOALS, 'REACH', 'IMPRESSIONS'],
+  awareness: ['REACH', 'IMPRESSIONS', 'AD_RECALL_LIFT', 'THRUPLAY'],
+  leads: ['LEAD_GENERATION', 'QUALITY_LEAD'],
+};
 /**
  * The attribution windows a `conversions` ad set may count conversions over (#7590; campaign-service #964,
  * `metaConfig.attributionSetting`): click-through 1 or 7 days, then optionally 1-day view-through and 1-day engaged-view,
@@ -1832,7 +1842,13 @@ export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
     optionLabels: Object.fromEntries(META_ATTRIBUTION_SETTING_CHOICES.map((choice) => [choice.value, choice.label])),
     notSetLabel: "Not set (Meta's default)",
   },
-  { key: 'optimizationGoal', label: 'Optimization goal', values: META_OPTIMIZATION_GOALS, objectives: ['traffic'] },
+  {
+    key: 'optimizationGoal',
+    label: 'Optimization goal',
+    values: [...new Set(Object.values(META_OPTIMIZATION_GOALS_BY_OBJECTIVE).flat())],
+    objectives: Object.keys(META_OPTIMIZATION_GOALS_BY_OBJECTIVE) as MetaObjective[],
+    optionLabels: { THRUPLAY: 'ThruPlay' },
+  },
 ];
 
 /**

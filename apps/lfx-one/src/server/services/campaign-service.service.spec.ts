@@ -5236,6 +5236,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaMoreOptimizationGoalsEnabled: false,
       metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
@@ -5489,6 +5490,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaCallToAction,
       ServerFeatureFlag.CampaignServiceMetaConversionEvent,
       ServerFeatureFlag.CampaignServiceMetaOptimizationGoal,
+      ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5496,7 +5498,12 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     try {
       const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
 
-      expect([result.metaCallToActionEnabled, result.metaConversionEventEnabled, result.metaOptimizationGoalEnabled]).toEqual([expected, expected, expected]);
+      expect([
+        result.metaCallToActionEnabled,
+        result.metaConversionEventEnabled,
+        result.metaOptimizationGoalEnabled,
+        result.metaMoreOptimizationGoalsEnabled,
+      ]).toEqual([expected, expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6483,6 +6490,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCallToActionEnabled: false,
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
+      metaMoreOptimizationGoalsEnabled: false,
       metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,

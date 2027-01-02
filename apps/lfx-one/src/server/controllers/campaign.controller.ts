@@ -142,12 +142,15 @@ import { compactMetaTargeting, metaAdSetsRuleRefusal } from '@lfx-one/shared/uti
 import { metaAudienceTargetingRefusal, metaTargetingNamesCustomAudiences } from '@lfx-one/shared/utils/campaign-meta-audience-targeting.utils';
 import {
   compactMetaAdOptions,
+  metaAdOptionAnswer,
   metaAdOptionOffMessage,
   metaAdOptionsRefusal,
   metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
+  metaValueHeld,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
+import { metaOptimizationGoalConflict } from '@lfx-one/shared/utils/campaign-meta-optimization-goal.utils';
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-meta-dynamic-creative.utils';
@@ -276,9 +279,9 @@ import type {
   MonitorConnectionPlatform,
   NormalizedGoogleAdSchedule,
   NormalizedGoogleDeviceBidModifier,
-  MetaAdOptionKey,
   MetaAdFormat,
   MetaAdOptions,
+  MetaAdOptionsEnabled,
   MetaDeliveryOptions,
   MetaConfigRefusal,
   MetaTargeting,
@@ -670,6 +673,7 @@ import {
   canSetMetaFrequencyCap,
   canSetMetaCarousel,
   canSetMetaVideo,
+  canSetMetaMoreOptimizationGoals,
   canSetMetaOptimizationGoal,
   canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
@@ -12755,27 +12759,29 @@ export class CampaignController {
    * - a field present (anything but absent or null) while its flag is off (`canSetMetaCallToAction`, ...):
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
    *   the flag was on; dropping it would create ads with a button or goal the operator did not choose;
-   * - a value outside campaign-service's list, on an objective it does not apply to, or LANDING_PAGE_VIEWS
-   *   with manual bidding (`metaAdOptionsRefusal`, the tab's own rules): 400 naming the field;
+   * - an optimization goal answers to the flag of its group (`canSetMetaOptimizationGoal` or `canSetMetaMoreOptimizationGoals`, #8094);
+   * - a value outside campaign-service's list, on an objective it does not apply to, or a goal that manual bidding, a cap or the
+   *   ads rule out (`metaAdOptionsRefusal` and `metaOptimizationGoalConflict`, the tab's own rules): 400 naming the field;
    * - otherwise each value trimmed and upper-cased, a blank one dropped as "Not set".
    */
   private metaAdOptionsToForward(body: CampaignCreateRequest): MetaAdOptions {
     const meta = metaConfigRecord(body?.metaConfig);
     if (!meta) return {};
     const operation = 'campaign_create';
-    const enabled: Record<MetaAdOptionKey, () => boolean> = {
-      callToAction: canSetMetaCallToAction,
-      conversionEvent: canSetMetaConversionEvent,
-      attributionSetting: canSetMetaAttributionSetting,
-      optimizationGoal: canSetMetaOptimizationGoal,
+    const enabled: Required<MetaAdOptionsEnabled> = {
+      callToAction: canSetMetaCallToAction(),
+      conversionEvent: canSetMetaConversionEvent(),
+      attributionSetting: canSetMetaAttributionSetting(),
+      optimizationGoal: canSetMetaOptimizationGoal(),
+      moreOptimizationGoals: canSetMetaMoreOptimizationGoals(),
     };
     for (const field of META_AD_OPTION_FIELDS) {
-      if (meta[field.key] !== undefined && meta[field.key] !== null && !enabled[field.key]()) {
+      if (meta[field.key] !== undefined && meta[field.key] !== null && metaAdOptionAnswer(enabled, field.key, meta[field.key]) !== true) {
         throw ServiceValidationError.forField(`metaConfig.${field.key}`, metaAdOptionOffMessage(field), { operation, service: 'campaign_controller' });
       }
     }
     const manualBidding = (meta['bidding'] as { strategy?: unknown } | undefined)?.strategy === 'manual';
-    const refusal = metaAdOptionsRefusal(meta, meta['objective'], manualBidding);
+    const refusal = metaAdOptionsRefusal(meta, meta['objective'], manualBidding, metaValueHeld(meta['leadFormId'])) ?? metaOptimizationGoalConflict(meta);
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }

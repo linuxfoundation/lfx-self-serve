@@ -1183,7 +1183,8 @@ export enum ServerFeatureFlag {
 
   /**
    * Offer the Meta call to action, conversion event and optimization goal on the Implement tab (#5934),
-   * sent as `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`, one flag each.
+   * sent as `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`, one flag each. The goal flag covers
+   * only `LINK_CLICKS` and `LANDING_PAGE_VIEWS`; every other goal is on `CampaignServiceMetaMoreOptimizationGoals`.
    *
    * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service v1.0.38 DEPLOYED with its own
    * `META_CALL_TO_ACTION_ENABLED`, `META_CONVERSION_EVENT_ENABLED` or `META_OPTIMIZATION_GOAL_ENABLED` on,
@@ -1194,6 +1195,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCallToAction = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CALL_TO_ACTION',
   CampaignServiceMetaConversionEvent = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CONVERSION_EVENT',
   CampaignServiceMetaOptimizationGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL',
+
+  /**
+   * Offer Meta's other optimization goals on the Implement tab (#8094), also sent as `metaConfig.optimizationGoal`. A capability flag
+   * like the ones above, the only one these goals need: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1159) with its `META_MORE_OPTIMIZATION_GOALS_ENABLED` on. Off (the default), the goals are hidden and
+   * the create route refuses them.
+   */
+  CampaignServiceMetaMoreOptimizationGoals = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS',
 
   /**
    * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,

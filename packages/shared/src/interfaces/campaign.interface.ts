@@ -4797,7 +4797,10 @@ export interface MetaCampaignCreateRequest {
    * `setting` object (campaign-service #964).
    */
   attributionSetting?: string;
-  /** The ad set optimization goal of a `traffic` create, one of `META_OPTIMIZATION_GOALS`; absent is LINK_CLICKS. Same gate, on `metaOptimizationGoalEnabled`. */
+  /**
+   * The ad set optimization goal, one of `META_OPTIMIZATION_GOALS_BY_OBJECTIVE`; absent is the objective's own. Same gate: link clicks and
+   * landing page views on `metaOptimizationGoalEnabled`, every other goal on `metaMoreOptimizationGoalsEnabled` (#8094).
+   */
   optimizationGoal?: string;
   /**
    * An existing Instant Form on the connection's Page (#5940; campaign-service #550), for the `leads` objective
@@ -12620,6 +12623,8 @@ export interface CampaignListResult {
   metaCallToActionEnabled?: boolean;
   metaConversionEventEnabled?: boolean;
   metaOptimizationGoalEnabled?: boolean;
+  /** The same for the further optimization goals (#8094), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS`. */
+  metaMoreOptimizationGoalsEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
@@ -13104,8 +13109,11 @@ export interface MetaDetailedTargetingBlockInput {
   briefId: string | null;
 }
 
-/** The per-option capability answers for the Meta ad choices: `true` yes, `false` no, `null` or absent unanswered. */
-export type MetaAdOptionsEnabled = Partial<Record<MetaAdOptionKey, boolean | null>>;
+/**
+ * The per-option capability answers for the Meta ad choices: `true` yes, `false` no, `null` or absent unanswered.
+ * `optimizationGoal` answers for link clicks and landing page views, `moreOptimizationGoals` for every other goal (#8094).
+ */
+export type MetaAdOptionsEnabled = Partial<Record<MetaAdOptionKey | 'moreOptimizationGoals', boolean | null>>;
 
 /**
  * Why Create is blocked for Demand Gen audiences (#5244) the draft still holds but the request cannot

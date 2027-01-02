@@ -5,8 +5,10 @@ import {
   DEFAULT_META_OBJECTIVE,
   META_AD_OPTION_FIELDS,
   META_ATTRIBUTION_SETTING_CHOICES,
+  META_CLICK_OPTIMIZATION_GOALS,
   META_EVENT_CONVERSION_EVENT,
   META_MORE_PLACEMENTS,
+  META_OPTIMIZATION_GOALS_BY_OBJECTIVE,
   META_REMOVED_PLACEMENT,
 } from '../constants/campaign.constants';
 import type {
@@ -18,6 +20,7 @@ import type {
   MetaAdOptionsEnabled,
   MetaAttributionSetting,
   MetaConfigRefusal,
+  MetaObjective,
   MetaTargeting,
 } from '../interfaces/campaign.interface';
 
@@ -30,8 +33,27 @@ import type {
 
 /** Whether `field` applies to a Meta create with this objective; matched ignoring case; an absent or blank objective is `traffic`, as upstream. */
 export function metaAdOptionApplies(field: MetaAdOptionField, objective: unknown): boolean {
-  const resolved = typeof objective === 'string' && objective.trim() !== '' ? objective.trim().toLowerCase() : DEFAULT_META_OBJECTIVE;
-  return field.objectives === null || (field.objectives as readonly string[]).includes(resolved);
+  return field.objectives === null || (field.objectives as readonly string[]).includes(resolvedObjective(objective));
+}
+
+/** `objective` as campaign-service reads it: trimmed, lower case, and the default when absent or blank. */
+function resolvedObjective(objective: unknown): string {
+  return metaConfigText(objective).toLowerCase() || DEFAULT_META_OBJECTIVE;
+}
+
+/** The optimization goals campaign-service takes on `objective` (#8094), its default first: none on leads without a lead form. */
+export function metaOptimizationGoals(objective: unknown, leadForm: boolean): readonly string[] {
+  const resolved = resolvedObjective(objective);
+  return resolved === 'leads' && !leadForm ? [] : (META_OPTIMIZATION_GOALS_BY_OBJECTIVE[resolved as MetaObjective] ?? []);
+}
+
+/**
+ * This deployment's answer for one Meta ad choice: `true` yes, `false` no, `null` or `undefined` unanswered. An optimization goal
+ * answers to the flag of its group, link clicks and landing page views or the rest (#8094).
+ */
+export function metaAdOptionAnswer(enabled: MetaAdOptionsEnabled, key: MetaAdOptionKey, value: unknown): boolean | null | undefined {
+  const goal = key === 'optimizationGoal' ? metaConfigText(value).toUpperCase() : '';
+  return goal === '' || (META_CLICK_OPTIMIZATION_GOALS as readonly string[]).includes(goal) ? enabled[key] : enabled.moreOptimizationGoals;
 }
 
 /** `raw` as a key-value record when it is a plain object, else `undefined`: the untrusted request body narrowed at runtime, not cast. */
@@ -170,9 +192,10 @@ export function metaConfigKeyVariant(raw: unknown): string | null {
  * Why `raw`'s Meta ad choices cannot be sent with this objective, or `null`. Typed runtime checks, since the
  * create route has no body validator: an absent, null or blank key is "Not set". Values are matched ignoring
  * case, as campaign-service does. `manualBidding` is a `bidding.strategy` of `manual`, a link-click bid cap,
- * which campaign-service refuses with LANDING_PAGE_VIEWS.
+ * which campaign-service refuses with every other goal. `leadForm` is whether the create carries a lead form, which a goal on leads
+ * needs. What else a goal cannot be sent beside is `metaOptimizationGoalConflict`.
  */
-export function metaAdOptionsRefusal(raw: unknown, objective: unknown, manualBidding: boolean): MetaConfigRefusal | null {
+export function metaAdOptionsRefusal(raw: unknown, objective: unknown, manualBidding: boolean, leadForm = false): MetaConfigRefusal | null {
   const record = metaConfigRecord(raw);
   for (const field of META_AD_OPTION_FIELDS) {
     const value = record?.[field.key];
@@ -189,8 +212,19 @@ export function metaAdOptionsRefusal(raw: unknown, objective: unknown, manualBid
     if (!metaAdOptionApplies(field, objective)) {
       return { field: name, message: `${field.label} applies only to the ${field.objectives?.join(' or ')} objective.` };
     }
-    if (field.key === 'optimizationGoal' && token === 'LANDING_PAGE_VIEWS' && manualBidding) {
-      return { field: name, message: 'Landing page views cannot be the optimization goal with manual bidding. Choose link clicks or automatic bidding.' };
+    if (field.key !== 'optimizationGoal') continue;
+    const goals = metaOptimizationGoals(objective, leadForm);
+    if (goals.length === 0) return { field: name, message: `${field.label} needs a lead form on the leads objective.` };
+    if (!goals.includes(token)) {
+      const labels = goals.map((goal) => metaAdOptionValueLabel(field, goal)).join(', ');
+      return { field: name, message: `${field.label} on the ${resolvedObjective(objective)} objective must be one of ${labels}.` };
+    }
+    if (token !== 'LINK_CLICKS' && manualBidding) {
+      const label = metaAdOptionValueLabel(field, token);
+      return {
+        field: name,
+        message: `${label} cannot be the optimization goal with manual bidding. Choose ${goals.includes('LINK_CLICKS') ? 'link clicks or ' : ''}automatic bidding.`,
+      };
     }
   }
   return null;
@@ -241,7 +275,9 @@ export function metaAdOptionsToSend(options: MetaAdOptions): Record<string, unkn
 
 /** The Meta ad choices a create sends: compacted, and each only on an explicit yes. "Not set" is never sent. */
 export function metaAdOptionsForCreate(options: MetaAdOptions, enabled: MetaAdOptionsEnabled): MetaAdOptions {
-  return Object.fromEntries(Object.entries(compactMetaAdOptions(options)).filter(([key]) => enabled[key as MetaAdOptionKey] === true));
+  return Object.fromEntries(
+    Object.entries(compactMetaAdOptions(options)).filter(([key, value]) => metaAdOptionAnswer(enabled, key as MetaAdOptionKey, value) === true)
+  );
 }
 
 /**
@@ -262,7 +298,14 @@ export function metaAdOptionsWithChoice(options: MetaAdOptions, key: MetaAdOptio
 
 /** The choices the objective still takes; the rest are cleared when the objective changes or a draft is restored. */
 export function metaAdOptionsForObjective(options: MetaAdOptions, objective: string): MetaAdOptions {
-  return Object.fromEntries(Object.entries(options).filter(([key]) => META_AD_OPTION_FIELDS.some((f) => f.key === key && metaAdOptionApplies(f, objective))));
+  const goals = metaOptimizationGoals(objective, true);
+  return Object.fromEntries(
+    Object.entries(options).filter(
+      ([key, value]) =>
+        META_AD_OPTION_FIELDS.some((f) => f.key === key && metaAdOptionApplies(f, objective)) &&
+        (key !== 'optimizationGoal' || goals.includes(metaConfigText(value).toUpperCase()))
+    )
+  );
 }
 
 /**
@@ -278,7 +321,7 @@ export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, object
 
 /** The choices without those this deployment answered no to: the way past an `unsupported` {@link metaAdOptionsBlock}. */
 export function metaAdOptionsWithoutUnsupported(options: MetaAdOptions, enabled: MetaAdOptionsEnabled): MetaAdOptions {
-  return Object.fromEntries(Object.entries(options).filter(([key]) => enabled[key as MetaAdOptionKey] !== false));
+  return Object.fromEntries(Object.entries(options).filter(([key, value]) => metaAdOptionAnswer(enabled, key as MetaAdOptionKey, value) !== false));
 }
 
 /**
@@ -292,12 +335,11 @@ export function metaAdOptionsBlock(
   createCapabilityRead: CampaignCapabilityReadState,
   briefId: string | null
 ): CampaignBiddingCapabilityBlock | null {
-  const held = Object.keys(compactMetaAdOptions(options)).filter((key) => enabled[key as MetaAdOptionKey] !== true);
+  const compact = compactMetaAdOptions(options);
+  const held = META_AD_OPTION_FIELDS.filter(({ key }) => compact[key] !== undefined && metaAdOptionAnswer(enabled, key, compact[key]) !== true);
   if (held.length === 0) return null;
-  const labels = META_AD_OPTION_FIELDS.filter((field) => held.includes(field.key))
-    .map((field) => field.label.toLowerCase())
-    .join(', ');
-  if (held.every((key) => enabled[key as MetaAdOptionKey] === false)) {
+  const labels = held.map((field) => field.label.toLowerCase()).join(', ');
+  if (held.every(({ key }) => metaAdOptionAnswer(enabled, key, compact[key]) === false)) {
     return { kind: 'unsupported', message: `This deployment cannot send the Meta ${labels} on this brief. Clear it to create the campaign.` };
   }
   if (createCapabilityRead === 'pending') {

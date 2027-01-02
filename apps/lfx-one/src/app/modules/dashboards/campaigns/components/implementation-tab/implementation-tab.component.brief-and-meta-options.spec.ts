@@ -919,6 +919,15 @@ describe('ImplementationTabComponent meta ad options', () => {
     setFoundation('tlf');
   });
 
+  it('sends another optimization goal, and holds Create beside ads it cannot run (#8094)', async () => {
+    const { f } = await mount({ moreOptimizationGoals: true });
+    objective(f, 'awareness');
+    choose(f, 'optimizationGoal', 'THRUPLAY');
+    expect(query(f, 'implementation-meta-ad-options-error')?.textContent).toContain('every ad needs a video');
+    choose(f, 'optimizationGoal', 'AD_RECALL_LIFT');
+    expect(await submittedMeta(f)).toMatchObject({ objective: 'awareness', optimizationGoal: 'AD_RECALL_LIFT' });
+  });
+
   it('offers each dropdown only on an explicit yes and where the objective fits', async () => {
     const { f } = await mount({ callToAction: true, conversionEvent: true, optimizationGoal: null });
     expect(query(f, 'implementation-meta-callToAction')).not.toBeNull();

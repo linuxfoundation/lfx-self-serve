@@ -51,6 +51,23 @@ describe('metaAdOptionViews', () => {
     expect(views.map((view) => view.key)).toEqual(['callToAction', 'attributionSetting']);
   });
 
+  it.each([
+    [{ optimizationGoal: true, moreOptimizationGoals: true }, 'traffic', false, ['Link clicks', 'Landing page views', 'Reach', 'Impressions'], 'Link clicks'],
+    [{ optimizationGoal: false, moreOptimizationGoals: true }, 'traffic', false, ['Reach', 'Impressions'], 'Link clicks'],
+    [{ moreOptimizationGoals: true }, 'awareness', false, ['Reach', 'Impressions', 'Ad recall lift', 'ThruPlay'], 'Reach'],
+    [{ moreOptimizationGoals: true }, 'leads', true, ['Lead generation', 'Quality lead'], 'Lead generation'],
+  ])('with %j under %s offers the goals whose own flag is on (#8094)', (enabled, objective, leadForm, labels, notSet) => {
+    const [goal] = metaAdOptionViews(enabled, objective, false, leadForm);
+    expect(goal.options.map((o) => o.label)).toEqual(labels);
+    expect(goal.notSetLabel).toBe(`Not set (${notSet})`);
+  });
+
+  it('offers no goal on leads without a lead form, and only link clicks under manual bidding (#8094)', () => {
+    expect(metaAdOptionViews({ optimizationGoal: true, moreOptimizationGoals: true }, 'leads', false, false)).toEqual([]);
+    const [goal] = metaAdOptionViews({ optimizationGoal: true, moreOptimizationGoals: true }, 'traffic', true, false);
+    expect(goal.options.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['LINK_CLICKS']);
+  });
+
   it('disables landing page views only under manual bidding', () => {
     expect(disabled('traffic', true, false, 'optimizationGoal')).toEqual(['LANDING_PAGE_VIEWS']);
     expect(disabled('traffic', false, false, 'optimizationGoal')).toEqual([]);
