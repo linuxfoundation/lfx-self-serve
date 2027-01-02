@@ -2171,6 +2171,14 @@ describe('EventRegisterComponent', () => {
       expect(sessionStorage.getItem('lfx-event-payment:summit')).toBeNull();
     });
 
+    it('leaves a kept checkout alone when registering someone else', () => {
+      sessionStorage.setItem('lfx-event-payment:summit', 'cs_test_1');
+      create({ for: 'other' }, StateOnlyRegisterComponent);
+      http.expectNone(STATUS);
+      http.match(() => true);
+      expect(sessionStorage.getItem('lfx-event-payment:summit')).toBe('cs_test_1');
+    });
+
     function comeBack(): Paying {
       vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?payment=success&session_id=cs_test_1&utm_source=x');
       return create(RETURN, StateOnlyRegisterComponent) as Paying;

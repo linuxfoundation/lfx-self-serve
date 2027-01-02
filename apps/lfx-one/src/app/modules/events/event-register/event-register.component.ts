@@ -916,7 +916,8 @@ export class EventRegisterComponent {
     const left = new URLSearchParams(query);
     // A route reused for register-again still has the params in its snapshot, but no longer in the address.
     if (params.get('payment') !== 'success' || !sessionId || !left.has('session_id')) {
-      return this.keptPaymentSession();
+      // A kept checkout is the payer's own: a colleague's form is not replaced by it.
+      return this.mode() === 'other' ? null : this.keptPaymentSession();
     }
     left.delete('payment');
     left.delete('session_id');
