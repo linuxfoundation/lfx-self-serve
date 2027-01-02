@@ -4523,8 +4523,8 @@ export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
  * One Meta ad, or one card of a carousel (`format: 'carousel'`, #6331; campaign-service#550 gap 10). As a card, it shows
- * its own image, `headline` (the card's name), `description` and UTM-tagged link, and it carries no video. A carousel
- * has ONE message, variant 1's `primaryText`: every later card leaves `primaryText` empty or repeats it verbatim.
+ * its own image, or plays a stored video where `metaCarouselVideoEnabled` is a yes (#8101), with its `headline` (the
+ * card's name), `description` and UTM-tagged link. A carousel has ONE message, variant 1's `primaryText`: every later card leaves `primaryText` empty or repeats it verbatim.
  */
 export interface MetaAdVariant {
   primaryText: string;
@@ -4544,7 +4544,7 @@ export interface MetaAdVariant {
    * campaign-service uploads to the ad account and waits for Meta to process during the create. A video variant carries
    * no `imageUrl`, and an `imageAssetId` only as its thumbnail where `metaVideoThumbnailEnabled` is a yes (#8099; else Meta
    * uses one of the video's own thumbnails), never rides on a create with a
-   * `leadFormId`, and is never a carousel card. Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
+   * `leadFormId`, and is a carousel card only when `CampaignListResult.metaCarouselVideoEnabled` is a yes (#8101). Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
    * route refuses it with a 400 otherwise.
    */
   videoAssetId?: string;
@@ -4637,12 +4637,17 @@ export interface MetaCarouselCardDraft {
   description: string;
   /** The page this card opens, `''` for the registration page (#8100). */
   linkUrl: string;
+  /** A stored video the card plays in place of its image (#8101), `''` for none, and the brief it was picked for. */
+  videoAssetId: string;
+  videoAssetBriefId: string;
 }
 
 /** What a Meta carousel may carry beyond image cards with the registration link: each is its own capability, off unless it is a yes. */
 export interface MetaCarouselOptions {
   /** Whether a card may open a page of its own (`canSetMetaCarouselCardLinks()`, #8100). */
   cardLinks?: boolean;
+  /** Whether a card may play a stored video (`canSetMetaCarouselVideo()`, #8101). */
+  videoCards?: boolean;
 }
 
 /** One Meta carousel card as the editor shows it: its 1-based position, why its picked image cannot be used, and its picker. */
@@ -4654,6 +4659,11 @@ export interface MetaCarouselCardView extends MetaCarouselCardDraft {
   /** A warning that does not hold Create, or `''`: the picked image was stored as a logo (#6879). */
   imageWarning: string;
   imageOptions: LinkedInCarouselImageOption[];
+  /** Why its video cannot be sent, or `''`, and its video picker (#8101). */
+  videoProblem: string;
+  videoOptions: LinkedInCarouselImageOption[];
+  /** Why a video card's image URL is in the way, or `''` (#8101): it takes none, and the URL is not dropped without a word. */
+  imageUrlProblem: string;
 }
 
 /** What the Meta carousel request reads: the capabilities and the brief its stored images must belong to. */
@@ -4662,6 +4672,10 @@ export interface MetaCarouselImageContext {
   creativeAvailable: boolean;
   briefId: string;
   options?: MetaCarouselOptions;
+  /** Whether a video card may carry a stored image as its thumbnail (#8099). */
+  thumbnails?: boolean;
+  /** The videos stored after the library read (`metaVideosNewerThanRead`), which that read cannot say are gone (#8101). */
+  fresh?: readonly string[];
 }
 
 export interface MetaBriefCopy {
@@ -12717,6 +12731,8 @@ export interface CampaignListResult {
   metaCarouselEnabled?: boolean;
   /** Whether a Meta carousel card may open a page of its own (#8100): `metaCarouselEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS`. */
   metaCarouselCardLinksEnabled?: boolean;
+  /** Whether a Meta carousel card may play a stored video (#8101): `metaCarouselEnabled` AND `metaVideoEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO`. */
+  metaCarouselVideoEnabled?: boolean;
   /**
    * Whether a Meta variant may carry `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9): the Meta creative
    * asset path (`cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ASSETS`) AND

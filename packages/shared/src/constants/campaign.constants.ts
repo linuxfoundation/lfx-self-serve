@@ -2946,6 +2946,8 @@ export const META_VIDEO_OFF_MESSAGE = 'Meta video ads are not available on this 
 /** The 400 a create gets for a video ad's own thumbnail while this deployment cannot send one (#8099). */
 export const META_VIDEO_THUMBNAIL_OFF_MESSAGE =
   'A chosen thumbnail for a Meta video ad is not available on this deployment. Reload the page, then create again without it.';
+/** Why a picked thumbnail cannot be sent where video ads take none (#8099), on a single ad or a carousel card (#8101). */
+export const META_THUMBNAILS_OFF_PROBLEM = 'Thumbnails for video ads are not available right now. Let Meta choose.';
 /** The 400 a create gets for a Meta ad schedule while scheduling is off on this deployment. */
 export const META_AD_SCHEDULE_OFF_MESSAGE = 'Meta ad scheduling is not available on this deployment. Reload the page, then create again without it.';
 /** The 400 a create gets for a Meta frequency cap while it is off on this deployment. */

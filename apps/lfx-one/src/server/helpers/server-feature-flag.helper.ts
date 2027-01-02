@@ -1443,8 +1443,8 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_FREQUENCY_CAP',
 
   /**
-   * Meta carousel ads (#6331): accept `metaConfig.format: 'carousel'` on create, ONE ad whose 2 to 10 image cards are the
-   * variants, with variant 1's primary text as its one message and never with a lead form.
+   * Meta carousel ads (#6331): accept `metaConfig.format: 'carousel'` on create, ONE ad whose 2 to 10 cards are the
+   * variants, each an image (or a video with `CampaignServiceMetaCarouselVideo`), with variant 1's primary text as its one message and never with a lead form.
    *
    * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service v1.0.44 DEPLOYED with `META_CAROUSEL_ENABLED` on
    * (linuxfoundation/lfx-v2-campaign-service#550 gap 10, #653), since campaign-service refuses any format but single with a
@@ -1462,6 +1462,15 @@ export enum ServerFeatureFlag {
    * and the create route refuses one.
    */
   CampaignServiceMetaCarouselCardLinks = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS',
+
+  /**
+   * Let a card of a Meta carousel play a stored video (#8101): `videoAssetId` on a variant of `metaConfig.format` `carousel`. A
+   * capability flag that only counts together with `CampaignServiceMetaCarousel` and `CampaignServiceMetaVideo`: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1144) with its `META_CAROUSEL_VIDEO_ENABLED` on. A card's
+   * own thumbnail needs `CampaignServiceMetaVideoThumbnail` too. Off (the default), the editor offers no video and the create
+   * route refuses one.
+   */
+  CampaignServiceMetaCarouselVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO',
 
   /**
    * Meta video ads (#6332): a create's `metaConfig.variants[].videoAssetId` (a stored video/mp4), and the creative-asset

@@ -4,8 +4,8 @@
 <fieldset class="flex flex-col gap-3" aria-describedby="meta-carousel-hint" data-testid="meta-carousel-editor">
   <legend class="float-left text-xs font-medium text-gray-700">Carousel cards ({{ cards().length }}/{{ maxCards }})</legend>
   <p id="meta-carousel-hint" class="text-xs text-gray-500">
-    One ad of {{ minCards }} to {{ maxCards }} swipeable cards with one message. Each card needs its own image, and has a headline and an optional description.
-    Every card links to the registration page{{ linksShown() ? ', unless you give it a link of its own' : '' }}.
+    One ad of {{ minCards }} to {{ maxCards }} swipeable cards with one message. Each card needs its own image{{ videosShown() ? ' or video' : '' }}, and has a
+    headline and an optional description. Every card links to the registration page{{ linksShown() ? ', unless you give it a link of its own' : '' }}.
   </p>
   <lfx-ui-textarea
     label="Message"
@@ -33,14 +33,32 @@
     <p class="text-xs text-gray-500" data-testid="meta-carousel-editor-images-note">{{ imagesNote() }}</p>
   }
 
+  @if (videosNote()) {
+    <p class="text-xs text-gray-500" data-testid="meta-carousel-editor-videos-note">{{ videosNote() }}</p>
+  }
+
   @for (view of views(); track view.key; let i = $index; let last = $last) {
     <fieldset class="flex flex-col gap-3 rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'meta-carousel-editor-card-' + i">
       <legend class="float-left text-xs font-medium text-gray-700">Card {{ view.position }}</legend>
-      @if (canUpload()) {
+      @if (videosShown()) {
         <lfx-ui-select
-          label="Stored image"
+          label="Stored video (optional)"
           size="small"
-          placeholder="Choose a stored image"
+          [value]="view.videoAssetId"
+          (valueChange)="onVideoPick(view.key, $event)"
+          [error]="view.videoProblem"
+          hint="Plays in place of the card's image."
+          [attr.data-testid]="'meta-carousel-editor-video-' + i">
+          @for (option of view.videoOptions; track option.value) {
+            <lfx-ui-option [value]="option.value" [label]="option.label" />
+          }
+        </lfx-ui-select>
+      }
+      @if (view.videoAssetId === '' ? canUpload() : (canUpload() && thumbnailsAvailable()) || view.imageAssetId !== '') {
+        <lfx-ui-select
+          [label]="view.videoAssetId === '' ? 'Stored image' : 'Thumbnail (optional)'"
+          size="small"
+          [placeholder]="view.videoAssetId === '' ? 'Choose a stored image' : 'Chosen by Meta'"
           [value]="view.imageAssetId"
           (valueChange)="onImagePick(view.key, $event)"
           [error]="view.imageProblem"
@@ -53,13 +71,14 @@
           <p class="text-xs text-amber-700" [attr.data-testid]="'meta-carousel-editor-image-warning-' + i">{{ view.imageWarning }}</p>
         }
       }
-      @if (urlAvailable()) {
+      @if ((urlAvailable() && view.videoAssetId === '') || view.imageUrlProblem) {
         <lfx-ui-input
           label="Image URL"
           size="small"
           placeholder="https://example.org/card.png"
           [value]="view.imageUrl"
           (valueChange)="onTextChange(view.key, 'imageUrl', $event)"
+          [error]="view.imageUrlProblem"
           [hint]="canUpload() ? 'Used when no stored image is chosen.' : ''"
           [attr.data-testid]="'meta-carousel-editor-image-url-' + i" />
       }

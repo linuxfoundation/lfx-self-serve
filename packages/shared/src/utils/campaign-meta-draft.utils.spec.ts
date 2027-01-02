@@ -33,7 +33,19 @@ const state: MetaDraftState = {
   leadFormId: '',
   foundation: 'tlf',
   format: 'carousel',
-  carouselCards: [{ key: 'card-1', imageAssetId: 'img', imageAssetBriefId: 'b1', imageUrl: '', headline: 'Keynote', description: '', linkUrl: '' }],
+  carouselCards: [
+    {
+      key: 'card-1',
+      imageAssetId: 'img',
+      imageAssetBriefId: 'b1',
+      imageUrl: '',
+      headline: 'Keynote',
+      description: '',
+      linkUrl: '',
+      videoAssetId: '',
+      videoAssetBriefId: '',
+    },
+  ],
   carouselMessage: 'Meet the speakers',
   budgetUsd: 500,
   lifetimeBudget: true,
@@ -191,7 +203,21 @@ describe('metaDraftRestore', () => {
     [
       'cards whose fields are text, keeping the first of a repeated key',
       { metaCarouselCards: [{ key: 'a', headline: 'H', imageUrl: 7 }, { key: 'a' }, null] },
-      { carouselCards: [{ key: 'a', imageAssetId: '', imageAssetBriefId: '', imageUrl: '', headline: 'H', description: '', linkUrl: '' }] },
+      {
+        carouselCards: [
+          {
+            key: 'a',
+            imageAssetId: '',
+            imageAssetBriefId: '',
+            imageUrl: '',
+            headline: 'H',
+            description: '',
+            linkUrl: '',
+            videoAssetId: '',
+            videoAssetBriefId: '',
+          },
+        ],
+      },
     ],
     ['cards that are not a list', { metaCarouselCards: 'x' }, {}],
     ['an empty message', { metaCarouselMessage: '' }, { carouselMessage: '' }],

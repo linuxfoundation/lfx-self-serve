@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { META_THUMBNAILS_OFF_PROBLEM } from '../constants/campaign.constants';
 import type {
   CampaignImplementationDraft,
   CreativeAssetLibraryState,
@@ -67,7 +68,7 @@ function imageProblem(
   thumbnails: boolean
 ): string {
   if (image === undefined || image.assetId === '') return '';
-  if (video && !thumbnails) return 'Thumbnails for video ads are not available right now. Let Meta choose.';
+  if (video && !thumbnails) return META_THUMBNAILS_OFF_PROBLEM;
   // A failed re-save leaves the picks with no brief to send them for.
   if (briefId === '') return `Save the brief to send it, ${video ? 'or let Meta choose' : 'or choose the image above'}.`;
   const other = video ? 'or let Meta choose' : 'or the image above';

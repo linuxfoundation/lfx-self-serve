@@ -2979,6 +2979,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.format');
     });
 
+    it('takes a video card only while its flag is on (#8101)', async () => {
+      const variants = [CARDS[0], { primaryText: '', headline: 'h2', videoAssetId: '11111111-1111-4111-8111-111111111111' }];
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaCarouselVideo);
+      expect(await sendWith({ format: 'carousel', variants })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.variants[1].videoAssetId');
+
+      isServerFeatureEnabled.mockImplementation(() => true);
+      expect(await sendWith({ format: 'carousel', variants })).toMatchObject({ variants });
+    });
+
     it("takes a card's own link only while its flag is on (#8100)", async () => {
       const variants = [{ ...CARDS[0], linkUrl: 'https://events.example/schedule' }, CARDS[1]];
       isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaCarouselCardLinks);

@@ -134,6 +134,21 @@ describe('ImplementationTabComponent meta carousel', () => {
     expect(sent()['variants']).toMatchObject([{ headline: 'Keynotes' }, { headline: 'Workshops', linkUrl: 'https://example.com/schedule' }]);
   });
 
+  it("sends a card's stored video, and takes a deleted one off its card (#8101)", STATE_ONLY, async () => {
+    const VIDEO = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const { f } = await mount();
+    f.componentRef.setInput('metaCarouselVideoEnabled', true);
+    carousel(f);
+    const cards: Record<string, unknown>[] = c(f)['metaCarouselCards']();
+    c(f)['onMetaCarouselCardsChange'](cards.map((card, i) => (i === 1 ? { ...card, imageUrl: '', videoAssetId: VIDEO, videoAssetBriefId: 'b-1' } : card)));
+    expect(c(f)['videoIdsInUse']()).toContain(VIDEO);
+    c(f)['submit']();
+    expect((sent()['variants'] as object[])[1]).toMatchObject({ videoAssetId: VIDEO });
+    expect((sent()['variants'] as object[])[1]).not.toHaveProperty('imageUrl');
+    c(f)['onLibraryVideoGone'](VIDEO);
+    expect(c(f)['videoIdsInUse']()).not.toContain(VIDEO);
+  });
+
   it('saves the format, cards and message in the draft, and holds a restored carousel the deployment no longer offers', STATE_ONLY, async () => {
     const first = await mount();
     carousel(first.f);

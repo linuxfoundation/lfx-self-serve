@@ -1552,8 +1552,8 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_META_FREQUENCY_CAP:
     value:
 
-  # Meta carousel ads (#6331): accepts `metaConfig.format: carousel`, ONE ad whose 2 to 10 image cards are the
-  # variants, with variant 1's primary text as its one message and never with a lead form.
+  # Meta carousel ads (#6331): accepts `metaConfig.format: carousel`, ONE ad whose 2 to 10 cards are the
+  # variants, each an image (or a video with LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO, #8101), with variant 1's primary text as its one message and never with a lead form.
   #
   # CAPABILITY flag of the Bidding kind: REQUIRES campaign-service v1.0.44 DEPLOYED with `META_CAROUSEL_ENABLED`
   # on (linuxfoundation/lfx-v2-campaign-service#550 gap 10), and the create pipeline on. Off (the default), the

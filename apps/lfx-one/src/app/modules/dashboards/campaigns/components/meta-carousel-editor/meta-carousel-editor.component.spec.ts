@@ -16,6 +16,8 @@ describe('MetaCarouselEditorComponent', () => {
     headline: '',
     description: '',
     linkUrl: '',
+    videoAssetId: '',
+    videoAssetBriefId: '',
   });
   let f: ComponentFixture<MetaCarouselEditorComponent>;
   const c = (): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
@@ -54,6 +56,22 @@ describe('MetaCarouselEditorComponent', () => {
     f.componentRef.setInput('linksAvailable', true);
     f.detectChanges();
     expect(all('meta-carousel-editor-link-')).toBe(2);
+    // A video card (#8101) hides its image address, and its stored image too unless that is its thumbnail (#8099).
+    expect(all('meta-carousel-editor-video-')).toBe(0);
+    f.componentRef.setInput('videosAvailable', true);
+    f.componentRef.setInput('library', { status: 'ready', assets: [], videos: [] });
+    c()['onVideoPick']('card-1', 'vid-1');
+    f.detectChanges();
+    expect(all('meta-carousel-editor-videos-note')).toBe(1);
+    expect(f.componentInstance.cards()[0]).toMatchObject({ videoAssetId: 'vid-1', videoAssetBriefId: 'b-1' });
+    expect([all('meta-carousel-editor-video-'), all('meta-carousel-editor-image-url-'), all('meta-carousel-editor-image-')]).toEqual([2, 1, 2]);
+    // A thumbnail picked while they were taken, or an image URL, stays in view, to be cleared.
+    c()['onImagePick']('card-1', 'img-1');
+    c()['onTextChange']('card-1', 'imageUrl', 'https://cdn/a.png');
+    f.detectChanges();
+    expect([all('meta-carousel-editor-image-0'), all('meta-carousel-editor-image-url-0')]).toEqual([1, 1]);
+    c()['onVideoPick']('card-1', '');
+    f.detectChanges();
     expect(all('meta-carousel-editor-image-url-')).toBe(2);
     expect(all('meta-carousel-editor-upload')).toBeGreaterThan(0);
   });
