@@ -163,6 +163,8 @@ export class EventRegisterComponent {
   protected readonly barClass =
     'flex flex-row items-center justify-end gap-[8px] max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--keyboard-inset,0px)] max-md:z-40 max-md:border-t max-md:border-gray-200 max-md:bg-white max-md:px-[16px] max-md:pt-[12px] max-md:pb-[max(12px,env(safe-area-inset-bottom))]';
   protected readonly impersonating = inject(UserService).impersonating;
+  /** A question's or consent's whole label row is the tap target on a phone in the event look. */
+  protected readonly choiceTargets = this.eventLook ? 'max-md:[&_label]:block max-md:[&_label]:min-h-[44px]' : '';
   /** Index into `steps` of the form step on screen. Kept across a form reload; another event starts at the first one. */
   protected readonly step = signal(0);
   /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */

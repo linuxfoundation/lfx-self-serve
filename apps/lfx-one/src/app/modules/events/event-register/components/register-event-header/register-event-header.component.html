@@ -30,12 +30,14 @@
       </div>
       <!-- Desktop only: a phone gets the short colour strip. -->
       @if (view.coverUrl) {
-        <img
-          class="hidden h-[140px] w-[40%] shrink-0 object-cover md:block"
-          [src]="view.coverUrl"
-          alt=""
-          (error)="dropCover(view.coverUrl)"
-          data-testid="event-register-cover" />
+        <div class="relative hidden w-[40%] shrink-0 md:block">
+          <img
+            class="absolute inset-0 h-full w-full object-cover"
+            [src]="view.coverUrl"
+            alt=""
+            (error)="dropCover(view.coverUrl)"
+            data-testid="event-register-cover" />
+        </div>
       }
     </div>
   } @else {
