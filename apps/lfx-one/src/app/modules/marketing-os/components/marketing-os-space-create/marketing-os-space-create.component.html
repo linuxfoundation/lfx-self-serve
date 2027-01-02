@@ -1,0 +1,265 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-marketing-os-spaces-header [playbooks]="false">
+  <div class="flex flex-col gap-[20px]" data-testid="marketing-os-space-create">
+    <div class="flex flex-wrap items-center justify-between gap-[12px]">
+      <div class="flex flex-col gap-[4px]">
+        <h1 class="text-[22px] font-semibold tracking-[-0.01em] text-ui-neutral-900">Create a Space</h1>
+        <p class="text-[14px] text-ui-neutral-600">
+          Start blank for open collaboration or start from a Playbook to seed phases, tasks, milestones, deliverables, and proactive check-ins.
+        </p>
+      </div>
+      <lfx-ui-button variant="secondary" (click)="prefillEventExample()" data-testid="prefill-event-example"> Fill Event Summit example </lfx-ui-button>
+    </div>
+
+    <!-- Two Equal Starting Paths -->
+    <div class="grid gap-[14px] md:grid-cols-2" role="radiogroup" aria-label="Space creation mode">
+      <button
+        type="button"
+        role="radio"
+        [attr.aria-checked]="mode() === 'blank'"
+        (click)="chooseMode('blank')"
+        data-testid="create-mode-blank"
+        class="flex flex-col gap-[6px] rounded-ui-medium border p-[18px] text-left transition"
+        [class.border-ui-accent-600]="mode() === 'blank'"
+        [class.bg-ui-accent-50/40]="mode() === 'blank'"
+        [class.border-ui-neutral-200]="mode() !== 'blank'"
+        [class.bg-white]="mode() !== 'blank'">
+        <div class="flex items-center justify-between">
+          <strong class="text-[16px] text-ui-neutral-900">Start Blank</strong>
+          <lfx-ui-badge [tone]="mode() === 'blank' ? 'accent' : 'neutral'">Flexible</lfx-ui-badge>
+        </div>
+        <span class="text-[13px] text-ui-neutral-600">
+          Just a name to start. Shared Chat and Space Agent are ready immediately; tasks and deadlines start empty, and you can adopt a Playbook later.
+        </span>
+      </button>
+
+      <button
+        type="button"
+        role="radio"
+        [attr.aria-checked]="mode() === 'playbook'"
+        (click)="chooseMode('playbook')"
+        data-testid="create-mode-playbook"
+        class="flex flex-col gap-[6px] rounded-ui-medium border p-[18px] text-left transition"
+        [class.border-ui-accent-600]="mode() === 'playbook'"
+        [class.bg-ui-accent-50/40]="mode() === 'playbook'"
+        [class.border-ui-neutral-200]="mode() !== 'playbook'"
+        [class.bg-white]="mode() !== 'playbook'">
+        <div class="flex items-center justify-between">
+          <strong class="text-[16px] text-ui-neutral-900">Use a Playbook</strong>
+          <lfx-ui-badge [tone]="mode() === 'playbook' ? 'accent' : 'neutral'">Structured workflow</lfx-ui-badge>
+        </div>
+        <span class="text-[13px] text-ui-neutral-600">
+          Choose a reusable blueprint (Events, Paid Search, Inbound, Early-Bird Recovery) to pre-build phases, milestones, deliverables, and agent routines.
+        </span>
+      </button>
+    </div>
+
+    @if (error()) {
+      <div class="rounded-ui-medium border border-red-200 bg-red-50 px-[14px] py-[10px] text-[13px] text-red-800" role="alert">
+        {{ error() }}
+      </div>
+    }
+
+    @if (loading()) {
+      <div class="flex items-center gap-[10px] py-[20px] text-[14px] text-ui-neutral-600">
+        <lfx-ui-spinner />
+        <span>Loading Playbook blueprints…</span>
+      </div>
+    } @else {
+      <form (ngSubmit)="submit()" class="grid gap-[24px] lg:grid-cols-[minmax(0,1fr)_340px]">
+        <!-- Left Form -->
+        <div class="flex flex-col gap-[18px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[20px]">
+          @if (mode() === 'blank') {
+            <div class="flex flex-col gap-[6px]">
+              <label for="blank-space-name" class="text-[13px] font-medium text-ui-neutral-800">Space name *</label>
+              <input
+                id="blank-space-name"
+                name="blankName"
+                type="text"
+                [ngModel]="blankName()"
+                (ngModelChange)="blankName.set($event)"
+                placeholder="e.g. Community Partnerships Q3"
+                data-testid="blank-space-name"
+                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
+            </div>
+            <div class="flex flex-col gap-[6px]">
+              <label for="blank-space-purpose" class="text-[13px] font-medium text-ui-neutral-800">Goal / brief (optional)</label>
+              <textarea
+                id="blank-space-purpose"
+                name="blankPurpose"
+                rows="3"
+                [ngModel]="blankPurpose()"
+                (ngModelChange)="blankPurpose.set($event)"
+                placeholder="What is this Space trying to accomplish? Your Space Agent will use this as shared context."
+                data-testid="blank-space-purpose"
+                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none"></textarea>
+            </div>
+          } @else {
+            <!-- Playbook selector -->
+            <div class="flex flex-col gap-[8px]">
+              <label class="text-[13px] font-medium text-ui-neutral-800">Choose Playbook template</label>
+              <div class="grid gap-[8px] sm:grid-cols-2">
+                @for (pb of playbooks(); track pb.slug) {
+                  <button
+                    type="button"
+                    (click)="choosePlaybook(pb.slug)"
+                    [attr.data-testid]="'playbook-option-' + pb.slug"
+                    class="flex flex-col gap-[3px] rounded-ui-small border p-[12px] text-left transition"
+                    [class.border-ui-accent-600]="selectedSlug() === pb.slug"
+                    [class.bg-ui-accent-50/40]="selectedSlug() === pb.slug"
+                    [class.border-ui-neutral-200]="selectedSlug() !== pb.slug">
+                    <span class="text-[14px] font-semibold text-ui-neutral-900">{{ pb.title }}</span>
+                    <span class="text-[12px] text-ui-neutral-500">{{ pb.category }} · {{ pb.deliverables.length }} deliverables</span>
+                  </button>
+                }
+              </div>
+            </div>
+
+            @if (selectedPlaybook(); as pb) {
+              <div class="flex flex-col gap-[14px] border-t border-ui-neutral-100 pt-[14px]">
+                @for (field of pb.inputs; track field.id) {
+                  <div class="flex flex-col gap-[5px]">
+                    <label [for]="'pb-field-' + field.id" class="text-[13px] font-medium text-ui-neutral-800">
+                      {{ field.label }}{{ field.required ? ' *' : '' }}
+                    </label>
+                    @if (field.type === 'textarea') {
+                      <textarea
+                        [id]="'pb-field-' + field.id"
+                        [name]="field.id"
+                        rows="3"
+                        [ngModel]="fieldValue(field.id)"
+                        (ngModelChange)="setFieldValue(field.id, $event)"
+                        [placeholder]="field.placeholder ?? ''"
+                        class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none"></textarea>
+                    } @else if (field.type === 'select') {
+                      <select
+                        [id]="'pb-field-' + field.id"
+                        [name]="field.id"
+                        [ngModel]="fieldValue(field.id, field.defaultValue ?? '')"
+                        (ngModelChange)="setFieldValue(field.id, $event)"
+                        class="rounded-ui-small border border-ui-neutral-300 bg-white px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none">
+                        @for (opt of field.options ?? []; track opt.value) {
+                          <option [value]="opt.value">{{ opt.label }}</option>
+                        }
+                      </select>
+                    } @else {
+                      <div class="flex gap-[8px]">
+                        <input
+                          [id]="'pb-field-' + field.id"
+                          [name]="field.id"
+                          [type]="field.type"
+                          [ngModel]="fieldValue(field.id)"
+                          (ngModelChange)="setFieldValue(field.id, $event)"
+                          [placeholder]="field.placeholder ?? ''"
+                          class="min-w-0 flex-1 rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
+                        @if (field.id === 'source_url') {
+                          <lfx-ui-button variant="secondary" [disabled]="ingesting()" (click)="fetchSourceUrl()">
+                            {{ ingesting() ? 'Fetching…' : 'Fetch page' }}
+                          </lfx-ui-button>
+                        }
+                      </div>
+                    }
+                    @if (field.helpText) {
+                      <span class="text-[12px] text-ui-neutral-500">{{ field.helpText }}</span>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
+
+          <!-- Optional Team & Slack Channel -->
+          <div class="grid gap-[14px] border-t border-ui-neutral-100 pt-[14px] sm:grid-cols-2">
+            <div class="flex flex-col gap-[5px]">
+              <label for="space-teammates" class="text-[13px] font-medium text-ui-neutral-800">Invite teammates (optional LFIDs)</label>
+              <input
+                id="space-teammates"
+                name="teammates"
+                type="text"
+                [ngModel]="teammateInput()"
+                (ngModelChange)="teammateInput.set($event)"
+                placeholder="maya, jordan"
+                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
+              <span class="text-[12px] text-ui-neutral-500">All project managers can discover and join this Space by default.</span>
+            </div>
+            <div class="flex flex-col gap-[5px]">
+              <label for="space-slack" class="text-[13px] font-medium text-ui-neutral-800">Link Slack channel (optional)</label>
+              <input
+                id="space-slack"
+                name="slackChannel"
+                type="text"
+                [ngModel]="slackChannel()"
+                (ngModelChange)="slackChannel.set($event)"
+                placeholder="#dev-summit"
+                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
+              <span class="text-[12px] text-ui-neutral-500">Discussion stays optional in Slack; all work & approvals stay in this Space.</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-[10px] border-t border-ui-neutral-100 pt-[14px]">
+            <lfx-ui-button variant="secondary" link=".." linkQueryParamsHandling="merge">Cancel</lfx-ui-button>
+            <lfx-ui-button variant="primary" type="submit" [disabled]="submitting()" data-testid="create-space-submit">
+              {{ submitting() ? 'Creating Space…' : 'Create Space' }}
+            </lfx-ui-button>
+          </div>
+        </div>
+
+        <!-- Right Live Preview -->
+        <aside class="flex flex-col gap-[16px] rounded-ui-medium border border-ui-neutral-200 bg-ui-neutral-50 p-[18px]">
+          <h2 class="text-[14px] font-semibold uppercase tracking-wide text-ui-neutral-600">What this Space includes</h2>
+
+          @if (mode() === 'blank') {
+            <ul class="flex flex-col gap-[8px] text-[13px] text-ui-neutral-700">
+              <li>• <strong>Chat</strong> — shared conversation with teammates and <code>@Space Agent</code></li>
+              <li>• <strong>Overview</strong> — editable brief, progress & blockers</li>
+              <li>• <strong>Tasks & Calendar</strong> — start empty; synced automatically when you add work</li>
+              <li>• <strong>Library</strong> — documents, assets, versions, and recorded decisions</li>
+              <li>• <strong>People & Agents</strong> — mention-only Space Agent (upgrade to scheduled check-ins anytime)</li>
+            </ul>
+          } @else if (selectedPlaybook(); as pb) {
+            <div class="flex flex-col gap-[12px]">
+              @if (pb.phases?.length) {
+                <div class="flex flex-col gap-[6px]">
+                  <span class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Workflow phases</span>
+                  @for (phase of pb.phases; track phase.id) {
+                    <div class="rounded-ui-small border border-ui-neutral-200 bg-white p-[10px]">
+                      <div class="text-[13px] font-semibold text-ui-neutral-900">{{ phase.label }}</div>
+                      <div class="text-[12px] text-ui-neutral-600">{{ phase.summary }}</div>
+                    </div>
+                  }
+                </div>
+              }
+
+              @if (milestonePreview().length) {
+                <div class="flex flex-col gap-[6px]">
+                  <span class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">
+                    Calculated milestones ({{ milestonePreview().length }})
+                  </span>
+                  <ul class="flex flex-col gap-[4px] text-[12px] text-ui-neutral-700">
+                    @for (m of milestonePreview(); track m.title) {
+                      <li class="flex justify-between gap-[8px]">
+                        <span class="truncate">{{ m.title }}</span>
+                        <span class="shrink-0 font-mono text-ui-neutral-500">{{ m.resolvedDate }}</span>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
+
+              <div class="flex flex-col gap-[4px]">
+                <span class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">
+                  Deliverables ({{ pb.deliverables.length }}) & Routines ({{ pb.routines.length }})
+                </span>
+                <p class="text-[12px] text-ui-neutral-600">
+                  Seeded automatically in Library and People & Agents. You can edit, version, and approve everything inside the Space.
+                </p>
+              </div>
+            </div>
+          }
+        </aside>
+      </form>
+    }
+  </div>
+</lfx-marketing-os-spaces-header>

@@ -1,0 +1,244 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[18px]" data-testid="space-overview-tab">
+  @if (error()) {
+    <div class="rounded-ui-small border border-red-200 bg-red-50 px-[12px] py-[8px] text-[13px] text-red-800" role="alert">{{ error() }}</div>
+  }
+
+  <!-- Space Brief & KPI Strip -->
+  <section class="flex flex-col gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+    <div class="flex flex-wrap items-center justify-between gap-[8px]">
+      <h2 class="text-[15px] font-semibold text-ui-neutral-900">Space brief & context</h2>
+      @if (!editingBrief()) {
+        <lfx-ui-button variant="secondary" (click)="startEditBrief()" data-testid="edit-space-brief">Edit brief</lfx-ui-button>
+      }
+    </div>
+
+    @if (editingBrief()) {
+      <div class="flex flex-col gap-[8px]">
+        <textarea
+          rows="3"
+          [ngModel]="briefDraft()"
+          (ngModelChange)="briefDraft.set($event)"
+          placeholder="Describe the goals, target audience, and constraints for this Space…"
+          data-testid="space-brief-textarea"
+          class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[8px] text-[14px]"></textarea>
+        <div class="flex justify-end gap-[8px]">
+          <lfx-ui-button variant="secondary" (click)="editingBrief.set(false)">Cancel</lfx-ui-button>
+          <lfx-ui-button variant="primary" [disabled]="saving()" (click)="saveBrief()" data-testid="save-space-brief">Save brief</lfx-ui-button>
+        </div>
+      </div>
+    } @else {
+      <p class="text-[14px] text-ui-neutral-700">
+        {{ space().purpose || 'No brief recorded yet. Add a goal so teammates and Space Agent share the same context.' }}
+      </p>
+    }
+
+    <div class="grid gap-[10px] border-t border-ui-neutral-100 pt-[12px] sm:grid-cols-4">
+      <div class="flex flex-col gap-[2px]">
+        <span class="text-[12px] text-ui-neutral-500">Open tasks</span>
+        <strong class="text-[18px] text-ui-neutral-900">{{ openTaskCount() }}</strong>
+      </div>
+      <div class="flex flex-col gap-[2px]">
+        <span class="text-[12px] text-ui-neutral-500">Milestones</span>
+        <strong class="text-[18px] text-ui-neutral-900">{{ space().milestones.length }}</strong>
+      </div>
+      <div class="flex flex-col gap-[2px]">
+        <span class="text-[12px] text-ui-neutral-500">Approved outputs</span>
+        <strong class="text-[18px] text-ui-neutral-900">{{ approvedCount() }}/{{ deliverableCount() }}</strong>
+      </div>
+      <div class="flex flex-col gap-[2px]">
+        <span class="text-[12px] text-ui-neutral-500">Decisions</span>
+        <strong class="text-[18px] text-ui-neutral-900">{{ space().decisions.length }}</strong>
+      </div>
+    </div>
+  </section>
+
+  <!-- Playbook Phase Switcher & Specialized Workflow Views -->
+  @if (phases().length > 0) {
+    <section class="flex flex-col gap-[14px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+      <div class="flex flex-wrap items-center justify-between gap-[8px]">
+        <div class="flex items-center gap-[8px]">
+          <h2 class="text-[15px] font-semibold text-ui-neutral-900">{{ space().playbookTitle }} Phases</h2>
+          <lfx-ui-badge tone="accent">{{ activePhaseObj()?.label }}</lfx-ui-badge>
+        </div>
+        <div class="flex flex-wrap gap-[6px]" role="tablist" aria-label="Playbook phases">
+          @for (phase of phases(); track phase.id) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="activePhase() === phase.id"
+              [attr.data-testid]="'phase-tab-' + phase.id"
+              (click)="selectPhase(phase.id)"
+              class="rounded-ui-full px-[12px] py-[5px] text-[13px] font-medium transition"
+              [class.bg-ui-accent-600]="activePhase() === phase.id"
+              [class.text-white]="activePhase() === phase.id"
+              [class.bg-ui-neutral-100]="activePhase() !== phase.id"
+              [class.text-ui-neutral-700]="activePhase() !== phase.id">
+              {{ phase.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (activePhaseObj(); as phase) {
+        <p class="text-[13px] text-ui-neutral-600">{{ phase.summary }}</p>
+      }
+
+      <!-- During the Event: Live Highlights Capture (flows into Post-Event Recap) -->
+      @if (activePhase() === 'during_event') {
+        <div class="flex flex-col gap-[10px] rounded-ui-small border border-ui-accent-200 bg-ui-accent-50/40 p-[14px]" data-testid="live-highlights-box">
+          <strong class="text-[14px] text-ui-neutral-900">Capture Live Event Highlight</strong>
+          <p class="text-[12px] text-ui-neutral-600">
+            Notes captured during the event are saved to Library and automatically woven into the editable Post-Event Recap.
+          </p>
+          <input
+            type="text"
+            [ngModel]="highlightTitle()"
+            (ngModelChange)="highlightTitle.set($event)"
+            placeholder="Highlight title (e.g. Overflow AI security workshop)"
+            data-testid="highlight-title-input"
+            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]" />
+          <textarea
+            rows="2"
+            [ngModel]="highlightBody()"
+            (ngModelChange)="highlightBody.set($event)"
+            placeholder="What happened, key quote, or takeaway to include in the recap…"
+            data-testid="highlight-body-input"
+            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]"></textarea>
+          <div class="flex justify-end">
+            <lfx-ui-button
+              variant="primary"
+              [disabled]="saving() || !highlightTitle().trim() || !highlightBody().trim()"
+              (click)="captureHighlight()"
+              data-testid="save-highlight-btn">
+              Add Highlight
+            </lfx-ui-button>
+          </div>
+          @if (highlights().length > 0) {
+            <div class="flex flex-col gap-[6px] border-t border-ui-accent-200 pt-[10px]">
+              <span class="text-[12px] font-semibold text-ui-neutral-700">Captured highlights ({{ highlights().length }})</span>
+              @for (item of highlights(); track item.id) {
+                <div class="rounded-ui-small bg-white px-[10px] py-[8px] text-[13px]">
+                  <strong>{{ item.title }}</strong> — {{ item.bodyMd }}
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      <!-- After the Event: Cross-Phase Continuity Banner -->
+      @if (activePhase() === 'post_event') {
+        <div class="flex flex-wrap items-center justify-between gap-[12px] rounded-ui-small border border-ui-neutral-200 bg-ui-neutral-50 p-[14px]">
+          <div class="flex flex-col gap-[3px]">
+            <strong class="text-[14px] text-ui-neutral-900">Post-Event Recap & Impact Outputs</strong>
+            <span class="text-[13px] text-ui-neutral-600">
+              {{ highlights().length }} live highlight(s) captured during the event are ready in the editable Event Recap.
+            </span>
+          </div>
+          @if (recapArtifact(); as recap) {
+            <lfx-ui-button variant="primary" (click)="navigateTab.emit({ tab: 'library', targetId: recap.id })" data-testid="open-event-recap">
+              Open Event Recap
+            </lfx-ui-button>
+          }
+        </div>
+      }
+
+      <!-- Phase Tasks & Milestones Snapshot -->
+      <div class="grid gap-[14px] md:grid-cols-2">
+        <div class="flex flex-col gap-[8px]">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Phase tasks ({{ phaseTasks().length }})</h3>
+            <button type="button" (click)="navigateTab.emit({ tab: 'tasks' })" class="text-[12px] font-medium text-ui-accent-700 hover:underline">
+              All tasks
+            </button>
+          </div>
+          @for (task of phaseTasks().slice(0, 4); track task.id) {
+            <div class="flex items-center justify-between gap-[8px] rounded-ui-small border border-ui-neutral-100 px-[10px] py-[8px] text-[13px]">
+              <span class="truncate">{{ task.title }}</span>
+              <lfx-ui-badge [tone]="task.status === 'done' ? 'success' : task.status === 'blocked' ? 'danger' : 'neutral'">
+                {{ task.status }}
+              </lfx-ui-badge>
+            </div>
+          } @empty {
+            <p class="text-[13px] text-ui-neutral-500">No tasks in this phase yet.</p>
+          }
+        </div>
+
+        <div class="flex flex-col gap-[8px]">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Phase milestones ({{ phaseMilestones().length }})</h3>
+            <button type="button" (click)="navigateTab.emit({ tab: 'calendar' })" class="text-[12px] font-medium text-ui-accent-700 hover:underline">
+              Open calendar
+            </button>
+          </div>
+          @for (m of phaseMilestones().slice(0, 4); track m.id) {
+            <div class="flex items-center justify-between gap-[8px] rounded-ui-small border border-ui-neutral-100 px-[10px] py-[8px] text-[13px]">
+              <span class="truncate">{{ m.title }}</span>
+              <span class="shrink-0 font-mono text-[12px] text-ui-neutral-500">{{ m.targetDate }}</span>
+            </div>
+          } @empty {
+            <p class="text-[13px] text-ui-neutral-500">No milestones scheduled for this phase.</p>
+          }
+        </div>
+      </div>
+    </section>
+  } @else {
+    <!-- Blank Space: Adopt a Playbook Later -->
+    <section class="flex flex-col gap-[12px] rounded-ui-medium border border-dashed border-ui-neutral-300 bg-white p-[18px]" data-testid="adopt-playbook-box">
+      <div class="flex flex-wrap items-center justify-between gap-[8px]">
+        <div class="flex flex-col gap-[2px]">
+          <h2 class="text-[15px] font-semibold text-ui-neutral-900">Adopt a Playbook anytime</h2>
+          <p class="text-[13px] text-ui-neutral-600">
+            Add structured phases, milestones, deliverables, and proactive check-ins without losing any existing messages, tasks, or decisions.
+          </p>
+        </div>
+        @if (!adopting()) {
+          <lfx-ui-button variant="secondary" (click)="adopting.set(true)" data-testid="start-adopt-playbook">Apply a Playbook</lfx-ui-button>
+        }
+      </div>
+
+      @if (adopting()) {
+        <div class="grid gap-[10px] border-t border-ui-neutral-100 pt-[12px] sm:grid-cols-2">
+          <div class="flex flex-col gap-[4px]">
+            <label class="text-[12px] font-medium text-ui-neutral-700">Playbook template</label>
+            <select
+              [ngModel]="adoptSlug()"
+              (ngModelChange)="adoptSlug.set($event)"
+              data-testid="adopt-playbook-select"
+              class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[7px] text-[13px]">
+              @for (pb of availablePlaybooks(); track pb.slug) {
+                <option [value]="pb.slug">{{ pb.title }} ({{ pb.category }})</option>
+              }
+            </select>
+          </div>
+          <div class="flex flex-col gap-[4px]">
+            <label class="text-[12px] font-medium text-ui-neutral-700">Target anchor date</label>
+            <input
+              type="date"
+              [ngModel]="adoptDate()"
+              (ngModelChange)="adoptDate.set($event)"
+              data-testid="adopt-playbook-date"
+              class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+          </div>
+          <div class="flex flex-col gap-[4px] sm:col-span-2">
+            <label class="text-[12px] font-medium text-ui-neutral-700">Additional brief context (optional)</label>
+            <textarea
+              rows="2"
+              [ngModel]="adoptDescription()"
+              (ngModelChange)="adoptDescription.set($event)"
+              class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]"></textarea>
+          </div>
+          <div class="flex justify-end gap-[8px] sm:col-span-2">
+            <lfx-ui-button variant="secondary" (click)="adopting.set(false)">Cancel</lfx-ui-button>
+            <lfx-ui-button variant="primary" [disabled]="saving()" (click)="submitAdoptPlaybook()" data-testid="confirm-adopt-playbook">
+              Apply Playbook
+            </lfx-ui-button>
+          </div>
+        </div>
+      }
+    </section>
+  }
+</div>

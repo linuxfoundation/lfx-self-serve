@@ -355,6 +355,21 @@ export class MarketingOsService {
     return this.json(req, { projectUid, path: '/api/journeys/playbooks/runs', method: 'POST', body });
   }
 
+  public spacesRequest<T = unknown>(
+    req: Request,
+    projectUid: string,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+    subpath: string,
+    body?: Record<string, unknown>
+  ): Promise<MarketingOsJsonResult<T>> {
+    return this.json<T>(req, {
+      projectUid,
+      path: `/api/spaces${subpath}`,
+      method,
+      ...(body !== undefined && { body }),
+    });
+  }
+
   public getChatInfo(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsChatInfo>> {
     return this.json(req, { projectUid, path: '/api/chat/info', method: 'GET' });
   }
@@ -518,6 +533,7 @@ export class MarketingOsService {
     const requiresGrant =
       request.path === '/api/journeys' ||
       request.path.startsWith('/api/journeys/playbooks/') ||
+      request.path.startsWith('/api/spaces') ||
       (request.path.endsWith('/run') && !!(request.body as MarketingOsChatRunRequest | undefined)?.forwardedProps?.page) ||
       /^\/api\/(?:files|creative-work|artifacts|brand-decks|conversations\/[^/]+\/files)(?:\/|$)/.test(request.path) ||
       request.path.startsWith('/api/plans') ||

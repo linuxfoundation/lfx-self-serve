@@ -137,6 +137,236 @@ export class MarketingOsController {
     return this.service.createPlaybookRun(req, projectUid, { templateIdOrSlug, inputs, sourceExtract });
   });
 
+  public readonly listSpaces = this.jsonHandler('marketing_os_spaces_list', (req, projectUid) => this.service.spacesRequest(req, projectUid, 'GET', ''));
+  public readonly listSpacePlaybooks = this.jsonHandler('marketing_os_spaces_playbooks', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'GET', '/playbooks')
+  );
+  public readonly getSpacesMyDay = this.jsonHandler('marketing_os_spaces_my_day', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'GET', '/my-day')
+  );
+  public readonly ingestSpaceUrl = this.jsonHandler('marketing_os_spaces_ingest', (req, projectUid) => {
+    const url = jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES)['url'];
+    return this.service.spacesRequest(req, projectUid, 'POST', '/ingest-url', { url: playbookUrl(url) });
+  });
+  public readonly createSpace = this.jsonHandler('marketing_os_spaces_create', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'POST', '', jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES))
+  );
+  public readonly getSpace = this.jsonHandler('marketing_os_spaces_get', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'GET', `/${uuid(req.params['spaceId'], 'spaceId')}`)
+  );
+  public readonly updateSpace = this.jsonHandler('marketing_os_spaces_update', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'PATCH', `/${uuid(req.params['spaceId'], 'spaceId')}`, jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES))
+  );
+  public readonly adoptSpacePlaybook = this.jsonHandler('marketing_os_spaces_adopt', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/adopt-playbook`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly listSpaceMessages = this.jsonHandler('marketing_os_spaces_messages', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'GET', `/${uuid(req.params['spaceId'], 'spaceId')}/messages`)
+  );
+  public readonly postSpaceMessage = this.jsonHandler('marketing_os_spaces_post_message', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/messages`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly stopSpaceMessage = this.jsonHandler('marketing_os_spaces_stop_message', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/messages/${uuid(req.params['messageId'], 'messageId')}/stop`,
+      {}
+    )
+  );
+  public readonly promoteSpaceMessage = this.jsonHandler('marketing_os_spaces_promote_message', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/messages/${uuid(req.params['messageId'], 'messageId')}/promote`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly markSpaceRead = this.jsonHandler('marketing_os_spaces_mark_read', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/read`,
+      req.body && typeof req.body === 'object' ? jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES) : {}
+    )
+  );
+  public readonly createSpaceTask = this.jsonHandler('marketing_os_spaces_create_task', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/tasks`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly updateSpaceTask = this.jsonHandler('marketing_os_spaces_update_task', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'PATCH',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/tasks/${uuid(req.params['taskId'], 'taskId')}`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly removeSpaceTask = this.jsonHandler('marketing_os_spaces_remove_task', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'POST', `/${uuid(req.params['spaceId'], 'spaceId')}/tasks/${uuid(req.params['taskId'], 'taskId')}/remove`, {})
+  );
+  public readonly createSpaceMilestone = this.jsonHandler('marketing_os_spaces_create_milestone', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/milestones`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly updateSpaceMilestone = this.jsonHandler('marketing_os_spaces_update_milestone', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'PATCH',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/milestones/${uuid(req.params['milestoneId'], 'milestoneId')}`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly removeSpaceMilestone = this.jsonHandler('marketing_os_spaces_remove_milestone', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/milestones/${uuid(req.params['milestoneId'], 'milestoneId')}/remove`,
+      {}
+    )
+  );
+  public readonly createSpaceArtifact = this.jsonHandler('marketing_os_spaces_create_artifact', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly updateSpaceArtifact = this.jsonHandler('marketing_os_spaces_update_artifact', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'PATCH',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts/${uuid(req.params['artifactId'], 'artifactId')}`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly listSpaceArtifactVersions = this.jsonHandler('marketing_os_spaces_artifact_versions', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'GET',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts/${uuid(req.params['artifactId'], 'artifactId')}/versions`
+    )
+  );
+  public readonly draftSpaceArtifact = this.jsonHandler('marketing_os_spaces_draft_artifact', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts/${uuid(req.params['artifactId'], 'artifactId')}/draft`,
+      req.body && typeof req.body === 'object' ? jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES) : {}
+    )
+  );
+  public readonly approveSpaceArtifact = this.jsonHandler('marketing_os_spaces_approve_artifact', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts/${uuid(req.params['artifactId'], 'artifactId')}/approve`,
+      {}
+    )
+  );
+  public readonly createSpaceDecision = this.jsonHandler('marketing_os_spaces_create_decision', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/decisions`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly updateSpaceDecision = this.jsonHandler('marketing_os_spaces_update_decision', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'PATCH',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/decisions/${uuid(req.params['decisionId'], 'decisionId')}`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly upsertSpaceMember = this.jsonHandler('marketing_os_spaces_upsert_member', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/members`,
+      jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES)
+    )
+  );
+  public readonly removeSpaceMember = this.jsonHandler('marketing_os_spaces_remove_member', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/members/remove`,
+      jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES)
+    )
+  );
+  public readonly createSpaceRoutine = this.jsonHandler('marketing_os_spaces_create_routine', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/routines`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly updateSpaceRoutine = this.jsonHandler('marketing_os_spaces_update_routine', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'PATCH',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/routines/${uuid(req.params['routineId'], 'routineId')}`,
+      jsonObject(req.body, MARKETING_OS_MAX_CAMPAIGN_BYTES)
+    )
+  );
+  public readonly runSpaceRoutine = this.jsonHandler('marketing_os_spaces_run_routine', (req, projectUid) =>
+    this.service.spacesRequest(
+      req,
+      projectUid,
+      'POST',
+      `/${uuid(req.params['spaceId'], 'spaceId')}/routines/${uuid(req.params['routineId'], 'routineId')}/run`,
+      {}
+    )
+  );
+  public readonly linkSpaceSlack = this.jsonHandler('marketing_os_spaces_link_slack', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'PUT', `/${uuid(req.params['spaceId'], 'spaceId')}/slack`, jsonObject(req.body, MARKETING_OS_MAX_INGEST_BYTES))
+  );
+  public readonly disconnectSpaceSlack = this.jsonHandler('marketing_os_spaces_disconnect_slack', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'POST', `/${uuid(req.params['spaceId'], 'spaceId')}/slack/disconnect`, {})
+  );
+
   public readonly listPlans = this.jsonHandler('list_marketing_os_plans', (req, projectUid) => this.service.listPlans(req, projectUid));
   public readonly createPlan = this.jsonHandler('create_marketing_os_plan', (req, projectUid) =>
     this.service.createPlan(req, projectUid, jsonObject(req.body, MARKETING_OS_MAX_PLAN_BYTES))

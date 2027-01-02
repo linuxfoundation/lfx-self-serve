@@ -1,0 +1,112 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[16px]" data-testid="space-tasks-tab">
+  @if (error()) {
+    <div class="rounded-ui-small border border-red-200 bg-red-50 px-[12px] py-[8px] text-[13px] text-red-800" role="alert">{{ error() }}</div>
+  }
+
+  <!-- Add Task Bar -->
+  <form
+    (ngSubmit)="addTask()"
+    class="grid gap-[8px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px] sm:grid-cols-[minmax(0,1fr)_160px_145px_auto]">
+    <input
+      type="text"
+      name="newTitle"
+      [ngModel]="newTitle()"
+      (ngModelChange)="newTitle.set($event)"
+      placeholder="Add a task for a teammate or Space Agent…"
+      data-testid="new-task-title"
+      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+    <input
+      type="text"
+      name="newAssignee"
+      [ngModel]="newAssignee()"
+      (ngModelChange)="newAssignee.set($event)"
+      placeholder="Owner / Space Agent"
+      data-testid="new-task-assignee"
+      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+    <input
+      type="date"
+      name="newDueDate"
+      [ngModel]="newDueDate()"
+      (ngModelChange)="newDueDate.set($event)"
+      data-testid="new-task-due"
+      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+    <lfx-ui-button variant="primary" type="submit" [disabled]="busy() || !newTitle().trim()" data-testid="add-task-submit"> Add task </lfx-ui-button>
+  </form>
+
+  <!-- Filter Pills -->
+  <div class="flex flex-wrap items-center gap-[8px]">
+    @for (f of ['all', 'open', 'blocked', 'done']; track f) {
+      <button
+        type="button"
+        (click)="filterStatus.set($any(f))"
+        class="rounded-ui-full px-[12px] py-[4px] text-[12px] font-medium capitalize"
+        [class.bg-ui-neutral-900]="filterStatus() === f"
+        [class.text-white]="filterStatus() === f"
+        [class.bg-ui-neutral-100]="filterStatus() !== f"
+        [class.text-ui-neutral-700]="filterStatus() !== f">
+        {{ f }}
+      </button>
+    }
+  </div>
+
+  <!-- Task List -->
+  <div class="flex flex-col gap-[8px]">
+    @for (task of filteredTasks(); track task.id) {
+      <article
+        class="flex flex-wrap items-center justify-between gap-[10px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px]"
+        [attr.data-testid]="'task-row-' + task.id">
+        <div class="flex min-w-0 flex-1 flex-col gap-[4px]">
+          <div class="flex flex-wrap items-center gap-[8px]">
+            <strong class="text-[14px] text-ui-neutral-900" [class.line-through]="task.status === 'done'">{{ task.title }}</strong>
+            @if (task.assigneeType === 'agent') {
+              <lfx-ui-badge tone="accent">Space Agent</lfx-ui-badge>
+            } @else if (task.assigneeName) {
+              <lfx-ui-badge tone="neutral">{{ task.assigneeName }}</lfx-ui-badge>
+            }
+            @if (task.phase) {
+              <span class="text-[11px] text-ui-neutral-500">{{ task.phase }}</span>
+            }
+          </div>
+          @if (task.description) {
+            <p class="text-[13px] text-ui-neutral-600">{{ task.description }}</p>
+          }
+          @if (task.sourceMessageId; as msgId) {
+            <button
+              type="button"
+              (click)="jumpToMessage.emit(msgId)"
+              class="self-start text-[12px] font-medium text-ui-accent-700 hover:underline"
+              data-testid="task-source-link">
+              View source message in Chat
+            </button>
+          }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-[8px]">
+          <input
+            type="date"
+            [ngModel]="task.dueDate ?? ''"
+            (ngModelChange)="updateDueDate(task, $event)"
+            aria-label="Due date"
+            class="rounded-ui-small border border-ui-neutral-300 px-[8px] py-[5px] text-[12px]" />
+          <select
+            [ngModel]="task.status"
+            (ngModelChange)="updateStatus(task, $event)"
+            aria-label="Task status"
+            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[5px] text-[12px]">
+            @for (opt of statusOptions; track opt.value) {
+              <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+          <button type="button" (click)="remove(task)" class="text-[12px] text-ui-neutral-500 hover:text-red-600">Remove</button>
+        </div>
+      </article>
+    } @empty {
+      <div class="rounded-ui-medium border border-dashed border-ui-neutral-300 bg-white p-[20px] text-[14px] text-ui-neutral-500">
+        No tasks yet. Add one above or promote any message directly from Space Chat.
+      </div>
+    }
+  </div>
+</div>

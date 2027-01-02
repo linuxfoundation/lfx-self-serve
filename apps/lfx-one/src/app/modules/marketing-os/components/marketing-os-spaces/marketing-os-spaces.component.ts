@@ -1,13 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe, NgTemplateOutlet, SlicePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
-import { MarketingOsDayEvent, MarketingOsPlaybookOverview } from '@lfx-one/shared/interfaces';
-import { marketingOsMyDay } from '@lfx-one/shared/utils';
-import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { MarketingOsSpaceMyDayResponse } from '@lfx-one/shared/interfaces';
+import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -16,23 +15,27 @@ import { MarketingOsSpacesHeaderComponent } from './marketing-os-spaces-header.c
 
 @Component({
   selector: 'lfx-marketing-os-spaces',
-  imports: [DatePipe, NgTemplateOutlet, SlicePipe, MarketingOsSpacesHeaderComponent, UiBadgeComponent, UiButtonComponent, UiSpinnerComponent],
+  imports: [DatePipe, RouterLink, MarketingOsSpacesHeaderComponent, UiBadgeComponent, UiButtonComponent, UiSpinnerComponent],
   templateUrl: './marketing-os-spaces.component.html',
   styleUrl: './marketing-os-spaces.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MarketingOsSpacesComponent {
-  private readonly service = inject(MarketingOsPlaybooksService);
+  private readonly service = inject(MarketingOsSpacesService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
-  protected readonly catalog = inject(ActivatedRoute).snapshot.data['playbooks'] === true;
-  protected readonly overview = signal<MarketingOsPlaybookOverview | null>(null);
+  protected readonly catalog = this.route.snapshot.data['playbooks'] === true;
+  protected readonly day = signal<MarketingOsSpaceMyDayResponse | null>(null);
   protected readonly failed = signal(false);
-  protected readonly events = this.initEvents();
-  protected readonly invitations = computed(() => [...(this.overview()?.events ?? [])].sort((a, b) => a.send.localeCompare(b.send)));
-  protected readonly runs = this.initRuns();
-  protected readonly milestones = this.initMilestones();
+  protected readonly expandedPlaybook = signal<string | null>(null);
+
+  protected readonly spaces = computed(() => this.day()?.spaces ?? []);
+  protected readonly playbooks = computed(() => this.day()?.playbooks ?? []);
+  protected readonly tasks = computed(() => this.day()?.tasks ?? []);
+  protected readonly milestones = computed(() => this.day()?.milestones ?? []);
+  protected readonly alerts = computed(() => this.day()?.alerts ?? []);
 
   public constructor() {
     this.load();
@@ -43,60 +46,23 @@ export class MarketingOsSpacesComponent {
     if (this.failed()) this.heading().nativeElement.focus();
     this.failed.set(false);
     this.service
-      .overview()
+      .myDay()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (overview) => this.overview.set(overview),
+        next: (data) => this.day.set(data),
         error: () => this.failed.set(true),
       });
   }
 
-  private initEvents() {
-    return computed(() =>
-      marketingOsMyDay(this.overview()?.events ?? []).map((event) => ({
-        ...event,
-        watching: event.readings.length > 0 && event.threshold !== null && event.pace.alert,
-        paceLabel: this.paceLabel(event),
-        nextTask: this.nextTask(event),
-      }))
-    );
+  protected togglePreview(slug: string): void {
+    this.expandedPlaybook.update((current) => (current === slug ? null : slug));
   }
 
-  private initRuns() {
-    return computed(() => {
-      const overview = this.overview();
-      if (!overview) return [];
-      const titles = new Map(overview.templates.map(({ slug, title }) => [slug, title]));
-      const recent = this.catalog ? overview.runs : overview.runs.slice(0, 6);
-      return recent.map((run) => ({ ...run, templateTitle: run.templateTitle || titles.get(run.templateSlug) }));
-    });
+  protected spaceLink(spaceId: string): string {
+    return this.catalog ? `../${spaceId}` : spaceId;
   }
 
-  private initMilestones() {
-    // The overview supplies outstanding dates. Include milestones from campaigns beyond the six recent runs.
-    return computed(() =>
-      (this.overview()?.runs ?? [])
-        .flatMap((run) => (run.milestones ?? []).map((item) => ({ ...item, key: `${run.id}:${item.date}:${item.title}`, runId: run.id, campaign: run.title })))
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(0, 5)
-    );
-  }
-
-  private paceLabel(event: MarketingOsDayEvent): string {
-    if (!event.readings.length) return 'No registration count yet';
-    const gap = event.pace.gap;
-    if (!gap) return 'Registrations on pace';
-    return `${gap.toLocaleString('en-US')} ${gap === 1 ? 'registration' : 'registrations'} behind pace`;
-  }
-
-  private nextTask(event: MarketingOsDayEvent): string {
-    if (event.conflicts.length) return 'Check the proposed invitation date for overlap.';
-    const first = event.readings[0];
-    if (first && first.actual < first.target) {
-      if (event.method.tagLink && !event.done.includes('tag')) return 'Check the tracking link.';
-      if (event.method.checkAudience && !event.done.includes('audience')) return 'Check the audience for overlap.';
-      if (!event.done.includes('review')) return 'Review the invitation wording.';
-    }
-    return event.done.includes('compare') ? 'All checklist tasks are complete.' : 'Compare registration counts.';
+  protected newSpaceLink(): string {
+    return this.catalog ? '../new' : 'new';
   }
 }

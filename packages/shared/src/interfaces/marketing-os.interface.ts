@@ -14,6 +14,7 @@ export type MarketingOsPage =
   | 'approvals'
   | 'spaces/brand-manager'
   | 'spaces'
+  | 'spaces/new'
   | 'spaces/playbooks'
   | 'files'
   | 'connections'
@@ -68,6 +69,7 @@ export interface MarketingOsAdminMenuSection {
 export interface MarketingOsSessionFeatures {
   plans?: boolean;
   playbooks?: boolean;
+  spaces?: boolean;
   modelSettings?: boolean;
   usage?: boolean;
   approvals?: boolean;

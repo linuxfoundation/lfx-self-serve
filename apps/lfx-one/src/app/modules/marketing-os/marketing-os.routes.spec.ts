@@ -49,17 +49,23 @@ describe('MARKETING_OS_ROUTES', () => {
     expect(MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'inbox')?.redirectTo).toBe('approvals');
   });
 
-  it.each(['chat', 'plans', 'spaces/brand-manager', 'spaces/playbooks/start/:slug', 'artifacts', 'artifacts/:artifactId', 'presentations/:deckId'])(
-    'defers project switches on %s until the page allows leaving',
-    (path) => {
-      const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
-      expect(route?.data?.['deferProjectSwitch']).toBe(true);
-      const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
-      expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
-      expect(leave({ canLeave: () => true }, null!, null!, null!)).toBe(true);
-      expect(leave(null, null!, null!, null!)).toBe(true);
-    }
-  );
+  it.each([
+    'chat',
+    'plans',
+    'spaces/brand-manager',
+    'spaces/new',
+    'spaces/playbooks/start/:slug',
+    'artifacts',
+    'artifacts/:artifactId',
+    'presentations/:deckId',
+  ])('defers project switches on %s until the page allows leaving', (path) => {
+    const route = MARKETING_OS_ROUTES[0].children?.find((item) => item.path === path);
+    expect(route?.data?.['deferProjectSwitch']).toBe(true);
+    const leave = route?.canDeactivate?.[0] as CanDeactivateFn<{ canLeave: () => boolean } | null>;
+    expect(leave({ canLeave: () => false }, null!, null!, null!)).toBe(false);
+    expect(leave({ canLeave: () => true }, null!, null!, null!)).toBe(true);
+    expect(leave(null, null!, null!, null!)).toBe(true);
+  });
 
   it('only treats the same project’s Brand Book as a return to an edited chat setup', async () => {
     const chat = MARKETING_OS_ROUTES[0].children?.find((route) => route.path === 'chat');
@@ -100,8 +106,10 @@ describe('MARKETING_OS_ROUTES', () => {
     };
     expect(await load('spaces/brand-manager')).toContain('MarketingOsBrandBookComponent');
     expect(await load('spaces')).toContain('MarketingOsSpacesComponent');
+    expect(await load('spaces/new')).toContain('MarketingOsSpaceCreateComponent');
     expect(await load('spaces/playbooks')).toContain('MarketingOsSpacesComponent');
-    expect(await load('spaces/playbooks/start/:slug')).toContain('MarketingOsCampaignSetupComponent');
+    expect(await load('spaces/playbooks/start/:slug')).toContain('MarketingOsSpaceCreateComponent');
+    expect(await load('spaces/:spaceId')).toContain('MarketingOsSpaceShellComponent');
     expect(await load('spaces/campaigns/:runId')).toContain('MarketingOsCampaignWorkspaceComponent');
     expect(await load('files')).toContain('MarketingOsFilesComponent');
     for (const path of ['artifacts', 'artifacts/:artifactId', 'presentations/:deckId']) {
