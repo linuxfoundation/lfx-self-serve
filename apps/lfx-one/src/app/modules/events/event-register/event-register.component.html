@@ -309,6 +309,7 @@
                 [slug]="slug()"
                 [request]="paymentRequest"
                 [disabled]="cooldown() || locked()"
+                (busy)="onPayBusy($event)"
                 (checkoutFailed)="onCheckoutFailed($event)" />
             } @else if (discountView().kind === 'checking') {
               <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-checking">Continue on Cvent</lfx-ui-button>

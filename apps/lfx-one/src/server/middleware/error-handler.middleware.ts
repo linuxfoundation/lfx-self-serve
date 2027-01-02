@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { redactCheckoutSessionIds } from '@lfx-one/shared/utils/credential-redaction.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, BaseApiError, isBaseApiError, MicroserviceError, ServiceValidationError } from '../errors';
@@ -60,8 +61,10 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   // Prefer the controller's registered operation name and start time over path-derived values.
   // Controllers register operations via logger.startOperation(req, 'get_meetings', ...),
   // which won't match the path-derived name (e.g., 'api_meetings').
+  // A checkout status path names one person's payment: it is masked in the log and the answer alike.
+  const path = redactCheckoutSessionIds(req.path);
   const lastOp = logger.getLastOperation(req);
-  const operation = lastOp?.operation || getOperationFromPath(req.path);
+  const operation = lastOp?.operation || getOperationFromPath(path);
   const startTime = lastOp?.startTime || Date.now();
   // Errors raised before pino-http have no request logger; use LoggerService's infrastructure mode for those.
   const logRequest = req.log ? req : undefined;
@@ -73,7 +76,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
 
   // Body-parser's other refusals keep their 4xx status rather than becoming a 500.
   if ('type' in error && typeof error.type === 'string' && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500) {
-    const bodyParserError = toBodyParserError(error.type, operation, req.path);
+    const bodyParserError = toBodyParserError(error.type, operation, path);
     if (bodyParserError) {
       error = bodyParserError;
     }
@@ -88,7 +91,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
       status_code: error.statusCode,
       ...error.getLogContext(),
       request_id: req.id,
-      path: req.path,
+      path,
       method: req.method,
       user_agent: req.get('User-Agent'),
     };
@@ -109,7 +112,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
     // Send structured response
     res.status(error.statusCode).json({
       ...error.toResponse(),
-      path: req.path,
+      path,
     });
     return;
   }
@@ -122,7 +125,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
     error,
     {
       error_type: 'unhandled',
-      path: req.path,
+      path,
       method: req.method,
       user_agent: req.get('User-Agent'),
     },
@@ -133,6 +136,6 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   res.status(500).json({
     error: 'Internal server error',
     code: 'INTERNAL_ERROR',
-    path: req.path,
+    path,
   });
 }

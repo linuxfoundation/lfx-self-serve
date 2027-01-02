@@ -66,7 +66,7 @@ export class EventPaymentsController {
     const startTime = logger.startOperation(req, 'get_event_checkout_status', {});
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const result = await this.payments.getCheckoutStatus(req, String(req.params['sessionId'] ?? ''));
+      const result = await this.payments.getCheckoutStatus(req, String(req.params['slug'] ?? ''), String(req.params['sessionId'] ?? ''));
       logger.success(req, 'get_event_checkout_status', startTime, { status: result.status });
       res.json(result);
     } catch (error) {

@@ -52,6 +52,7 @@ import {
   EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE,
   EVENT_REGISTER_PAYMENT_ELSEWHERE_MESSAGE,
   EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
+  EVENT_REGISTER_PAYMENT_SESSION_STORAGE_PREFIX,
   EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
@@ -624,6 +625,11 @@ export class EventRegisterComponent {
     return { registrationDraftId: this.draftId, ...this.submission(form, ticket) };
   };
 
+  /** While a checkout starts, the form is held as a submit holds it. */
+  protected onPayBusy(busy: boolean): void {
+    this.setView(busy ? 'submitting' : 'form');
+  }
+
   protected onCheckoutFailed(error: unknown): void {
     // A hold that was refused is over: the next press is a new one.
     this.draftId = null;
@@ -689,6 +695,7 @@ export class EventRegisterComponent {
       } catch (error) {
         // Not this person's checkout, or payments are off: the page shows the event as it stands.
         if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          this.keepPaymentSession(null);
           void this.load(generation);
           return;
         }
@@ -706,6 +713,9 @@ export class EventRegisterComponent {
     }
     if (this.destroyed() || generation !== this.generation) {
       return;
+    }
+    if (status !== 'pending') {
+      this.keepPaymentSession(null);
     }
     if (status === 'registered') {
       await this.showPaidRegistration(generation);
@@ -871,23 +881,48 @@ export class EventRegisterComponent {
     return this.linkCode?.slug === slug ? this.linkCode.code : null;
   }
 
-  /** The Checkout Session Stripe sent the person back from, read once and taken out of the address bar. */
+  /**
+   * The Checkout Session Stripe sent the person back from, taken out of the address bar and kept for this tab until its outcome is known, so a reload
+   * follows it rather than offering to pay again.
+   */
   private takePaymentReturn(): string | null {
-    const params = this.route.snapshot.queryParamMap;
-    const sessionId = params.get('session_id');
-    if (!this.isBrowser || params.get('payment') !== 'success' || !sessionId) {
+    if (!this.isBrowser) {
       return null;
     }
+    const params = this.route.snapshot.queryParamMap;
+    const sessionId = params.get('session_id');
     const [path, query = ''] = this.location.path().split('?');
     const left = new URLSearchParams(query);
-    // Already taken: the page was reopened for the same route (register again).
-    if (!left.has('session_id')) {
-      return null;
+    // A route reused for register-again still has the params in its snapshot, but no longer in the address.
+    if (params.get('payment') !== 'success' || !sessionId || !left.has('session_id')) {
+      return this.keptPaymentSession();
     }
     left.delete('payment');
     left.delete('session_id');
     this.location.replaceState(path, left.toString(), this.location.getState());
+    this.keepPaymentSession(sessionId);
     return sessionId;
+  }
+
+  private keptPaymentSession(): string | null {
+    try {
+      return sessionStorage.getItem(`${EVENT_REGISTER_PAYMENT_SESSION_STORAGE_PREFIX}${this.slug()}`);
+    } catch {
+      return null;
+    }
+  }
+
+  private keepPaymentSession(sessionId: string | null): void {
+    const key = `${EVENT_REGISTER_PAYMENT_SESSION_STORAGE_PREFIX}${this.slug()}`;
+    try {
+      if (sessionId) {
+        sessionStorage.setItem(key, sessionId);
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Storage is blocked: only a reload loses the reference.
+    }
   }
 
   /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */

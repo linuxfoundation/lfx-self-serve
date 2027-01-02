@@ -291,6 +291,14 @@ describe('webhook', () => {
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refund_pending' } });
   });
 
+  it('does not move a payment already marked refunded back to refund_pending', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'refunded' } });
+    await service({ client, registrar: makeRegistrar({ outcome: 'refused' }) }).handleWebhookEvent(req, completed);
+    expect(client.paymentIntents.update).not.toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refund_pending' } });
+  });
+
   it('records nothing when the refund cannot be made, so Stripe redelivers', async () => {
     const { client } = makeClient();
     (client.refunds.create as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('stripe down'));
@@ -342,16 +350,17 @@ describe('webhook', () => {
     expect(client.paymentIntents.update).not.toHaveBeenCalled();
   });
 
-  it('parks a second payment for a draft a sibling already recorded, instead of registering it twice', async () => {
+  it('lets the event service arbitrate a second payment for a draft, and refunds the one it refuses', async () => {
     const { client } = makeClient();
     (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue({
-      autoPagingToArray: async () => [{ id: 'pi_first', metadata: { lfx_registration_state: 'registered' } }],
+      autoPagingToArray: async () => [{ id: 'pi_first', metadata: { lfx_registration_state: 'paid_pending_record' } }],
     });
-    const registrar = makeRegistrar();
+    const registrar = makeRegistrar({ outcome: 'refused', reason: 'already_registered' });
 
     await expect(service({ client, registrar }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
-    expect(registrar.register).not.toHaveBeenCalled();
-    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'duplicate_payment' } });
+    expect(registrar.register).toHaveBeenCalled();
+    expect(client.refunds.create).toHaveBeenCalled();
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
     expect(vi.mocked(logger.error).mock.calls[0]?.[1]).toBe('duplicate_paid_registration');
   });
 
@@ -469,7 +478,7 @@ describe('getCheckoutStatus', () => {
     (client.checkout.sessions.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({
       id: 'cs_test_1',
       payment_intent: 'pi_1',
-      metadata: { lfx_lfid: lfid },
+      metadata: { lfx_lfid: lfid, lfx_event_slug: 'evt-2027' },
     });
     (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: state ? { lfx_registration_state: state } : {} });
     return client;
@@ -484,12 +493,15 @@ describe('getCheckoutStatus', () => {
     ['needs_attention', 'attention'],
     ['duplicate_payment', 'attention'],
   ])('answers the payer for state %s with %s', async (state, status) => {
-    await expect(service({ client: returned(state) }).getCheckoutStatus(req, 'cs_test_1')).resolves.toEqual({ status });
+    await expect(service({ client: returned(state) }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).resolves.toEqual({ status });
   });
 
   it('is a 404 for anyone else, and for an id that is not a session', async () => {
-    await expect(service({ client: returned('registered', 'someone') }).getCheckoutStatus(req, 'cs_test_1')).rejects.toMatchObject({ statusCode: 404 });
-    await expect(service().getCheckoutStatus(req, '../x')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service({ client: returned('registered', 'someone') }).getCheckoutStatus(req, 'evt-2027', 'cs_test_1')).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(service({ client: returned('registered') }).getCheckoutStatus(req, 'other-2027', 'cs_test_1')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service().getCheckoutStatus(req, 'evt-2027', '../x')).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 

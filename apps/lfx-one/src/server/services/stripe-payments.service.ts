@@ -264,8 +264,8 @@ export class StripePaymentsService {
     }
   }
 
-  /** What came of a checkout, for the page Stripe sends the person back to. Answers the payer only; anyone else gets a 404. */
-  public async getCheckoutStatus(req: Request, sessionId: string): Promise<EventCheckoutStatusResponse> {
+  /** What came of a checkout, for the page Stripe sends the person back to. Answers the payer only, on that event's page; anything else is a 404. */
+  public async getCheckoutStatus(req: Request, slug: string, sessionId: string): Promise<EventCheckoutStatusResponse> {
     const notFound = new ResourceNotFoundError('Checkout', undefined, { operation: 'get_event_checkout_status', service: STRIPE_PAYMENTS_SERVICE });
     if (!(await this.isEnabled(req)) || !EVENT_PAYMENTS_SESSION_ID_PATTERN.test(sessionId)) {
       throw notFound;
@@ -275,7 +275,8 @@ export class StripePaymentsService {
     return this.guardStripe('get_event_checkout_status', async () => {
       const client = this.client();
       const session = await client.checkout.sessions.retrieve(sessionId);
-      if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid) {
+      const paidFor = session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.eventSlug]?.toLowerCase();
+      if (!lfid || session.metadata?.[EVENT_PAYMENT_METADATA_KEYS.lfid] !== lfid || paidFor !== slug.toLowerCase()) {
         throw notFound;
       }
       const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
@@ -551,18 +552,14 @@ export class StripePaymentsService {
       return 'duplicate';
     }
 
-    // A second payment for a draft that a sibling payment already recorded is parked for a refund, never registered twice. Two payments racing each other
-    // are both visible only to this alert; the event service refuses the second one, which refunds it.
+    // A second payment for one draft is worth a look. The event service arbitrates: it registers once and refuses the other, which refunds it. A sibling's
+    // state is not proof it registered, so nothing is parked on it.
     const siblings = (await this.findDraftIntents(metadata.registrationDraftId, metadata.lfid, metadata.eventSlug)).filter(
       (candidate) =>
         candidate.id !== paymentIntentId && !EVENT_PAYMENTS_RELEASED_STATES.includes(candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '')
     );
     if (siblings.length > 0) {
       this.alert(req, 'duplicate_paid_registration', 'duplicate_payment', { event_code: metadata.eventCode });
-      if (siblings.some((candidate) => candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState])) {
-        await this.setState(client, paymentIntentId, 'duplicate_payment');
-        return 'processed';
-      }
     }
 
     const amountMinor = session['amount_total'];
@@ -631,7 +628,11 @@ export class StripePaymentsService {
     if (refund.status === 'failed' || refund.status === 'canceled') {
       state = 'needs_attention';
     }
-    await this.setState(client, paymentIntentId, state);
+    // The refund may have settled already, and its event recorded `refunded`: a stale `pending` answer must not undo that.
+    const latest = await client.paymentIntents.retrieve(paymentIntentId);
+    if (latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] !== 'refunded') {
+      await this.setState(client, paymentIntentId, state);
+    }
     this.alert(req, 'paid_registration_refused', state, details);
   }
 

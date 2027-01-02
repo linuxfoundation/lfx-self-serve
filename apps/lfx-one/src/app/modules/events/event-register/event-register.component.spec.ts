@@ -2158,6 +2158,17 @@ describe('EventRegisterComponent', () => {
       onCheckoutFailed: (error: unknown) => void;
     }
 
+    beforeEach(() => sessionStorage.clear());
+
+    it('follows a kept checkout after a reload, and forgets it once the outcome is known', async () => {
+      sessionStorage.setItem('lfx-event-payment:summit', 'cs_test_1');
+      const page = create({}, StateOnlyRegisterComponent) as Paying;
+      http.expectOne(STATUS).flush({ status: 'refunded' });
+      await settle();
+      expect(page.view()).toBe('error');
+      expect(sessionStorage.getItem('lfx-event-payment:summit')).toBeNull();
+    });
+
     function comeBack(): Paying {
       vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?payment=success&session_id=cs_test_1&utm_source=x');
       return create(RETURN, StateOnlyRegisterComponent) as Paying;

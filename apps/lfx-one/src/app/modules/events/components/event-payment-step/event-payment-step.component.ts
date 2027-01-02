@@ -20,6 +20,7 @@ import { EventPaymentService } from './event-payment.service';
   imports: [ButtonComponent, MessageComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './event-payment-step.component.html',
+  host: { '(window:pageshow)': 'onPageShow($event)' },
 })
 export class EventPaymentStepComponent {
   private readonly payments = inject(EventPaymentService);
@@ -33,11 +34,22 @@ export class EventPaymentStepComponent {
   /** Paying is held back for now: a cooldown, or a locked form. */
   public readonly disabled = input(false);
 
+  /** True from the press until the checkout fails: the parent keeps the submission as it was sent. */
+  public readonly busy = output<boolean>();
+
   /** Emitted when the checkout could not be started, so the parent can show what to fix. */
   public readonly checkoutFailed = output<unknown>();
 
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+
+  /** Back from Stripe by the Back button restores the page as it was left: pressing Pay again must work. */
+  protected onPageShow(event: PageTransitionEvent): void {
+    if (event.persisted && this.submitting()) {
+      this.submitting.set(false);
+      this.busy.emit(false);
+    }
+  }
 
   protected onPay(): void {
     if (this.submitting() || this.disabled() || !isPlatformBrowser(this.platformId)) {
@@ -49,6 +61,7 @@ export class EventPaymentStepComponent {
     }
 
     this.submitting.set(true);
+    this.busy.emit(true);
     this.errorMessage.set(null);
     this.payments
       .createCheckout(this.slug(), request)
@@ -57,13 +70,14 @@ export class EventPaymentStepComponent {
         next: ({ url }) => window.location.assign(url),
         error: (error: unknown) => {
           this.submitting.set(false);
+          this.busy.emit(false);
           const http = error instanceof HttpErrorResponse ? error : null;
           if (http?.status === 409 && http.error?.code === 'REGISTRATION_ALREADY_PAID') {
             this.errorMessage.set('This registration has already been paid.');
             return;
           }
           // The event service's refusals of the submission are the form's to explain; anything else is ours.
-          if (typeof http?.error?.code === 'string' && http.status < 500) {
+          if (http?.status === 404 || (typeof http?.error?.code === 'string' && http.status < 500)) {
             this.checkoutFailed.emit(error);
             return;
           }

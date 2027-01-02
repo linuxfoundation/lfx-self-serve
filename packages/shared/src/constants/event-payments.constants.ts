@@ -75,6 +75,8 @@ export const EVENT_PAYMENTS_RELEASED_STATES: readonly string[] = ['refunded', 'd
 
 /** What the return page says when a paid checkout did not end in a registration (#8131). */
 export const EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE = 'We could not complete your registration, so your payment is being refunded in full.';
+/** sessionStorage key, per event, of a returned checkout whose outcome is not yet known. */
+export const EVENT_REGISTER_PAYMENT_SESSION_STORAGE_PREFIX = 'lfx-event-payment:';
 export const EVENT_REGISTER_PAYMENT_ELSEWHERE_MESSAGE = 'This ticket cannot be paid for here. Continue on Cvent to finish your registration.';
 export const EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE =
   'We received your payment but could not finish your registration. Our team has been notified; please do not pay again.';
