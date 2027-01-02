@@ -2797,6 +2797,7 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals, { optimizationGoal: 'REACH' }, 'metaConfig.optimizationGoal'],
+      [ServerFeatureFlag.CampaignServiceMetaWebsiteLeads, { objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [
         ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
         { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
@@ -2829,6 +2830,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ objective: 'awareness', optimizationGoal: 'ad_recall_lift' })).toMatchObject({ optimizationGoal: 'AD_RECALL_LIFT' });
     });
 
+    it('forwards website leads on their own flag, only for a caller holding global_marketing_ops (#8095)', async () => {
+      flagsWith([ServerFeatureFlag.CampaignServiceMetaConversionEvent]);
+      const meta = { objective: 'leads', pixelId: '1', conversionEvent: 'lead' };
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: 'META_WEBSITE_LEADS_RESTRICTED' });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+      expect(await sendWith(meta)).toMatchObject({ objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' });
+    });
+
     it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
       const sent = await sendWith({ objective: 'conversions', pixelId: '1', attributionSetting: '7d_click_1d_view' });
 
@@ -2838,6 +2850,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it.each([
       ['a value outside the list', { callToAction: 'REGISTER_NOW' }, 'metaConfig.callToAction'],
       ['a conversion event on traffic', { conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      ['website leads without a pixel', { objective: 'leads', conversionEvent: 'LEAD' }, 'metaConfig.pixelId'],
       ['ThruPlay without videos', { objective: 'awareness', optimizationGoal: 'THRUPLAY' }, 'metaConfig.optimizationGoal'],
       ['an optimization goal on awareness', { objective: 'awareness', optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [

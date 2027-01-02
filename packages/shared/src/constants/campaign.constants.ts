@@ -1798,6 +1798,8 @@ export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEA
  * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
  */
 export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
+/** The events a website leads campaign may optimize for (#8095; lfx-v2-campaign-service#1134): `META_CONVERSION_EVENTS` without PURCHASE. */
+export const META_WEBSITE_LEAD_EVENTS: readonly string[] = ['LEAD', 'COMPLETE_REGISTRATION', 'SUBMIT_APPLICATION', 'SUBSCRIBE'];
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_CLICK_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 /**
@@ -1833,7 +1835,7 @@ export const META_ATTRIBUTION_SETTING_CHOICES: readonly MetaAttributionSettingCh
 ];
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
   { key: 'callToAction', label: 'Call to action', values: META_CALL_TO_ACTIONS, objectives: null },
-  { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions'] },
+  { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions', 'leads'] },
   {
     key: 'attributionSetting',
     label: 'Attribution setting',
@@ -1882,9 +1884,9 @@ export const META_PIXEL_PICKER_REASONS = {
   failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
   empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
 } as const;
-/** The typed Pixel ID box's hint, and the line shown under it while a Conversions create holds no numeric ID. */
+/** The typed Pixel ID box's hint, and the line shown under it while a create that optimizes for a pixel's event holds no numeric ID. */
 export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
-export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required for the Conversions objective.';
+export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required to optimize for conversions on your website.';
 export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
 export const META_PIXELS_RESTRICTED_MESSAGE =
   "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
@@ -1957,6 +1959,17 @@ export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
   unavailable: {
     code: 'META_CUSTOM_CONVERSIONS_ACCESS_UNAVAILABLE',
     message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
+/** The coded 403 and 503 of a website leads create (#8095), which names a pixel of the shared ad account. */
+export const META_WEBSITE_LEADS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_WEBSITE_LEADS_RESTRICTED',
+    message: 'Only the LF marketing team can count leads on a website with a Meta pixel, because every foundation shares one Meta ad account.',
+  },
+  unavailable: {
+    code: 'META_WEBSITE_LEADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to Meta website leads could not be verified. Try again in a few minutes.',
   },
 } as const;
 /** The coded 403 and 503 of a create whose ads call a phone number (#7984): its Leads objective is offered only to that team. */

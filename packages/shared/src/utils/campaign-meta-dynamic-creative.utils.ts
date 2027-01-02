@@ -70,9 +70,11 @@ function dynamicCreativeNeed(meta: Record<string, unknown>): string | null {
   const objective = trimmed(meta['objective']).toLowerCase();
   const format = trimmed(meta['format']).toLowerCase();
   const goal = trimmed(meta['optimizationGoal']).toUpperCase();
-  if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions objective, or Leads with a custom conversion';
-  if (trimmed(meta['leadFormId']) !== '') return 'a custom conversion instead of a lead form';
-  if (objective === 'leads' && trimmed(meta['customConversionId']) === '') return 'a custom conversion for Leads';
+  if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions objective, or Leads with a conversion event or a custom conversion';
+  if (trimmed(meta['leadFormId']) !== '') return 'a conversion event or a custom conversion instead of a lead form';
+  if (objective === 'leads' && trimmed(meta['customConversionId']) === '' && trimmed(meta['conversionEvent']) === '') {
+    return 'a conversion event or a custom conversion for Leads';
+  }
   if (format !== '' && format !== 'single') return 'the single image format';
   if (meta['advantageCreative'] === true) return 'Advantage+ creative off';
   if (meta['valueBidding'] !== undefined && meta['valueBidding'] !== null) return 'the purchase value switch off';

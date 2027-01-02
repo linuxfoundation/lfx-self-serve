@@ -10,6 +10,7 @@ import {
   META_MORE_PLACEMENTS,
   META_OPTIMIZATION_GOALS_BY_OBJECTIVE,
   META_REMOVED_PLACEMENT,
+  META_WEBSITE_LEAD_EVENTS,
 } from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
@@ -54,6 +55,11 @@ export function metaOptimizationGoals(objective: unknown, leadForm: boolean): re
 export function metaAdOptionAnswer(enabled: MetaAdOptionsEnabled, key: MetaAdOptionKey, value: unknown): boolean | null | undefined {
   const goal = key === 'optimizationGoal' ? metaConfigText(value).toUpperCase() : '';
   return goal === '' || (META_CLICK_OPTIMIZATION_GOALS as readonly string[]).includes(goal) ? enabled[key] : enabled.moreOptimizationGoals;
+}
+
+/** `enabled` as it stands on `objective`: a conversion event on leads is a website leads campaign, which answers to its own flag (#8095). */
+export function metaAdOptionsEnabledFor(enabled: MetaAdOptionsEnabled, objective: unknown): MetaAdOptionsEnabled {
+  return resolvedObjective(objective) === 'leads' ? { ...enabled, conversionEvent: enabled.websiteLeads } : enabled;
 }
 
 /** `raw` as a key-value record when it is a plain object, else `undefined`: the untrusted request body narrowed at runtime, not cast. */
@@ -303,7 +309,8 @@ export function metaAdOptionsForObjective(options: MetaAdOptions, objective: str
     Object.entries(options).filter(
       ([key, value]) =>
         META_AD_OPTION_FIELDS.some((f) => f.key === key && metaAdOptionApplies(f, objective)) &&
-        (key !== 'optimizationGoal' || goals.includes(metaConfigText(value).toUpperCase()))
+        (key !== 'optimizationGoal' || goals.includes(metaConfigText(value).toUpperCase())) &&
+        (key !== 'conversionEvent' || objective !== 'leads' || META_WEBSITE_LEAD_EVENTS.includes(metaConfigText(value).toUpperCase()))
     )
   );
 }
@@ -311,10 +318,12 @@ export function metaAdOptionsForObjective(options: MetaAdOptions, objective: str
 /**
  * The choices after the objective changes (#6879): those the new objective does not take cleared, as
  * {@link metaAdOptionsForObjective}, and a switch to `conversions` with no event chosen started on
- * `META_EVENT_CONVERSION_EVENT` while this deployment sends one. A chosen event is kept, and "Not set" stays choosable.
+ * `META_EVENT_CONVERSION_EVENT` while this deployment sends one. A chosen event is kept, and "Not set" stays choosable. A switch to
+ * `leads` starts without one, since an event there replaces the lead form (#8095).
  */
 export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, objective: string, enabled: MetaAdOptionsEnabled): MetaAdOptions {
   const kept = metaAdOptionsForObjective(options, objective);
+  if (objective === 'leads') return metaAdOptionsWithChoice(kept, 'conversionEvent', null);
   if (objective !== 'conversions' || enabled.conversionEvent !== true || kept.conversionEvent) return kept;
   return { ...kept, conversionEvent: META_EVENT_CONVERSION_EVENT };
 }

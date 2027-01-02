@@ -10,6 +10,7 @@ import {
   metaAdOptionsAfterObjectiveChange,
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
+  metaAdOptionsEnabledFor,
   metaAdOptionsForObjective,
   metaAdOptionsRefusal,
   metaAdOptionsToSend,
@@ -260,6 +261,16 @@ describe('the other optimization goals (#8094)', () => {
     ['VALUE', 'traffic', false, false, 'must be one of'],
   ])('refuses %s on %s (manual bidding %s, lead form %s)', (goal, objective, manual, leadForm, message) => {
     expect(refusal(goal, objective, manual, leadForm)?.message).toContain(message);
+  });
+
+  it('answers for a conversion event on leads from its own flag, and keeps only the lead events there (#8095)', () => {
+    const enabled: MetaAdOptionsEnabled = { conversionEvent: true, websiteLeads: false };
+    expect(metaAdOptionsEnabledFor(enabled, 'Leads').conversionEvent).toBe(false);
+    expect(metaAdOptionsEnabledFor(enabled, 'conversions').conversionEvent).toBe(true);
+    expect(metaAdOptionsForObjective({ conversionEvent: 'LEAD' }, 'leads')).toEqual({ conversionEvent: 'LEAD' });
+    expect(metaAdOptionsForObjective({ conversionEvent: 'PURCHASE' }, 'leads')).toEqual({});
+    // A switch to Leads starts on the lead form, which an event would replace.
+    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', conversionEvent: 'LEAD' }, 'leads', enabled)).toEqual({ callToAction: 'SIGN_UP' });
   });
 
   it('answers each goal from the flag of its group', () => {

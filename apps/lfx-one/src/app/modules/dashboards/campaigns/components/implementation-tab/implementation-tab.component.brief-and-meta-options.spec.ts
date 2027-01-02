@@ -928,6 +928,21 @@ describe('ImplementationTabComponent meta ad options', () => {
     expect(await submittedMeta(f)).toMatchObject({ objective: 'awareness', optimizationGoal: 'AD_RECALL_LIFT' });
   });
 
+  it('makes a website leads campaign: the conversion event replaces the lead form and asks for the pixel (#8095)', async () => {
+    const { f } = await mount({ websiteLeads: true });
+    f.componentRef.setInput('metaLeadFormsEnabled', true);
+    objective(f, 'leads');
+    expect(query(f, 'implementation-meta-lead-form')).not.toBeNull();
+    expect(query(f, 'implementation-meta-pixel-id')).toBeNull();
+    expect(query(f, 'implementation-meta-lead-form-error')?.textContent).toContain('a lead form or a conversion event');
+    choose(f, 'conversionEvent', 'LEAD');
+    expect(query(f, 'implementation-meta-lead-form')).toBeNull();
+    expect(query(f, 'implementation-meta-pixel-id')).not.toBeNull();
+    const sent = await submittedMeta(f);
+    expect(sent).toMatchObject({ objective: 'leads', conversionEvent: 'LEAD', pixelId: '123' });
+    expect(sent).not.toHaveProperty('leadFormId');
+  });
+
   it('offers each dropdown only on an explicit yes and where the objective fits', async () => {
     const { f } = await mount({ callToAction: true, conversionEvent: true, optimizationGoal: null });
     expect(query(f, 'implementation-meta-callToAction')).not.toBeNull();

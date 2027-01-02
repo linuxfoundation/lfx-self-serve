@@ -261,7 +261,7 @@ describe('metaCreateControlsRefusal', () => {
       ['empty device lists', { targeting: { advantageAudience: true, devicePlatforms: [], userOs: [] } }, null],
       ['off, whatever the rest', { advantagePlus: false, objective: 'traffic' }, null],
       ['another objective', { objective: 'traffic' }, 'the Conversions or Leads objective'],
-      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form or a custom conversion for Leads'],
+      ['leads that would run as traffic', { objective: 'leads', leadFormId: ' ' }, 'a lead form, a conversion event or a custom conversion for Leads'],
       ['a special ad category', { specialAdCategories: ['HOUSING'], targeting: undefined }, 'no special ad category'],
       ['the budget on the ad set', { campaignBudget: false }, 'the budget on the campaign'],
       ['chosen placements', { advantagePlacements: undefined }, 'Advantage+ placements'],
@@ -387,7 +387,7 @@ describe('metaCreateControlsRefusal', () => {
 
     it('stands in for the lead form of an Advantage+ leads campaign', () => {
       const leads = { objective: 'leads', advantagePlus: true, campaignBudget: true, advantagePlacements: true, targeting: { advantageAudience: true } };
-      expect(metaCreateControlsRefusal(leads, ON)?.message).toContain('a lead form or a custom conversion for Leads');
+      expect(metaCreateControlsRefusal(leads, ON)?.message).toContain('a lead form, a conversion event or a custom conversion for Leads');
       expect(metaCreateControlsRefusal({ ...leads, customConversionId: '11' }, ON)).toBeNull();
     });
 

@@ -211,6 +211,14 @@ describe('pixel', () => {
     expect(metaPixelField(objective, pixelId)).toEqual(expected);
   });
 
+  it('needs and sends the pixel of a website leads campaign (#8095)', () => {
+    expect(metaPixelValid('leads', ' 123 ', false, true)).toBe(true);
+    expect(metaPixelValid('leads', '', false, true)).toBe(false);
+    expect(metaPixelValid('leads', '1'.repeat(21), false, true)).toBe(false);
+    expect(metaPixelField('leads', ' 123 ', false, true)).toEqual({ pixelId: '123' });
+    expect(metaPixelField('leads', '123')).toEqual({});
+  });
+
   it('neither needs nor sends a pixel under conversions once a custom conversion takes its place (#7979)', () => {
     expect(metaRequiresPixel('conversions', true)).toBe(false);
     expect(metaPixelValid('conversions', '', true)).toBe(true);
