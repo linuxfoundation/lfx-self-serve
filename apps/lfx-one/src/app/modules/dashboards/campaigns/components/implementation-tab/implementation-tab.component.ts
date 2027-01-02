@@ -2077,6 +2077,8 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaCarouselCardLinksEnabled = input<boolean | null>(null);
   /** Whether a carousel card may play a stored video (`CampaignListResult.metaCarouselVideoEnabled`, #8101). */
   public readonly metaCarouselVideoEnabled = input<boolean | null>(null);
+  /** Whether a lead form campaign may run video ads or a carousel (`CampaignListResult.metaLeadFormMediaEnabled`, #8102). */
+  public readonly metaLeadFormMediaEnabled = input<boolean | null>(null);
   /** @see metaCarouselOffered — the carousel capability and the image capability together (#6331). */
   protected readonly metaCarouselOfferedState = computed<boolean | null>(() => metaCarouselOffered(this.metaCarouselEnabled(), this.metaCreativeEnabled()));
   /** Whether a carousel is offered: an explicit yes from {@link metaCarouselOfferedState}, never a `null`. */
@@ -2491,7 +2493,7 @@ export class ImplementationTabComponent implements OnInit {
     // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
     metaObjectiveChoices(
       this.metaLeadFormsAvailable(),
-      this.metaCarouselSelected(),
+      this.metaCarouselSelected() && this.metaLeadFormMediaEnabled() !== true,
       metaCustomConversionChosen(this.metaCreateControls(), 'leads') || this.metaAdOptionsEnabled().websiteLeads === true
     )
   );
@@ -2848,9 +2850,9 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaWebsiteLeads = computed<boolean>(() => metaWebsiteLeadsChosen(this.metaAdOptions(), this.metaObjective(), this.metaEventReplaced()));
   /** Whether something takes the place of the lead form under Leads: one of those two, or the conversion event. */
   private readonly metaLeadFormReplaced = computed<boolean>(() => this.metaEventReplaced() || this.metaWebsiteLeads());
-  /** `metaAdOptionsEnabled` as it stands on the objective chosen (`metaAdOptionsEnabledFor`). */
+  /** `metaAdOptionsEnabled` as it stands on the objective chosen, the Leads event only for a caller who may create a Leads campaign (`metaAdOptionsEnabledFor`). */
   private readonly metaAdOptionsEnabledInForce = computed<MetaAdOptionsEnabled>(() =>
-    metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective())
+    metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsEnabled())
   );
   /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
@@ -5943,8 +5945,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
     metaAdOptionViews(
-      // The Leads event only for a caller who may create a Leads campaign, as the objective itself (#8095).
-      metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsAvailable()),
+      this.metaAdOptionsEnabledInForce(),
       this.metaObjective(),
       this.metaManualBidding(),
       this.metaLeadFormRequested(),
@@ -5974,8 +5975,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaLeadFormRequested = computed<boolean>(
     () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
   );
-  /** Whether the ads can carry a lead form: a carousel can't. */
-  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected());
+  /** Whether the ads can carry a lead form: a carousel only where the deployment sends one (#8102). */
+  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected() || this.metaLeadFormMediaEnabled() === true);
   /** Whether the form picker shows: not where no form can be used, unless one is held and has to be seen to be removed. */
   protected readonly metaLeadFormPickerShown = computed<boolean>(
     () => this.metaLeadFormRequested() && (this.metaLeadFormTaken() || this.metaLeadFormId().trim() !== '')
@@ -6694,7 +6695,7 @@ export class ImplementationTabComponent implements OnInit {
                 library: this.googleCreativeLibrary(),
                 briefId: this.briefPersistence().briefId ?? '',
                 fresh: this.metaVideosFresh(),
-                thumbnailAvailable: this.metaVideoThumbnailAvailable(),
+                options: { thumbnails: this.metaVideoThumbnailAvailable(), leadForm: this.metaLeadFormMediaEnabled() === true },
                 config: {
                   variants: this.metaVariantsForCreate(),
                   ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
@@ -11682,7 +11683,11 @@ export class ImplementationTabComponent implements OnInit {
       uploadAvailable: this.metaAssetUploadAvailable(),
       creativeAvailable: this.metaCreativeAvailable(),
       briefId: this.briefPersistence().briefId ?? '',
-      options: { cardLinks: this.metaCarouselCardLinksEnabled() === true, videoCards: this.metaCarouselVideoEnabled() === true },
+      options: {
+        cardLinks: this.metaCarouselCardLinksEnabled() === true,
+        videoCards: this.metaCarouselVideoEnabled() === true,
+        leadForm: this.metaLeadFormMediaEnabled() === true,
+      },
       thumbnails: this.metaVideoThumbnailAvailable(),
       fresh: this.metaVideosFresh(),
     };

@@ -1553,7 +1553,8 @@ environment:
     value:
 
   # Meta carousel ads (#6331): accepts `metaConfig.format: carousel`, ONE ad whose 2 to 10 cards are the
-  # variants, each an image (or a video with LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO, #8101), with variant 1's primary text as its one message and never with a lead form.
+  # variants, each an image (or a video with LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO, #8101), with variant 1's primary text as its one message, and with a lead form only where
+  # LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORM_MEDIA (#8102) is on.
   #
   # CAPABILITY flag of the Bidding kind: REQUIRES campaign-service v1.0.44 DEPLOYED with `META_CAROUSEL_ENABLED`
   # on (linuxfoundation/lfx-v2-campaign-service#550 gap 10), and the create pipeline on. Off (the default), the
@@ -1573,11 +1574,38 @@ environment:
   # uploads to the ad account. Off (the default), a create that selects Meta is refused with a 400, never dropping the
   # field, and a create that does not select Meta never forwards it. On, it also refuses
   # what campaign-service would: an id that is not a UUID, a video beside `imageUrl` on its variant, or beside
-  # `imageAssetId` without ..._META_VIDEO_THUMBNAIL, and a video on a create with a `leadFormId`. campaign-service waits at most 60 s for Meta to process the video
+  # `imageAssetId` without ..._META_VIDEO_THUMBNAIL, and a video on a create with a
+  # `leadFormId` without ..._META_LEAD_FORM_MEDIA. campaign-service waits at most 60 s for Meta to process the video
   # during the create (`defaultVideoReadyWait`): its paused staging probe must time a real 20 to 30 MiB MP4 first. A
   # field only, so turning it back off strands nothing. Order: META_ASSETS, then campaign-service's META_VIDEO_ENABLED
   # and its paused video probe, THEN this. Same accepted values as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO:
+    value:
+
+  # Further Meta create options, one flag each:
+  #   - `..._META_MORE_OPTIMIZATION_GOALS` (#8094): Meta's other goals in `metaConfig.optimizationGoal`.
+  #   - `..._META_WEBSITE_LEADS` (#8095): a conversion event with a pixel on the Leads objective. Needs `..._META_LEAD_FORMS` on.
+  #   - `..._META_VIDEO_THUMBNAIL` (#8099): a stored image as a video ad's thumbnail. Needs `..._META_VIDEO` on.
+  #   - `..._META_CAROUSEL_CARD_LINKS` (#8100): a page of its own per carousel card. Needs `..._META_CAROUSEL` on.
+  #   - `..._META_CAROUSEL_VIDEO` (#8101): a stored video per carousel card. Needs `..._META_CAROUSEL` and `..._META_VIDEO` on.
+  #   - `..._META_LEAD_FORM_MEDIA` (#8102): video ads, or a carousel of image cards, with a lead form. Needs
+  #     `..._META_LEAD_FORMS` on, and the flag of the format used.
+  #
+  # CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service v1.0.80 or later DEPLOYED with its own flag of the
+  # same name there (`META_LEAD_FORM_MEDIA_ENABLED` and so on) on, and the create pipeline on. Off (the default), the create
+  # route refuses the field with a 400, never dropping it. Fields only, so turning one back off strands nothing. Order: set
+  # campaign-service's flag and pass its live probe, THEN this. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS:
+    value:
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_WEBSITE_LEADS:
+    value:
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO_THUMBNAIL:
+    value:
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS:
+    value:
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO:
+    value:
+  LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORM_MEDIA:
     value:
 
   # Offers a PNG/JPEG image upload in the Microsoft section of the create flow, sent as

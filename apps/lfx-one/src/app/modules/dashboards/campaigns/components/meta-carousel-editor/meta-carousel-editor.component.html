@@ -5,7 +5,7 @@
   <legend class="float-left text-xs font-medium text-gray-700">Carousel cards ({{ cards().length }}/{{ maxCards }})</legend>
   <p id="meta-carousel-hint" class="text-xs text-gray-500">
     One ad of {{ minCards }} to {{ maxCards }} swipeable cards with one message. Each card needs its own image{{ videosShown() ? ' or video' : '' }}, and has a
-    headline and an optional description. Every card links to the registration page{{ linksShown() ? ', unless you give it a link of its own' : '' }}.
+    headline and an optional description. {{ linkHint() }}
   </p>
   <lfx-ui-textarea
     label="Message"

@@ -641,6 +641,7 @@ import {
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
   canSetMetaLeadForm,
+  canSetMetaLeadFormMedia,
   canListMetaPixels,
   canSetMetaSpendCap,
   canSetMetaValueBidding,
@@ -1958,7 +1959,9 @@ export class CampaignController {
       // one (`canSetMetaVideo`, which needs the Meta assets flag too), and held to campaign-service's rules
       // (`checkMetaVideoVariants`), which it checks before the format. See `metaVideoRefusal`. Only when Meta is
       // selected, as the Reddit refusals: a create that does not select Meta never forwards a video (`buildMetaConfig`).
-      const metaVideoRefused = platforms.includes('meta-ads') ? metaVideoRefusal(body?.metaConfig, canSetMetaVideo(), canSetMetaVideoThumbnail()) : null;
+      const metaVideoRefused = platforms.includes('meta-ads')
+        ? metaVideoRefusal(body?.metaConfig, canSetMetaVideo(), { thumbnails: canSetMetaVideoThumbnail(), leadForm: canSetMetaLeadFormMedia() })
+        : null;
       if (metaVideoRefused !== null) {
         throw ServiceValidationError.forField(metaVideoRefused.field, metaVideoRefused.message, {
           operation: 'campaign_create',
@@ -12725,7 +12728,8 @@ export class CampaignController {
    *
    * - a format other than blank or single while carousel ads are off (`canSetMetaCarousel`): 400, never a silent drop.
    *   Dropping it would create one ad per card where the operator chose one carousel ad;
-   * - a carousel that breaks campaign-service's rules (`metaCarouselRefusal`, in campaign-service's order: no lead form,
+   * - a carousel that breaks campaign-service's rules (`metaCarouselRefusal`, in campaign-service's order: no lead form unless
+   *   `canSetMetaLeadFormMedia` (#8102),
    *   2 to 10 variants, one message, an image on every card, or a video where
    *   `canSetMetaCarouselVideo` (#8101)), or a card's own link (#8100) that is off,
    *   outside a carousel or not a full https address: 400 naming the field;
@@ -12737,6 +12741,7 @@ export class CampaignController {
     const refusal = metaCarouselRefusal(body?.metaConfig, canSetMetaCarousel(), {
       cardLinks: canSetMetaCarouselCardLinks(),
       videoCards: canSetMetaCarouselVideo(),
+      leadForm: canSetMetaLeadFormMedia(),
     });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation: 'campaign_create', service: 'campaign_controller' });

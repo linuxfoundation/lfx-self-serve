@@ -1394,6 +1394,11 @@ export function canSetMetaCarouselVideo(): boolean {
   return canSetMetaCarousel() && canSetMetaVideo() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCarouselVideo);
 }
 
+/** Whether a Meta lead form campaign may run video ads, or a carousel of image cards (#8102): lead forms, and its own flag. */
+export function canSetMetaLeadFormMedia(): boolean {
+  return canSetMetaLeadForm() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLeadFormMedia);
+}
+
 /**
  * Whether a Meta variant may carry a `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9). Needs the Meta
  * creative asset path (`canUseMetaCreativeAssets`, which includes the campaign-service create path), since the video is
@@ -2152,6 +2157,7 @@ export class CampaignServiceClient {
         metaCarouselEnabled: canSetMetaCarousel(),
         metaCarouselCardLinksEnabled: canSetMetaCarouselCardLinks(),
         metaCarouselVideoEnabled: canSetMetaCarouselVideo(),
+        metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
         metaPixelListEnabled: canListMetaPixels(),
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
@@ -2327,6 +2333,7 @@ export class CampaignServiceClient {
       metaCarouselEnabled: canSetMetaCarousel(),
       metaCarouselCardLinksEnabled: canSetMetaCarouselCardLinks(),
       metaCarouselVideoEnabled: canSetMetaCarouselVideo(),
+      metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
       metaPixelListEnabled: canListMetaPixels(),
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),

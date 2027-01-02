@@ -149,6 +149,20 @@ describe('ImplementationTabComponent meta carousel', () => {
     expect(c(f)['videoIdsInUse']()).not.toContain(VIDEO);
   });
 
+  it('offers leads on a carousel, and sends its lead form, where lead form media is on (#8102)', STATE_ONLY, async () => {
+    const { f } = await mount();
+    f.componentRef.setInput('metaLeadFormsEnabled', true);
+    carousel(f);
+    expect(c(f)['metaObjectiveOptions']()).not.toContain('leads');
+    f.componentRef.setInput('metaLeadFormMediaEnabled', true);
+    expect(c(f)['metaObjectiveOptions']()).toContain('leads');
+    c(f)['metaObjective'].set('leads');
+    c(f)['metaLeadFormId'].set('123');
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    c(f)['submit']();
+    expect(sent()).toMatchObject({ format: 'carousel', leadFormId: '123' });
+  });
+
   it('saves the format, cards and message in the draft, and holds a restored carousel the deployment no longer offers', STATE_ONLY, async () => {
     const first = await mount();
     carousel(first.f);

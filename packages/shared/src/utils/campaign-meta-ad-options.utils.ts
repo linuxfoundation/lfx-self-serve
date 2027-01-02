@@ -59,10 +59,13 @@ export function metaAdOptionAnswer(enabled: MetaAdOptionsEnabled, key: MetaAdOpt
 
 /**
  * `enabled` as it stands on `objective`: a conversion event on leads is a website leads campaign, which answers to its own flag
- * (#8095). `leadsAllowed` is whether the caller may create a Leads campaign at all; the event is not offered to one who may not.
+ * (#8095). `leadsAllowed` is whether the caller may create a Leads campaign at all, `null` while that is unanswered: the event is
+ * offered only on a yes, and one already chosen waits for the answer.
  */
-export function metaAdOptionsEnabledFor(enabled: MetaAdOptionsEnabled, objective: unknown, leadsAllowed = true): MetaAdOptionsEnabled {
-  return resolvedObjective(objective) === 'leads' ? { ...enabled, conversionEvent: leadsAllowed ? enabled.websiteLeads : false } : enabled;
+export function metaAdOptionsEnabledFor(enabled: MetaAdOptionsEnabled, objective: unknown, leadsAllowed: boolean | null = true): MetaAdOptionsEnabled {
+  if (resolvedObjective(objective) !== 'leads') return enabled;
+  // A no from either settles it; only then does an unanswered one count.
+  return { ...enabled, conversionEvent: leadsAllowed === true || enabled.websiteLeads === false ? enabled.websiteLeads : leadsAllowed };
 }
 
 /** `raw` as a key-value record when it is a plain object, else `undefined`: the untrusted request body narrowed at runtime, not cast. */
