@@ -276,6 +276,10 @@
       }
 
       <ng-container [ngTemplateOutlet]="messages" />
+      <!-- The event look pins its buttons on a phone, sized for one row: the pay step, which is taller, stays in the page above them. -->
+      @if (eventLook && step() === 2 && mode() === 'self' && needsPayment() && paysHere()) {
+        <ng-container [ngTemplateOutlet]="paymentStep" />
+      }
       <!-- At 640px and below the buttons take the full width, the primary one on top. -->
       <div
         [class]="
@@ -308,12 +312,9 @@
             <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-other-checking">Register</lfx-ui-button>
           }
         } @else if (paysHere()) {
-          <lfx-event-payment-step
-            [slug]="slug()"
-            [request]="paymentRequest"
-            [disabled]="cooldown() || locked()"
-            (busy)="onPayBusy($event)"
-            (checkoutFailed)="onCheckoutFailed($event)" />
+          @if (!eventLook) {
+            <ng-container [ngTemplateOutlet]="paymentStep" />
+          }
         } @else if (discountView().kind === 'checking') {
           <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-checking">Continue on Cvent</lfx-ui-button>
         } @else if (handoffUrl(); as url) {
@@ -332,6 +333,15 @@
       }
     </form>
   }
+</ng-template>
+
+<ng-template #paymentStep>
+  <lfx-event-payment-step
+    [slug]="slug()"
+    [request]="paymentRequest"
+    [disabled]="cooldown() || locked()"
+    (busy)="onPayBusy($event)"
+    (checkoutFailed)="onCheckoutFailed($event)" />
 </ng-template>
 
 <ng-template #states>

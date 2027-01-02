@@ -1053,15 +1053,16 @@ export class EventRegisterComponent {
     // The form has not arrived yet, so the code is checked when it does.
     this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
+    // The header is read whichever way the page opens, a return from paying included.
+    if (readLook) {
+      void this.loadLook(slug);
+    }
     const sessionId = this.takePaymentReturn();
     if (sessionId) {
       void this.followPayment(sessionId, this.generation);
       return;
     }
     void this.load(this.generation);
-    if (readLook) {
-      void this.loadLook(slug);
-    }
   }
 
   /** The event header's read. Best effort: without it the page keeps its plain header. */
