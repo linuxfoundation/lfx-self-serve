@@ -20,32 +20,26 @@
       </p>
     </div>
 
-    <form (ngSubmit)="addMember()" class="grid gap-[8px] sm:grid-cols-[160px_minmax(0,1fr)_120px_auto]">
-      <input
-        type="text"
-        name="memberId"
-        [ngModel]="memberId()"
-        (ngModelChange)="memberId.set($event)"
+    <form (ngSubmit)="addMember()" class="grid items-end gap-[8px] sm:grid-cols-[160px_minmax(0,1fr)_130px_auto]">
+      <lfx-ui-input
+        label="LFID"
+        size="small"
+        [value]="memberId()"
+        (valueChange)="memberId.set($event)"
         placeholder="LFID (e.g. maya)"
-        data-testid="add-member-lfid"
-        class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]" />
-      <input
-        type="text"
-        name="memberName"
-        [ngModel]="memberName()"
-        (ngModelChange)="memberName.set($event)"
+        data-testid="add-member-lfid" />
+      <lfx-ui-input
+        label="Display name"
+        size="small"
+        [value]="memberName()"
+        (valueChange)="memberName.set($event)"
         placeholder="Display name (e.g. Maya Chen)"
-        data-testid="add-member-name"
-        class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]" />
-      <select
-        name="memberRole"
-        [ngModel]="memberRole()"
-        (ngModelChange)="memberRole.set($event)"
-        class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[6px] text-[13px]">
-        <option value="owner">Owner</option>
-        <option value="editor">Editor</option>
-        <option value="viewer">Viewer</option>
-      </select>
+        data-testid="add-member-name" />
+      <lfx-ui-select label="Role" size="small" [value]="memberRole()" (valueChange)="memberRole.set($any($event ?? 'editor'))">
+        <lfx-ui-option value="owner" label="Owner" />
+        <lfx-ui-option value="editor" label="Editor" />
+        <lfx-ui-option value="viewer" label="Viewer" />
+      </lfx-ui-select>
       <lfx-ui-button variant="secondary" type="submit" [disabled]="busy() || !memberId().trim()" data-testid="add-member-submit"> Add </lfx-ui-button>
     </form>
 
@@ -82,23 +76,15 @@
     </p>
 
     <div class="grid gap-[10px]">
-      <div class="flex flex-col gap-[4px]">
-        <label class="text-[12px] font-medium text-ui-neutral-700">Agent name</label>
-        <input
-          type="text"
-          [ngModel]="agentName()"
-          (ngModelChange)="agentName.set($event)"
-          class="max-w-[300px] rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]" />
+      <div class="max-w-[320px]">
+        <lfx-ui-input label="Agent name" size="small" [value]="agentName()" (valueChange)="onAgentNameChange($event)" data-testid="agent-name-input" />
       </div>
-      <div class="flex flex-col gap-[4px]">
-        <label class="text-[12px] font-medium text-ui-neutral-700">Custom Space instructions</label>
-        <textarea
-          rows="2"
-          [ngModel]="agentInstructions()"
-          (ngModelChange)="agentInstructions.set($event)"
-          placeholder="Tone, guardrails, reporting cadence, or focus areas for this Space…"
-          class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]"></textarea>
-      </div>
+      <lfx-ui-textarea
+        label="Custom Space instructions"
+        [value]="agentInstructions()"
+        (valueChange)="onAgentInstructionsChange($event)"
+        placeholder="Tone, guardrails, reporting cadence, or focus areas for this Space…"
+        data-testid="agent-instructions-input" />
       <div>
         <lfx-ui-button variant="secondary" [disabled]="busy()" (click)="saveAgentSettings()">Save agent settings</lfx-ui-button>
       </div>
@@ -115,15 +101,15 @@
               <lfx-ui-badge [tone]="routine.status === 'active' ? 'accent' : 'neutral'">{{ routine.status }}</lfx-ui-badge>
             </div>
             <div class="flex flex-wrap items-center gap-[8px]">
-              <select
-                [ngModel]="routine.cadence"
-                (ngModelChange)="updateRoutineCadence(routine, $event)"
-                aria-label="Routine cadence"
-                class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[4px] text-[12px]">
+              <lfx-ui-select
+                [ariaLabel]="'Cadence for ' + routine.title"
+                size="small"
+                [value]="routine.cadence"
+                (valueChange)="updateRoutineCadence(routine, $any($event ?? routine.cadence))">
                 @for (opt of cadenceOptions; track opt.value) {
-                  <option [value]="opt.value">{{ opt.label }}</option>
+                  <lfx-ui-option [value]="opt.value" [label]="opt.label" />
                 }
-              </select>
+              </lfx-ui-select>
               <lfx-ui-button variant="secondary" (click)="toggleRoutineStatus(routine)">
                 {{ routine.status === 'active' ? 'Pause' : 'Resume' }}
               </lfx-ui-button>
@@ -141,23 +127,18 @@
         </article>
       }
 
-      <form (ngSubmit)="addRoutine()" class="grid gap-[8px] sm:grid-cols-[minmax(0,1fr)_160px_auto]">
-        <input
-          type="text"
-          name="newRoutineTitle"
-          [ngModel]="newRoutineTitle()"
-          (ngModelChange)="newRoutineTitle.set($event)"
-          placeholder="Add proactive routine (e.g. Monday 9 AM blocker review)…"
-          class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]" />
-        <select
-          name="newRoutineCadence"
-          [ngModel]="newRoutineCadence()"
-          (ngModelChange)="newRoutineCadence.set($event)"
-          class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[6px] text-[13px]">
+      <form (ngSubmit)="addRoutine()" class="grid items-end gap-[8px] sm:grid-cols-[minmax(0,1fr)_170px_auto]">
+        <lfx-ui-input
+          label="New routine"
+          size="small"
+          [value]="newRoutineTitle()"
+          (valueChange)="newRoutineTitle.set($event)"
+          placeholder="Add proactive routine (e.g. Monday 9 AM blocker review)…" />
+        <lfx-ui-select label="Cadence" size="small" [value]="newRoutineCadence()" (valueChange)="newRoutineCadence.set($any($event ?? 'weekly'))">
           @for (opt of cadenceOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
+            <lfx-ui-option [value]="opt.value" [label]="opt.label" />
           }
-        </select>
+        </lfx-ui-select>
         <lfx-ui-button variant="secondary" type="submit" [disabled]="busy() || !newRoutineTitle().trim()">Add routine</lfx-ui-button>
       </form>
     </div>
@@ -184,22 +165,22 @@
       intact.
     </p>
 
-    <div class="flex flex-wrap items-center gap-[10px]">
-      <input
-        type="text"
-        [ngModel]="slackChannelName()"
-        (ngModelChange)="slackChannelName.set($event)"
-        placeholder="#dev-summit"
-        data-testid="slack-channel-input"
-        class="w-[220px] rounded-ui-small border border-ui-neutral-300 px-[10px] py-[6px] text-[13px]" />
-      <label class="flex items-center gap-[6px] text-[13px] text-ui-neutral-700">
-        <input type="checkbox" [ngModel]="slackProactive()" (ngModelChange)="slackProactive.set($event)" />
-        <span>Post proactive agent updates</span>
-      </label>
-      <label class="flex items-center gap-[6px] text-[13px] text-ui-neutral-700">
-        <input type="checkbox" [ngModel]="slackApprovals()" (ngModelChange)="slackApprovals.set($event)" />
-        <span>Ping on pending approvals</span>
-      </label>
+    <div class="flex flex-wrap items-end gap-[12px]">
+      <div class="w-[220px]">
+        <lfx-ui-input
+          label="Channel name"
+          size="small"
+          [value]="slackChannelName()"
+          (valueChange)="onSlackChannelChange($event)"
+          placeholder="#dev-summit"
+          data-testid="slack-channel-input" />
+      </div>
+      <div class="pb-[4px]">
+        <lfx-ui-checkbox label="Post proactive agent updates" [checked]="slackProactive()" (checkedChange)="onSlackProactiveChange($event)" />
+      </div>
+      <div class="pb-[4px]">
+        <lfx-ui-checkbox label="Ping on pending approvals" [checked]="slackApprovals()" (checkedChange)="onSlackApprovalsChange($event)" />
+      </div>
       <lfx-ui-button variant="primary" [disabled]="busy() || !slackChannelName().trim()" (click)="connectSlack()" data-testid="connect-slack-btn">
         {{ space().slack ? 'Update channel' : 'Connect channel' }}
       </lfx-ui-button>

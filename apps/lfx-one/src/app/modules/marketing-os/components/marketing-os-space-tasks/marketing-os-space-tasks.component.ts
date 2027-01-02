@@ -10,10 +10,13 @@ import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service'
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-tasks',
-  imports: [FormsModule, UiBadgeComponent, UiButtonComponent],
+  imports: [FormsModule, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent],
   templateUrl: './marketing-os-space-tasks.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -28,11 +31,24 @@ export class MarketingOsSpaceTasksComponent {
   protected readonly statusOptions = MARKETING_OS_SPACE_TASK_STATUS_OPTIONS;
   protected readonly filterStatus = signal<'all' | 'open' | 'blocked' | 'done'>('all');
   protected readonly newTitle = signal('');
-  protected readonly newAssignee = signal('');
+  protected readonly newAssigneeId = signal('');
   protected readonly newDueDate = signal('');
   protected readonly newPhase = signal('');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+
+  protected readonly assigneeOptions = computed(() => {
+    const s = this.space();
+    return [
+      { value: '', label: 'Unassigned', kind: 'unassigned' as const },
+      { value: 'space-agent', label: s.agentName || 'Space Agent', kind: 'agent' as const },
+      ...s.members.map((m) => ({
+        value: m.personId,
+        label: m.displayName || m.personId,
+        kind: 'person' as const,
+      })),
+    ];
+  });
 
   protected readonly filteredTasks = computed(() => {
     const mode = this.filterStatus();
@@ -49,18 +65,14 @@ export class MarketingOsSpaceTasksComponent {
     if (!title) return;
     this.busy.set(true);
     this.error.set(null);
-    const assignee = this.newAssignee().trim();
-    const isAgent = assignee.toLowerCase() === 'space agent';
-    let assigneeType: 'person' | 'agent' | 'unassigned' = 'unassigned';
-    if (isAgent) assigneeType = 'agent';
-    else if (assignee) assigneeType = 'person';
+    const selected = this.assigneeOptions().find((opt) => opt.value === this.newAssigneeId()) ?? this.assigneeOptions()[0];
     this.service
       .createTask(this.space().id, {
         title,
         phase: this.newPhase().trim() || this.space().activePhase,
-        assigneeType,
-        assigneeId: isAgent ? 'space-agent' : assignee || null,
-        assigneeName: assignee,
+        assigneeType: selected.kind,
+        assigneeId: selected.value || null,
+        assigneeName: selected.kind === 'unassigned' ? '' : selected.label,
         dueDate: this.newDueDate().trim() || null,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -68,7 +80,7 @@ export class MarketingOsSpaceTasksComponent {
         next: (updated) => {
           this.busy.set(false);
           this.newTitle.set('');
-          this.newAssignee.set('');
+          this.newAssigneeId.set('');
           this.newDueDate.set('');
           this.spaceUpdated.emit(updated);
         },

@@ -9,6 +9,7 @@ import {
   MarketingOsPlaybook,
   MarketingOsPlaybookSource,
   MarketingOsSpace,
+  MarketingOsSpaceArtifact,
   MarketingOsSpaceArtifactKind,
   MarketingOsSpaceArtifactStatus,
   MarketingOsSpaceArtifactVersion,
@@ -21,7 +22,7 @@ import {
   MarketingOsSpaceTaskStatus,
 } from '@lfx-one/shared/interfaces';
 import { isUuid, marketingOsSpaceRows } from '@lfx-one/shared/utils';
-import { defer, finalize, map, Observable, shareReplay, tap, throwError } from 'rxjs';
+import { defer, finalize, firstValueFrom, from, map, Observable, shareReplay, tap, throwError } from 'rxjs';
 
 import { MarketingOsService } from './marketing-os.service';
 
@@ -30,11 +31,17 @@ export class MarketingOsSpacesService {
   private readonly workspace = inject(MarketingOsService);
   private readonly spaces = signal<readonly MarketingOsSpaceSummary[]>([]);
   private readonly expanded = signal(false);
+  private readonly inFlightCount = signal(0);
+  private readonly mutationTails = new Map<string, Promise<void>>();
   private pendingList?: Observable<MarketingOsSpacesListResponse>;
+
+  public readonly hasPendingMutations = this.inFlightCount.asReadonly();
 
   public constructor() {
     this.workspace.ended$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.pendingList = undefined;
+      this.mutationTails.clear();
+      this.inFlightCount.set(0);
       this.spaces.set([]);
       this.expanded.set(false);
     });
@@ -107,6 +114,11 @@ export class MarketingOsSpacesService {
     return this.workspace.get<MarketingOsSpace>(`/spaces/${spaceId}`).pipe(tap((space) => this.syncSidebarSpace(space)));
   }
 
+  public getArtifact(spaceId: string, artifactId: string): Observable<MarketingOsSpaceArtifact> {
+    if (!isUuid(spaceId) || !isUuid(artifactId)) return throwError(() => new Error('Invalid artifact address'));
+    return this.workspace.get<MarketingOsSpaceArtifact>(`/spaces/${spaceId}/artifacts/${artifactId}`);
+  }
+
   public update(
     spaceId: string,
     patch: {
@@ -119,25 +131,25 @@ export class MarketingOsSpacesService {
       archived?: boolean;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}`, patch).pipe(tap((space) => this.syncSidebarSpace(space)));
+    return this.serializeMutation(spaceId, () => this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}`, patch));
   }
 
   public adoptPlaybook(
     spaceId: string,
     body: { playbookSlug: string; inputs: Record<string, string>; sourceExtract?: MarketingOsPlaybookSource | null }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/adopt-playbook`, body).pipe(tap((space) => this.syncSidebarSpace(space)));
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/adopt-playbook`, body));
   }
 
   public postMessage(
     spaceId: string,
     body: { body: string; parentMessageId?: string | null; mentions?: string[]; askAgent?: boolean }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages`, body));
   }
 
   public stopMessage(spaceId: string, messageId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages/${messageId}/stop`, {});
+    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages/${messageId}/stop`, {}).pipe(tap((space) => this.syncSidebarSpace(space)));
   }
 
   public promoteMessage(
@@ -155,7 +167,7 @@ export class MarketingOsSpacesService {
       dueDate?: string | null;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages/${messageId}/promote`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/messages/${messageId}/promote`, body));
   }
 
   public createTask(
@@ -172,7 +184,7 @@ export class MarketingOsSpacesService {
       milestoneId?: string | null;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/tasks`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/tasks`, body));
   }
 
   public updateTask(
@@ -190,11 +202,11 @@ export class MarketingOsSpacesService {
       milestoneId?: string | null;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/tasks/${taskId}`, patch);
+    return this.serializeMutation(spaceId, () => this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/tasks/${taskId}`, patch));
   }
 
   public removeTask(spaceId: string, taskId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/tasks/${taskId}/remove`, {});
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/tasks/${taskId}/remove`, {}));
   }
 
   public createMilestone(
@@ -208,7 +220,7 @@ export class MarketingOsSpacesService {
       notes?: string;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/milestones`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/milestones`, body));
   }
 
   public updateMilestone(
@@ -223,11 +235,11 @@ export class MarketingOsSpacesService {
       notes?: string;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/milestones/${milestoneId}`, patch);
+    return this.serializeMutation(spaceId, () => this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/milestones/${milestoneId}`, patch));
   }
 
   public removeMilestone(spaceId: string, milestoneId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/milestones/${milestoneId}/remove`, {});
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/milestones/${milestoneId}/remove`, {}));
   }
 
   public createArtifact(
@@ -238,10 +250,10 @@ export class MarketingOsSpacesService {
       summary?: string;
       phase?: string | null;
       bodyMd?: string;
-      status?: MarketingOsSpaceArtifactStatus;
+      status?: Exclude<MarketingOsSpaceArtifactStatus, 'approved'>;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts`, body));
   }
 
   public updateArtifact(
@@ -252,10 +264,10 @@ export class MarketingOsSpacesService {
       summary?: string;
       phase?: string | null;
       bodyMd?: string;
-      status?: MarketingOsSpaceArtifactStatus;
+      status?: Exclude<MarketingOsSpaceArtifactStatus, 'approved'>;
     }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}`, patch);
+    return this.serializeMutation(spaceId, () => this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}`, patch));
   }
 
   public listArtifactVersions(spaceId: string, artifactId: string): Observable<{ versions: readonly MarketingOsSpaceArtifactVersion[] }> {
@@ -263,30 +275,32 @@ export class MarketingOsSpacesService {
   }
 
   public draftArtifact(spaceId: string, artifactId: string, instructions?: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}/draft`, instructions ? { instructions } : {});
+    return this.serializeMutation(spaceId, () =>
+      this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}/draft`, instructions ? { instructions } : {})
+    );
   }
 
   public approveArtifact(spaceId: string, artifactId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}/approve`, {});
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/artifacts/${artifactId}/approve`, {}));
   }
 
   public createDecision(spaceId: string, body: { title: string; summary: string; rationale?: string }): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/decisions`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/decisions`, body));
   }
 
   public upsertMember(spaceId: string, body: { personId: string; displayName?: string; role?: MarketingOsSpaceMemberRole }): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/members`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/members`, body));
   }
 
   public removeMember(spaceId: string, personId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/members/remove`, { personId });
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/members/remove`, { personId }));
   }
 
   public createRoutine(
     spaceId: string,
     body: { title: string; cadence?: MarketingOsSpaceRoutineCadence; cron?: string; instructions?: string; status?: 'active' | 'paused' }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/routines`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/routines`, body));
   }
 
   public updateRoutine(
@@ -294,22 +308,52 @@ export class MarketingOsSpacesService {
     routineId: string,
     patch: { title?: string; cadence?: MarketingOsSpaceRoutineCadence; cron?: string; instructions?: string; status?: 'active' | 'paused' }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/routines/${routineId}`, patch);
+    return this.serializeMutation(spaceId, () => this.workspace.patch<MarketingOsSpace>(`/spaces/${spaceId}/routines/${routineId}`, patch));
   }
 
   public runRoutine(spaceId: string, routineId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/routines/${routineId}/run`, {});
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/routines/${routineId}/run`, {}));
   }
 
   public linkSlack(
     spaceId: string,
     body: { channelId: string; channelName: string; notifyProactive?: boolean; notifyApprovals?: boolean }
   ): Observable<MarketingOsSpace> {
-    return this.workspace.put<MarketingOsSpace>(`/spaces/${spaceId}/slack`, body);
+    return this.serializeMutation(spaceId, () => this.workspace.put<MarketingOsSpace>(`/spaces/${spaceId}/slack`, body));
   }
 
   public disconnectSlack(spaceId: string): Observable<MarketingOsSpace> {
-    return this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/slack/disconnect`, {});
+    return this.serializeMutation(spaceId, () => this.workspace.post<MarketingOsSpace>(`/spaces/${spaceId}/slack/disconnect`, {}));
+  }
+
+  /** Serializes Space snapshot mutations per Space ID so delayed responses never overwrite newer state. */
+  private serializeMutation(spaceId: string, request: () => Observable<MarketingOsSpace>): Observable<MarketingOsSpace> {
+    return defer(() => {
+      const prior = this.mutationTails.get(spaceId) ?? Promise.resolve();
+      let release!: () => void;
+      const nextTail = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      this.mutationTails.set(spaceId, nextTail);
+      this.inFlightCount.update((n) => n + 1);
+
+      const execution = prior
+        .catch(() => undefined)
+        .then(() => firstValueFrom(request()))
+        .then((space) => {
+          this.syncSidebarSpace(space);
+          return space;
+        })
+        .finally(() => {
+          this.inFlightCount.update((n) => Math.max(0, n - 1));
+          release();
+          if (this.mutationTails.get(spaceId) === nextTail) {
+            this.mutationTails.delete(spaceId);
+          }
+        });
+
+      return from(execution);
+    });
   }
 
   private syncSidebarSpace(space: MarketingOsSpace): void {

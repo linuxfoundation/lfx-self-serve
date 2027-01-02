@@ -9,29 +9,27 @@
   <!-- Add Milestone -->
   <form
     (ngSubmit)="addMilestone()"
-    class="grid gap-[8px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px] sm:grid-cols-[minmax(0,1fr)_150px_145px_auto]">
-    <input
-      type="text"
-      name="milestoneTitle"
-      [ngModel]="newTitle()"
-      (ngModelChange)="newTitle.set($event)"
+    class="grid items-end gap-[8px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px] sm:grid-cols-[minmax(0,1fr)_160px_150px_auto]">
+    <lfx-ui-input
+      label="Milestone or key date"
+      size="small"
+      [value]="newTitle()"
+      (valueChange)="newTitle.set($event)"
       placeholder="Add milestone or key date…"
-      data-testid="new-milestone-title"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
-    <input
-      type="text"
-      name="milestoneOwner"
-      [ngModel]="newOwner()"
-      (ngModelChange)="newOwner.set($event)"
-      placeholder="Owner"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
-    <input
-      type="date"
-      name="milestoneDate"
-      [ngModel]="newDate()"
-      (ngModelChange)="newDate.set($event)"
-      data-testid="new-milestone-date"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+      data-testid="new-milestone-title" />
+    <lfx-ui-input label="Owner" size="small" [value]="newOwner()" (valueChange)="newOwner.set($event)" placeholder="Owner" />
+    <div class="flex flex-col gap-[4px]">
+      <label for="new-milestone-date" class="text-[12px] font-medium text-ui-neutral-700">Target date</label>
+      <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
+      <input
+        id="new-milestone-date"
+        type="date"
+        name="milestoneDate"
+        [ngModel]="newDate()"
+        (ngModelChange)="newDate.set($event)"
+        data-testid="new-milestone-date"
+        class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[10px] py-[4px] text-[13px]" />
+    </div>
     <lfx-ui-button variant="primary" type="submit" [disabled]="!newTitle().trim() || !newDate()" data-testid="add-milestone-submit"> Add date </lfx-ui-button>
   </form>
 
@@ -53,30 +51,32 @@
 
         <div class="flex flex-wrap items-center gap-[8px]">
           @if (entry.kind === 'task') {
+            <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
             <input
               type="date"
               [ngModel]="entry.date"
               (ngModelChange)="rescheduleTask(entry.id, $event)"
-              aria-label="Reschedule task"
+              [attr.aria-label]="'Reschedule task ' + entry.title"
               [attr.data-testid]="'calendar-task-date-' + entry.id"
-              class="rounded-ui-small border border-ui-neutral-300 px-[8px] py-[5px] text-[12px]" />
+              class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[8px] py-[4px] text-[12px]" />
             <lfx-ui-badge tone="neutral">{{ entry.status }}</lfx-ui-badge>
           } @else if (entry.rawMilestone; as m) {
+            <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
             <input
               type="date"
               [ngModel]="m.targetDate"
               (ngModelChange)="rescheduleMilestone(m, $event)"
-              aria-label="Reschedule milestone"
-              class="rounded-ui-small border border-ui-neutral-300 px-[8px] py-[5px] text-[12px]" />
-            <select
-              [ngModel]="m.status"
-              (ngModelChange)="updateMilestoneStatus(m, $event)"
-              aria-label="Milestone status"
-              class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[5px] text-[12px]">
+              [attr.aria-label]="'Reschedule milestone ' + m.title"
+              class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[8px] py-[4px] text-[12px]" />
+            <lfx-ui-select
+              [ariaLabel]="'Status for milestone ' + m.title"
+              size="small"
+              [value]="m.status"
+              (valueChange)="updateMilestoneStatus(m, $any($event ?? m.status))">
               @for (opt of milestoneStatuses; track opt.value) {
-                <option [value]="opt.value">{{ opt.label }}</option>
+                <lfx-ui-option [value]="opt.value" [label]="opt.label" />
               }
-            </select>
+            </lfx-ui-select>
           }
         </div>
       </article>
@@ -93,12 +93,13 @@
       @for (task of undatedTasks(); track task.id) {
         <div class="flex flex-wrap items-center justify-between gap-[8px] rounded-ui-small bg-white px-[10px] py-[8px]">
           <span class="text-[13px] text-ui-neutral-800">{{ task.title }}</span>
+          <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
           <input
             type="date"
             [ngModel]="''"
             (ngModelChange)="rescheduleTask(task.id, $event)"
-            aria-label="Schedule task"
-            class="rounded-ui-small border border-ui-neutral-300 px-[8px] py-[4px] text-[12px]" />
+            [attr.aria-label]="'Schedule task ' + task.title"
+            class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[8px] py-[4px] text-[12px]" />
         </div>
       }
     </section>

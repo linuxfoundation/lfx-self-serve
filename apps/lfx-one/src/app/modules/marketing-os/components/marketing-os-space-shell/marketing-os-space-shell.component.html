@@ -77,56 +77,57 @@
       </nav>
     </header>
 
-    <!-- Main Workspace + Optional Docked Right-Hand Desktop Chat Rail -->
-    <div class="grid gap-[18px]" [class.grid-cols-1]="!showDockedChat()" [class.xl:grid-cols-[minmax(0,1fr)_370px]]="showDockedChat()">
-      <main class="min-w-0">
-        @switch (activeTab()) {
-          @case ('chat') {
+    <!-- Main Workspace + Optional Docked Right-Hand Desktop Chat Rail (panels stay mounted per Space ID to preserve unsaved drafts & in-flight writes) -->
+    @for (currentSpace of [s]; track currentSpace.id) {
+      <div class="grid gap-[18px]" [class.grid-cols-1]="!showDockedChat()" [class.grid-cols-[minmax(0,1fr)_370px]]="showDockedChat()">
+        <main class="min-w-0">
+          <div [hidden]="activeTab() !== 'chat'">
             <lfx-marketing-os-space-chat
-              [space]="s"
+              [space]="currentSpace"
               [compact]="false"
               [highlightedMessageId]="highlightedMessageId()"
               [(draft)]="chatDraft"
               (spaceUpdated)="onSpaceUpdated($event)"
               (navigateTab)="selectTab($event.tab, $event.targetId)" />
-          }
-          @case ('overview') {
+          </div>
+          <div [hidden]="activeTab() !== 'overview'">
             <lfx-marketing-os-space-overview
-              [space]="s"
+              [space]="currentSpace"
               [availablePlaybooks]="playbooks()"
               (spaceUpdated)="onSpaceUpdated($event)"
               (navigateTab)="selectTab($event.tab, $event.targetId)" />
-          }
-          @case ('tasks') {
-            <lfx-marketing-os-space-tasks [space]="s" (spaceUpdated)="onSpaceUpdated($event)" (jumpToMessage)="onJumpToMessage($event)" />
-          }
-          @case ('calendar') {
-            <lfx-marketing-os-space-calendar [space]="s" (spaceUpdated)="onSpaceUpdated($event)" />
-          }
-          @case ('library') {
+          </div>
+          <div [hidden]="activeTab() !== 'tasks'">
+            <lfx-marketing-os-space-tasks [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" (jumpToMessage)="onJumpToMessage($event)" />
+          </div>
+          <div [hidden]="activeTab() !== 'calendar'">
+            <lfx-marketing-os-space-calendar [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" />
+          </div>
+          <div [hidden]="activeTab() !== 'library'">
             <lfx-marketing-os-space-library
-              [space]="s"
+              [space]="currentSpace"
               [focusArtifactId]="focusArtifactId()"
+              (focusConsumed)="onFocusConsumed()"
               (spaceUpdated)="onSpaceUpdated($event)"
               (jumpToMessage)="onJumpToMessage($event)" />
-          }
-          @case ('people') {
-            <lfx-marketing-os-space-people [space]="s" (spaceUpdated)="onSpaceUpdated($event)" />
-          }
-        }
-      </main>
+          </div>
+          <div [hidden]="activeTab() !== 'people'">
+            <lfx-marketing-os-space-people [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" />
+          </div>
+        </main>
 
-      @if (showDockedChat()) {
-        <aside class="sticky top-[16px] self-start" aria-label="Space Chat rail" data-testid="space-chat-rail">
-          <lfx-marketing-os-space-chat
-            [space]="s"
-            [compact]="true"
-            [highlightedMessageId]="highlightedMessageId()"
-            [(draft)]="chatDraft"
-            (spaceUpdated)="onSpaceUpdated($event)"
-            (navigateTab)="selectTab($event.tab, $event.targetId)" />
-        </aside>
-      }
-    </div>
+        @if (showDockedChat()) {
+          <aside class="sticky top-[16px] self-start" aria-label="Space Chat rail" data-testid="space-chat-rail">
+            <lfx-marketing-os-space-chat
+              [space]="currentSpace"
+              [compact]="true"
+              [highlightedMessageId]="highlightedMessageId()"
+              [(draft)]="chatDraft"
+              (spaceUpdated)="onSpaceUpdated($event)"
+              (navigateTab)="selectTab($event.tab, $event.targetId)" />
+          </aside>
+        }
+      </div>
+    }
   }
 </div>

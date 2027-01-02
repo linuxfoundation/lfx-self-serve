@@ -17,13 +17,12 @@
 
     @if (editingBrief()) {
       <div class="flex flex-col gap-[8px]">
-        <textarea
-          rows="3"
-          [ngModel]="briefDraft()"
-          (ngModelChange)="briefDraft.set($event)"
+        <lfx-ui-textarea
+          label="Space brief"
+          [value]="briefDraft()"
+          (valueChange)="briefDraft.set($event)"
           placeholder="Describe the goals, target audience, and constraints for this Space…"
-          data-testid="space-brief-textarea"
-          class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[8px] text-[14px]"></textarea>
+          data-testid="space-brief-textarea" />
         <div class="flex justify-end gap-[8px]">
           <lfx-ui-button variant="secondary" (click)="editingBrief.set(false)">Cancel</lfx-ui-button>
           <lfx-ui-button variant="primary" [disabled]="saving()" (click)="saveBrief()" data-testid="save-space-brief">Save brief</lfx-ui-button>
@@ -93,20 +92,18 @@
           <p class="text-[12px] text-ui-neutral-600">
             Notes captured during the event are saved to Library and automatically woven into the editable Post-Event Recap.
           </p>
-          <input
-            type="text"
-            [ngModel]="highlightTitle()"
-            (ngModelChange)="highlightTitle.set($event)"
+          <lfx-ui-input
+            label="Highlight title"
+            [value]="highlightTitle()"
+            (valueChange)="highlightTitle.set($event)"
             placeholder="Highlight title (e.g. Overflow AI security workshop)"
-            data-testid="highlight-title-input"
-            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]" />
-          <textarea
-            rows="2"
-            [ngModel]="highlightBody()"
-            (ngModelChange)="highlightBody.set($event)"
+            data-testid="highlight-title-input" />
+          <lfx-ui-textarea
+            label="Highlight details"
+            [value]="highlightBody()"
+            (valueChange)="highlightBody.set($event)"
             placeholder="What happened, key quote, or takeaway to include in the recap…"
-            data-testid="highlight-body-input"
-            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]"></textarea>
+            data-testid="highlight-body-input" />
           <div class="flex justify-end">
             <lfx-ui-button
               variant="primary"
@@ -202,34 +199,28 @@
 
       @if (adopting()) {
         <div class="grid gap-[10px] border-t border-ui-neutral-100 pt-[12px] sm:grid-cols-2">
+          <lfx-ui-select
+            label="Playbook template"
+            [value]="adoptSlug()"
+            (valueChange)="adoptSlug.set($event ?? 'event-launch-campaign')"
+            data-testid="adopt-playbook-select">
+            @for (pb of availablePlaybooks(); track pb.slug) {
+              <lfx-ui-option [value]="pb.slug" [label]="pb.title + ' (' + pb.category + ')'" />
+            }
+          </lfx-ui-select>
           <div class="flex flex-col gap-[4px]">
-            <label class="text-[12px] font-medium text-ui-neutral-700">Playbook template</label>
-            <select
-              [ngModel]="adoptSlug()"
-              (ngModelChange)="adoptSlug.set($event)"
-              data-testid="adopt-playbook-select"
-              class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[7px] text-[13px]">
-              @for (pb of availablePlaybooks(); track pb.slug) {
-                <option [value]="pb.slug">{{ pb.title }} ({{ pb.category }})</option>
-              }
-            </select>
-          </div>
-          <div class="flex flex-col gap-[4px]">
-            <label class="text-[12px] font-medium text-ui-neutral-700">Target anchor date</label>
+            <label for="adopt-playbook-date" class="text-[12px] font-medium text-ui-neutral-700">Target anchor date</label>
+            <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
             <input
+              id="adopt-playbook-date"
               type="date"
               [ngModel]="adoptDate()"
               (ngModelChange)="adoptDate.set($event)"
               data-testid="adopt-playbook-date"
-              class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+              class="h-ui-medium rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
           </div>
-          <div class="flex flex-col gap-[4px] sm:col-span-2">
-            <label class="text-[12px] font-medium text-ui-neutral-700">Additional brief context (optional)</label>
-            <textarea
-              rows="2"
-              [ngModel]="adoptDescription()"
-              (ngModelChange)="adoptDescription.set($event)"
-              class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]"></textarea>
+          <div class="sm:col-span-2">
+            <lfx-ui-textarea label="Additional brief context (optional)" [value]="adoptDescription()" (valueChange)="adoptDescription.set($event)" />
           </div>
           <div class="flex justify-end gap-[8px] sm:col-span-2">
             <lfx-ui-button variant="secondary" (click)="adopting.set(false)">Cancel</lfx-ui-button>

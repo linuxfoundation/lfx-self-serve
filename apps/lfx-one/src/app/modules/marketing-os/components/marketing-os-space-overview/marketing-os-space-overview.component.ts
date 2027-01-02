@@ -9,10 +9,14 @@ import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service'
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
+import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-overview',
-  imports: [FormsModule, UiBadgeComponent, UiButtonComponent],
+  imports: [FormsModule, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent, UiTextareaComponent],
   templateUrl: './marketing-os-space-overview.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -59,7 +63,7 @@ export class MarketingOsSpaceOverviewComponent {
   protected readonly highlights = computed(() => this.space().artifacts.filter((a) => a.kind === 'highlight'));
   protected readonly recapArtifact = computed(() => this.space().artifacts.find((a) => a.artifactKey === 'event_recap') ?? null);
   protected readonly openTaskCount = computed(() => this.space().tasks.filter((t) => t.status !== 'done').length);
-  protected readonly approvedCount = computed(() => this.space().artifacts.filter((a) => a.status === 'approved').length);
+  protected readonly approvedCount = computed(() => this.space().artifacts.filter((a) => a.kind === 'deliverable' && a.status === 'approved').length);
   protected readonly deliverableCount = computed(() => this.space().artifacts.filter((a) => a.kind === 'deliverable').length);
 
   protected startEditBrief(): void {

@@ -27,15 +27,36 @@ export class MarketingOsSpacesComponent {
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
 
   protected readonly catalog = this.route.snapshot.data['playbooks'] === true;
+  protected readonly newSpaceLink = this.catalog ? '../new' : 'new';
   protected readonly day = signal<MarketingOsSpaceMyDayResponse | null>(null);
   protected readonly failed = signal(false);
   protected readonly expandedPlaybook = signal<string | null>(null);
 
-  protected readonly spaces = computed(() => this.day()?.spaces ?? []);
+  protected readonly spaces = computed(() =>
+    (this.day()?.spaces ?? []).map((space) => ({
+      ...space,
+      link: this.catalog ? `../${space.id}` : space.id,
+    }))
+  );
   protected readonly playbooks = computed(() => this.day()?.playbooks ?? []);
-  protected readonly tasks = computed(() => this.day()?.tasks ?? []);
-  protected readonly milestones = computed(() => this.day()?.milestones ?? []);
-  protected readonly alerts = computed(() => this.day()?.alerts ?? []);
+  protected readonly tasks = computed(() =>
+    (this.day()?.tasks ?? []).map((task) => ({
+      ...task,
+      link: this.catalog ? `../${task.spaceId}` : task.spaceId,
+    }))
+  );
+  protected readonly milestones = computed(() =>
+    (this.day()?.milestones ?? []).map((milestone) => ({
+      ...milestone,
+      link: this.catalog ? `../${milestone.spaceId}` : milestone.spaceId,
+    }))
+  );
+  protected readonly alerts = computed(() =>
+    (this.day()?.alerts ?? []).map((alert) => ({
+      ...alert,
+      link: this.catalog ? `../${alert.spaceId}` : alert.spaceId,
+    }))
+  );
 
   public constructor() {
     this.load();
@@ -56,13 +77,5 @@ export class MarketingOsSpacesComponent {
 
   protected togglePreview(slug: string): void {
     this.expandedPlaybook.update((current) => (current === slug ? null : slug));
-  }
-
-  protected spaceLink(spaceId: string): string {
-    return this.catalog ? `../${spaceId}` : spaceId;
-  }
-
-  protected newSpaceLink(): string {
-    return this.catalog ? '../new' : 'new';
   }
 }

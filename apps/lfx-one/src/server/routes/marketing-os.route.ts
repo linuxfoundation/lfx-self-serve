@@ -57,6 +57,7 @@ router.post(`${project}/spaces/:spaceId/tasks/:taskId/remove`, write, controller
 router.post(`${project}/spaces/:spaceId/milestones`, write, controller.createSpaceMilestone);
 router.patch(`${project}/spaces/:spaceId/milestones/:milestoneId`, write, controller.updateSpaceMilestone);
 router.post(`${project}/spaces/:spaceId/milestones/:milestoneId/remove`, write, controller.removeSpaceMilestone);
+router.get(`${project}/spaces/:spaceId/artifacts/:artifactId`, read, controller.getSpaceArtifact);
 router.post(`${project}/spaces/:spaceId/artifacts`, write, controller.createSpaceArtifact);
 router.patch(`${project}/spaces/:spaceId/artifacts/:artifactId`, write, controller.updateSpaceArtifact);
 router.get(`${project}/spaces/:spaceId/artifacts/:artifactId/versions`, read, controller.listSpaceArtifactVersions);

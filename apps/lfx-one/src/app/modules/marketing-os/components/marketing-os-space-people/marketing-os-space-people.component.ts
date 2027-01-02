@@ -11,10 +11,25 @@ import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service'
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '../../../../shared/uikit/checkbox/checkbox.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
+import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-people',
-  imports: [DatePipe, FormsModule, UiBadgeComponent, UiButtonComponent],
+  imports: [
+    DatePipe,
+    FormsModule,
+    UiBadgeComponent,
+    UiButtonComponent,
+    UiCheckboxComponent,
+    UiInputComponent,
+    UiSelectComponent,
+    UiOptionComponent,
+    UiTextareaComponent,
+  ],
   templateUrl: './marketing-os-space-people.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -24,6 +39,10 @@ export class MarketingOsSpacePeopleComponent {
 
   public readonly space = input.required<MarketingOsSpace>();
   public readonly spaceUpdated = output<MarketingOsSpace>();
+
+  private initializedSpaceId: string | null = null;
+  private agentDirty = false;
+  private slackDirty = false;
 
   protected readonly cadenceOptions = MARKETING_OS_SPACE_ROUTINE_CADENCE_OPTIONS;
   protected readonly memberId = signal('');
@@ -45,14 +64,51 @@ export class MarketingOsSpacePeopleComponent {
   protected readonly notice = signal<string | null>(null);
 
   public constructor() {
+    // Initialize drafts per Space and refresh only when the respective section is clean,
+    // so unrelated Space updates (Chat rail, Teammates, Routines) never wipe unsaved edits.
     effect(() => {
       const s = this.space();
-      this.agentName.set(s.agentName);
-      this.agentInstructions.set(s.agentInstructions);
-      this.slackChannelName.set(s.slack?.channelName ?? '');
-      this.slackProactive.set(s.slack?.notifyProactive ?? true);
-      this.slackApprovals.set(s.slack?.notifyApprovals ?? true);
+      const switched = s.id !== this.initializedSpaceId;
+      if (switched) {
+        this.initializedSpaceId = s.id;
+        this.agentDirty = false;
+        this.slackDirty = false;
+      }
+      if (switched || !this.agentDirty) {
+        this.agentName.set(s.agentName);
+        this.agentInstructions.set(s.agentInstructions);
+      }
+      if (switched || !this.slackDirty) {
+        this.slackChannelName.set(s.slack?.channelName ?? '');
+        this.slackProactive.set(s.slack?.notifyProactive ?? true);
+        this.slackApprovals.set(s.slack?.notifyApprovals ?? true);
+      }
     });
+  }
+
+  protected onAgentNameChange(value: string): void {
+    this.agentDirty = true;
+    this.agentName.set(value);
+  }
+
+  protected onAgentInstructionsChange(value: string): void {
+    this.agentDirty = true;
+    this.agentInstructions.set(value);
+  }
+
+  protected onSlackChannelChange(value: string): void {
+    this.slackDirty = true;
+    this.slackChannelName.set(value);
+  }
+
+  protected onSlackProactiveChange(value: boolean): void {
+    this.slackDirty = true;
+    this.slackProactive.set(value);
+  }
+
+  protected onSlackApprovalsChange(value: boolean): void {
+    this.slackDirty = true;
+    this.slackApprovals.set(value);
   }
 
   protected addMember(): void {
@@ -111,6 +167,7 @@ export class MarketingOsSpacePeopleComponent {
       .subscribe({
         next: (updated) => {
           this.busy.set(false);
+          this.agentDirty = false;
           this.notice.set('Space Agent instructions updated.');
           this.spaceUpdated.emit(updated);
         },
@@ -211,6 +268,7 @@ export class MarketingOsSpacePeopleComponent {
       .subscribe({
         next: (updated) => {
           this.busy.set(false);
+          this.slackDirty = false;
           this.notice.set(`Linked optional Slack channel #${clean}. All work stays in this Space.`);
           this.spaceUpdated.emit(updated);
         },
@@ -230,6 +288,7 @@ export class MarketingOsSpacePeopleComponent {
       .subscribe({
         next: (updated) => {
           this.busy.set(false);
+          this.slackDirty = false;
           this.notice.set('Slack channel disconnected. All Space conversations, tasks, and library outputs remain intact.');
           this.spaceUpdated.emit(updated);
         },

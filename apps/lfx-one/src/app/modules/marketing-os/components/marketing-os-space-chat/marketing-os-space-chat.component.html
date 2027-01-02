@@ -41,7 +41,7 @@
         [class.border-ui-neutral-100]="highlightedMessageId() !== msg.id && msg.authorType === 'system'"
         [class.bg-ui-neutral-50]="msg.authorType === 'system'"
         [attr.data-testid]="'space-message-' + msg.id">
-        @if (parentPreview(msg.parentMessageId); as parentText) {
+        @if (msg.parentMessageId && parentPreviews()[msg.parentMessageId]; as parentText) {
           <div class="border-l-2 border-ui-neutral-300 pl-[8px] text-[12px] text-ui-neutral-500">Replying to {{ parentText }}</div>
         }
 
@@ -108,37 +108,44 @@
         </strong>
         <button type="button" (click)="cancelPromote()" class="text-[12px] text-ui-neutral-600 hover:text-ui-neutral-900">Cancel</button>
       </div>
-      <input
-        type="text"
-        [ngModel]="promoTitle()"
-        (ngModelChange)="promoTitle.set($event)"
+      <lfx-ui-input
+        label="Title"
+        size="small"
+        [value]="promoTitle()"
+        (valueChange)="promoTitle.set($event)"
         placeholder="Title"
-        data-testid="promote-title-input"
-        class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]" />
+        data-testid="promote-title-input" />
       @if (promo.kind === 'task') {
         <div class="grid gap-[8px] sm:grid-cols-2">
-          <input
-            type="text"
-            [ngModel]="promoAssignee()"
-            (ngModelChange)="promoAssignee.set($event)"
-            placeholder="Assignee (or Space Agent)"
-            data-testid="promote-assignee-input"
-            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]" />
-          <input
-            type="date"
-            [ngModel]="promoDueDate()"
-            (ngModelChange)="promoDueDate.set($event)"
-            data-testid="promote-due-input"
-            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]" />
+          <lfx-ui-select
+            label="Assignee"
+            size="small"
+            [value]="promoAssigneeId()"
+            (valueChange)="promoAssigneeId.set($event ?? '')"
+            data-testid="promote-assignee-input">
+            @for (opt of assigneeOptions(); track opt.value) {
+              <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+            }
+          </lfx-ui-select>
+          <div class="flex flex-col gap-[4px]">
+            <label for="promo-due-date" class="text-[12px] font-medium text-ui-neutral-700">Due date</label>
+            <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
+            <input
+              id="promo-due-date"
+              type="date"
+              [ngModel]="promoDueDate()"
+              (ngModelChange)="promoDueDate.set($event)"
+              data-testid="promote-due-input"
+              class="h-ui-small rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[4px] text-[13px]" />
+          </div>
         </div>
       } @else {
-        <textarea
-          rows="2"
-          [ngModel]="promoSummary()"
-          (ngModelChange)="promoSummary.set($event)"
+        <lfx-ui-textarea
+          label="Decision summary"
+          [value]="promoSummary()"
+          (valueChange)="promoSummary.set($event)"
           placeholder="Decision summary"
-          data-testid="promote-summary-input"
-          class="rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[6px] text-[13px]"></textarea>
+          data-testid="promote-summary-input" />
       }
       <div class="flex justify-end">
         <lfx-ui-button variant="primary" [disabled]="sending()" (click)="submitPromote()" data-testid="promote-submit-btn">
@@ -164,30 +171,33 @@
     <div class="flex flex-wrap items-center gap-[6px]">
       <button
         type="button"
+        [disabled]="sending()"
         (click)="insertMention(space().agentName)"
-        class="rounded-ui-full border border-ui-accent-300 bg-ui-accent-50 px-[8px] py-[2px] text-[12px] font-medium text-ui-accent-800 hover:bg-ui-accent-100"
+        class="rounded-ui-full border border-ui-accent-300 bg-ui-accent-50 px-[8px] py-[2px] text-[12px] font-medium text-ui-accent-800 hover:bg-ui-accent-100 disabled:opacity-50"
         data-testid="mention-space-agent">
         &#64;{{ space().agentName }}
       </button>
       @for (member of space().members.slice(0, 4); track member.personId) {
         <button
           type="button"
+          [disabled]="sending()"
           (click)="insertMention(member.displayName || member.personId)"
-          class="rounded-ui-full border border-ui-neutral-200 bg-ui-neutral-50 px-[8px] py-[2px] text-[12px] text-ui-neutral-700 hover:bg-ui-neutral-100">
+          class="rounded-ui-full border border-ui-neutral-200 bg-ui-neutral-50 px-[8px] py-[2px] text-[12px] text-ui-neutral-700 hover:bg-ui-neutral-100 disabled:opacity-50">
           &#64;{{ member.displayName || member.personId }}
         </button>
       }
     </div>
 
-    <div class="flex gap-[8px]">
-      <textarea
-        rows="2"
-        [ngModel]="draft()"
-        (ngModelChange)="draft.set($event)"
+    <div class="flex items-end gap-[8px]">
+      <lfx-ui-textarea
+        ariaLabel="Message teammates or mention Space Agent"
+        [disabled]="sending()"
+        [value]="draft()"
+        (valueChange)="draft.set($event)"
         (keydown)="onComposerKeydown($event)"
         placeholder="Message teammates or mention @Space Agent… (Enter to send, Shift + Enter for newline)"
         data-testid="space-chat-input"
-        class="min-w-0 flex-1 rounded-ui-small border border-ui-neutral-300 px-[10px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none"></textarea>
+        class="min-w-0 flex-1" />
       <div class="flex flex-col justify-end gap-[6px]">
         <lfx-ui-button variant="primary" [disabled]="sending() || !draft().trim()" (click)="send(false)" data-testid="space-chat-send">
           {{ sending() ? 'Sending…' : 'Send' }}

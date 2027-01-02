@@ -9,30 +9,31 @@
   <!-- Add Task Bar -->
   <form
     (ngSubmit)="addTask()"
-    class="grid gap-[8px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px] sm:grid-cols-[minmax(0,1fr)_160px_145px_auto]">
-    <input
-      type="text"
-      name="newTitle"
-      [ngModel]="newTitle()"
-      (ngModelChange)="newTitle.set($event)"
+    class="grid items-end gap-[8px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[14px] sm:grid-cols-[minmax(0,1fr)_180px_150px_auto]">
+    <lfx-ui-input
+      label="Task"
+      size="small"
+      [value]="newTitle()"
+      (valueChange)="newTitle.set($event)"
       placeholder="Add a task for a teammate or Space Agent…"
-      data-testid="new-task-title"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
-    <input
-      type="text"
-      name="newAssignee"
-      [ngModel]="newAssignee()"
-      (ngModelChange)="newAssignee.set($event)"
-      placeholder="Owner / Space Agent"
-      data-testid="new-task-assignee"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
-    <input
-      type="date"
-      name="newDueDate"
-      [ngModel]="newDueDate()"
-      (ngModelChange)="newDueDate.set($event)"
-      data-testid="new-task-due"
-      class="rounded-ui-small border border-ui-neutral-300 px-[10px] py-[7px] text-[13px]" />
+      data-testid="new-task-title" />
+    <lfx-ui-select label="Assignee" size="small" [value]="newAssigneeId()" (valueChange)="newAssigneeId.set($event ?? '')" data-testid="new-task-assignee">
+      @for (opt of assigneeOptions(); track opt.value) {
+        <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+      }
+    </lfx-ui-select>
+    <div class="flex flex-col gap-[4px]">
+      <label for="new-task-due" class="text-[12px] font-medium text-ui-neutral-700">Due date</label>
+      <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
+      <input
+        id="new-task-due"
+        type="date"
+        name="newDueDate"
+        [ngModel]="newDueDate()"
+        (ngModelChange)="newDueDate.set($event)"
+        data-testid="new-task-due"
+        class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[10px] py-[4px] text-[13px]" />
+    </div>
     <lfx-ui-button variant="primary" type="submit" [disabled]="busy() || !newTitle().trim()" data-testid="add-task-submit"> Add task </lfx-ui-button>
   </form>
 
@@ -85,21 +86,22 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-[8px]">
+          <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
           <input
             type="date"
             [ngModel]="task.dueDate ?? ''"
             (ngModelChange)="updateDueDate(task, $event)"
-            aria-label="Due date"
-            class="rounded-ui-small border border-ui-neutral-300 px-[8px] py-[5px] text-[12px]" />
-          <select
-            [ngModel]="task.status"
-            (ngModelChange)="updateStatus(task, $event)"
-            aria-label="Task status"
-            class="rounded-ui-small border border-ui-neutral-300 bg-white px-[8px] py-[5px] text-[12px]">
+            [attr.aria-label]="'Due date for ' + task.title"
+            class="h-ui-small rounded-ui-small border border-ui-neutral-300 px-[8px] py-[4px] text-[12px]" />
+          <lfx-ui-select
+            [ariaLabel]="'Status for ' + task.title"
+            size="small"
+            [value]="task.status"
+            (valueChange)="updateStatus(task, $any($event ?? task.status))">
             @for (opt of statusOptions; track opt.value) {
-              <option [value]="opt.value">{{ opt.label }}</option>
+              <lfx-ui-option [value]="opt.value" [label]="opt.label" />
             }
-          </select>
+          </lfx-ui-select>
           <button type="button" (click)="remove(task)" class="text-[12px] text-ui-neutral-500 hover:text-red-600">Remove</button>
         </div>
       </article>

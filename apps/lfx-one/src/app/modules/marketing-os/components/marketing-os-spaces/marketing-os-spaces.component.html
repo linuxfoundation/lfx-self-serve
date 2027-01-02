@@ -41,7 +41,7 @@
                 {{ expandedPlaybook() === playbook.slug ? 'Hide blueprint' : 'Preview blueprint' }}
               </lfx-ui-button>
               <a
-                [routerLink]="newSpaceLink()"
+                [routerLink]="newSpaceLink"
                 [queryParams]="{ playbook: playbook.slug }"
                 queryParamsHandling="merge"
                 [attr.data-testid]="'use-playbook-' + playbook.slug"
@@ -105,10 +105,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-[8px]">
                   <div class="flex items-center gap-[8px]">
                     <lfx-ui-badge tone="accent">{{ alert.authorName }}</lfx-ui-badge>
-                    <a
-                      [routerLink]="spaceLink(alert.spaceId)"
-                      queryParamsHandling="merge"
-                      class="text-[14px] font-semibold text-ui-neutral-900 hover:underline">
+                    <a [routerLink]="alert.link" queryParamsHandling="merge" class="text-[14px] font-semibold text-ui-neutral-900 hover:underline">
                       {{ alert.spaceName }}
                     </a>
                   </div>
@@ -118,7 +115,7 @@
                 <div class="flex flex-wrap gap-[8px]">
                   @for (action of alert.actions; track action.label) {
                     <a
-                      [routerLink]="spaceLink(alert.spaceId)"
+                      [routerLink]="alert.link"
                       [queryParams]="{ tab: action.tab }"
                       queryParamsHandling="merge"
                       class="inline-flex h-ui-small items-center rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] text-[13px] font-medium text-ui-neutral-800 hover:bg-ui-neutral-50">
@@ -151,7 +148,7 @@
               milestones, and deliverables ready to go.
             </p>
             <div class="flex flex-wrap gap-[10px]">
-              <lfx-ui-button variant="primary" [link]="newSpaceLink()" linkQueryParamsHandling="merge" data-testid="empty-new-space">
+              <lfx-ui-button variant="primary" [link]="newSpaceLink" linkQueryParamsHandling="merge" data-testid="empty-new-space">
                 Create Space
               </lfx-ui-button>
               <lfx-ui-button variant="secondary" [link]="'playbooks'" linkQueryParamsHandling="merge"> Explore Playbooks </lfx-ui-button>
@@ -165,10 +162,7 @@
                 [attr.data-testid]="'space-card-' + space.id">
                 <div class="flex flex-col gap-[6px]">
                   <div class="flex flex-wrap items-center justify-between gap-[8px]">
-                    <a
-                      [routerLink]="spaceLink(space.id)"
-                      queryParamsHandling="merge"
-                      class="text-[16px] font-semibold text-ui-neutral-900 hover:text-ui-accent-700">
+                    <a [routerLink]="space.link" queryParamsHandling="merge" class="text-[16px] font-semibold text-ui-neutral-900 hover:text-ui-accent-700">
                       {{ space.name }}
                     </a>
                     <div class="flex items-center gap-[6px]">
@@ -201,7 +195,7 @@
                     }
                   </div>
                   <div class="flex items-center gap-[8px]">
-                    <lfx-ui-button variant="secondary" [link]="spaceLink(space.id)" linkQueryParamsHandling="merge">Open Space</lfx-ui-button>
+                    <lfx-ui-button variant="secondary" [link]="space.link" linkQueryParamsHandling="merge">Open Space</lfx-ui-button>
                   </div>
                 </div>
               </article>
@@ -222,7 +216,7 @@
                 <li class="flex items-start justify-between gap-[8px] border-b border-ui-neutral-100 pb-[8px] last:border-b-0 last:pb-0">
                   <div class="flex min-w-0 flex-col gap-[2px]">
                     <a
-                      [routerLink]="spaceLink(task.spaceId)"
+                      [routerLink]="task.link"
                       [queryParams]="{ tab: 'tasks' }"
                       queryParamsHandling="merge"
                       class="text-[14px] font-medium text-ui-neutral-900 hover:underline">
@@ -249,7 +243,7 @@
                 <li class="flex items-start justify-between gap-[8px] border-b border-ui-neutral-100 pb-[8px] last:border-b-0 last:pb-0">
                   <div class="flex min-w-0 flex-col gap-[2px]">
                     <a
-                      [routerLink]="spaceLink(m.spaceId)"
+                      [routerLink]="m.link"
                       [queryParams]="{ tab: 'calendar' }"
                       queryParamsHandling="merge"
                       class="text-[14px] font-medium text-ui-neutral-900 hover:underline">

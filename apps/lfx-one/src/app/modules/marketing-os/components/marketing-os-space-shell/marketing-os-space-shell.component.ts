@@ -8,7 +8,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MARKETING_OS_SPACE_CHAT_DOCK_QUERY, MARKETING_OS_SPACE_TABS } from '@lfx-one/shared/constants';
 import { MarketingOsPlaybook, MarketingOsSpace, MarketingOsSpaceTab } from '@lfx-one/shared/interfaces';
 import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
-import { catchError, EMPTY, switchMap } from 'rxjs';
+import { catchError, EMPTY, filter, interval, map, switchMap } from 'rxjs';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
@@ -19,6 +19,8 @@ import { MarketingOsSpaceLibraryComponent } from '../marketing-os-space-library/
 import { MarketingOsSpaceOverviewComponent } from '../marketing-os-space-overview/marketing-os-space-overview.component';
 import { MarketingOsSpacePeopleComponent } from '../marketing-os-space-people/marketing-os-space-people.component';
 import { MarketingOsSpaceTasksComponent } from '../marketing-os-space-tasks/marketing-os-space-tasks.component';
+
+const LIVE_POLL_MS = 15_000;
 
 @Component({
   selector: 'lfx-marketing-os-space-shell',
@@ -43,6 +45,9 @@ export class MarketingOsSpaceShellComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
+  private activeSpaceId = '';
+  private snapshotRevision = 0;
+
   protected readonly tabs = MARKETING_OS_SPACE_TABS;
   protected readonly space = signal<MarketingOsSpace | null>(null);
   protected readonly playbooks = signal<readonly MarketingOsPlaybook[]>([]);
@@ -61,10 +66,13 @@ export class MarketingOsSpaceShellComponent {
 
   public constructor() {
     this.setupViewportWatcher();
-    const initialTab = this.route.snapshot.queryParamMap.get('tab') as MarketingOsSpaceTab | null;
-    if (initialTab && this.tabs.some((t) => t.id === initialTab)) {
-      this.activeTab.set(initialTab);
-    }
+
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const requestedTab = params.get('tab') as MarketingOsSpaceTab | null;
+      if (requestedTab && this.tabs.some((t) => t.id === requestedTab)) {
+        this.activeTab.set(requestedTab);
+      }
+    });
 
     this.service
       .playbooks()
@@ -76,43 +84,89 @@ export class MarketingOsSpaceShellComponent {
 
     this.route.paramMap
       .pipe(
-        switchMap((params) => {
-          const spaceId = params.get('spaceId') ?? '';
+        map((params) => params.get('spaceId') ?? ''),
+        switchMap((spaceId) => {
+          if (spaceId !== this.activeSpaceId) {
+            this.activeSpaceId = spaceId;
+            this.snapshotRevision += 1;
+            this.chatDraft.set('');
+            this.highlightedMessageId.set(null);
+            this.focusArtifactId.set(null);
+            this.space.set(null);
+          }
           this.loading.set(true);
           this.failed.set(false);
-          return this.service.get(spaceId);
+          if (!spaceId) {
+            this.loading.set(false);
+            this.failed.set(true);
+            return EMPTY;
+          }
+          const loadRevision = this.snapshotRevision;
+          return this.service.get(spaceId).pipe(
+            map((space) => ({ space, loadRevision })),
+            catchError(() => {
+              if (this.activeSpaceId === spaceId) {
+                this.loading.set(false);
+                this.failed.set(true);
+              }
+              return EMPTY;
+            })
+          );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe({
-        next: (space) => {
-          this.space.set(space);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.loading.set(false);
-          this.failed.set(true);
-        },
+      .subscribe(({ space, loadRevision }) => {
+        if (space.id !== this.activeSpaceId || loadRevision < this.snapshotRevision) return;
+        this.space.set(space);
+        this.loading.set(false);
+        this.failed.set(false);
       });
+
+    if (this.isBrowser) {
+      interval(LIVE_POLL_MS)
+        .pipe(
+          filter(() => !document.hidden && !!this.activeSpaceId && !this.loading() && !this.failed() && this.service.hasPendingMutations() === 0),
+          switchMap(() => {
+            const spaceId = this.activeSpaceId;
+            const rev = this.snapshotRevision;
+            return this.service.get(spaceId).pipe(
+              map((space) => ({ space, rev })),
+              catchError(() => EMPTY)
+            );
+          }),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe(({ space, rev }) => {
+          if (space.id !== this.activeSpaceId || rev !== this.snapshotRevision || this.service.hasPendingMutations() > 0) return;
+          this.space.set(space);
+        });
+    }
   }
 
   protected reload(): void {
     const spaceId = this.route.snapshot.paramMap.get('spaceId') ?? '';
     if (!spaceId) return;
+    this.activeSpaceId = spaceId;
+    const rev = ++this.snapshotRevision;
     this.loading.set(true);
     this.failed.set(false);
     this.service
       .get(spaceId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (space) => {
-          this.space.set(space);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.loading.set(false);
-          this.failed.set(true);
-        },
+      .pipe(
+        catchError(() => {
+          if (this.activeSpaceId === spaceId) {
+            this.loading.set(false);
+            this.failed.set(true);
+          }
+          return EMPTY;
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((space) => {
+        if (space.id !== this.activeSpaceId || rev < this.snapshotRevision) return;
+        this.space.set(space);
+        this.loading.set(false);
+        this.failed.set(false);
       });
   }
 
@@ -123,7 +177,13 @@ export class MarketingOsSpaceShellComponent {
     }
   }
 
+  protected onFocusConsumed(): void {
+    this.focusArtifactId.set(null);
+  }
+
   protected onSpaceUpdated(updated: MarketingOsSpace): void {
+    if (updated.id !== this.activeSpaceId) return;
+    this.snapshotRevision += 1;
     this.space.set(updated);
   }
 

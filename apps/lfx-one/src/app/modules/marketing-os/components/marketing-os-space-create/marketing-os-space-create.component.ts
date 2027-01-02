@@ -7,15 +7,30 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MarketingOsCreateSpaceRequest, MarketingOsPlaybook, MarketingOsPlaybookSource } from '@lfx-one/shared/interfaces';
 import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
+import { Subscription } from 'rxjs';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
+import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 import { MarketingOsSpacesHeaderComponent } from '../marketing-os-spaces/marketing-os-spaces-header.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-create',
-  imports: [FormsModule, MarketingOsSpacesHeaderComponent, UiBadgeComponent, UiButtonComponent, UiSpinnerComponent],
+  imports: [
+    FormsModule,
+    MarketingOsSpacesHeaderComponent,
+    UiBadgeComponent,
+    UiButtonComponent,
+    UiInputComponent,
+    UiSelectComponent,
+    UiOptionComponent,
+    UiSpinnerComponent,
+    UiTextareaComponent,
+  ],
   templateUrl: './marketing-os-space-create.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -24,6 +39,9 @@ export class MarketingOsSpaceCreateComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+
+  private ingestSub?: Subscription;
+  private ingestRequestSeq = 0;
 
   protected readonly playbooks = signal<readonly MarketingOsPlaybook[]>([]);
   protected readonly loading = signal(true);
@@ -42,17 +60,33 @@ export class MarketingOsSpaceCreateComponent {
 
   protected readonly selectedPlaybook = computed(() => this.playbooks().find((p) => p.slug === this.selectedSlug()) ?? this.playbooks()[0] ?? null);
 
-  protected readonly milestonePreview = computed(() => {
+  protected readonly fieldRows = computed(() => {
     const pb = this.selectedPlaybook();
-    if (!pb?.milestones?.length) return [];
-    const anchor = this.fieldValues()[pb.anchorDateField];
-    return pb.milestones.map((m) => ({
-      ...m,
-      resolvedDate: anchor ? this.shiftDate(anchor, m.offsetDays) : `T${m.offsetDays >= 0 ? '+' : ''}${m.offsetDays}d`,
+    if (!pb) return [];
+    const values = this.fieldValues();
+    return pb.inputs.map((field) => ({
+      field,
+      value: values[field.id] ?? field.defaultValue ?? '',
     }));
   });
 
+  protected readonly milestonePreview = computed(() => {
+    const pb = this.selectedPlaybook();
+    if (!pb?.milestones?.length) return [];
+    const values = this.fieldValues();
+    const defaultAnchor = values[pb.anchorDateField];
+    return pb.milestones.map((m) => {
+      const anchor = (m.anchorField ? values[m.anchorField] : undefined) || defaultAnchor;
+      return {
+        ...m,
+        resolvedDate: anchor ? this.shiftDate(anchor, m.offsetDays) : `T${m.offsetDays >= 0 ? '+' : ''}${m.offsetDays}d`,
+      };
+    });
+  });
+
   public constructor() {
+    this.destroyRef.onDestroy(() => this.ingestSub?.unsubscribe());
+
     const routeSlug = this.route.snapshot.paramMap.get('slug') ?? this.route.snapshot.queryParamMap.get('playbook');
     if (routeSlug) {
       this.mode.set('playbook');
@@ -81,14 +115,17 @@ export class MarketingOsSpaceCreateComponent {
   }
 
   protected chooseMode(next: 'blank' | 'playbook'): void {
+    if (this.mode() === next) return;
     this.mode.set(next);
     this.error.set(null);
-    if (next === 'playbook' && this.selectedPlaybook()) {
+    if (next === 'playbook' && this.selectedPlaybook() && Object.keys(this.fieldValues()).length === 0) {
       this.applyPlaybookDefaults(this.selectedPlaybook()!);
     }
   }
 
   protected choosePlaybook(slug: string): void {
+    if (this.selectedSlug() === slug) return;
+    this.cancelActiveIngest();
     this.selectedSlug.set(slug);
     this.sourceExtract.set(null);
     this.error.set(null);
@@ -97,16 +134,19 @@ export class MarketingOsSpaceCreateComponent {
   }
 
   protected setFieldValue(id: string, value: string): void {
+    if (id === 'source_url') {
+      this.cancelActiveIngest();
+      this.sourceExtract.set(null);
+    }
     this.fieldValues.update((current) => ({ ...current, [id]: value }));
   }
 
-  protected fieldValue(id: string, fallback = ''): string {
-    return this.fieldValues()[id] ?? fallback;
-  }
-
   protected prefillEventExample(): void {
+    this.cancelActiveIngest();
     this.mode.set('playbook');
-    this.choosePlaybook('event-launch-campaign');
+    this.selectedSlug.set('event-launch-campaign');
+    this.sourceExtract.set(null);
+    this.error.set(null);
     this.fieldValues.set({
       event_name: 'Open Source Developer Summit 2027',
       event_date: '2027-06-15',
@@ -125,13 +165,17 @@ export class MarketingOsSpaceCreateComponent {
       this.error.set('Enter a landing page URL first.');
       return;
     }
+    this.cancelActiveIngest();
+    const requestSeq = ++this.ingestRequestSeq;
+    const requestedSlug = this.selectedSlug();
     this.ingesting.set(true);
     this.error.set(null);
-    this.service
+    this.ingestSub = this.service
       .ingestUrl(url)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (extract) => {
+          if (requestSeq !== this.ingestRequestSeq || this.selectedSlug() !== requestedSlug) return;
           this.sourceExtract.set(extract);
           this.fieldValues.update((curr) => ({
             ...curr,
@@ -143,6 +187,7 @@ export class MarketingOsSpaceCreateComponent {
           this.ingesting.set(false);
         },
         error: () => {
+          if (requestSeq !== this.ingestRequestSeq) return;
           this.error.set('Could not fetch that URL. You can fill in the brief fields manually.');
           this.ingesting.set(false);
         },
@@ -214,6 +259,13 @@ export class MarketingOsSpaceCreateComponent {
           this.error.set('Could not create the Space. Check the required fields and try again.');
         },
       });
+  }
+
+  private cancelActiveIngest(): void {
+    this.ingestRequestSeq += 1;
+    this.ingestSub?.unsubscribe();
+    this.ingestSub = undefined;
+    this.ingesting.set(false);
   }
 
   private applyPlaybookDefaults(playbook: MarketingOsPlaybook): void {

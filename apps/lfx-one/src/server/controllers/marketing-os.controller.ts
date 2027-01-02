@@ -253,6 +253,9 @@ export class MarketingOsController {
       {}
     )
   );
+  public readonly getSpaceArtifact = this.jsonHandler('marketing_os_spaces_get_artifact', (req, projectUid) =>
+    this.service.spacesRequest(req, projectUid, 'GET', `/${uuid(req.params['spaceId'], 'spaceId')}/artifacts/${uuid(req.params['artifactId'], 'artifactId')}`)
+  );
   public readonly createSpaceArtifact = this.jsonHandler('marketing_os_spaces_create_artifact', (req, projectUid) =>
     this.service.spacesRequest(
       req,

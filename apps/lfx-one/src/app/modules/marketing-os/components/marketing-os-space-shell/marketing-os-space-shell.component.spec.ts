@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { MarketingOsSpace } from '@lfx-one/shared/interfaces';
 import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MarketingOsSpaceShellComponent } from './marketing-os-space-shell.component';
@@ -139,7 +140,9 @@ describe('MarketingOsSpaceShellComponent', () => {
   };
 
   const mockService = {
-    get: vi.fn(() => of(baseSpace)),
+    hasPendingMutations: signal(0),
+    get: vi.fn<(id?: string) => Observable<MarketingOsSpace>>(() => of(baseSpace)),
+    getArtifact: vi.fn(),
     playbooks: vi.fn(() => of({ playbooks: [baseSpace.playbook!] })),
     postMessage: vi.fn(() => of(baseSpace)),
     update: vi.fn(() => of(baseSpace)),
@@ -177,7 +180,42 @@ describe('MarketingOsSpaceShellComponent', () => {
     ] as const) {
       el.querySelector<HTMLButtonElement>(`[data-testid="space-tab-${tab}"]`)?.click();
       await harness.fixture.whenStable();
-      expect(el.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
+      const panel = el.querySelector(`[data-testid="${testId}"]`);
+      expect(panel).not.toBeNull();
+      expect(panel?.closest('[hidden]')).toBeNull();
     }
+  });
+
+  it('recovers after a failed GET, reacts to ?tab= changes, and clears draft when switching Spaces', async () => {
+    const otherId = '99999999-9999-4999-8999-999999999999';
+    const otherSpace: MarketingOsSpace = { ...baseSpace, id: otherId, name: 'Second Space' };
+    mockService.get.mockImplementation((id?: string) => {
+      if (id === 'bad-id') return throwError(() => new Error('not found'));
+      return of(id === otherId ? otherSpace : baseSpace);
+    });
+
+    const harness = await RouterTestingHarness.create('/spaces/bad-id');
+    await harness.fixture.whenStable();
+    const el = harness.routeNativeElement as HTMLElement;
+    expect(el.textContent).toContain('Space unavailable');
+
+    // Navigating to a valid Space recovers cleanly (outer paramMap stayed subscribed!)
+    await harness.navigateByUrl(`/spaces/${spaceId}?tab=chat`);
+    await harness.fixture.whenStable();
+    expect(el.querySelector('[data-testid="space-title"]')?.textContent?.trim()).toBe('Developer Summit 2027');
+
+    // Type an unsent draft in Space A
+    const composer = el.querySelector<HTMLTextAreaElement>('[data-testid="space-chat-input"] textarea')!;
+    composer.value = 'Draft for Space A only';
+    composer.dispatchEvent(new Event('input'));
+    await harness.fixture.whenStable();
+    expect(composer.value).toBe('Draft for Space A only');
+
+    // Navigate to Space B with ?tab=tasks -> tab switches AND unsent draft from Space A is cleared!
+    await harness.navigateByUrl(`/spaces/${otherId}?tab=tasks`);
+    await harness.fixture.whenStable();
+    expect(el.querySelector('[data-testid="space-title"]')?.textContent?.trim()).toBe('Second Space');
+    expect(el.querySelector('[data-testid="space-tasks-tab"]')?.closest('[hidden]')).toBeNull();
+    expect(el.querySelector<HTMLTextAreaElement>('[data-testid="space-chat-input"] textarea')?.value).toBe('');
   });
 });

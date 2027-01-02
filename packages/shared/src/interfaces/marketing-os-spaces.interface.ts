@@ -45,6 +45,7 @@ export interface MarketingOsPlaybookMilestoneTemplate {
   phase: string;
   title: string;
   offsetDays: number;
+  anchorField?: string;
   owner: string;
   deliverableId?: string;
   notes?: string;
@@ -55,6 +56,7 @@ export interface MarketingOsPlaybookTaskTemplate {
   title: string;
   description: string;
   offsetDays: number;
+  anchorField?: string;
   assigneeType: 'person' | 'agent' | 'unassigned';
   assigneeName: string;
 }
@@ -210,6 +212,7 @@ export interface MarketingOsSpaceArtifact {
   summary: string;
   status: MarketingOsSpaceArtifactStatus;
   bodyMd: string;
+  bodyTruncated?: boolean;
   version: number;
   approvedBy: string | null;
   approvedAt: string | null;

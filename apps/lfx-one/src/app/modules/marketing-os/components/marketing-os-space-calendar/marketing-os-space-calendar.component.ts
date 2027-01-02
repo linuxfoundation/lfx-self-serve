@@ -10,10 +10,13 @@ import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service'
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-calendar',
-  imports: [FormsModule, UiBadgeComponent, UiButtonComponent],
+  imports: [FormsModule, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent],
   templateUrl: './marketing-os-space-calendar.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

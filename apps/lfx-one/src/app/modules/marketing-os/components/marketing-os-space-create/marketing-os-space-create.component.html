@@ -72,34 +72,23 @@
         <!-- Left Form -->
         <div class="flex flex-col gap-[18px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[20px]">
           @if (mode() === 'blank') {
-            <div class="flex flex-col gap-[6px]">
-              <label for="blank-space-name" class="text-[13px] font-medium text-ui-neutral-800">Space name *</label>
-              <input
-                id="blank-space-name"
-                name="blankName"
-                type="text"
-                [ngModel]="blankName()"
-                (ngModelChange)="blankName.set($event)"
-                placeholder="e.g. Community Partnerships Q3"
-                data-testid="blank-space-name"
-                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
-            </div>
-            <div class="flex flex-col gap-[6px]">
-              <label for="blank-space-purpose" class="text-[13px] font-medium text-ui-neutral-800">Goal / brief (optional)</label>
-              <textarea
-                id="blank-space-purpose"
-                name="blankPurpose"
-                rows="3"
-                [ngModel]="blankPurpose()"
-                (ngModelChange)="blankPurpose.set($event)"
-                placeholder="What is this Space trying to accomplish? Your Space Agent will use this as shared context."
-                data-testid="blank-space-purpose"
-                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none"></textarea>
-            </div>
+            <lfx-ui-input
+              label="Space name"
+              [required]="true"
+              [value]="blankName()"
+              (valueChange)="blankName.set($event)"
+              placeholder="e.g. Community Partnerships Q3"
+              data-testid="blank-space-name" />
+            <lfx-ui-textarea
+              label="Goal / brief (optional)"
+              [value]="blankPurpose()"
+              (valueChange)="blankPurpose.set($event)"
+              placeholder="What is this Space trying to accomplish? Your Space Agent will use this as shared context."
+              data-testid="blank-space-purpose" />
           } @else {
             <!-- Playbook selector -->
             <div class="flex flex-col gap-[8px]">
-              <label class="text-[13px] font-medium text-ui-neutral-800">Choose Playbook template</label>
+              <span class="text-[13px] font-medium text-ui-neutral-800">Choose Playbook template</span>
               <div class="grid gap-[8px] sm:grid-cols-2">
                 @for (pb of playbooks(); track pb.slug) {
                   <button
@@ -117,54 +106,65 @@
               </div>
             </div>
 
-            @if (selectedPlaybook(); as pb) {
+            @if (selectedPlaybook()) {
               <div class="flex flex-col gap-[14px] border-t border-ui-neutral-100 pt-[14px]">
-                @for (field of pb.inputs; track field.id) {
-                  <div class="flex flex-col gap-[5px]">
-                    <label [for]="'pb-field-' + field.id" class="text-[13px] font-medium text-ui-neutral-800">
-                      {{ field.label }}{{ field.required ? ' *' : '' }}
-                    </label>
-                    @if (field.type === 'textarea') {
-                      <textarea
+                @for (row of fieldRows(); track row.field.id) {
+                  @let field = row.field;
+                  @if (field.type === 'textarea') {
+                    <lfx-ui-textarea
+                      [label]="field.label"
+                      [required]="!!field.required"
+                      [hint]="field.helpText ?? ''"
+                      [placeholder]="field.placeholder ?? ''"
+                      [value]="row.value"
+                      (valueChange)="setFieldValue(field.id, $event)" />
+                  } @else if (field.type === 'select') {
+                    <lfx-ui-select
+                      [label]="field.label"
+                      [required]="!!field.required"
+                      [hint]="field.helpText ?? ''"
+                      [value]="row.value"
+                      (valueChange)="setFieldValue(field.id, $event ?? '')">
+                      @for (opt of field.options ?? []; track opt.value) {
+                        <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+                      }
+                    </lfx-ui-select>
+                  } @else if (field.type === 'date' || field.type === 'number') {
+                    <div class="flex flex-col gap-[5px]">
+                      <label [for]="'pb-field-' + field.id" class="text-[13px] font-medium text-ui-neutral-800">
+                        {{ field.label }}{{ field.required ? ' *' : '' }}
+                      </label>
+                      <!-- Native date/number input preserves the browser picker and validity.badInput (UiInputType covers text/url/email/tel/password/search). -->
+                      <input
                         [id]="'pb-field-' + field.id"
                         [name]="field.id"
-                        rows="3"
-                        [ngModel]="fieldValue(field.id)"
+                        [type]="field.type"
+                        [ngModel]="row.value"
                         (ngModelChange)="setFieldValue(field.id, $event)"
                         [placeholder]="field.placeholder ?? ''"
-                        class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none"></textarea>
-                    } @else if (field.type === 'select') {
-                      <select
-                        [id]="'pb-field-' + field.id"
-                        [name]="field.id"
-                        [ngModel]="fieldValue(field.id, field.defaultValue ?? '')"
-                        (ngModelChange)="setFieldValue(field.id, $event)"
-                        class="rounded-ui-small border border-ui-neutral-300 bg-white px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none">
-                        @for (opt of field.options ?? []; track opt.value) {
-                          <option [value]="opt.value">{{ opt.label }}</option>
-                        }
-                      </select>
-                    } @else {
-                      <div class="flex gap-[8px]">
-                        <input
-                          [id]="'pb-field-' + field.id"
-                          [name]="field.id"
-                          [type]="field.type"
-                          [ngModel]="fieldValue(field.id)"
-                          (ngModelChange)="setFieldValue(field.id, $event)"
-                          [placeholder]="field.placeholder ?? ''"
-                          class="min-w-0 flex-1 rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
-                        @if (field.id === 'source_url') {
-                          <lfx-ui-button variant="secondary" [disabled]="ingesting()" (click)="fetchSourceUrl()">
-                            {{ ingesting() ? 'Fetching…' : 'Fetch page' }}
-                          </lfx-ui-button>
-                        }
-                      </div>
-                    }
-                    @if (field.helpText) {
-                      <span class="text-[12px] text-ui-neutral-500">{{ field.helpText }}</span>
-                    }
-                  </div>
+                        class="h-ui-medium min-w-0 rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
+                      @if (field.helpText) {
+                        <span class="text-[12px] text-ui-neutral-500">{{ field.helpText }}</span>
+                      }
+                    </div>
+                  } @else {
+                    <div class="flex items-end gap-[8px]">
+                      <lfx-ui-input
+                        [label]="field.label"
+                        [type]="field.type"
+                        [required]="!!field.required"
+                        [hint]="field.helpText ?? ''"
+                        [placeholder]="field.placeholder ?? ''"
+                        [value]="row.value"
+                        (valueChange)="setFieldValue(field.id, $event)"
+                        class="min-w-0 flex-1" />
+                      @if (field.id === 'source_url') {
+                        <lfx-ui-button variant="secondary" [disabled]="ingesting()" (click)="fetchSourceUrl()">
+                          {{ ingesting() ? 'Fetching…' : 'Fetch page' }}
+                        </lfx-ui-button>
+                      }
+                    </div>
+                  }
                 }
               </div>
             }
@@ -172,30 +172,18 @@
 
           <!-- Optional Team & Slack Channel -->
           <div class="grid gap-[14px] border-t border-ui-neutral-100 pt-[14px] sm:grid-cols-2">
-            <div class="flex flex-col gap-[5px]">
-              <label for="space-teammates" class="text-[13px] font-medium text-ui-neutral-800">Invite teammates (optional LFIDs)</label>
-              <input
-                id="space-teammates"
-                name="teammates"
-                type="text"
-                [ngModel]="teammateInput()"
-                (ngModelChange)="teammateInput.set($event)"
-                placeholder="maya, jordan"
-                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
-              <span class="text-[12px] text-ui-neutral-500">All project managers can discover and join this Space by default.</span>
-            </div>
-            <div class="flex flex-col gap-[5px]">
-              <label for="space-slack" class="text-[13px] font-medium text-ui-neutral-800">Link Slack channel (optional)</label>
-              <input
-                id="space-slack"
-                name="slackChannel"
-                type="text"
-                [ngModel]="slackChannel()"
-                (ngModelChange)="slackChannel.set($event)"
-                placeholder="#dev-summit"
-                class="rounded-ui-small border border-ui-neutral-300 px-[12px] py-[8px] text-[14px] focus:border-ui-accent-600 focus:outline-none" />
-              <span class="text-[12px] text-ui-neutral-500">Discussion stays optional in Slack; all work & approvals stay in this Space.</span>
-            </div>
+            <lfx-ui-input
+              label="Invite teammates (optional LFIDs)"
+              hint="All project managers can discover and join this Space by default."
+              [value]="teammateInput()"
+              (valueChange)="teammateInput.set($event)"
+              placeholder="maya, jordan" />
+            <lfx-ui-input
+              label="Link Slack channel (optional)"
+              hint="Discussion stays optional in Slack; all work & approvals stay in this Space."
+              [value]="slackChannel()"
+              (valueChange)="slackChannel.set($event)"
+              placeholder="#dev-summit" />
           </div>
 
           <div class="flex items-center justify-end gap-[10px] border-t border-ui-neutral-100 pt-[14px]">
@@ -212,7 +200,7 @@
 
           @if (mode() === 'blank') {
             <ul class="flex flex-col gap-[8px] text-[13px] text-ui-neutral-700">
-              <li>• <strong>Chat</strong> — shared conversation with teammates and <code>@Space Agent</code></li>
+              <li>• <strong>Chat</strong> — shared conversation with teammates and <code>&#64;Space Agent</code></li>
               <li>• <strong>Overview</strong> — editable brief, progress & blockers</li>
               <li>• <strong>Tasks & Calendar</strong> — start empty; synced automatically when you add work</li>
               <li>• <strong>Library</strong> — documents, assets, versions, and recorded decisions</li>

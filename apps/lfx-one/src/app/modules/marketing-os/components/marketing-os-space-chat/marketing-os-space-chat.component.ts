@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, model, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, model, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MarketingOsSpace, MarketingOsSpaceActionButton, MarketingOsSpaceMessage, MarketingOsSpaceTab } from '@lfx-one/shared/interfaces';
@@ -10,10 +10,14 @@ import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service'
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '../../../../shared/uikit/button/button.component';
+import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
+import { UiOptionComponent } from '../../../../shared/uikit/select/option.component';
+import { UiSelectComponent } from '../../../../shared/uikit/select/select.component';
+import { UiTextareaComponent } from '../../../../shared/uikit/textarea/textarea.component';
 
 @Component({
   selector: 'lfx-marketing-os-space-chat',
-  imports: [DatePipe, FormsModule, UiBadgeComponent, UiButtonComponent],
+  imports: [DatePipe, FormsModule, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiSelectComponent, UiOptionComponent, UiTextareaComponent],
   templateUrl: './marketing-os-space-chat.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -34,10 +38,41 @@ export class MarketingOsSpaceChatComponent {
   protected readonly promoting = signal<{ message: MarketingOsSpaceMessage; kind: 'task' | 'decision' } | null>(null);
   protected readonly promoTitle = signal('');
   protected readonly promoSummary = signal('');
-  protected readonly promoAssignee = signal('');
+  protected readonly promoAssigneeId = signal('');
   protected readonly promoDueDate = signal('');
 
+  protected readonly assigneeOptions = computed(() => {
+    const s = this.space();
+    return [
+      { value: '', label: 'Unassigned', kind: 'unassigned' as const },
+      { value: 'space-agent', label: s.agentName || 'Space Agent', kind: 'agent' as const },
+      ...s.members.map((m) => ({
+        value: m.personId,
+        label: m.displayName || m.personId,
+        kind: 'person' as const,
+      })),
+    ];
+  });
+
+  /** Precomputed O(1) lookup map for reply parent previews to avoid quadratic scans during render. */
+  protected readonly parentPreviews = computed<Readonly<Record<string, string>>>(() => {
+    const byId = new Map<string, MarketingOsSpaceMessage>();
+    for (const msg of this.space().messages) {
+      byId.set(msg.id, msg);
+    }
+    const result: Record<string, string> = {};
+    for (const msg of this.space().messages) {
+      if (!msg.parentMessageId) continue;
+      const found = byId.get(msg.parentMessageId);
+      if (found) {
+        result[msg.parentMessageId] = `${found.authorName}: ${found.body.slice(0, 72)}${found.body.length > 72 ? '…' : ''}`;
+      }
+    }
+    return result;
+  });
+
   protected insertMention(handle: string): void {
+    if (this.sending()) return;
     const current = this.draft();
     const prefix = current && !current.endsWith(' ') ? `${current} ` : current;
     this.draft.set(`${prefix}@${handle} `);
@@ -52,7 +87,7 @@ export class MarketingOsSpaceChatComponent {
     const firstLine = message.body.split('\n')[0].replace(/[*#`]/g, '').trim();
     this.promoTitle.set(firstLine.slice(0, 90));
     this.promoSummary.set(message.body.slice(0, 500));
-    this.promoAssignee.set(this.space().members[0]?.displayName ?? '');
+    this.promoAssigneeId.set(this.space().members[0]?.personId ?? '');
     this.promoDueDate.set('');
   }
 
@@ -66,11 +101,7 @@ export class MarketingOsSpaceChatComponent {
     if (!target || !title) return;
     this.sending.set(true);
     this.error.set(null);
-    const assigneeName = this.promoAssignee().trim();
-    const isAgent = assigneeName.toLowerCase() === 'space agent';
-    let assigneeType: 'person' | 'agent' | 'unassigned' = 'unassigned';
-    if (isAgent) assigneeType = 'agent';
-    else if (assigneeName) assigneeType = 'person';
+    const selected = this.assigneeOptions().find((opt) => opt.value === this.promoAssigneeId()) ?? this.assigneeOptions()[0];
     this.service
       .promoteMessage(this.space().id, target.message.id, {
         kind: target.kind,
@@ -79,9 +110,9 @@ export class MarketingOsSpaceChatComponent {
         phase: this.space().activePhase,
         ...(target.kind === 'task'
           ? {
-              assigneeType,
-              assigneeId: isAgent ? 'space-agent' : assigneeName || null,
-              assigneeName,
+              assigneeType: selected.kind,
+              assigneeId: selected.value || null,
+              assigneeName: selected.kind === 'unassigned' ? '' : selected.label,
               dueDate: this.promoDueDate().trim() || null,
             }
           : {}),
@@ -101,7 +132,8 @@ export class MarketingOsSpaceChatComponent {
   }
 
   protected send(askAgent = false): void {
-    const body = this.draft().trim();
+    const rawDraft = this.draft();
+    const body = rawDraft.trim();
     if (!body || this.sending()) return;
     this.sending.set(true);
     this.error.set(null);
@@ -115,7 +147,9 @@ export class MarketingOsSpaceChatComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (updated) => {
-          this.draft.set('');
+          if (this.draft() === rawDraft) {
+            this.draft.set('');
+          }
           this.replyTo.set(null);
           this.sending.set(false);
           this.spaceUpdated.emit(updated);
@@ -136,12 +170,5 @@ export class MarketingOsSpaceChatComponent {
 
   protected triggerAction(action: MarketingOsSpaceActionButton): void {
     this.navigateTab.emit({ tab: action.tab, targetId: action.targetId });
-  }
-
-  protected parentPreview(parentId: string | null): string | null {
-    if (!parentId) return null;
-    const found = this.space().messages.find((m) => m.id === parentId);
-    if (!found) return null;
-    return `${found.authorName}: ${found.body.slice(0, 72)}${found.body.length > 72 ? '…' : ''}`;
   }
 }
