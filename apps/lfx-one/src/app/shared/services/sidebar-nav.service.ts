@@ -41,7 +41,7 @@ import {
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks, marketingOsHasWebsites } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -166,7 +166,12 @@ export class SidebarNavService {
     }
     const session = this.marketingOs.session();
     if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
-    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
+    return {
+      admin: marketingOsCanAccessAdmin(session),
+      plans: session.features?.plans === true,
+      playbooks: marketingOsHasPlaybooks(session),
+      websites: marketingOsHasWebsites(session),
+    };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1405,7 +1410,7 @@ export class SidebarNavService {
       icon,
       routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/${page}`,
       testId: `${testId}-${page === 'spaces' ? 'spaces-day' : page.replace('/', '-')}`,
-      ...(page === 'spaces/playbooks' && { activeOnSubpaths: true }),
+      ...((page === 'spaces/playbooks' || page === 'sites') && { activeOnSubpaths: true }),
       ...(page === 'approvals' && pending > 0 && { badge: String(pending), badgeLabel: `${pending} waiting for your review` }),
     });
     return [
@@ -1417,7 +1422,8 @@ export class SidebarNavService {
         items: MARKETING_OS_NAV.filter((entry) => {
           if (!('page' in entry)) return true;
           if (entry.page === 'plans') return this.menuAccess()?.plans;
-          return entry.page !== 'admin' || this.menuAccess()?.admin;
+          if (entry.page === 'admin') return this.menuAccess()?.admin;
+          return entry.page !== 'sites' || this.menuAccess()?.websites;
         }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;

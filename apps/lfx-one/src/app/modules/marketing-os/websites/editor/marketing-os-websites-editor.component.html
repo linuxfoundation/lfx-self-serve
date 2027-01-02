@@ -1,0 +1,540 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="editor stack" aria-label="Page editor" data-testid="sites-editor">
+  <header class="row">
+    <a
+      [routerLink]="back()"
+      [queryParams]="backQuery()"
+      queryParamsHandling="merge"
+      class="label-14 text-ui-accent-700 hover:underline"
+      data-testid="editor-back">
+      <i class="fa-light fa-arrow-left" aria-hidden="true"></i> {{ finding() ? 'Back to finding' : 'Websites' }}
+    </a>
+    @if (editor.page(); as page) {
+      <span class="muted">{{ page.site.name }} · WordPress development</span>
+      <div class="actions ml-auto">
+        <lfx-ui-button
+          variant="tertiary"
+          icon="fa-light fa-rotate"
+          ariaLabel="Reload page and reviews"
+          [iconOnly]="true"
+          [disabled]="anyBusy()"
+          (click)="editor.reload()"
+          data-testid="editor-refresh" />
+        <lfx-ui-button variant="secondary" [ariaPressed]="reviewOpen()" [disabled]="workflowBusy()" (click)="review(!reviewOpen())" data-testid="editor-review">
+          {{ reviewOpen() ? 'Back to editor' : 'Review draft' }} · {{ changes().length }}
+        </lfx-ui-button>
+      </div>
+    }
+  </header>
+  @if (editor.busy(); as label) {
+    <div class="actions" role="status"><lfx-ui-spinner [size]="16" [label]="label" />{{ label }}</div>
+  }
+  @if (editor.error(); as error) {
+    <lfx-ui-note variant="error" announce data-testid="editor-error"
+      >{{ error }}
+      <lfx-ui-button note-action variant="secondary" [disabled]="anyBusy()" (click)="editor.reload()">Reload</lfx-ui-button>
+    </lfx-ui-note>
+  }
+  @if (editor.notice(); as notice) {
+    <lfx-ui-note variant="secondary" announce data-testid="editor-notice">{{ notice }}</lfx-ui-note>
+  }
+  @if (editor.page(); as page) {
+    <div class="stack gap-tight">
+      <h1>{{ page.view.title || 'Untitled page' }}</h1>
+      <p class="muted">{{ page.site.address }}{{ page.view.item.path }} · Draft revision {{ page.draft.revision }}</p>
+    </div>
+    @if (!page.canEdit || page.view.readOnly) {
+      <lfx-ui-note variant="secondary">This page is read-only. Make changes in WordPress.</lfx-ui-note>
+    } @else if (page.hold && page.hold.personId !== page.you) {
+      <lfx-ui-note variant="warning">{{ page.people[page.hold.personId] || 'Another editor' }} is editing this page. Reload when they finish.</lfx-ui-note>
+    } @else if (editor.waiting()) {
+      <lfx-ui-note variant="info">This draft is awaiting review. Withdraw the request to edit it again.</lfx-ui-note>
+    }
+    @if (editor.unresolved() && !editor.busy()) {
+      <lfx-ui-note variant="warning" announce>WordPress hasn’t confirmed the outcome. Reload to check the status before making another change.</lfx-ui-note>
+    }
+    <div class="stack" [hidden]="reviewOpen()">
+      <div class="row toolbar">
+        <div class="actions" role="group" aria-label="Page version">
+          @for (name of views; track name) {
+            <lfx-ui-button
+              [variant]="view() === name ? 'secondary-accent' : 'tertiary'"
+              [ariaPressed]="view() === name"
+              (click)="view.set(name)"
+              [attr.data-testid]="'editor-view-' + name"
+              >{{ name }}</lfx-ui-button
+            >
+          }
+        </div>
+        <div class="actions" role="group" aria-label="Preview width">
+          <lfx-ui-button
+            variant="tertiary"
+            ariaLabel="Desktop preview"
+            [ariaPressed]="!phone()"
+            [iconOnly]="true"
+            icon="fa-light fa-desktop"
+            (click)="phone.set(false)" />
+          <lfx-ui-button
+            variant="tertiary"
+            ariaLabel="Phone preview"
+            [ariaPressed]="phone()"
+            [iconOnly]="true"
+            icon="fa-light fa-mobile-screen"
+            (click)="phone.set(true)" />
+        </div>
+        @if (view() === 'Draft' && page.canEdit && !page.view.readOnly) {
+          <div class="actions ml-auto" role="group" aria-label="Page tools">
+            <lfx-ui-button
+              variant="tertiary"
+              icon="fa-light fa-wand-magic-sparkles"
+              [disabled]="!canChange() || proposals().size > 0 || selected().includes('layout') || layoutActive()"
+              (click)="triggerSeoAeo()"
+              data-testid="editor-tool-seo">
+              SEO/AEO
+            </lfx-ui-button>
+            <lfx-ui-button
+              [variant]="activeTool() === 'serp' ? 'secondary-accent' : 'tertiary'"
+              [ariaExpanded]="activeTool() === 'serp'"
+              icon="fa-light fa-magnifying-glass-chart"
+              (click)="toggleTool('serp')"
+              data-testid="editor-tool-serp">
+              SERP
+            </lfx-ui-button>
+            <lfx-ui-button
+              [variant]="activeTool() === 'fields' ? 'secondary-accent' : 'tertiary'"
+              [ariaExpanded]="activeTool() === 'fields'"
+              icon="fa-light fa-sliders"
+              (click)="toggleTool('fields')"
+              data-testid="editor-tool-fields">
+              Fields{{ changes().length || edits().length ? ' (' + (edits().length || changes().length) + ')' : '' }}
+            </lfx-ui-button>
+            <lfx-ui-button
+              [variant]="botOpen() ? 'secondary-accent' : 'secondary'"
+              [ariaExpanded]="botOpen()"
+              icon="fa-light fa-sparkles"
+              (click)="toggleBotPanel()"
+              data-testid="editor-toggle-bot">
+              Website Bot
+            </lfx-ui-button>
+          </div>
+        }
+      </div>
+
+      <!-- Secondary Page Tools Drawer (SERP Preview & Manual Field Edits / Saved Changes — kept out of the clean 2-panel Chat workspace) -->
+      @if (view() === 'Draft' && activeTool() === 'serp' && serpPreview(); as serp) {
+        <section class="tool-drawer" data-testid="editor-serp-preview">
+          <div class="row">
+            <div class="actions">
+              <strong>Google SERP &amp; AI Snippet Preview</strong>
+              <span class="muted">{{ serp.titleLen }}/60 title · {{ serp.descriptionLen }}/160 description</span>
+            </div>
+            <lfx-ui-button variant="tertiary" size="small" (click)="activeTool.set('none')">Close</lfx-ui-button>
+          </div>
+          <div class="flex flex-col gap-0.5 rounded-[8px] border border-ui-neutral-200 bg-ui-neutral-50 p-3">
+            <span class="truncate text-[11px] text-ui-neutral-500">{{ serp.url }}</span>
+            <strong class="text-[14px] leading-snug text-ui-accent-700">{{ serp.title }}</strong>
+            <p class="text-[12px] leading-snug text-ui-neutral-700">
+              {{ serp.description || 'Add a 135–160 char meta description so Google and AI assistants cite this page accurately.' }}
+            </p>
+          </div>
+        </section>
+      }
+
+      @if (view() === 'Draft' && (activeTool() === 'fields' || selected().includes('layout') || layoutActive())) {
+        <section class="tool-drawer" data-testid="editor-fields-drawer">
+          <div class="row">
+            <div class="actions">
+              <strong>Manual Field Edits &amp; Saved Changes</strong>
+              <span class="muted">{{ edits().length }} selected · {{ changes().length }} saved</span>
+            </div>
+            <lfx-ui-button variant="tertiary" size="small" (click)="activeTool.set('none')">Close</lfx-ui-button>
+          </div>
+          @if (selected().includes('layout') || layoutActive()) {
+            <p class="muted">Publish section order separately. Remove the selection or undo the change to edit other parts.</p>
+          }
+          <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+            @for (edit of edits(); track edit.id) {
+              <section class="stack entry" data-testid="editor-edit">
+                <div class="row">
+                  <h3>{{ edit.label }}</h3>
+                  <lfx-ui-button variant="tertiary" size="small" [disabled]="!!editor.busy()" (click)="discard(edit.id)" data-testid="editor-discard">{{
+                    edit.dirty ? 'Discard' : 'Remove'
+                  }}</lfx-ui-button>
+                </div>
+                @if (edit.stale) {
+                  <lfx-ui-note variant="warning">This part changed. Copy your wording, discard this proposal and select the updated part.</lfx-ui-note>
+                } @else if (edit.part; as part) {
+                  @if (part.kind === 'layout') {
+                    @for (section of edit.sections; track section; let i = $index) {
+                      <div class="row">
+                        <span>{{ i + 1 }}. {{ section }}</span>
+                        <div class="actions">
+                          <lfx-ui-button
+                            variant="tertiary"
+                            size="small"
+                            [ariaLabel]="'Move ' + section + ' up'"
+                            [disabled]="$first || !canChange()"
+                            (click)="moveSection(part, edit.sections, i, i - 1)"
+                            >Up</lfx-ui-button
+                          >
+                          <lfx-ui-button
+                            [attr.data-testid]="'section-down-' + i"
+                            variant="tertiary"
+                            size="small"
+                            [ariaLabel]="'Move ' + section + ' down'"
+                            [disabled]="$last || !canChange()"
+                            (click)="moveSection(part, edit.sections, i, i + 1)"
+                            >Down</lfx-ui-button
+                          >
+                        </div>
+                      </div>
+                    }
+                  } @else if (part.kind === 'picture' && part.id.startsWith('sc.')) {
+                    <lfx-website-media [siteId]="editor.developmentId()" [disabled]="!canChange()" (pick)="chooseImage(part, $event)" />
+                  } @else {
+                    @for (field of edit.fields; track field.key) {
+                      @if (field.singleLine) {
+                        <lfx-ui-input
+                          [label]="field.label"
+                          [maxlength]="field.limit"
+                          [disabled]="!canChange()"
+                          [value]="field.value"
+                          (valueChange)="changeField(part, field.key, $event)"
+                          data-testid="editor-field" />
+                      } @else {
+                        <lfx-ui-textarea
+                          [label]="field.label"
+                          [maxlength]="field.limit"
+                          [disabled]="!canChange()"
+                          [value]="field.value"
+                          (valueChange)="changeField(part, field.key, $event)"
+                          data-testid="editor-field" />
+                      }
+                    } @empty {
+                      <p class="muted">This part has no editable text.</p>
+                    }
+                  }
+                }
+                @if (edit.dirty) {
+                  <div class="stack gap-tight">
+                    <span class="muted">Current draft</span><del>{{ edit.before || '(empty)' }}</del> <span class="muted">Proposed</span
+                    ><ins>{{ edit.after || '(empty)' }}</ins>
+                  </div>
+                  <lfx-ui-button size="small" [disabled]="!canChange() || edit.stale" (click)="accept(edit.id)" data-testid="editor-accept"
+                    >Accept change</lfx-ui-button
+                  >
+                }
+              </section>
+            } @empty {
+              <p class="muted">Click any element on the page to inspect or manually edit its fields here.</p>
+            }
+          </div>
+          @if (changes().length) {
+            <div class="stack gap-tight border-t border-ui-neutral-200 pt-2">
+              <strong class="text-[13px]">Saved draft changes ({{ changes().length }})</strong>
+              @for (change of changes(); track change.id) {
+                <div class="row">
+                  <span>{{ change.label }}</span>
+                  @if (change.state === 'ready') {
+                    <ng-container *ngTemplateOutlet="undoAction; context: { $implicit: change }" />
+                  } @else {
+                    <lfx-ui-button variant="secondary" size="small" (click)="review(true)">Resolve change</lfx-ui-button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+      @if (view() === 'Compare') {
+        <div class="actions" role="group" aria-label="Compare mode">
+          @for (name of modes; track name) {
+            <lfx-ui-button size="small" [variant]="mode() === name ? 'secondary' : 'tertiary'" [ariaPressed]="mode() === name" (click)="mode.set(name)">{{
+              name
+            }}</lfx-ui-button>
+          }
+        </div>
+        @if (mode() === 'Slider') {
+          <lfx-ui-slider label="Live and draft split" [(value)]="split" [valueText]="split() + '% live'" data-testid="editor-slider" />
+        }
+      }
+      <!-- Strictly 2 Primary Panels: (1) Rendered Page Canvas + (2) Collapsible Minimalistic Website Bot -->
+      <div class="workspace" [class.full]="view() !== 'Draft' || !page.canEdit || !!page.view.readOnly || !botOpen()">
+        <div class="stack canvas" [class.phone]="phone()" aria-label="Page content" data-testid="editor-content">
+          <lfx-website-visual
+            [page]="page"
+            [proposals]="proposals()"
+            [phone]="phone()"
+            [view]="view()"
+            [mode]="mode()"
+            [split]="split()"
+            [selectedIds]="selected()"
+            [canEdit]="canChange() && compatible('title')"
+            (splitChange)="split.set($event)"
+            (selectPart)="togglePart($event)"
+            (inlineSave)="onInlineSave($event)"
+            (inlineDirtyChange)="visualInlineDirty.set($event)"
+            (askBot)="onAskBotFromCanvas($event)" />
+          @if (view() === 'Compare') {
+            <div class="pair muted">
+              <strong>Live · WordPress</strong><strong>Draft {{ proposals().size ? 'and proposals' : '' }}</strong>
+            </div>
+            @for (row of mode() === 'Per change' ? compareRows() : rows(); track row.part.id) {
+              <section class="stack gap-tight comparison" [class.different]="row.changed || row.proposed">
+                <span class="muted">{{ row.part.label }}{{ row.proposed ? ' · Proposed' : '' }}</span>
+                <div class="pair">
+                  <span>{{ row.live || '(empty)' }}</span
+                  ><span>{{ row.draft || '(empty)' }}</span>
+                </div>
+              </section>
+            } @empty {
+              <p>No changes to compare here.</p>
+            }
+          } @else {
+            <p class="muted">{{ view() === 'Live' ? 'Current WordPress content' : 'Draft preview' }} · Text and structure only</p>
+            @for (row of rows(); track row.part.id) {
+              @let active = view() === 'Draft' && row.editable && page.canEdit && !page.view.readOnly;
+              <button
+                type="button"
+                class="part"
+                [attr.data-kind]="row.part.kind"
+                [attr.data-testid]="'editor-part-' + row.part.id"
+                [attr.aria-pressed]="active ? row.selected : null"
+                [class.different]="view() === 'Draft' && (row.changed || row.proposed)"
+                [disabled]="!active || !canChange() || row.proposed || (!row.selected && selected().length >= limit)"
+                (click)="togglePart(row.part)">
+                <span class="muted"
+                  >{{ row.part.label }}
+                  @if (!row.editable) {
+                    · Read only
+                  } @else if (view() === 'Draft' && row.proposed) {
+                    · Proposed
+                  } @else if (view() === 'Draft' && row.changed) {
+                    · Saved
+                  }
+                  @if (view() === 'Draft' && row.selected) {
+                    · Selected
+                  }
+                </span>
+                <span class="words">{{ (view() === 'Live' ? row.live : row.draft) || '(empty)' }}</span>
+              </button>
+            } @empty {
+              <p>No matching content. Clear the search to see the whole page.</p>
+            }
+          }
+        </div>
+        @if (page.canEdit && !page.view.readOnly) {
+          <aside class="inspector" [hidden]="view() !== 'Draft' || !botOpen()" aria-label="Website Bot">
+            <lfx-website-assistant
+              #assistantPanel
+              [selected]="selected()"
+              [blocked]="!canChange() || proposals().size > 0 || selected().includes('layout') || layoutActive()"
+              (appliedBatch)="onBatchApplied($event)"
+              (removeSelected)="removeSelectedPart($event)"
+              (collapseRequested)="collapseBotPanel()" />
+          </aside>
+        }
+      </div>
+    </div>
+    @if (reviewOpen()) {
+      <div class="workspace review" data-testid="editor-review-panel">
+        <section class="stack">
+          <h2>Review draft</h2>
+          @if (proposals().size || visualInlineDirty()) {
+            <lfx-ui-note>Back in the editor, accept or discard your unsaved wording before submitting.</lfx-ui-note>
+          }
+          @for (change of changes(); track change.id) {
+            <div class="entry stack">
+              <div class="row">
+                <lfx-ui-checkbox
+                  [label]="change.label"
+                  [checked]="chosen().includes(change)"
+                  [disabled]="anyBusy() || !eligible().includes(change)"
+                  (checkedChange)="choose(change, $event)"
+                  data-testid="editor-include" />
+                <ng-container *ngTemplateOutlet="undoAction; context: { $implicit: change }" />
+              </div>
+              <ng-container *ngTemplateOutlet="difference; context: { $implicit: change }" />
+              @if (change.state === 'site-changed') {
+                <strong>Now in WordPress</strong>
+                <p class="whitespace-pre-wrap">{{ liveValues().get(change.partId) || '(empty)' }}</p>
+              }
+            </div>
+          } @empty {
+            <p class="muted">No draft changes. Select a part in the editor and accept your wording first.</p>
+          }
+          <p class="muted">{{ chosen().length }} of {{ changes().length }} selected</p>
+          @if (editor.direct()) {
+            <lfx-ui-button [disabled]="!canSubmit() || !editor.history()" (click)="submit(true)" data-testid="editor-publish-direct"
+              >Publish selected changes</lfx-ui-button
+            >
+          } @else if (editor.writable() && !editor.waiting()) {
+            @if (editor.reviews()?.reviewers?.length) {
+              <lfx-ui-select label="Reviewer" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="anyBusy()" data-testid="editor-reviewer">
+                @for (person of editor.reviews()?.reviewers; track person.id) {
+                  @if (person.id !== page.you) {
+                    <lfx-ui-option
+                      data-dd-privacy="mask"
+                      data-dd-action-name="Marketing OS website reviewer option"
+                      [value]="person.id"
+                      [label]="person.name" />
+                  }
+                }
+              </lfx-ui-select>
+            } @else if (editor.reviews()) {
+              <p class="muted">Ask a site administrator to assign another reviewer.</p>
+            }
+            <lfx-ui-button [disabled]="!canSubmit() || !reviewerName()" (click)="submit(false)" data-testid="editor-send">Send for review</lfx-ui-button>
+          }
+          <lfx-website-workflow [siteId]="editor.developmentId()" [blocked]="dirty() || confirming()" (refreshed)="editor.reload()" />
+        </section>
+        <section class="stack">
+          @if (editor.history()?.length) {
+            <h2>WordPress history</h2>
+            @for (receipt of editor.history(); track receipt.publicationId; let first = $first) {
+              <div class="stack gap-tight entry" data-testid="editor-receipt">
+                <p>{{ receipts[receipt.state] }}</p>
+                <span class="muted">Publication {{ receipt.publicationId }}</span>
+                @if (first && editor.canRestoreDirect()) {
+                  <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="publish(true, true)" data-testid="editor-restore-direct"
+                    >Restore previous version</lfx-ui-button
+                  >
+                } @else if (first && receipt.state === 'published' && receipt.version !== page.draft.source) {
+                  <p class="muted">The page changed after this publication. Restore is unavailable.</p>
+                }
+              </div>
+            }
+          }
+          @if (editor.reviews()?.reviews?.length || !editor.direct()) {
+            <h2>Submitted versions</h2>
+            @if (editor.reviews()?.reviews?.length) {
+              <lfx-ui-select
+                ariaLabel="Submitted version"
+                placeholder="Choose a version"
+                [value]="editor.reviewId()"
+                [disabled]="anyBusy() || (editor.canReview() && !!note().trim())"
+                (valueChange)="$event && editor.selectReview($event)"
+                data-testid="editor-version">
+                @for (row of editor.reviews()?.reviews; track row.id) {
+                  <lfx-ui-option
+                    data-dd-privacy="mask"
+                    data-dd-action-name="Marketing OS website review version option"
+                    [value]="row.id"
+                    [label]="'Version ' + row.number + ' · ' + status[row.status] + ' · ' + row.senderId" />
+                }
+              </lfx-ui-select>
+            }
+            @if (editor.review(); as review) {
+              <p class="muted">From {{ review.senderId }} to {{ review.reviewerId }} · Revision {{ review.version.revision }}</p>
+              @if (review.note) {
+                <p class="whitespace-pre-wrap">{{ review.note }}</p>
+              }
+              @for (change of review.version.changes; track change.id) {
+                <div class="stack gap-tight entry">
+                  <strong>{{ change.label }}</strong
+                  ><ng-container *ngTemplateOutlet="difference; context: { $implicit: change }" />
+                </div>
+              }
+              @if (review.version.notIncluded) {
+                <p class="muted">{{ review.version.notIncluded }} edits excluded</p>
+              }
+              @if (review.status === 'waiting' && review.version.source !== page.draft.source) {
+                <lfx-ui-note variant="warning">The page changed after submission. Ask the sender for a new version.</lfx-ui-note>
+              }
+              @if (editor.canReview()) {
+                <lfx-ui-textarea label="Feedback (required for changes)" [(value)]="note" [maxlength]="2000" [disabled]="anyBusy()" />
+                <lfx-ui-button [disabled]="anyBusy()" (click)="decide('approve')" data-testid="editor-approve">Approve version</lfx-ui-button>
+
+                <lfx-ui-button
+                  variant="secondary"
+                  [disabled]="anyBusy() || !note().trim()"
+                  (click)="decide('ask-for-change')"
+                  data-testid="editor-request-changes"
+                  >Request changes</lfx-ui-button
+                >
+              }
+              @if (editor.canWithdraw()) {
+                <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="decide('withdraw')" data-testid="editor-withdraw"
+                  >Withdraw review</lfx-ui-button
+                >
+              }
+              @if (editor.publication(); as receipt) {
+                <p role="status">{{ receipts[receipt.state] }}</p>
+              }
+              @if (editor.canPublishReview()) {
+                <lfx-ui-button [disabled]="anyBusy()" (click)="publish(false)" data-testid="editor-publish">Publish approved version</lfx-ui-button>
+              }
+              @if (editor.canRestore()) {
+                <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="publish(true)" data-testid="editor-restore"
+                  >Restore previous version</lfx-ui-button
+                >
+              }
+            } @else if (editor.reviews()) {
+              <p class="muted">{{ editor.reviewId() ? 'This version isn’t available. Choose another version.' : 'No reviews yet.' }}</p>
+            }
+          }
+        </section>
+      </div>
+    }
+  }
+</section>
+
+<ng-template #difference let-row>
+  <div class="stack gap-tight">
+    <span class="muted">Before</span><del>{{ words(row.before) || '(empty)' }}</del> <span class="muted">After</span
+    ><ins>{{ words(row.after) || '(empty)' }}</ins>
+  </div>
+</ng-template>
+<ng-template #undoAction let-row>
+  @if (row.reviewId) {
+    <span class="muted">In review</span>
+  } @else if (row.state === 'ready') {
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="small"
+      icon="fa-light fa-rotate-left"
+      [disabled]="!canChange() || proposals().has(row.partId)"
+      (click)="undo(row)"
+      data-testid="editor-undo"
+      >Undo</lfx-ui-button
+    >
+  } @else {
+    <span>{{ row.state === 'gone' ? 'Part removed' : 'WordPress changed' }}</span>
+    @if (row.state === 'site-changed') {
+      <lfx-ui-button variant="secondary" [disabled]="!canChange()" (click)="settle(row, 'mine')">Keep mine</lfx-ui-button>
+    }
+    <lfx-ui-button variant="secondary" [disabled]="!canChange()" (click)="settle(row, 'site')">Use WordPress</lfx-ui-button>
+  }
+</ng-template>
+<ng-template #confirmation>
+  <lfx-ui-modal
+    [heading]="confirmAction() + '?'"
+    [subtitle]="confirmDetail()"
+    [width]="600"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS website confirmation">
+    <div class="stack confirmation">
+      @if (editor.page(); as page) {
+        <strong>{{ page.site.address }}{{ page.view.item.path }}</strong>
+      }
+      @if (confirmDiff().length) {
+        <span>{{ confirmDiff().length }} selected</span>
+      }
+      @for (change of confirmDiff(); track change.id) {
+        <div class="stack entry">
+          <strong>{{ change.label }}</strong
+          ><ng-container *ngTemplateOutlet="difference; context: { $implicit: change }" />
+        </div>
+      }
+      @if (external()) {
+        <lfx-ui-checkbox label="I understand this changes the WordPress development site." [(checked)]="acknowledge" data-testid="editor-acknowledge" />
+      }
+    </div>
+    <div modalActions class="actions justify-end">
+      <lfx-ui-button variant="secondary" (click)="close(false)" data-testid="editor-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button [disabled]="external() && !acknowledge()" (click)="close(true)" data-testid="editor-confirm">{{ confirmAction() }}</lfx-ui-button>
+    </div>
+  </lfx-ui-modal>
+</ng-template>

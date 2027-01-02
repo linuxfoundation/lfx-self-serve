@@ -339,6 +339,25 @@ export class MarketingOsService {
 
   // ── Chat ────────────────────────────────────────────────────────────────────
 
+  public website(
+    req: Request,
+    projectUid: string,
+    path: string,
+    method: 'GET' | 'POST',
+    search?: Record<string, string>,
+    body?: Record<string, unknown>
+  ): Promise<MarketingOsJsonResult> {
+    return this.json(req, {
+      projectUid,
+      method,
+      path: '/api' + path,
+      search,
+      body,
+      ...(path.endsWith('/assist') && { timeoutMs: 125_000 }),
+      ...(path.endsWith('/visual') && { timeoutMs: 50_000 }),
+    });
+  }
+
   public getPlaybookOverview(req: Request, projectUid: string): Promise<MarketingOsJsonResult<MarketingOsPlaybookOverview>> {
     return this.json(req, { projectUid, path: '/api/journeys/playbooks/overview', method: 'GET' });
   }
@@ -521,6 +540,8 @@ export class MarketingOsService {
       (request.path.endsWith('/run') && !!(request.body as MarketingOsChatRunRequest | undefined)?.forwardedProps?.page) ||
       /^\/api\/(?:files|creative-work|artifacts|brand-decks|conversations\/[^/]+\/files)(?:\/|$)/.test(request.path) ||
       request.path.startsWith('/api/plans') ||
+      request.path.startsWith('/api/site-checks/') ||
+      request.path.startsWith('/api/site-drafts/') ||
       request.path.startsWith('/api/model-settings') ||
       request.path.startsWith('/api/admin/') ||
       request.path.startsWith('/api/platform-usage') ||

@@ -14,6 +14,7 @@ import {
   marketingOsHasModelSettings,
   marketingOsHasModelUsage,
   marketingOsHasPlaybooks,
+  marketingOsHasWebsites,
 } from '@lfx-one/shared/utils';
 import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -68,6 +69,8 @@ export class MarketingOsShellComponent {
     }
     if (current === 'plans') return session?.features?.plans === true;
     if (current === 'approvals') return marketingOsHasApprovals(session);
+    if (current === 'sites/editor') return session?.features?.siteEditor === true;
+    if (current === 'sites') return marketingOsHasWebsites(session);
     return current !== 'spaces/brand-manager' || marketingOsHasBrandBook(session);
   });
 
@@ -144,8 +147,8 @@ export class MarketingOsShellComponent {
       });
   }
 
-  private initPage(): Signal<MarketingOsPage | 'spaces/agntcon-event' | 'artifacts' | 'presentations'> {
-    const readFromSnapshot = (root: ActivatedRouteSnapshot): MarketingOsPage | 'spaces/agntcon-event' | 'artifacts' | 'presentations' => {
+  private initPage(): Signal<MarketingOsPage | 'spaces/agntcon-event' | 'sites/editor' | 'artifacts' | 'presentations'> {
+    const readFromSnapshot = (root: ActivatedRouteSnapshot): MarketingOsPage | 'spaces/agntcon-event' | 'sites/editor' | 'artifacts' | 'presentations' => {
       const segments: string[] = [];
       let current = root.firstChild;
       while (current) {
@@ -153,6 +156,8 @@ export class MarketingOsShellComponent {
         current = current.firstChild;
       }
       const path = segments.join('/');
+      if (root.firstChild?.routeConfig?.path === 'sites/:siteId/edit/:pageId') return 'sites/editor';
+      if (path.startsWith('sites/')) return 'sites';
       if (path === 'spaces/agntcon-event') return path;
       if (path === 'artifacts' || path.startsWith('artifacts/')) return 'artifacts';
       if (path.startsWith('presentations/')) return 'presentations';

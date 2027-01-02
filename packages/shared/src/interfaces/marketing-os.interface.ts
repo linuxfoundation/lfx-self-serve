@@ -12,6 +12,7 @@ export type MarketingOsPage =
   | 'chat'
   | 'plans'
   | 'approvals'
+  | 'sites'
   | 'spaces/brand-manager'
   | 'spaces'
   | 'spaces/playbooks'
@@ -77,6 +78,8 @@ export interface MarketingOsSessionFeatures {
   documents?: boolean;
   creativeWork?: boolean;
   brandDecks?: boolean;
+  siteAudit?: boolean;
+  siteEditor?: boolean;
   [feature: string]: boolean | undefined;
 }
 

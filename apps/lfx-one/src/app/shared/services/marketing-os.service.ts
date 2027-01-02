@@ -55,6 +55,7 @@ import {
   marketingOsHasModelSettings,
   marketingOsHasModelUsage,
   marketingOsHasPlaybooks,
+  marketingOsHasWebsites,
 } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, from, map, Observable, of, Subject, Subscription, switchMap, takeUntil, tap, throwError } from 'rxjs';
 
@@ -122,14 +123,19 @@ export class MarketingOsService {
   }
 
   /** Before the workspace opens, the sidebar needs only the permission, never a retained account or another project's headers. */
-  public menuAccess(projectUid: string): Observable<{ admin: boolean; plans: boolean; playbooks: boolean }> {
+  public menuAccess(projectUid: string): Observable<{ admin: boolean; plans: boolean; playbooks: boolean; websites: boolean }> {
     const url = `/api/marketing-os/projects/${encodeURIComponent(projectUid)}/session`;
     return this.http.get<MarketingOsSession>(url, { headers: { [MARKETING_OS_REQUEST_HEADER]: MARKETING_OS_REQUEST_VALUE }, observe: 'response' }).pipe(
       map(({ body, headers }) => {
         const session = headers.get(MARKETING_OS_ACCOUNT_HEADER) && body?.project?.uid === projectUid ? body : null;
-        return { admin: marketingOsCanAccessAdmin(session), plans: session?.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
+        return {
+          admin: marketingOsCanAccessAdmin(session),
+          plans: session?.features?.plans === true,
+          playbooks: marketingOsHasPlaybooks(session),
+          websites: marketingOsHasWebsites(session),
+        };
       }),
-      catchError(() => of({ admin: false, plans: false, playbooks: false }))
+      catchError(() => of({ admin: false, plans: false, playbooks: false, websites: false }))
     );
   }
 
@@ -395,6 +401,8 @@ export class MarketingOsService {
           (response.body?.features?.brandDecks === true) !== (current?.features?.brandDecks === true) ||
           (response.body?.features?.creativeWork === true) !== (current?.features?.creativeWork === true) ||
           marketingOsHasPlaybooks(response.body) !== marketingOsHasPlaybooks(current) ||
+          (response.body?.features?.siteAudit === true) !== (current?.features?.siteAudit === true) ||
+          (response.body?.features?.siteEditor === true) !== (current?.features?.siteEditor === true) ||
           (response.body?.features?.plans === true) !== (current?.features?.plans === true) ||
           marketingOsHasApprovals(response.body) !== marketingOsHasApprovals(current) ||
           marketingOsHasBrandBook(response.body) !== marketingOsHasBrandBook(current) ||

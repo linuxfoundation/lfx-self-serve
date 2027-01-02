@@ -1,0 +1,854 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<main class="content" [class.content--wide]="siteBotOpen() || !!composerOpen()" data-testid="sites-overview">
+  <div class="row">
+    <nav class="actions" aria-label="Website">
+      <a [routerLink]="root()" [queryParams]="{ panel: null, item: null, check: null }" queryParamsHandling="merge" data-testid="sites-back">Websites</a>
+      <span aria-hidden="true">/</span>
+      @if (pageId !== null) {
+        <a [routerLink]="[root(), site().id]" [queryParams]="{ panel: 'health', item: null, check: null }" queryParamsHandling="merge">{{ site().name }}</a>
+      } @else {
+        <strong>{{ site().name }}</strong>
+        <span class="muted">{{ site().address }}</span>
+      }
+    </nav>
+    @if (!composerOpen() && !isDesignPanel() && overview()) {
+      <lfx-ui-button
+        [variant]="siteBotOpen() ? 'secondary-accent' : 'secondary'"
+        [ariaExpanded]="siteBotOpen()"
+        size="small"
+        icon="fa-light fa-sparkles"
+        (click)="toggleSiteBot()"
+        data-testid="site-toggle-bot">
+        Website Bot
+      </lfx-ui-button>
+    }
+  </div>
+
+  @if (composerOpen(); as comp) {
+    <!-- Full-screen immersive Post / Page Editor; stays mounted even if background audit polling errors -->
+    @if (development(); as dev) {
+      <lfx-website-composer
+        [publicSite]="site()"
+        [devSite]="dev"
+        [itemType]="comp.type"
+        [editId]="comp.editId"
+        [initialPattern]="comp.pattern"
+        [patterns]="designPatterns()"
+        [mediaAssets]="designMediaAssets()"
+        [logos]="designLogos()"
+        (saved)="onComposerSaved($event)"
+        (closed)="closeComposer()" />
+    }
+  } @else if (isDesignPanel()) {
+    <!-- Keep Design System mounted across background audit overview polling errors/retries so in-flight writes and unsaved token edits are never aborted -->
+    <div class="site-shell" [class.site-shell--with-bot]="siteBotOpen()">
+      <div class="flex min-w-0 flex-col gap-[24px]">
+        <nav class="tabs" aria-label="Website sections">
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: null, item: null, check: null }"
+            queryParamsHandling="merge"
+            data-testid="sites-tab-overview"
+            >Overview</a
+          >
+          @if (development()) {
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'pages', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-pages"
+              >Pages</a
+            >
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'posts', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-posts"
+              >Posts</a
+            >
+          }
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: 'design', item: null, check: null }"
+            queryParamsHandling="merge"
+            aria-current="page"
+            data-testid="sites-design"
+            >Design System</a
+          >
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: 'health', item: null, check: null }"
+            queryParamsHandling="merge"
+            data-testid="sites-full"
+            >Site Health</a
+          >
+          @if (development()) {
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'history', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-history"
+              >History</a
+            >
+          }
+        </nav>
+        @if (error()) {
+          <div role="alert" class="row">
+            {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
+          </div>
+        }
+        <lfx-website-design-system [site]="site()" [devSite]="development()" [canCreate]="!!development()" (usePattern)="openPatternComposer($event)" />
+      </div>
+    </div>
+  } @else if (error()) {
+    <div role="alert" class="row">
+      {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
+    </div>
+  } @else if (overview(); as data) {
+    @let panel = query().get('panel');
+    @let isPages = panel === 'pages' && development() && pageId === null;
+    @let isPosts = panel === 'posts' && development() && pageId === null;
+    @let isHistory = panel === 'history' && development() && pageId === null;
+    @let isHealth = panel === 'health' || pageId !== null;
+    @let isOverview = !isPages && !isPosts && !isHistory && !isHealth;
+
+    <div class="site-shell" [class.site-shell--with-bot]="siteBotOpen()">
+      <div class="flex min-w-0 flex-col gap-[24px]">
+        @if (pageId === null) {
+          <nav class="tabs" aria-label="Website sections">
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: null, item: null, check: null }"
+              queryParamsHandling="merge"
+              [attr.aria-current]="isOverview ? 'page' : null"
+              data-testid="sites-tab-overview"
+              >Overview</a
+            >
+            @if (development()) {
+              <a
+                [routerLink]="[root(), site().id]"
+                [queryParams]="{ panel: 'pages', item: null, check: null }"
+                queryParamsHandling="merge"
+                [attr.aria-current]="isPages ? 'page' : null"
+                data-testid="sites-pages"
+                >Pages</a
+              >
+              <a
+                [routerLink]="[root(), site().id]"
+                [queryParams]="{ panel: 'posts', item: null, check: null }"
+                queryParamsHandling="merge"
+                [attr.aria-current]="isPosts ? 'page' : null"
+                data-testid="sites-posts"
+                >Posts</a
+              >
+            }
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'design', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-design"
+              >Design System</a
+            >
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'health', item: null, check: null }"
+              queryParamsHandling="merge"
+              [attr.aria-current]="isHealth ? 'page' : null"
+              data-testid="sites-full"
+              >Site Health</a
+            >
+            @if (development()) {
+              <a
+                [routerLink]="[root(), site().id]"
+                [queryParams]="{ panel: 'history', item: null, check: null }"
+                queryParamsHandling="merge"
+                [attr.aria-current]="isHistory ? 'page' : null"
+                data-testid="sites-history"
+                >History</a
+              >
+            }
+          </nav>
+        }
+
+        @if (isPages && development(); as dev) {
+          <div class="row">
+            <div class="flex flex-wrap items-center gap-[10px]">
+              <h1>Pages</h1>
+              @if (changes() !== null) {
+                <span class="muted">{{ changes() }} draft changes</span>
+              }
+            </div>
+            <div class="actions">
+              <div
+                class="flex items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-ui-neutral-50 p-[2px]"
+                role="group"
+                aria-label="Pages layout">
+                <lfx-ui-button
+                  size="small"
+                  [variant]="pagesViewMode() === 'cards' ? 'secondary-accent' : 'tertiary'"
+                  [ariaPressed]="pagesViewMode() === 'cards'"
+                  icon="fa-light fa-grid-2"
+                  (click)="setPagesViewMode('cards')"
+                  data-testid="sites-pages-view-cards">
+                  Cards
+                </lfx-ui-button>
+                <lfx-ui-button
+                  size="small"
+                  [variant]="pagesViewMode() === 'list' ? 'secondary-accent' : 'tertiary'"
+                  [ariaPressed]="pagesViewMode() === 'list'"
+                  icon="fa-light fa-list"
+                  (click)="setPagesViewMode('list')"
+                  data-testid="sites-pages-view-list">
+                  List
+                </lfx-ui-button>
+              </div>
+              <lfx-ui-button size="small" (click)="openNewItem('page')" data-testid="sites-new-page">+ New Page</lfx-ui-button>
+            </div>
+          </div>
+          <p class="muted">Editing and publishing on {{ dev.address }}. Check development text before publishing.</p>
+
+          <form class="actions" (submit)="$event.preventDefault(); loadPages(1, true)">
+            <lfx-ui-search-input
+              placeholder="Search pages"
+              ariaLabel="Search pages"
+              [(value)]="searchValue"
+              [maxlength]="200"
+              [disabled]="loadingPages()"
+              (cleared)="loadPages(1, true)"
+              data-testid="sites-search" />
+            <lfx-ui-button type="submit" [loading]="loadingPages()" data-testid="sites-submit">Search</lfx-ui-button>
+          </form>
+
+          @if (pageError()) {
+            <div role="alert" class="row">
+              {{ pageError() }}
+              <lfx-ui-button variant="secondary" size="small" (click)="loadPages(page())" data-testid="sites-pages-retry">Try again</lfx-ui-button>
+            </div>
+          }
+
+          @if (this.pages(); as results) {
+            @if (pagesViewMode() === 'cards') {
+              <section class="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-3" data-testid="sites-pages-cards">
+                @for (row of visiblePageRows(); track row.id) {
+                  @let shot = previewStateFor(row.path);
+                  <a
+                    class="card page-preview-card flex flex-col justify-between gap-[10px]"
+                    [routerLink]="[root(), dev.id, 'edit', row.id]"
+                    [queryParams]="{ type: 'page', fromSite: site().id, panel: null }"
+                    queryParamsHandling="merge"
+                    data-testid="sites-edit-page">
+                    <div class="flex flex-col gap-[10px]">
+                      <div class="site-preview-frame">
+                        <div class="site-preview-bar" aria-hidden="true">
+                          <span class="site-preview-dot"></span>
+                          <span class="site-preview-dot"></span>
+                          <span class="site-preview-dot"></span>
+                          <span class="site-preview-url">{{ row.path || '/' }}</span>
+                        </div>
+                        @if (shot.status === 'loaded' && shot.dataUrl) {
+                          <img
+                            class="site-preview-img"
+                            [src]="shot.dataUrl"
+                            [alt]="(row.title || 'Page') + ' preview'"
+                            loading="lazy"
+                            data-testid="page-card-preview-img" />
+                        } @else if (shot.status === 'loading') {
+                          <div class="site-preview-placeholder">
+                            <lfx-ui-spinner [size]="16" label="Loading page preview" />
+                            <span>Loading preview…</span>
+                          </div>
+                        } @else {
+                          <div class="site-preview-placeholder flex-col gap-[4px] px-[12px] text-center">
+                            <i class="fa-light fa-arrow-up-right-from-square text-[16px] text-ui-neutral-400" aria-hidden="true"></i>
+                            <span class="text-[12px] font-medium text-ui-neutral-700">Redirected or unavailable publicly</span>
+                            <span class="text-[11px] text-ui-neutral-500">Open in editor to review content</span>
+                          </div>
+                        }
+                      </div>
+                      <div class="flex flex-col gap-[2px]">
+                        <strong class="line-clamp-2 text-[14px] text-ui-neutral-900">{{ row.title || 'Untitled page' }}</strong>
+                        <span class="truncate text-[12px] text-ui-neutral-500">{{ row.path || '/' }}</span>
+                      </div>
+                    </div>
+                    <div class="row border-t border-ui-neutral-100 pt-[8px]">
+                      <span class="text-[11px] text-ui-neutral-500">
+                        @if (row.modifiedAt) {
+                          Updated {{ row.modifiedAt | date: 'mediumDate' }}
+                        }
+                      </span>
+                      <span class="text-[12px] font-medium text-ui-accent-700">Open editor →</span>
+                    </div>
+                  </a>
+                } @empty {
+                  <p class="muted col-span-full">No matching pages.</p>
+                }
+              </section>
+            } @else {
+              <section class="stack" data-testid="sites-pages-list">
+                @for (row of visiblePageRows(); track row.id) {
+                  <a
+                    class="row card"
+                    [routerLink]="[root(), dev.id, 'edit', row.id]"
+                    [queryParams]="{ type: 'page', fromSite: site().id, panel: null }"
+                    queryParamsHandling="merge"
+                    data-testid="sites-edit-page">
+                    <div>
+                      <strong>{{ row.title || 'Untitled page' }}</strong>
+                      <p class="muted">{{ row.path }}</p>
+                    </div>
+                    <span>Open editor →</span>
+                  </a>
+                } @empty {
+                  <p>No matching pages.</p>
+                }
+              </section>
+            }
+
+            <div class="row border-t border-ui-neutral-200 pt-[12px]" data-testid="sites-pages-pagination">
+              <span class="muted">{{ pageRangeLabel() }}</span>
+              <div class="actions">
+                <lfx-ui-button
+                  variant="secondary"
+                  size="small"
+                  [disabled]="page() <= 1 || loadingPages()"
+                  (click)="loadPages(page() - 1)"
+                  data-testid="sites-pages-prev">
+                  Previous
+                </lfx-ui-button>
+                <lfx-ui-button
+                  variant="secondary"
+                  size="small"
+                  [disabled]="!hasNextPages() || loadingPages()"
+                  (click)="loadPages(page() + 1)"
+                  data-testid="sites-pages-next">
+                  Next
+                </lfx-ui-button>
+              </div>
+            </div>
+          } @else if (loadingPages()) {
+            <div class="flex items-center gap-[10px] py-[20px]">
+              <lfx-ui-spinner [size]="18" label="Loading pages" />
+              <span class="muted">Loading pages from {{ dev.address }}…</span>
+            </div>
+          }
+        } @else if (isPosts && development(); as dev) {
+          <div class="row">
+            <div>
+              <h1>Posts</h1>
+              <p class="muted">Create, edit, and publish WordPress blog posts on {{ dev.address }}.</p>
+            </div>
+            <lfx-ui-button size="small" (click)="openNewItem('post')" data-testid="sites-new-post">+ New Post</lfx-ui-button>
+          </div>
+
+          <form class="actions" (submit)="$event.preventDefault(); loadPosts(1, true)">
+            <lfx-ui-search-input
+              placeholder="Search posts"
+              ariaLabel="Search posts"
+              [(value)]="postSearchValue"
+              [maxlength]="200"
+              [disabled]="loadingPosts()"
+              (cleared)="loadPosts(1, true)"
+              data-testid="sites-posts-search" />
+            <lfx-ui-button type="submit" [loading]="loadingPosts()" data-testid="sites-posts-submit">Search</lfx-ui-button>
+          </form>
+          @if (postError()) {
+            <div role="alert" class="row">
+              {{ postError() }}
+              <lfx-ui-button variant="secondary" size="small" (click)="loadPosts(postPage())" data-testid="sites-posts-retry">Try again</lfx-ui-button>
+            </div>
+          }
+          @if (posts(); as results) {
+            <section class="stack" data-testid="sites-posts-list">
+              @for (row of results.rows; track row.id) {
+                <div class="row card" data-testid="sites-post-row">
+                  <div class="flex flex-col gap-[4px]">
+                    <div class="flex flex-wrap items-center gap-[8px]">
+                      <strong>{{ row.title || 'Untitled post' }}</strong>
+                      <lfx-ui-badge [tone]="row.status === 'publish' ? 'success' : 'neutral'">
+                        {{ row.status === 'publish' ? 'Published' : 'Draft' }}
+                      </lfx-ui-badge>
+                    </div>
+                    <p class="muted">
+                      {{ row.path || 'Draft (not yet published)' }}
+                      @if (row.modifiedAt) {
+                        · Updated {{ row.modifiedAt | date: 'mediumDate' }}
+                      }
+                    </p>
+                  </div>
+                  <div class="actions">
+                    <lfx-ui-button variant="secondary" size="small" (click)="openEditPost(row.id)" data-testid="sites-edit-post">Edit post</lfx-ui-button>
+                  </div>
+                </div>
+              } @empty {
+                <p class="muted">No matching posts yet. Click <strong>+ New Post</strong> to write one.</p>
+              }
+              <div class="row">
+                @if (postPage() > 1) {
+                  <lfx-ui-button variant="secondary" size="small" (click)="loadPosts(postPage() - 1)">Previous</lfx-ui-button>
+                }
+                <span class="muted">{{ results.total }} posts</span>
+                @if (postPage() * apiBatchSize < results.total) {
+                  <lfx-ui-button variant="secondary" size="small" (click)="loadPosts(postPage() + 1)">Next</lfx-ui-button>
+                }
+              </div>
+            </section>
+          } @else if (loadingPosts()) {
+            <div class="flex items-center gap-[10px] py-[20px]">
+              <lfx-ui-spinner [size]="18" label="Loading posts" />
+              <span class="muted">Loading posts from {{ dev.address }}…</span>
+            </div>
+          }
+        } @else if (isHistory && development(); as dev) {
+          <div class="row">
+            <div>
+              <h1>Publish History</h1>
+              <p class="muted">Recent page and post creations, publications, and restores on {{ dev.address }}.</p>
+            </div>
+            <lfx-ui-button variant="secondary" size="small" [loading]="loadingHistory()" (click)="loadHistory()">Refresh</lfx-ui-button>
+          </div>
+          @if (historyError()) {
+            <div role="alert" class="row">{{ historyError() }}</div>
+          }
+          @if (historyEntries(); as entries) {
+            <section class="stack" data-testid="sites-history-list">
+              @for (entry of entries; track entry.id) {
+                <div class="row card">
+                  <div class="flex flex-col gap-[4px]">
+                    <div class="flex flex-wrap items-center gap-[8px]">
+                      <strong>{{ entry.title }}</strong>
+                      <lfx-ui-badge tone="neutral">{{ entry.itemType }}</lfx-ui-badge>
+                      <lfx-ui-badge [tone]="entry.status === 'publish' ? 'success' : 'accent'">{{ entry.action }}</lfx-ui-badge>
+                    </div>
+                    <p class="muted">{{ entry.at | date: 'medium' }} · by {{ entry.actorId }}</p>
+                  </div>
+                  @if (entry.url) {
+                    <a [href]="entry.url" target="_blank" rel="noopener noreferrer">View live →</a>
+                  }
+                </div>
+              } @empty {
+                <div class="panel">
+                  <p class="muted">No publish activity recorded yet.</p>
+                </div>
+              }
+            </section>
+          } @else {
+            <div class="flex items-center gap-[10px] py-[20px]">
+              <lfx-ui-spinner [size]="18" label="Loading history" />
+              <span class="muted">Loading history…</span>
+            </div>
+          }
+        } @else {
+          @if (pageId === null) {
+            <div class="row">
+              <h1>{{ isHealth ? 'Site Health' : 'Overview' }}</h1>
+              <div class="actions">
+                @if (isOverview && development()) {
+                  <lfx-ui-button variant="secondary" size="small" (click)="openNewItem('post')" data-testid="overview-new-post">+ New Post</lfx-ui-button>
+                  <lfx-ui-button variant="secondary" size="small" (click)="openNewItem('page')" data-testid="overview-new-page">+ New Page</lfx-ui-button>
+                }
+                @if (isHealth && query().get('check')) {
+                  <lfx-ui-button variant="secondary" size="small" (click)="openPanel('health')" data-testid="sites-latest">View latest audit</lfx-ui-button>
+                } @else if (canRun(data)) {
+                  @if (!data.running) {
+                    <lfx-ui-button size="small" [loading]="busy()" (click)="confirmStart(startDialog)" data-testid="sites-run">Run Audit</lfx-ui-button>
+                    <ng-template #startDialog>
+                      <lfx-ui-modal
+                        heading="Run a website audit?"
+                        [subtitle]="site().address"
+                        [width]="480"
+                        data-dd-privacy="mask"
+                        data-dd-action-name="Marketing OS website audit confirm">
+                        <p>Check up to {{ data.pageLimit }} public pages for search, accessibility and technical issues. This won’t change the website.</p>
+                        <ng-container modalActions>
+                          <lfx-ui-button variant="secondary" (click)="confirmation?.close(false)" data-testid="sites-cancel">Cancel</lfx-ui-button>
+                          <lfx-ui-button (click)="confirmation?.close(true)" data-testid="sites-start">Start audit</lfx-ui-button>
+                        </ng-container>
+                      </lfx-ui-modal>
+                    </ng-template>
+                  } @else if (data.running.yours && data.running.status === 'running') {
+                    <lfx-ui-button variant="secondary" size="small" [loading]="busy()" (click)="change()" data-testid="sites-stop">Stop audit</lfx-ui-button>
+                  }
+                }
+              </div>
+            </div>
+
+            @if (isOverview) {
+              <!-- 1. Site Preview Card with consistent LFX UIKit secondary buttons -->
+              <section class="card grid grid-cols-1 gap-[18px] md:grid-cols-5" data-testid="overview-site-preview">
+                <div class="site-preview-frame md:col-span-3">
+                  <div class="site-preview-bar" aria-hidden="true">
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-dot"></span>
+                    <span class="site-preview-url">{{ site().address }}</span>
+                  </div>
+                  @if (previewShot(); as shot) {
+                    <img class="site-preview-img" [src]="shot.dataUrl" [alt]="site().name + ' homepage preview'" data-testid="overview-preview-img" />
+                  } @else {
+                    <div class="site-preview-placeholder">
+                      <lfx-ui-spinner [size]="18" label="Capturing site preview" />
+                      <span>Capturing live homepage preview…</span>
+                    </div>
+                  }
+                </div>
+                <div class="flex flex-col justify-between gap-[12px] md:col-span-2">
+                  <div class="flex flex-col gap-[8px]">
+                    <div class="flex flex-wrap items-center gap-[8px]">
+                      <strong class="text-[18px]">{{ site().name }}</strong>
+                      @if (development()) {
+                        <lfx-ui-badge tone="success">WordPress connected</lfx-ui-badge>
+                      }
+                    </div>
+                    <p class="muted">
+                      Live site: <a [href]="site().address" target="_blank" rel="noopener noreferrer">{{ site().address }}</a>
+                    </p>
+                    @if (development(); as dev) {
+                      <p class="muted">
+                        Editing target: <a [href]="dev.address" target="_blank" rel="noopener noreferrer">{{ dev.address }}</a>
+                      </p>
+                    }
+                    @if (previewShot(); as shot) {
+                      <p class="muted">Preview captured {{ shot.capturedAt | date: 'medium' }}</p>
+                    }
+                    @if (previewError()) {
+                      <p role="alert" class="text-[12px] text-ui-danger-700" data-testid="overview-preview-error">{{ previewError() }}</p>
+                    }
+                  </div>
+                  <div class="actions">
+                    <lfx-ui-button
+                      variant="secondary"
+                      size="small"
+                      icon="fa-light fa-rotate"
+                      [loading]="loadingPreview()"
+                      (click)="loadPreview(true)"
+                      data-testid="overview-refresh-preview">
+                      Refresh preview
+                    </lfx-ui-button>
+                    <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-palette" (click)="openPanel('design')" data-testid="overview-open-design">
+                      Open Design System
+                    </lfx-ui-button>
+                  </div>
+                </div>
+              </section>
+            }
+
+            @if (actionError()) {
+              <p role="alert">{{ actionError() }}</p>
+            }
+            @if (data.running; as running) {
+              <div class="actions" role="status" data-testid="sites-running">
+                <lfx-ui-spinner [size]="18" label="Audit in progress" />
+                @if (running.status === 'stopping') {
+                  Stopping audit…
+                } @else if (running.waiting) {
+                  Audit queued…
+                } @else {
+                  Checking pages…
+                }
+                {{ running.pagesRead }} pages read
+              </div>
+            } @else if (data.unscored; as recent) {
+              <p role="status">
+                The latest audit
+                @switch (recent.status) {
+                  @case ('failed') {
+                    failed.
+                  }
+                  @case ('stopped') {
+                    was stopped.
+                  }
+                  @default {
+                    couldn’t read a page.
+                  }
+                }
+                @if (data.last) {
+                  The previous result is shown below.
+                }
+              </p>
+            }
+          }
+
+          <!-- 2. Website Health (positioned ABOVE AEO & SEO Discoverability on Overview) -->
+          @if (data.last || pageId !== null || (isHealth && query().get('check'))) {
+            @for (key of [query().get('check') || data.last?.id]; track key) {
+              <lfx-audit-report [overview]="data" [site]="site()" [development]="development()" [root]="root()" [full]="isHealth" />
+            }
+          } @else if (!data.running) {
+            <div class="panel stack">
+              <h2>No completed audit yet</h2>
+              @if (canRun(data)) {
+                <p>Run an audit to check up to {{ data.pageLimit }} public pages for search, accessibility and technical issues.</p>
+              } @else {
+                <p>Ask a Marketing OS administrator to start an audit.</p>
+              }
+            </div>
+          }
+
+          <!-- 3. AEO & SEO Discoverability (compact summary by default; progressive disclosure for details) -->
+          @if (isOverview && pageId === null) {
+            <section class="card flex flex-col gap-[12px]" data-testid="overview-aeo-hub">
+              <div class="row">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <h2>AEO &amp; SEO Discoverability</h2>
+                  @if (aeoReport(); as aeo) {
+                    <lfx-ui-badge [tone]="aeo.aeoScore >= 80 ? 'success' : 'accent'" data-testid="aeo-score-badge">AEO {{ aeo.aeoScore }}/100</lfx-ui-badge>
+                    <lfx-ui-badge [tone]="aeo.seoDiscoverabilityScore >= 80 ? 'success' : 'neutral'">SEO {{ aeo.seoDiscoverabilityScore }}/100</lfx-ui-badge>
+                  }
+                </div>
+                <div class="actions">
+                  <lfx-ui-button variant="secondary" size="small" [loading]="loadingAeo()" (click)="loadAeo()" data-testid="aeo-refresh-btn"
+                    >Refresh AEO</lfx-ui-button
+                  >
+                  <lfx-ui-button
+                    variant="secondary"
+                    size="small"
+                    [ariaExpanded]="aeoDetailsOpen()"
+                    [icon]="aeoDetailsOpen() ? 'fa-light fa-chevron-up' : 'fa-light fa-chevron-down'"
+                    (click)="aeoDetailsOpen.set(!aeoDetailsOpen())"
+                    data-testid="aeo-toggle-details">
+                    {{ aeoDetailsOpen() ? 'Hide details' : 'Show details' }}
+                  </lfx-ui-button>
+                </div>
+              </div>
+
+              @if (loadingAeo() && !aeoReport()) {
+                <div class="flex items-center gap-[10px] py-[8px]">
+                  <lfx-ui-spinner [size]="16" label="Checking AEO readiness" />
+                  <span class="muted">Inspecting llms.txt, AI crawlers, sitemap, and JSON-LD schema…</span>
+                </div>
+              } @else if (aeoReport(); as aeo) {
+                <!-- Compact 4-tile summary strip (always visible without bloating page height) -->
+                <div class="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
+                  <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[10px]">
+                    <span class="text-[11px] font-semibold uppercase text-ui-neutral-500">llms.txt</span>
+                    <strong class="text-[14px]">{{ aeo.llmsTxt.present ? 'Present' : 'Missing' }}</strong>
+                    <lfx-ui-button variant="tertiary" size="small" (click)="openAeoDraft('llms')" data-testid="aeo-toggle-llms">
+                      {{ showLlmsDraft() && aeoDetailsOpen() ? 'Hide draft' : 'View auto-draft' }}
+                    </lfx-ui-button>
+                  </div>
+                  <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[10px]">
+                    <span class="text-[11px] font-semibold uppercase text-ui-neutral-500">JSON-LD Schema</span>
+                    <strong class="text-[14px]">{{ aeo.structuredData.detectedTypes.length }} detected</strong>
+                    <lfx-ui-button variant="tertiary" size="small" (click)="openAeoDraft('schema')" data-testid="aeo-toggle-schema">
+                      {{ showSchemaDraft() && aeoDetailsOpen() ? 'Hide schema' : 'View recommended' }}
+                    </lfx-ui-button>
+                  </div>
+                  <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[10px]">
+                    <span class="text-[11px] font-semibold uppercase text-ui-neutral-500">Sitemap &amp; Canonical</span>
+                    <strong class="text-[14px]">{{ aeo.sitemap.present ? 'Sitemap OK' : 'No Sitemap' }}</strong>
+                    <span class="text-[12px] text-ui-neutral-600">{{ aeo.metadata.hasCanonical ? 'Canonical OK' : 'Canonical missing' }}</span>
+                  </div>
+                  <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[10px]">
+                    <span class="text-[11px] font-semibold uppercase text-ui-neutral-500">Images &amp; Freshness</span>
+                    <strong class="text-[14px]">{{ aeo.metadata.imagesMissingAlt }} missing alt</strong>
+                    <span class="text-[12px] text-ui-neutral-600">{{ aeo.metadata.staleDateMentions.length }} stale/CFP alert(s)</span>
+                  </div>
+                </div>
+
+                <!-- Progressive disclosure: expanded only on click -->
+                @if (aeoDetailsOpen()) {
+                  <div class="flex flex-col gap-[12px] border-t border-ui-neutral-200 pt-[12px]" data-testid="aeo-details-panel">
+                    @if (showLlmsDraft()) {
+                      <div class="flex flex-col gap-[6px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]" data-testid="aeo-llms-draft">
+                        <div class="row">
+                          <strong class="text-[13px]">Auto-Generated <code>/llms.txt</code> Draft</strong>
+                          <lfx-ui-button variant="secondary" size="small" (click)="copyText('llms.txt', aeo.llmsTxt.generatedDraft)">
+                            {{ copiedLabel() === 'llms.txt' ? 'Copied!' : 'Copy llms.txt' }}
+                          </lfx-ui-button>
+                        </div>
+                        <pre class="overflow-x-auto rounded-[8px] bg-ui-neutral-900 p-[12px] font-mono text-[12px] text-ui-neutral-100">{{
+                          aeo.llmsTxt.generatedDraft
+                        }}</pre>
+                      </div>
+                    }
+
+                    @if (showSchemaDraft()) {
+                      <div class="flex flex-col gap-[6px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]" data-testid="aeo-schema-draft">
+                        <div class="row">
+                          <strong class="text-[13px]">Recommended <code>Organization + WebSite</code> JSON-LD</strong>
+                          <lfx-ui-button variant="secondary" size="small" (click)="copyText('json-ld', aeo.structuredData.recommendedJsonLd)">
+                            {{ copiedLabel() === 'json-ld' ? 'Copied!' : 'Copy JSON-LD' }}
+                          </lfx-ui-button>
+                        </div>
+                        <pre class="overflow-x-auto rounded-[8px] bg-ui-neutral-900 p-[12px] font-mono text-[12px] text-ui-neutral-100">{{
+                          aeo.structuredData.recommendedJsonLd
+                        }}</pre>
+                      </div>
+                    }
+
+                    <div class="flex flex-col gap-[6px]">
+                      <span class="label-12 font-semibold text-ui-neutral-700">AI Citation Crawler Policy (<code>robots.txt</code>)</span>
+                      <div class="flex flex-wrap gap-[8px]">
+                        @for (bot of aeo.robotsTxt.crawlers; track bot.bot) {
+                          <lfx-ui-badge [tone]="bot.status === 'blocked' ? 'warning' : 'success'"> {{ bot.bot }}: {{ bot.status }} </lfx-ui-badge>
+                        }
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-[10px] md:grid-cols-2">
+                      @for (win of aeo.edQuickWins; track win.title) {
+                        <div class="flex flex-col justify-between gap-[8px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50 p-[12px]">
+                          <div class="flex flex-col gap-[4px]">
+                            <div class="flex items-center justify-between gap-[6px]">
+                              <strong class="text-[13px] text-ui-neutral-900">{{ win.title }}</strong>
+                              <lfx-ui-badge tone="accent">{{ win.impact }} impact</lfx-ui-badge>
+                            </div>
+                            <p class="text-[12px] text-ui-neutral-600">{{ win.summary }}</p>
+                          </div>
+                          <div class="flex justify-end">
+                            <lfx-ui-button
+                              variant="secondary"
+                              size="small"
+                              (click)="runAeoQuickWin(win.actionKind)"
+                              [attr.data-testid]="'aeo-action-' + win.actionKind">
+                              @if (win.actionKind === 'create-faq-page') {
+                                Create FAQ Page
+                              } @else if (win.actionKind === 'fix-metadata') {
+                                Ask Website Bot
+                              } @else {
+                                View Draft
+                              }
+                            </lfx-ui-button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="flex flex-col gap-[4px] rounded-[10px] border border-ui-neutral-200 bg-white p-[12px]" data-testid="aeo-weekly-digest">
+                      <div class="flex flex-wrap items-center justify-between gap-[6px]">
+                        <strong class="text-[13px] text-ui-neutral-900">Automated Weekly ED Drift Digest (Human-in-the-Loop)</strong>
+                        <lfx-ui-badge tone="neutral">{{ aeo.weeklyDigestPreview.cadence }}</lfx-ui-badge>
+                      </div>
+                      <p class="text-[12px] text-ui-neutral-600">{{ aeo.weeklyDigestPreview.mode }} · {{ aeo.weeklyDigestPreview.nextActionSummary }}</p>
+                    </div>
+                  </div>
+                }
+              }
+            </section>
+          }
+        }
+      </div>
+
+      <!-- Collapsible Site-Level Website Bot Side Panel (same minimalist UX as Page Editor) -->
+      @if (siteBotOpen()) {
+        <aside class="composer-bot-panel site-bot-sticky" aria-label="Site Website Bot" data-testid="site-bot-panel">
+          <header class="composer-bot-header">
+            <div class="flex items-center gap-[6px]">
+              <i class="fa-light fa-sparkles text-ui-accent-700" aria-hidden="true"></i>
+              <h2 class="text-[14px] font-semibold text-ui-neutral-900">Website Bot</h2>
+            </div>
+            <lfx-ui-button
+              variant="tertiary"
+              size="small"
+              icon="fa-light fa-sidebar-flip"
+              ariaLabel="Collapse Website Bot panel"
+              [iconOnly]="true"
+              (click)="siteBotOpen.set(false)"
+              data-testid="site-bot-collapse" />
+          </header>
+
+          <div class="composer-bot-transcript" aria-live="polite" data-testid="site-bot-transcript">
+            @if (siteBotTurns().length === 0 && !siteBotBusy()) {
+              <div class="composer-bot-empty">
+                <p>Ask Website Bot for site-wide SEO/AEO audits, bulk metadata queues, or `/llms.txt` drafts across {{ site().name }}.</p>
+              </div>
+            }
+            @for (turn of siteBotTurns(); track turn.id) {
+              <article class="composer-bot-turn" [class.composer-bot-turn--user]="turn.role === 'user'">
+                <strong class="text-[12px]">{{ turn.role === 'user' ? 'You' : 'Website Bot' }}</strong>
+                <p class="m-0">{{ turn.text }}</p>
+                @if (turn.actionPages?.length && development(); as dev) {
+                  <div class="mt-[6px] flex flex-col gap-[6px]" data-testid="site-bot-bulk-pages">
+                    @for (p of turn.actionPages; track p.id) {
+                      <a
+                        class="flex items-center justify-between gap-[8px] rounded-[8px] border border-ui-neutral-200 bg-white px-[10px] py-[7px] text-[12px] hover:border-ui-accent-500"
+                        [routerLink]="[root(), dev.id, 'edit', p.id]"
+                        [queryParams]="{ type: 'page', fromSite: site().id, panel: null }"
+                        queryParamsHandling="merge">
+                        <span class="truncate font-medium text-ui-neutral-900">{{ p.title }}</span>
+                        <span class="shrink-0 text-ui-accent-700">Optimize →</span>
+                      </a>
+                    }
+                  </div>
+                }
+                @if (turn.cta; as cta) {
+                  <div class="mt-[6px] flex justify-end">
+                    <lfx-ui-button variant="secondary" size="small" (click)="runSiteBotCta(cta.kind)">{{ cta.label }}</lfx-ui-button>
+                  </div>
+                }
+              </article>
+            }
+            @if (siteBotBusy()) {
+              <div class="composer-bot-turn flex items-center gap-[8px]" role="status">
+                <lfx-ui-spinner [size]="14" label="Preparing bulk action" />
+                <span class="text-[12px] text-ui-neutral-600">Scanning {{ site().name }} pages…</span>
+              </div>
+            }
+          </div>
+
+          <div class="composer-bot-input-box">
+            @if (siteBotScopeChips().length > 0) {
+              <div class="composer-bot-chips">
+                @for (chip of siteBotScopeChips(); track chip) {
+                  <span class="composer-bot-chip composer-bot-chip--active">
+                    {{ chip }}
+                    <button
+                      type="button"
+                      class="border-0 bg-transparent px-[2px] text-inherit"
+                      [attr.aria-label]="'Remove ' + chip"
+                      (click)="removeSiteBotChip(chip)">
+                      ×
+                    </button>
+                  </span>
+                }
+              </div>
+            }
+            <div class="composer-bot-input-wrap">
+              @if (showSiteBotTabHint()) {
+                <div id="site-bot-tab-suggestion" class="composer-bot-ghost">
+                  <span>{{ siteBotTabSuggestion() }}</span>
+                  <kbd class="composer-bot-tab-pill">Tab</kbd>
+                </div>
+              }
+              <textarea
+                class="composer-bot-textarea"
+                rows="3"
+                aria-label="Ask Site Website Bot"
+                [attr.aria-describedby]="showSiteBotTabHint() ? 'site-bot-tab-suggestion' : null"
+                [value]="siteBotPrompt()"
+                [disabled]="siteBotBusy()"
+                (input)="siteBotPrompt.set($any($event.target).value)"
+                (keydown)="onSiteBotKeydown($event)"
+                data-testid="site-bot-input"></textarea>
+            </div>
+            <div class="flex items-center justify-between gap-[8px] px-[8px] pb-[7px] pt-[4px]">
+              @if (showSiteBotTabHint()) {
+                <button
+                  type="button"
+                  class="border-0 bg-transparent p-0 text-[11px] text-ui-neutral-500 hover:text-ui-accent-700"
+                  (click)="siteBotPrompt.set(siteBotTabSuggestion())">
+                  Tab to accept · Esc to skip
+                </button>
+              } @else {
+                <span class="text-[11px] text-ui-neutral-500">Enter to send</span>
+              }
+              <lfx-ui-button
+                size="small"
+                icon="fa-light fa-arrow-up"
+                [loading]="siteBotBusy()"
+                [disabled]="siteBotBusy() || !siteBotPrompt().trim()"
+                (click)="sendSiteBotPrompt()"
+                data-testid="site-bot-send">
+                Send
+              </lfx-ui-button>
+            </div>
+          </div>
+        </aside>
+      }
+    </div>
+  } @else {
+    <lfx-ui-spinner label="Loading website" />
+  }
+</main>

@@ -1,0 +1,185 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="bot-panel" aria-label="Website Bot conversation" data-testid="editor-assistant">
+  <header class="bot-header">
+    <div class="bot-title">
+      <i class="fa-light fa-sparkles text-ui-accent-700" aria-hidden="true"></i>
+      <h2>Website Bot</h2>
+    </div>
+    <lfx-ui-button
+      variant="tertiary"
+      size="small"
+      icon="fa-light fa-sidebar-flip"
+      ariaLabel="Collapse Website Bot panel"
+      [iconOnly]="true"
+      (click)="collapseRequested.emit()"
+      data-testid="assistant-collapse" />
+  </header>
+
+  <!-- Scrollable minimalist conversation transcript -->
+  <div #transcriptBox class="transcript" aria-live="polite" data-testid="assistant-transcript">
+    @if (batchBusy()) {
+      <div class="chat-turn chat-turn--assistant flex items-center gap-2" role="status">
+        <lfx-ui-spinner [size]="14" label="Generating SEO & AEO recommendations" />
+        <span class="hint">Analyzing page SEO &amp; AEO opportunities…</span>
+      </div>
+    }
+    @if (batchError()) {
+      <p role="alert" class="text-[12px] text-ui-danger-700" data-testid="assistant-batch-error">{{ batchError() }}</p>
+    }
+    @if (batchItems().length > 0) {
+      <div class="batch-drawer" data-testid="assistant-batch-list">
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-[12px] text-ui-neutral-900">SEO &amp; AEO Recommendations ({{ batchItems().length }})</strong>
+          <lfx-ui-button variant="tertiary" size="small" (click)="batchItems.set([])" data-testid="assistant-batch-dismiss">Dismiss</lfx-ui-button>
+        </div>
+        @for (rec of batchItems(); track rec.partId) {
+          <div class="proposal-card" [attr.data-testid]="'assistant-batch-item-' + rec.partId">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <lfx-ui-checkbox [label]="rec.label" [checked]="rec.selected" (checkedChange)="toggleBatchItem(rec.partId)" />
+              <lfx-ui-badge [tone]="rec.category === 'aeo' ? 'accent' : 'neutral'">{{ rec.category.toUpperCase() }}</lfx-ui-badge>
+            </div>
+            <p class="hint">{{ rec.reason }}</p>
+            <lfx-ui-input
+              [ariaLabel]="'Suggested ' + rec.label"
+              [value]="rec.suggestedValue"
+              (valueChange)="updateBatchValue(rec.partId, $event)"
+              [disabled]="chatBusy() || blocked()"
+              size="small" />
+          </div>
+        }
+        <div class="flex justify-end">
+          <lfx-ui-button
+            size="small"
+            [disabled]="chatBusy() || blocked() || selectedBatchCount() === 0"
+            (click)="applyAllBatch()"
+            data-testid="assistant-apply-all">
+            Apply All ({{ selectedBatchCount() }})
+          </lfx-ui-button>
+        </div>
+      </div>
+    }
+
+    @if (turns().length === 0 && batchItems().length === 0 && !batchBusy()) {
+      <div class="empty-chat">
+        <p class="empty-chat__copy">Select any element on the page with the arrow cursor, then tell Website Bot what to change.</p>
+      </div>
+    }
+
+    @for (turn of turns(); track turn.id) {
+      <article
+        class="chat-turn"
+        [class.chat-turn--user]="turn.role === 'user'"
+        [class.chat-turn--assistant]="turn.role === 'assistant'"
+        [attr.data-testid]="'assistant-turn-' + turn.role">
+        <div class="chat-turn__meta">
+          <strong>{{ turn.role === 'user' ? 'You' : 'Website Bot' }}</strong>
+          @if (turn.targetLabels?.length) {
+            <span class="hint">· {{ turn.targetLabels!.join(', ') }}</span>
+          }
+        </div>
+        <p class="chat-turn__text">{{ turn.text }}</p>
+
+        @if (turn.proposals?.length) {
+          <div class="proposals-list" data-testid="assistant-chat-proposals">
+            @for (prop of turn.proposals; track prop.partId) {
+              <div class="proposal-card" [attr.data-testid]="'assistant-chat-proposal-' + prop.partId">
+                <lfx-ui-checkbox
+                  [label]="prop.label"
+                  [checked]="prop.selected"
+                  [disabled]="!!turn.applied || blocked()"
+                  (checkedChange)="toggleTurnProposal(turn.id, prop.partId)" />
+                @if (prop.currentValue) {
+                  <del class="proposal-before">{{ prop.currentValue }}</del>
+                }
+                <lfx-ui-textarea
+                  [ariaLabel]="'Proposed wording for ' + prop.label"
+                  [value]="prop.suggestedValue"
+                  [disabled]="!!turn.applied || blocked()"
+                  (valueChange)="updateTurnProposal(turn.id, prop.partId, $event)" />
+              </div>
+            }
+            <div class="flex items-center justify-end gap-2 pt-1">
+              @if (turn.applied) {
+                <lfx-ui-badge tone="success" data-testid="assistant-turn-applied">Applied to draft</lfx-ui-badge>
+              } @else {
+                <lfx-ui-button
+                  size="small"
+                  [disabled]="chatBusy() || blocked() || selectedCountForTurn(turn) === 0"
+                  (click)="applyTurnProposals(turn)"
+                  data-testid="assistant-apply-chat">
+                  Apply to Draft ({{ selectedCountForTurn(turn) }})
+                </lfx-ui-button>
+              }
+            </div>
+          </div>
+        }
+      </article>
+    }
+    @if (chatBusy()) {
+      <div class="chat-turn chat-turn--assistant flex items-center gap-2" role="status">
+        <lfx-ui-spinner [size]="14" label="Website Bot thinking" />
+        <span class="hint">Drafting updates…</span>
+      </div>
+    }
+  </div>
+
+  @if (chatError(); as message) {
+    <p role="alert" class="text-[12px] text-ui-danger-700" data-testid="assistant-chat-error">{{ message }}</p>
+  }
+
+  <!-- Unified minimalist composer: selected chips directly on top of input + Tab-complete ghost prompt -->
+  <div class="composer-box" data-testid="assistant-composer-box">
+    @if (selectedChips().length > 0) {
+      <div class="chip-strip" data-testid="assistant-context-bar">
+        @for (chip of selectedChips(); track chip.id) {
+          <span class="context-chip" [attr.data-testid]="'assistant-chip-' + chip.id">
+            <strong>{{ chip.label }}</strong>
+            @if (chip.snippet) {
+              <span class="chip-snippet">{{ chip.snippet }}</span>
+            }
+            <button type="button" class="chip-remove" [attr.aria-label]="'Remove ' + chip.label" (click)="removeSelected.emit(chip.id)">×</button>
+          </span>
+        }
+      </div>
+    }
+
+    <div class="input-wrap">
+      @if (showTabHint()) {
+        <div id="assistant-tab-suggestion" class="ghost-overlay" data-testid="assistant-tab-hint">
+          <span>{{ tabSuggestion() }}</span>
+          <kbd class="tab-pill">Tab</kbd>
+        </div>
+      }
+      <textarea
+        #composerInput
+        class="composer-textarea"
+        rows="3"
+        aria-label="Message Website Bot"
+        [attr.aria-describedby]="showTabHint() ? 'assistant-tab-suggestion' : null"
+        [value]="prompt()"
+        [disabled]="chatBusy() || batchBusy() || blocked()"
+        (input)="prompt.set($any($event.target).value)"
+        (keydown)="onComposerKeydown($event)"
+        data-testid="assistant-request"></textarea>
+    </div>
+
+    <div class="composer-footer">
+      @if (showTabHint()) {
+        <button type="button" class="tab-accept-link" (click)="acceptTabSuggestion()" data-testid="assistant-accept-tab">Tab to accept · Esc to skip</button>
+      } @else {
+        <span class="hint">{{ selectedChips().length ? selectedChips().length + ' selected' : 'Whole page' }}</span>
+      }
+      <lfx-ui-button
+        size="small"
+        icon="fa-light fa-arrow-up"
+        [loading]="chatBusy()"
+        [disabled]="chatBusy() || batchBusy() || blocked() || !prompt().trim()"
+        (click)="sendChat()"
+        data-testid="assistant-ask">
+        Send
+      </lfx-ui-button>
+    </div>
+  </div>
+</section>

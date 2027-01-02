@@ -1,0 +1,60 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+/** Only these project routes are exposed. The gateway owns authorization and validates each operation. */
+export const WEBSITE_READS = [
+  ['/site-checks/sites'],
+  ['/site-checks/sites/:site'],
+  ['/site-checks/sites/:site/preview', 'refresh', 'path', 'source'],
+  ['/site-checks/sites/:site/aeo'],
+  ['/site-checks/sites/:site/design'],
+  ['/site-checks/checks/:check'],
+  ['/site-checks/checks/:check/addresses', 'after', 'unread'],
+  ['/site-checks/checks/:check/findings'],
+  ['/site-checks/checks/:check/findings/:rule', 'after'],
+  ['/site-checks/checks/:check/fixes'],
+  ['/site-drafts/reviews'],
+  ['/site-drafts/sites/:site'],
+  ['/site-drafts/sites/:site/media', 'search', 'page'],
+  ['/site-drafts/sites/:site/categories'],
+  ['/site-drafts/sites/:site/item', 'type', 'id'],
+  ['/site-drafts/sites/:site/history'],
+  ['/site-drafts/sites/:site/items', 'type', 'page', 'search'],
+  ['/site-drafts/sites/:site/reviews', 'type', 'id'],
+  ['/site-drafts/sites/:site/reviews/:review/publication'],
+  ['/site-drafts/sites/:site/publications', 'type', 'id'],
+] as const;
+
+export const WEBSITE_WRITES = [
+  ['/site-checks/sites/:site', 1024, ['requestId']],
+  ['/site-checks/sites/:site/design/extract', 1024, []],
+  ['/site-checks/sites/:site/design/save', 256 * 1024, ['content', 'summary']],
+  ['/site-checks/sites/:site/design/restore', 1024, ['version']],
+  ['/site-checks/checks/:check/stop', 1024, []],
+  [
+    '/site-drafts/sites/:site/create',
+    256 * 1024,
+    ['requestId', 'type', 'title', 'content', 'slug', 'excerpt', 'status', 'categories', 'featuredMedia', 'confirm'],
+  ],
+  [
+    '/site-drafts/sites/:site/update-item',
+    256 * 1024,
+    ['type', 'id', 'title', 'content', 'slug', 'excerpt', 'status', 'categories', 'featuredMedia', 'expectedVersion', 'confirm'],
+  ],
+  ['/site-drafts/sites/:site/verify-live', 4096, ['url', 'expectedTitle', 'expectedDescription']],
+  ['/site-drafts/sites/:site/open', 4096, ['item']],
+  ['/site-drafts/sites/:site/visual', 256 * 1024, ['item', 'source', 'phone', 'changes', 'view']],
+  ['/site-drafts/sites/:site/assist', 16 * 1024, ['item', 'source', 'revision', 'partId', 'field', 'instruction', 'history']],
+  ['/site-drafts/sites/:site/assist-batch', 16 * 1024, ['item', 'source', 'revision', 'partIds']],
+  ['/site-drafts/sites/:site/assist-chat', 32 * 1024, ['item', 'source', 'revision', 'partIds', 'message', 'history']],
+  ['/site-drafts/sites/:site/recommend-item', 256 * 1024, ['type', 'title', 'slug', 'excerpt', 'content', 'categories', 'siteName', 'siteUrl']],
+  ['/site-drafts/sites/:site/publications/:publication/reconcile', 1024, ['confirm']],
+  ['/site-drafts/sites/:site/reviews/batch', 64 * 1024, ['pages', 'reviewerId', 'confirm']],
+  ['/site-drafts/sites/:site/changes', 256 * 1024, ['requestId', 'command']],
+  ['/site-drafts/sites/:site/reviews', 32 * 1024, ['item', 'chosen', 'seen', 'reviewerId', 'confirm']],
+  ['/site-drafts/sites/:site/reviews/:review/decision', 16 * 1024, ['number', 'sha256', 'action', 'confirm', 'text', 'note']],
+  ['/site-drafts/sites/:site/reviews/:review/publish', 4096, ['number', 'sha256', 'confirm']],
+  ['/site-drafts/sites/:site/reviews/:review/rollback', 4096, ['number', 'sha256', 'confirm', 'version']],
+  ['/site-drafts/sites/:site/publish', 32 * 1024, ['requestId', 'item', 'chosen', 'seen', 'source', 'confirm']],
+  ['/site-drafts/sites/:site/publications/:publication/rollback', 4096, ['version', 'confirm']],
+] as const;

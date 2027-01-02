@@ -4,6 +4,7 @@
 import { MARKETING_OS_DOCUMENT_BYTES, MARKETING_OS_FILE_LIMIT } from '@lfx-one/shared/constants';
 import { raw, Router } from 'express';
 
+import { WEBSITE_READS, WEBSITE_WRITES } from '../constants/marketing-os-websites.constants';
 import { MarketingOsController } from '../controllers/marketing-os.controller';
 import { requireMarketingOsRequest } from '../middleware/marketing-os-request.middleware';
 import { marketingOsReadRateLimiter, marketingOsWriteRateLimiter } from '../middleware/rate-limit.middleware';
@@ -18,6 +19,13 @@ const write = [marketingOsWriteRateLimiter, requireMarketingOsNative, requireMar
 const project = '/projects/:projectUid';
 
 router.get(`${project}/session`, read, controller.getSession);
+
+for (const [path, ...query] of WEBSITE_READS) {
+  router.get(project + path, read, controller.websiteRead(path, query));
+}
+for (const [path, limit, fields] of WEBSITE_WRITES) {
+  router.post(project + path, write, controller.websiteWrite(path, limit, fields));
+}
 
 router.get(`${project}/journeys`, read, controller.getEvents);
 router.get(`${project}/files`, read, controller.getFiles);

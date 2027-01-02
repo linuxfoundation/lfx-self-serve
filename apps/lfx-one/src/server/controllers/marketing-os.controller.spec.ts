@@ -672,4 +672,75 @@ describe('/api/marketing-os', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
   });
+
+  it('forwards create requestId for idempotent retries, rejects unknown create fields, and rejects requestId on update-item', async () => {
+    const requestId = '550e8400-e29b-41d4-a716-446655440000';
+    const siteId = '32f14d21-c024-4668-b1c4-7bc1197be580';
+    proxyRawRequest.mockResolvedValue(answer({ item: { id: 101, type: 'page', status: 'draft', title: 'Draft Page' } }, { status: 201 }));
+
+    const createPayload = { requestId, type: 'page', title: 'Draft Page', content: '<p>Hello</p>', status: 'draft' };
+    const first = await post(`/site-drafts/sites/${siteId}/create`, createPayload);
+    expect(first.status).toBe(201);
+    expect(sentBody()).toEqual(createPayload);
+
+    // Retry with identical requestId forwards cleanly through the proxy
+    proxyRawRequest.mockClear();
+    proxyRawRequest.mockResolvedValue(answer({ item: { id: 101, type: 'page', status: 'draft', title: 'Draft Page' } }, { status: 200 }));
+    const retry = await post(`/site-drafts/sites/${siteId}/create`, createPayload);
+    expect(retry.status).toBe(200);
+    expect(sentBody()).toEqual(createPayload);
+
+    // Unknown field on create is rejected before hitting the gateway
+    proxyRawRequest.mockClear();
+    const unknownField = await post(`/site-drafts/sites/${siteId}/create`, { ...createPayload, extraField: 'nope' });
+    expect(unknownField.status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+
+    // requestId is allowed ONLY on create, not on update-item
+    proxyRawRequest.mockClear();
+    const updateWithReqId = await post(`/site-drafts/sites/${siteId}/update-item`, {
+      requestId,
+      type: 'page',
+      id: 101,
+      title: 'Updated',
+      expectedVersion: 'a'.repeat(32),
+    });
+    expect(updateWithReqId.status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
+
+  it('allows up to 256 characters strictly for preview path while keeping 200-char cap on all other websiteRead params', async () => {
+    const siteId = '32f14d21-c024-4668-b1c4-7bc1197be580';
+    const makePath = (len: number) => '/' + 'a'.repeat(len - 1);
+
+    // Preview path accepts 200, 201, and 256
+    for (const len of [200, 201, 256]) {
+      proxyRawRequest.mockClear();
+      const res = await get(`/site-checks/sites/${siteId}/preview?path=${encodeURIComponent(makePath(len))}`);
+      expect(res.status).toBe(200);
+      expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    }
+
+    // Preview path rejects 257
+    proxyRawRequest.mockClear();
+    const overPath = await get(`/site-checks/sites/${siteId}/preview?path=${encodeURIComponent(makePath(257))}`);
+    expect(overPath.status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+
+    // Non-path preview query param (`source`) stays capped at 200 (200 ok, 201 rejected)
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-checks/sites/${siteId}/preview?source=${'s'.repeat(200)}`)).status).toBe(200);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-checks/sites/${siteId}/preview?source=${'s'.repeat(201)}`)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+
+    // Other websiteRead routes (`items` `search`) stay capped at 200 (200 ok, 201 rejected)
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-drafts/sites/${siteId}/items?type=page&search=${'q'.repeat(200)}`)).status).toBe(200);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-drafts/sites/${siteId}/items?type=page&search=${'q'.repeat(201)}`)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
 });
