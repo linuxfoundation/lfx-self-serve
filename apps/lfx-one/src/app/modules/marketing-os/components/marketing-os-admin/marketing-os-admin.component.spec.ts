@@ -3,7 +3,7 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -300,6 +300,34 @@ describe('Packet 02 Full Admin & Connections components', () => {
     connFix.detectChanges();
     expect(connFix.nativeElement.textContent).toContain('LFX Data (MCP)');
     expect(connFix.nativeElement.textContent).toContain('Uses your LFX permissions');
+  });
+
+  it('opens the narrow-screen Admin menu in a drawer, and closes it on arrival and when access ends', async () => {
+    const ended$ = new Subject<void>();
+    const service = mockMarketingOs({ ended$ });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsAdminShellComponent],
+      providers: [provideRouter([{ path: '**', component: MarketingOsAdminHubComponent }]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsAdminShellComponent);
+    document.body.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('[data-testid="marketing-os-admin-open-drawer"] button') as HTMLButtonElement;
+    const drawer = () => document.querySelector('[data-testid="marketing-os-admin-drawer"]');
+    expect(drawer()).toBeNull();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    button.click();
+    fixture.detectChanges();
+    expect(drawer()?.querySelector('[data-testid="marketing-os-admin-nav-computers"]')).toBeTruthy();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await TestBed.inject(Router).navigateByUrl('/elsewhere');
+    await vi.waitFor(() => expect(drawer()).toBeNull());
+    fixture.detectChanges();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    button.click();
+    fixture.detectChanges();
+    ended$.next();
+    expect(drawer()).toBeNull();
   });
 
   it('hides Models and Model usage in Admin shell & hub when those feature flags are disabled', () => {
