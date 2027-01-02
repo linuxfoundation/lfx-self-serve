@@ -303,6 +303,15 @@ describe('webhook', () => {
     expect(client.paymentIntents.update).toHaveBeenLastCalledWith('pi_1', { metadata: { lfx_registration_state: 'needs_attention' } });
   });
 
+  it('keeps a registration another delivery recorded while this one got no answer', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-12345678' } })
+      .mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'registered' } });
+    await expect(service({ client, registrar: makeRegistrar({ outcome: 'pending' }) }).handleWebhookEvent(req, completed)).resolves.toBe('processed');
+    expect(client.paymentIntents.update).not.toHaveBeenCalled();
+  });
+
   it('does not move a payment already marked refunded back to refund_pending', async () => {
     const { client } = makeClient();
     (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_1', status: 'pending' });
@@ -501,7 +510,7 @@ describe('getCheckoutStatus', () => {
     ['paid_pending_record', 'pending'],
     ['registered', 'registered'],
     ['refunded', 'refunded'],
-    ['refund_pending', 'refunded'],
+    ['refund_pending', 'refunding'],
     ['needs_attention', 'attention'],
     ['duplicate_payment', 'attention'],
   ])('answers the payer for state %s with %s', async (state, status) => {

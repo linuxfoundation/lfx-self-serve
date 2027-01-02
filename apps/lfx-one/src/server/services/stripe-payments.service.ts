@@ -296,8 +296,9 @@ export class StripePaymentsService {
         case 'registered':
           return { status: 'registered' as const };
         case 'refunded':
-        case 'refund_pending':
           return { status: 'refunded' as const };
+        case 'refund_pending':
+          return { status: 'refunding' as const };
         case 'needs_attention':
         case 'duplicate_payment':
           return { status: 'attention' as const };
@@ -594,10 +595,12 @@ export class StripePaymentsService {
     // A cancellation refund can settle while the registrar runs: `refunded` is terminal, so re-read before writing and never overwrite it. Stripe offers
     // no compare-and-set on metadata, so this narrows the window to the gap between this read and the write rather than closing it.
     const latest = await client.paymentIntents.retrieve(paymentIntentId);
-    if (latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
-      logger.info(req, 'stripe_checkout_completed', 'Refund settled before registration was recorded', {
+    const settled = latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState];
+    // A concurrent delivery may have finished while this one waited: its answer is not replaced with an unfinished one.
+    if (settled === 'refunded' || settled === 'registered' || (result.outcome === 'pending' && settled && settled !== 'paid_pending_record')) {
+      logger.info(req, 'stripe_checkout_completed', 'Payment was settled while the registration was attempted', {
         event_code: metadata.eventCode,
-        status: 'refunded',
+        status: settled,
       });
       return 'processed';
     }

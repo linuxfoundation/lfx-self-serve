@@ -726,7 +726,8 @@ export class EventRegisterComponent {
     if (this.destroyed() || generation !== this.generation) {
       return;
     }
-    if (status !== 'pending') {
+    // Anything unsettled or waiting on an operator is kept, so a reload follows the same payment instead of offering another.
+    if (status === 'registered' || status === 'refunded') {
       this.keepPaymentSession(null);
     }
     if (status === 'registered') {
@@ -734,6 +735,7 @@ export class EventRegisterComponent {
       return;
     }
     const messages = {
+      refunding: EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
       refunded: EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
       attention: EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE,
       pending: EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE,

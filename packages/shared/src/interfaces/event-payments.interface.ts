@@ -31,7 +31,8 @@ export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record'
 
 /** What the return page is told about its checkout. */
 export interface EventCheckoutStatusResponse {
-  status: 'pending' | 'registered' | 'refunded' | 'attention';
+  /** `refunding` is a refund that has not settled yet, and can still fail. */
+  status: 'pending' | 'registered' | 'refunding' | 'refunded' | 'attention';
 }
 
 /** The fields the Checkout Session metadata carries (D2). */
