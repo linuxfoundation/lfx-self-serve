@@ -1464,6 +1464,15 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCarouselCardLinks = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS',
 
   /**
+   * Let a card of a Meta carousel play a stored video (#8101): `videoAssetId` on a variant of `metaConfig.format` `carousel`. A
+   * capability flag that only counts together with `CampaignServiceMetaCarousel` and `CampaignServiceMetaVideo`: REQUIRES
+   * campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1144) with its `META_CAROUSEL_VIDEO_ENABLED` on. A card's
+   * own thumbnail needs `CampaignServiceMetaVideoThumbnail` too. Off (the default), the editor offers no video and the create
+   * route refuses one.
+   */
+  CampaignServiceMetaCarouselVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO',
+
+  /**
    * Meta video ads (#6332): a create's `metaConfig.variants[].videoAssetId` (a stored video/mp4), and the creative-asset
    * upload takes an MP4 for it.
    *

@@ -7,6 +7,8 @@ import { META_CAROUSEL_LINKS_OFF_MESSAGE, META_CAROUSEL_OFF_MESSAGE } from '../c
 import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselImageContext } from '../interfaces/campaign.interface';
 import {
   metaAdFormatToSend,
+  metaCarouselCardsFromStored,
+  metaCarouselCardsWithoutVideo,
   metaCarouselCardViews,
   metaCarouselChosen,
   metaCarouselOffered,
@@ -16,6 +18,8 @@ import {
   metaCarouselSeed,
   metaCarouselUnavailable,
   metaCarouselVariantsForCreate,
+  metaCarouselVideoIds,
+  metaCarouselVideosNote,
 } from './campaign-meta-carousel.utils';
 
 const card = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -162,6 +166,8 @@ describe('the Implement tab carousel', () => {
     imageAssetBriefId: '',
     imageUrl: '',
     linkUrl: '',
+    videoAssetId: '',
+    videoAssetBriefId: '',
     headline: '',
     description: '',
     ...extra,
@@ -288,6 +294,60 @@ describe('the Implement tab carousel', () => {
     expect(metaCarouselVariantsForCreate(linked, 'm', ctx).map((variant) => variant.linkUrl)).toEqual([undefined, 'https://e.example/b']);
     expect(metaCarouselCreateRefusal(linked, 'm', library, { ...ctx, options: { cardLinks: true } }, null)).toBeNull();
     expect(metaCarouselCreateRefusal(linked, 'm', library, ctx, null)).toBe(`Meta Ads: ${META_CAROUSEL_LINKS_OFF_MESSAGE}`);
+  });
+
+  describe('video cards (#8101)', () => {
+    const VIDEO = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const stored: CreativeAssetLibraryState = { ...library, videos: [{ id: VIDEO, byteSize: 1, checksum: 'abcdef0123' }] };
+    const on: MetaCarouselImageContext = { ...ctx, options: { videoCards: true } };
+    const play = draft('card-2', {
+      videoAssetId: VIDEO,
+      videoAssetBriefId: 'b1',
+      headline: 'W',
+      imageAssetId: 'img-1',
+      imageAssetBriefId: 'b1',
+      imageUrl: 'https://cdn/b.png',
+    });
+
+    it('sends the video in place of the image, with a stored thumbnail only where one is taken', () => {
+      const media = (context: MetaCarouselImageContext): unknown[] => {
+        const sent = metaCarouselVariantsForCreate([ready[0], play], 'm', context)[1];
+        return [sent.videoAssetId, sent.imageAssetId, sent.imageUrl];
+      };
+      expect(media(on)).toEqual([VIDEO, undefined, undefined]);
+      expect(media({ ...on, thumbnails: true })).toEqual([VIDEO, 'img-1', undefined]);
+    });
+
+    it.each<[string, Partial<MetaCarouselCardDraft>, MetaCarouselImageContext, string | null]>([
+      ['a stored video', {}, on, null],
+      ['a video while video cards are off', {}, ctx, 'Meta Ads: Card 2 of a carousel carries an image, not a video.'],
+      ["another brief's video", { videoAssetBriefId: 'b2' }, on, 'Meta Ads: choose another video for card 2.'],
+      ['a video no longer stored', { videoAssetId: 'gone' }, on, 'Meta Ads: choose another video for card 2.'],
+      ['an unused image that is gone', { imageAssetId: 'gone' }, on, null],
+      ['a thumbnail that is gone', { imageAssetId: 'gone' }, { ...on, thumbnails: true }, 'Meta Ads: choose another image for card 2.'],
+      ['neither', { videoAssetId: '', videoAssetBriefId: '', imageAssetId: '', imageUrl: '' }, on, 'Meta Ads: Card 2 of a carousel needs an image or a video.'],
+    ])('takes or holds %s', (_name, extra, context, expected) => {
+      const first = draft('card-1', { imageUrl: 'https://cdn/a.png', headline: 'K' });
+      expect(metaCarouselCreateRefusal([first, { ...play, ...extra }], 'm', stored, context, null)).toBe(expected);
+    });
+
+    it("offers the brief's videos by name, and keeps one of another brief so it can be taken off", () => {
+      const other = draft('card-3', { videoAssetId: 'other-123456', videoAssetBriefId: 'b2' });
+      const [named, kept] = metaCarouselCardViews([play, other], stored, 'b1', { uploaded: [{ assetId: VIDEO, assetName: 'promo.mp4', assetBriefId: 'b1' }] });
+      expect(named.videoOptions).toEqual([
+        { value: '', label: 'No video (image card)' },
+        { value: VIDEO, label: 'promo.mp4' },
+      ]);
+      expect(kept.videoOptions.at(-1)).toEqual({ value: 'other-123456', label: 'Stored video other-12' });
+      expect(kept.videoProblem).toContain('different brief');
+      expect([metaCarouselVideosNote(stored), metaCarouselVideosNote(library) === '']).toEqual(['', false]);
+    });
+
+    it('names the videos in use, takes a deleted one off, and restores them from a draft', () => {
+      expect(metaCarouselVideoIds([play, { ...play, key: 'card-4' }, ready[0]])).toEqual([VIDEO]);
+      expect(metaCarouselVideoIds(metaCarouselCardsWithoutVideo([play], VIDEO))).toEqual([]);
+      expect(metaCarouselCardsFromStored([play])).toEqual([play]);
+    });
   });
 
   // Uploads off: only each card's URL is sent and the picker is hidden, so a stored pick is never the reason.

@@ -979,12 +979,14 @@ import {
   metaVideoFileRefusal,
   metaVideoIdsInUse,
   metaVideosNewerThanRead,
+  metaCarouselCardsWithoutVideo,
   metaCarouselChosen,
   metaCarouselOffered,
   metaCarouselCreateRefusal,
   metaCarouselSeed,
   metaCarouselUnavailable,
   metaCarouselVariantsForCreate,
+  metaCarouselVideoIds,
   parseNegativeKeywordInput,
   resolveLinkedInTargetingProfileId,
   storedCreativeAssetLabel,
@@ -1701,13 +1703,14 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditVideoDeletingId = computed<string>(() => this.campaignService.creativeVideoDeleting()?.id ?? '');
   /**
    * The stored videos any ad on this tab names: the LinkedIn video ads', the Reddit video post's (#6108 row 8) and the
-   * Meta variants' (#6332). The library will not delete them.
+   * Meta variants' (#6332) and carousel cards' (#8101). The library will not delete them.
    */
   protected readonly videoIdsInUse = computed<string[]>(() => [
     ...new Set([
       ...this.linkedInVideoIdsInUse(),
       ...(this.redditVideoPost().videoAssetId ? [this.redditVideoPost().videoAssetId] : []),
       ...metaVideoIdsInUse(this.metaVariantVideos(), this.metaVariants().length),
+      ...metaCarouselVideoIds(this.metaCarouselCards()),
     ]),
   ]);
 
@@ -2072,6 +2075,8 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaCarouselEnabled = input<boolean | null>(null);
   /** Whether a carousel card may open a page of its own (`CampaignListResult.metaCarouselCardLinksEnabled`, #8100). */
   public readonly metaCarouselCardLinksEnabled = input<boolean | null>(null);
+  /** Whether a carousel card may play a stored video (`CampaignListResult.metaCarouselVideoEnabled`, #8101). */
+  public readonly metaCarouselVideoEnabled = input<boolean | null>(null);
   /** @see metaCarouselOffered — the carousel capability and the image capability together (#6331). */
   protected readonly metaCarouselOfferedState = computed<boolean | null>(() => metaCarouselOffered(this.metaCarouselEnabled(), this.metaCreativeEnabled()));
   /** Whether a carousel is offered: an explicit yes from {@link metaCarouselOfferedState}, never a `null`. */
@@ -4580,7 +4585,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The videos uploaded on this tab and the library revision each was stored at (#6332); see `metaVideosNewerThanRead`. */
   private readonly metaVideosStored = signal<MetaVideoStoredAt[]>([]);
   /** The videos uploaded on this tab with their file names (#6332), kept apart from the variants so a name survives "No video". */
-  private readonly metaUploadedVideos = signal<MetaVariantVideoDraft[]>([]);
+  protected readonly metaUploadedVideos = signal<MetaVariantVideoDraft[]>([]);
   /** The uploaded videos the library read on screen predates, so it is no evidence they are gone (#6332). */
   private readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
   /**
@@ -8902,15 +8907,17 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * A stored video the library deleted, or the operator took off the ads there: cleared from the Reddit video post that
-   * names it (#6108 row 8) and from any Meta variant that does (#6332), then from the LinkedIn ads (`onLibraryVideoDeleted`).
+   * names it (#6108 row 8) and from any Meta variant (#6332) or carousel card (#8101) that does, then from the LinkedIn ads (`onLibraryVideoDeleted`).
    */
   protected onLibraryVideoGone(assetId: string): void {
     const redditVideoPost = redditVideoPostWithout(this.redditVideoPost(), assetId);
     const redditHeld = redditVideoPost !== this.redditVideoPost();
     const metaHeld = this.metaVariantVideos().some((video) => video.assetId === assetId);
+    const cardHeld = metaCarouselVideoIds(this.metaCarouselCards()).includes(assetId);
     if (redditHeld) this.redditVideoPost.set(redditVideoPost);
     if (metaHeld) this.metaVariantVideos.update((videos) => metaVariantVideosWithout(videos, assetId));
-    if (redditHeld || metaHeld) this.emitDraft();
+    if (cardHeld) this.metaCarouselCards.update((cards) => metaCarouselCardsWithoutVideo(cards, assetId));
+    if (redditHeld || metaHeld || cardHeld) this.emitDraft();
     this.onLibraryVideoDeleted(assetId);
   }
 
@@ -11667,13 +11674,14 @@ export class ImplementationTabComponent implements OnInit {
     };
   }
 
-  /** What a carousel card may send: a stored image while uploads are offered, a URL while images are (#6331), a link of its own (#8100). */
+  /** What a carousel card may send: a stored image while uploads are offered, a URL while images are (#6331), a link of its own (#8100), a stored video (#8101). */
   private metaCarouselImageContext(): MetaCarouselImageContext {
     return {
       uploadAvailable: this.metaAssetUploadAvailable(),
       creativeAvailable: this.metaCreativeAvailable(),
       briefId: this.briefPersistence().briefId ?? '',
-      options: { cardLinks: this.metaCarouselCardLinksEnabled() === true },
+      options: { cardLinks: this.metaCarouselCardLinksEnabled() === true, videoCards: this.metaCarouselVideoEnabled() === true },
+      thumbnails: this.metaVideoThumbnailAvailable(),
     };
   }
 

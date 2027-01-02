@@ -4,8 +4,15 @@
 import { Component, computed, input, model, output } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { CREATIVE_ASSET_MIME_TYPES, META_CAROUSEL_MAX_CARDS, META_CAROUSEL_MIN_CARDS } from '@lfx-one/shared/constants';
-import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselCardView } from '@lfx-one/shared/interfaces';
-import { goTrimSpace, linkedInCarouselImagesNote, metaCarouselCardViews, moveLinkedInCarouselCard, newMetaCarouselCardDraft } from '@lfx-one/shared/utils';
+import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselCardView, MetaVariantVideoDraft } from '@lfx-one/shared/interfaces';
+import {
+  goTrimSpace,
+  linkedInCarouselImagesNote,
+  metaCarouselCardViews,
+  metaCarouselVideosNote,
+  moveLinkedInCarouselCard,
+  newMetaCarouselCardDraft,
+} from '@lfx-one/shared/utils';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
@@ -13,7 +20,7 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 
 /**
  * The Meta carousel editor on the Implement tab (#6331): the ad's one message and 2 to 10 cards, each an image (a stored
- * one from the brief's library or a pasted URL), a headline, an optional description and, where offered, its own link, added, removed and reordered
+ * one from the brief's library or a pasted URL), a headline, an optional description and, where offered, its own link or a stored video, added, removed and reordered
  * here. The parent owns the cards, the library read and the upload, sends them as `metaConfig.variants`, and holds Create;
  * the rules live in `campaign-meta-carousel.utils.ts`.
  */
@@ -36,18 +43,27 @@ export class MetaCarouselEditorComponent {
   public readonly urlAvailable = input(false);
   /** Whether a card may open a page of its own (#8100). A link already typed keeps its field, so it can be cleared. */
   public readonly linksAvailable = input(false);
+  /** Whether a card may play a stored video (#8101), and whether it then takes a thumbnail (#8099). A picked video keeps its picker. */
+  public readonly videosAvailable = input(false);
+  public readonly thumbnailsAvailable = input(false);
+  /** The videos uploaded on this tab, which name them in the pickers. */
+  public readonly uploadedVideos = input<MetaVariantVideoDraft[]>([]);
   /** Files chosen to upload into the brief's library; the parent queues them, and they are offered once stored. */
   public readonly upload = output<File[]>();
 
   protected readonly minCards = META_CAROUSEL_MIN_CARDS;
   protected readonly maxCards = META_CAROUSEL_MAX_CARDS;
   protected readonly imageAccept = CREATIVE_ASSET_MIME_TYPES.join(',');
-  protected readonly views = computed<MetaCarouselCardView[]>(() => metaCarouselCardViews(this.cards(), this.library(), this.briefId()));
+  protected readonly views = computed<MetaCarouselCardView[]>(() =>
+    metaCarouselCardViews(this.cards(), this.library(), this.briefId(), { thumbnails: this.thumbnailsAvailable(), uploaded: this.uploadedVideos() })
+  );
   /**
    * Whether the upload and the stored-image pickers are shown: uploads offered AND a saved brief to store into, as the
    * LinkedIn carousel's. Before the brief is saved the parent could not queue a chosen file, so none is offered.
    */
   protected readonly canUpload = computed(() => this.uploadAvailable() && this.briefId() !== '');
+  protected readonly videosShown = computed(() => (this.videosAvailable() && this.briefId() !== '') || this.cards().some((card) => card.videoAssetId !== ''));
+  protected readonly videosNote = computed(() => (this.videosAvailable() ? metaCarouselVideosNote(this.library()) : ''));
   protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
   /** While uploads are offered, the library's state, including "save the brief" before there is one. */
   protected readonly imagesNote = computed(() => (this.uploadAvailable() ? linkedInCarouselImagesNote(this.library()) : ''));
@@ -61,6 +77,13 @@ export class MetaCarouselEditorComponent {
     const id = value ?? '';
     const briefId = id === '' ? '' : this.briefId();
     this.cards.update((cards) => cards.map((card) => (card.key === key ? { ...card, imageAssetId: id, imageAssetBriefId: briefId } : card)));
+  }
+
+  /** A picked stored video (#8101), recorded with the brief it was picked for; `''` makes it an image card again. */
+  protected onVideoPick(key: string, value: string | null): void {
+    const id = value ?? '';
+    const briefId = id === '' ? '' : this.briefId();
+    this.cards.update((cards) => cards.map((card) => (card.key === key ? { ...card, videoAssetId: id, videoAssetBriefId: briefId } : card)));
   }
 
   protected add(): void {

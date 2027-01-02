@@ -6051,6 +6051,9 @@
               [uploadAvailable]="metaAssetUploadAvailable()"
               [urlAvailable]="metaCreativeAvailable()"
               [linksAvailable]="metaCarouselCardLinksEnabled() === true"
+              [videosAvailable]="metaCarouselVideoEnabled() === true"
+              [thumbnailsAvailable]="metaVideoThumbnailAvailable()"
+              [uploadedVideos]="metaUploadedVideos()"
               (upload)="onMetaCarouselUpload($event)"
               data-testid="implementation-meta-carousel" />
           } @else if (metaBoostPost()) {

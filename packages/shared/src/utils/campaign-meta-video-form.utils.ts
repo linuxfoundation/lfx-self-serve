@@ -116,10 +116,15 @@ export function metaVideosNewerThanRead(stored: readonly MetaVideoStoredAt[], li
 }
 
 /**
- * Why variant `index`'s chosen video cannot be sent, or `''`: stored for another brief, or gone from a library read
+ * Why a variant's or a carousel card's chosen video cannot be sent, or `''`: stored for another brief, or gone from a library read
  * that would list it. A video stored after that read (`fresh`, see `metaVideosNewerThanRead`) is not judged by it.
  */
-function videoProblem(video: MetaVariantVideoDraft | undefined, library: CreativeAssetLibraryState, briefId: string, fresh: readonly string[]): string {
+export function metaStoredVideoProblem(
+  video: MetaVariantVideoDraft | undefined,
+  library: CreativeAssetLibraryState,
+  briefId: string,
+  fresh: readonly string[]
+): string {
   if (video === undefined || video.assetId === '' || briefId === '') return '';
   if (video.assetBriefId !== briefId) return "Stored for a different brief. Choose a video from this brief's library, or no video.";
   if (!fresh.includes(video.assetId) && library.status === 'ready' && !(library.videos ?? []).some((stored) => stored.id === video.assetId))
@@ -128,15 +133,16 @@ function videoProblem(video: MetaVariantVideoDraft | undefined, library: Creativ
 }
 
 /**
- * The picker's options: no video, then the brief's stored MP4s, named as the library lists them (or by the file name
+ * A video picker's options: no video (`noVideo`), then the brief's stored MP4s, named as the library lists them (or by the file name
  * when uploaded on this tab, from `uploaded` or a variant), then any video held for this brief that a read has not
  * listed yet (a fresh upload).
  */
-function videoOptions(
+export function metaStoredVideoOptions(
   videos: readonly MetaVariantVideoDraft[],
   library: CreativeAssetLibraryState,
   briefId: string,
-  uploaded: readonly MetaVariantVideoDraft[]
+  uploaded: readonly MetaVariantVideoDraft[],
+  noVideo = 'No video (image ad)'
 ): LinkedInCarouselImageOption[] {
   const names = new Map(
     [...uploaded, ...videos].filter((video) => video.assetBriefId === briefId && video.assetName !== '').map((video) => [video.assetId, video.assetName])
@@ -147,7 +153,7 @@ function videoOptions(
     if (video.assetId === '' || video.assetBriefId !== briefId || options.some((option) => option.value === video.assetId)) continue;
     options.push({ value: video.assetId, label: video.assetName || `Stored video ${video.assetId.slice(0, 8)}` });
   }
-  return [{ value: '', label: 'No video (image ad)' }, ...options];
+  return [{ value: '', label: noVideo }, ...options];
 }
 
 /** Each of the first `count` variants' video control: its pick, its options, why it cannot be sent, and the upload's state. */
@@ -160,7 +166,7 @@ export function metaVariantVideoViews(
   fresh: readonly string[] = [],
   uploaded: readonly MetaVariantVideoDraft[] = []
 ): MetaVariantVideoView[] {
-  const options = videoOptions(videos.slice(0, count), library, briefId, uploaded);
+  const options = metaStoredVideoOptions(videos.slice(0, count), library, briefId, uploaded);
   return Array.from({ length: count }, (_, i) => {
     const video = videos[i];
     const mine = upload.variant === i;
@@ -171,7 +177,7 @@ export function metaVariantVideoViews(
     return {
       assetId: metaVariantVideoForBrief(videos, i, briefId) ? video.assetId : '',
       options,
-      problem: videoProblem(video, library, briefId, fresh),
+      problem: metaStoredVideoProblem(video, library, briefId, fresh),
       uploading,
       status,
       error: mine && upload.status === 'error' ? upload.error : '',
@@ -200,7 +206,7 @@ export function metaVideoCreateRefusal(input: {
     return anyVideoChosen(input.videos, input.count) ? 'Meta Ads: video ads are not available right now. Set each ad to no video to send image ads.' : null;
   }
   for (let i = 0; i < input.count; i++) {
-    const problem = videoProblem(input.videos[i], input.library, input.briefId, input.fresh ?? []);
+    const problem = metaStoredVideoProblem(input.videos[i], input.library, input.briefId, input.fresh ?? []);
     if (problem !== '') return `Meta Ads: the video on variant ${i + 1} cannot be sent. ${problem}`;
   }
   const refusal = metaVideoRefusal(input.config, true, input.thumbnailAvailable);
