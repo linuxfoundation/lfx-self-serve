@@ -6057,7 +6057,7 @@
               This campaign promotes the existing post above, so the brief's ad texts and image aren't used. Clear the post to create new ads.
             </p>
           } @else {
-            <!-- Ad image (one image on every variant). Offered only on an explicit yes from
+            <!-- Ad image (the shared one, on every variant without a video or an image of its own). Offered only on an explicit yes from
                `metaCreativeAvailable()`: the legacy creator reads no Meta image. The upload, like
                Reddit's, needs its own capability and wins over a pasted URL when both are set. Hidden once every
                variant is a video ad (#6332) or has its own image (#8097), when the image goes on none of them. -->
@@ -6074,7 +6074,9 @@
                     aria-describedby="meta-image-url-hint"
                     class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     data-testid="implementation-meta-image-url" />
-                  <p id="meta-image-url-hint" class="text-xs text-gray-500">Used on every Meta ad. Leave empty for link ads with no image of their own.</p>
+                  <p id="meta-image-url-hint" class="text-xs text-gray-500">
+                    Used on every Meta ad without its own image or video. Leave empty for link ads with no image.
+                  </p>
                 </div>
 
                 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-image-status-live">
@@ -6173,6 +6175,9 @@
             @if (metaVariants().length > 0) {
               <div>
                 <label class="mb-2 block text-xs font-medium text-gray-700">Ad Variants ({{ metaVariants().length }})</label>
+                @if (metaVariantImageShown() && metaVariantImagesNote(); as note) {
+                  <p class="mb-2 text-xs text-gray-500" data-testid="implementation-meta-variant-images-note">{{ note }}</p>
+                }
                 <div class="flex flex-col gap-2">
                   @for (variant of metaVariants(); track $index; let i = $index) {
                     <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-meta-variant-' + i">

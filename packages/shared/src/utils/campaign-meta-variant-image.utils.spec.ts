@@ -3,11 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { CreativeAssetLibraryState, MetaAdVariant, MetaVariantImageDraft } from '../interfaces/campaign.interface';
+import type { CreativeAssetLibraryState, MetaAdVariant, MetaVariantImageDraft, StoredCreativeAsset } from '../interfaces/campaign.interface';
 import {
   metaVariantImageChosen,
   metaVariantImageRefusal,
   metaVariantImagesFromDraft,
+  metaVariantImagesNote,
   metaVariantImagesOwn,
   metaVariantImagesWith,
   metaVariantImageViews,
@@ -20,9 +21,18 @@ const img = (assetId: string, assetBriefId = 'b-1'): MetaVariantImageDraft => ({
 const none = img('', '');
 const ON = { available: true, briefId: 'b-1' };
 const ad = (extra: Partial<MetaAdVariant> = {}): MetaAdVariant => ({ primaryText: 'p', headline: 'h', ...extra });
+const asset = (over: Partial<StoredCreativeAsset>): StoredCreativeAsset => ({
+  id: '',
+  projectId: 'p',
+  briefId: 'b-1',
+  mimeType: 'image/png',
+  byteSize: 1,
+  checksum: '',
+  ...over,
+});
 const library = (ids: string[], status: CreativeAssetLibraryState['status'] = 'ready'): CreativeAssetLibraryState => ({
   status,
-  assets: ids.map((id) => ({ id, role: id === B ? 'logo' : 'image' })) as unknown as CreativeAssetLibraryState['assets'],
+  assets: ids.map((id) => asset({ id, role: id === B ? 'logo' : 'image' })),
 });
 
 describe('an image per Meta ad (#8097)', () => {
@@ -68,6 +78,17 @@ describe('an image per Meta ad (#8097)', () => {
     const refusal = metaVariantImageRefusal({ ...ON, images: [image], variants: [{}], library: library([A]), ...extra });
     if (message === null) expect(refusal).toBeNull();
     else expect(refusal).toContain(message);
+  });
+
+  it.each<[CreativeAssetLibraryState, string | null]>([
+    [library([], 'idle'), 'Save the brief'],
+    [library([], 'loading'), 'Loading'],
+    [library([], 'error'), "Couldn't load"],
+    [library([]), 'No images are stored'],
+    [library([A]), null],
+  ])('says why there is nothing to pick (%#)', (state, note) => {
+    if (note === null) expect(metaVariantImagesNote(state)).toBeNull();
+    else expect(metaVariantImagesNote(state)).toContain(note);
   });
 
   it('restores a saved list, reading a malformed entry as no image', () => {

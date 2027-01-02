@@ -69,9 +69,9 @@ function anyVideoChosen(videos: readonly MetaVariantVideoDraft[], count: number)
 }
 
 /**
- * Whether the one Meta image is used by a variant: always while video ads are not offered (`available`), else while a
- * variant has no video chosen. When every variant is a video ad, or sends an image of its own (`own`,
- * `metaVariantImagesOwn`), the image goes nowhere, so its input is hidden.
+ * Whether the one Meta image is used by a variant: one that sends no image of its own (`own`, `metaVariantImagesOwn`) and
+ * has no video chosen while video ads are offered (`available`). Used when there are no variants yet. Otherwise the image
+ * goes nowhere, so its input is hidden.
  */
 export function metaImageWanted(count: number, videos: readonly MetaVariantVideoDraft[], available: boolean, own: readonly boolean[] = []): boolean {
   if (count === 0) return true;

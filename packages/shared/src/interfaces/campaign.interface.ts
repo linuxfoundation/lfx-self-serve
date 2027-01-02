@@ -4534,7 +4534,8 @@ export interface MetaAdVariant {
    * The ad's image, as ONE of a public https URL Meta fetches or a creative asset uploaded to the
    * brief (campaign-service resolves the asset's bytes and uploads them to the ad account's image
    * library at dispatch). Never both: campaign-service refuses a variant carrying the two. Absent
-   * is a link ad with no image of its own. The Implement tab sets the same image on every variant.
+   * is a link ad with no image of its own. The Implement tab sets the
+   * shared image on every variant without a video or an image of its own (#8097).
    */
   imageUrl?: string;
   imageAssetId?: string;
@@ -13238,7 +13239,7 @@ export interface CampaignMetaImageAssetBlock {
   message: string;
 }
 
-/** The image a Meta create puts on every variant: an uploaded asset, a pasted URL, or none. Never both. */
+/** The image a Meta create puts on every variant without a video or an image of its own: an uploaded asset, a pasted URL, or none. Never both. */
 export type MetaImageField = { imageAssetId: string } | { imageUrl: string } | Record<string, never>;
 
 /** What `metaImageUploadHoldsCreate` (`campaign-meta-image.utils.ts`) reads, as plain values. */

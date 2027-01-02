@@ -113,3 +113,11 @@ export function metaVariantImagesFromDraft(draft: Pick<CampaignImplementationDra
     return { assetId: metaConfigText(record?.['assetId']), assetBriefId: metaConfigText(record?.['assetBriefId']) };
   });
 }
+
+/** Why the variants' image lists have nothing stored to offer, or `null` when they do. A failed read is never shown as an empty library. */
+export function metaVariantImagesNote(library: CreativeAssetLibraryState): string | null {
+  if (library.status === 'idle') return 'Save the brief to pick one of its stored images for an ad.';
+  if (library.status === 'loading') return "Loading the brief's stored images…";
+  if (library.status === 'error') return "Couldn't load the brief's stored images. Reload the page to pick one for an ad.";
+  return library.assets.length === 0 ? 'No images are stored for this brief yet.' : null;
+}

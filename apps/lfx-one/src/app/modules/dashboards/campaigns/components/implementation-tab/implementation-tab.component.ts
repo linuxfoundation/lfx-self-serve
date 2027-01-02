@@ -963,6 +963,7 @@ import {
   metaVariantImageChosen,
   metaVariantImageRefusal,
   metaVariantImagesFromDraft,
+  metaVariantImagesNote,
   metaVariantImagesOwn,
   metaVariantImagesWith,
   metaVariantImageViews,
@@ -3739,8 +3740,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private redditImageUploadSub: Subscription | null = null;
   /**
-   * The Meta ad image, set on EVERY variant at create (see `metaVariantsForCreate`): a pasted URL,
-   * or an upload made for this brief. The upload state mirrors the Reddit fields above one for one,
+   * The shared Meta ad image, set at create on each variant without a video or an image of its own (see
+   * `metaVariantsForCreate`): a pasted URL, or an upload made for this brief. The upload state mirrors the Reddit fields above one for one,
    * and for the same reasons; only the platform differs.
    */
   protected readonly metaImageUrl = signal('');
@@ -4551,6 +4552,8 @@ export class ImplementationTabComponent implements OnInit {
       !this.metaBoostPost() &&
       (this.metaAssetUploadAvailable() || metaVariantImageChosen(this.metaVariantImages(), this.metaVariants().length))
   );
+  /** Why the variants' image lists have nothing stored to offer, or `null`. */
+  protected readonly metaVariantImagesNote = computed<string | null>(() => metaVariantImagesNote(this.googleCreativeLibrary()));
   protected readonly metaVariantImageViews = computed<MetaVariantImageView[]>(() =>
     metaVariantImageViews(this.metaVariants().length, this.metaVariantImages(), this.googleCreativeLibrary(), this.briefPersistence().briefId ?? '')
   );
@@ -6818,7 +6821,7 @@ export class ImplementationTabComponent implements OnInit {
       metaImageUploadHoldsCreate({
         showMetaSection: this.showMetaSection(),
         uploadAvailable: this.metaAssetUploadAvailable(),
-        // `carouselSelected` means "the one image's upload control is hidden": also once every variant is a video ad (#6332).
+        // `carouselSelected` means "the one image's upload control is hidden": also once every variant has its own video (#6332) or image (#8097).
         carouselSelected: this.metaCarouselSelected() || !this.metaImageWanted(),
         uploadStatus: this.metaImageUploadStatus(),
       })
@@ -11615,7 +11618,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The Meta variants as sent: the brief's copy, each carrying the one Meta image when there is one.
+   * The Meta variants as sent: the brief's copy, each carrying the shared Meta image when there is one,
+   * or its own video or image in place of it.
    * The uploaded asset wins over a pasted URL, and is sent only while the upload capability is an
    * explicit yes and the asset was made for the open brief; the URL only while
    * `metaCreativeAvailable()`. Never both on a variant, which campaign-service refuses.
@@ -11679,7 +11683,7 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() =>
       metaImageAssetBlock({
         // Not while a carousel is chosen (#6331): its cards carry their own images, and the one image is not sent.
-        // Nor once every variant is a video ad (#6332): the one image is then not sent either.
+        // Nor once every variant has its own video (#6332) or image (#8097): the one image is then not sent either.
         showMetaSection: this.showMetaSection() && !this.metaCarouselSelected() && this.metaImageWanted(),
         briefId: this.briefPersistence().briefId,
         assetId: this.metaImageAssetId(),
