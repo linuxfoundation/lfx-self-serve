@@ -1393,6 +1393,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
   protected readonly briefCampaignsMetaVideoEnabled = signal<boolean | null>(null);
+  /** Whether it offers them a chosen thumbnail (`CampaignListResult.metaVideoThumbnailEnabled`, #8099). */
+  protected readonly briefCampaignsMetaVideoThumbnailEnabled = signal<boolean | null>(null);
   /** Meta interests, behaviors with job titles, languages (#5904 row 4), and regions with cities (row 6): deployment-wide answers, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInterestTargetingEnabled = signal<boolean | null>(null);
   protected readonly briefCampaignsMetaBehaviorTargetingEnabled = signal<boolean | null>(null);
@@ -4112,6 +4114,7 @@ export class CampaignsComponent {
         this.briefCampaignsMetaCarouselEnabled.set(null);
         this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
         this.briefCampaignsMetaVideoEnabled.set(null);
+        this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
         this.briefCampaignsMetaInterestTargetingEnabled.set(null);
         this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
         this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
@@ -7519,6 +7522,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
           this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
           this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
+          this.briefCampaignsMetaVideoThumbnailEnabled.set(result.metaVideoThumbnailEnabled ?? null);
           this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
           this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
           this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
@@ -7642,6 +7646,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaCarouselEnabled.set(null);
           this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
           this.briefCampaignsMetaVideoEnabled.set(null);
+          this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
           this.briefCampaignsMetaInterestTargetingEnabled.set(null);
           this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
           this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
@@ -7810,6 +7815,7 @@ export class CampaignsComponent {
       this.briefCampaignsMetaCarouselEnabled.set(null);
       this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
       this.briefCampaignsMetaVideoEnabled.set(null);
+      this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
       this.briefCampaignsMetaInterestTargetingEnabled.set(null);
       this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
       this.briefCampaignsMetaLocaleTargetingEnabled.set(null);
@@ -7948,6 +7954,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
             this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
             this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
+            this.briefCampaignsMetaVideoThumbnailEnabled.set(result.metaVideoThumbnailEnabled ?? null);
             this.briefCampaignsMetaInterestTargetingEnabled.set(result.metaInterestTargetingEnabled ?? null);
             this.briefCampaignsMetaBehaviorTargetingEnabled.set(result.metaBehaviorTargetingEnabled ?? null);
             this.briefCampaignsMetaLocaleTargetingEnabled.set(result.metaLocaleTargetingEnabled ?? null);
@@ -8069,6 +8076,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaCarouselEnabled.set(null);
             this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
             this.briefCampaignsMetaVideoEnabled.set(null);
+            this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
             this.briefCampaignsMetaInterestTargetingEnabled.set(null);
             this.briefCampaignsMetaBehaviorTargetingEnabled.set(null);
             this.briefCampaignsMetaLocaleTargetingEnabled.set(null);

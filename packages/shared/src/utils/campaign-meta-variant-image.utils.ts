@@ -5,6 +5,7 @@ import type {
   CampaignImplementationDraft,
   CreativeAssetLibraryState,
   MetaAdVariant,
+  MetaVariantImageContext,
   MetaVariantImageDraft,
   MetaVariantImageView,
 } from '../interfaces/campaign.interface';
@@ -14,7 +15,8 @@ import { metaConfigRecord, metaConfigText } from './campaign-meta-ad-options.uti
 /**
  * The image each Meta ad may carry in place of the one image every ad shares (#8097): a stored image of the open brief, sent as that
  * variant's `imageAssetId`. Held by the variant's position, as the videos are (`campaign-meta-video-form.utils`), since the
- * variants come from the brief's copy and are not edited on the tab. A variant with a video carries no image.
+ * variants come from the brief's copy and are not edited on the tab. On a variant with a video it is the video's thumbnail, sent only
+ * where this deployment takes one (#8099).
  */
 
 const NO_IMAGE: MetaVariantImageDraft = { assetId: '', assetBriefId: '' };
@@ -32,38 +34,39 @@ export function metaVariantImageChosen(images: readonly MetaVariantImageDraft[],
 }
 
 /** Whether variant `index` sends its own image: stored images are offered (`available`) and it was picked for the open brief. */
-function ownImage(images: readonly MetaVariantImageDraft[], index: number, context: { available: boolean; briefId: string }): string {
+function ownImage(images: readonly MetaVariantImageDraft[], index: number, context: MetaVariantImageContext): string {
   const image = images[index];
   return context.available && context.briefId !== '' && image?.assetBriefId === context.briefId ? image.assetId : '';
 }
 
 /** Whether each of the first `count` variants sends an image of its own, so the shared one is not wanted there. */
-export function metaVariantImagesOwn(images: readonly MetaVariantImageDraft[], count: number, context: { available: boolean; briefId: string }): boolean[] {
+export function metaVariantImagesOwn(images: readonly MetaVariantImageDraft[], count: number, context: MetaVariantImageContext): boolean[] {
   return Array.from({ length: count }, (_, i) => ownImage(images, i, context) !== '');
 }
 
-/** The variants as a create sends them: one with its own image carries that in place of the shared one; a video ad keeps its video alone. */
+/** The variants as a create sends them: one with its own image carries that in place of the shared one; a video ad carries it as its thumbnail, or keeps its video alone. */
 export function metaVariantsWithOwnImages(
   variants: readonly MetaAdVariant[],
   images: readonly MetaVariantImageDraft[],
-  context: { available: boolean; briefId: string }
+  context: MetaVariantImageContext
 ): MetaAdVariant[] {
   return variants.map((variant, i) => {
     const imageAssetId = ownImage(images, i, context);
-    if (imageAssetId === '' || variant.videoAssetId) return variant;
+    if (imageAssetId === '' || (variant.videoAssetId && !context.thumbnails)) return variant;
     const { imageUrl: _shared, ...rest } = variant;
     return { ...rest, imageAssetId };
   });
 }
 
 /** Why variant `index`'s own image cannot be sent, or `''`: no saved brief, picked for another brief, or gone from a library that was read. */
-function imageProblem(image: MetaVariantImageDraft | undefined, library: CreativeAssetLibraryState, briefId: string): string {
+function imageProblem(image: MetaVariantImageDraft | undefined, library: CreativeAssetLibraryState, briefId: string, video: boolean): string {
   if (image === undefined || image.assetId === '') return '';
   // A failed re-save leaves the picks with no brief to send them for.
-  if (briefId === '') return 'Save the brief to send it, or choose the image above.';
-  if (image.assetBriefId !== briefId) return "Stored for a different brief. Choose one of this brief's images, or the image above.";
+  if (briefId === '') return `Save the brief to send it, ${video ? 'or let Meta choose' : 'or choose the image above'}.`;
+  const other = video ? 'or let Meta choose' : 'or the image above';
+  if (image.assetBriefId !== briefId) return `Stored for a different brief. Choose one of this brief's images, ${other}.`;
   if (library.status === 'ready' && !library.assets.some((asset) => asset.id === image.assetId)) {
-    return "No longer in the brief's stored images. Choose another one, or the image above.";
+    return `No longer in the brief's stored images. Choose another one, ${other}.`;
   }
   return '';
 }
@@ -73,7 +76,9 @@ export function metaVariantImageViews(
   count: number,
   images: readonly MetaVariantImageDraft[],
   library: CreativeAssetLibraryState,
-  briefId: string
+  briefId: string,
+  /** Whether each variant is a video ad, whose image is its thumbnail (#8099). */
+  videos: readonly boolean[] = []
 ): MetaVariantImageView[] {
   const stored = library.assets.map((asset) => ({ value: asset.id, label: `${storedCreativeAssetLabel(asset)}${asset.role === 'logo' ? ' · logo' : ''}` }));
   return Array.from({ length: count }, (_, i) => {
@@ -82,26 +87,28 @@ export function metaVariantImageViews(
     const unlisted = held !== '' && !stored.some((option) => option.value === held) ? [{ value: held, label: `Stored image ${held.slice(0, 8)}` }] : [];
     return {
       assetId: held,
-      options: [{ value: '', label: 'The image above' }, ...unlisted, ...stored],
-      problem: imageProblem(images[i], library, briefId),
+      options: [{ value: '', label: videos[i] ? 'Chosen by Meta' : 'The image above' }, ...unlisted, ...stored],
+      problem: imageProblem(images[i], library, briefId, videos[i] === true),
     };
   });
 }
 
-/** Why the variants' own images hold Create, or `null`: never sent without a word as the shared image. `variants` are those the create would send, whose videos replace an image. */
+/** Why the variants' own images hold Create, or `null`: never sent without a word as the shared image. `variants` are those the create would send, whose videos replace an image, or take it as their thumbnail. */
 export function metaVariantImageRefusal(input: {
-  available: boolean;
+  context: MetaVariantImageContext;
   images: readonly MetaVariantImageDraft[];
   variants: readonly Pick<MetaAdVariant, 'videoAssetId'>[];
   library: CreativeAssetLibraryState;
-  briefId: string;
 }): string | null {
   for (const [i, variant] of input.variants.entries()) {
     const image = input.images[i];
-    if (image === undefined || image.assetId === '' || variant.videoAssetId) continue;
-    if (!input.available) return `Meta Ads: stored images are not available right now. Set variant ${i + 1} to the image above.`;
-    const problem = imageProblem(image, input.library, input.briefId);
-    if (problem !== '') return `Meta Ads: the image on variant ${i + 1} cannot be sent. ${problem}`;
+    if (image === undefined || image.assetId === '' || (variant.videoAssetId && !input.context.thumbnails)) continue;
+    const video = Boolean(variant.videoAssetId);
+    if (!input.context.available) {
+      return `Meta Ads: stored images are not available right now. Set variant ${i + 1} to ${video ? 'the thumbnail Meta chooses' : 'the image above'}.`;
+    }
+    const problem = imageProblem(image, input.library, input.context.briefId, video);
+    if (problem !== '') return `Meta Ads: the ${video ? 'thumbnail' : 'image'} on variant ${i + 1} cannot be sent. ${problem}`;
   }
   return null;
 }

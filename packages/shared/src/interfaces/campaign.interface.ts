@@ -4542,7 +4542,8 @@ export interface MetaAdVariant {
   /**
    * A video ad (#6332; campaign-service#550 gap 9): the UUID of a `video/mp4` creative asset uploaded to the brief, which
    * campaign-service uploads to the ad account and waits for Meta to process during the create. A video variant carries
-   * no `imageUrl` or `imageAssetId` (Meta uses one of the video's own thumbnails), never rides on a create with a
+   * no `imageUrl`, and an `imageAssetId` only as its thumbnail where `metaVideoThumbnailEnabled` is a yes (#8099; else Meta
+   * uses one of the video's own thumbnails), never rides on a create with a
    * `leadFormId`, and is never a carousel card. Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
    * route refuses it with a 400 otherwise.
    */
@@ -4564,6 +4565,13 @@ export interface MetaVariantVideoDraft {
 export interface MetaVariantImageDraft {
   assetId: string;
   assetBriefId: string;
+}
+
+/** What a variant's own image is sent under (#8097): stored images offered, the open brief, and whether a video ad takes one as its thumbnail (#8099). */
+export interface MetaVariantImageContext {
+  available: boolean;
+  briefId: string;
+  thumbnails?: boolean;
 }
 
 /** One Meta variant's image control as the Implement tab shows it (#8097). */
@@ -12696,6 +12704,8 @@ export interface CampaignListResult {
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO`. Deployment-wide.
    */
   metaVideoEnabled?: boolean;
+  /** Whether a Meta video ad may carry a stored image as its thumbnail (#8099): `metaVideoEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO_THUMBNAIL`. */
+  metaVideoThumbnailEnabled?: boolean;
   /**
    * Whether THIS caller may offer the `leads` objective with an Instant Form, through
    * `GET /api/campaigns/meta/lead-forms`, and send `metaConfig.leadFormId` (#5940): `cutoverOwnsCreate()` AND

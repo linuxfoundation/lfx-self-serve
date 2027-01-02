@@ -522,6 +522,7 @@ import type {
   MetaAdOptionsEnabled,
   MetaAdOptionView,
   MetaImageField,
+  MetaVariantImageContext,
   MetaVariantImageDraft,
   MetaVariantImageView,
   MetaVariantVideoDraft,
@@ -2078,6 +2079,9 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaVideoEnabled = input<boolean | null>(null);
   /** @see metaVideoEnabled — an explicit yes, never a `null`. */
   protected readonly metaVideoAvailable = computed<boolean>(() => this.metaVideoEnabled() === true);
+  /** Whether a video ad may carry a stored image as its thumbnail (`CampaignListResult.metaVideoThumbnailEnabled`, #8099). */
+  public readonly metaVideoThumbnailEnabled = input<boolean | null>(null);
+  protected readonly metaVideoThumbnailAvailable = computed<boolean>(() => this.metaVideoAvailable() && this.metaVideoThumbnailEnabled() === true);
   /** The `accept` list of a Meta video picker (#6332). */
   protected readonly metaVideoAccept = CREATIVE_ASSET_VIDEO_MIME_TYPE;
 
@@ -4555,7 +4559,13 @@ export class ImplementationTabComponent implements OnInit {
   /** Why the variants' image lists have nothing stored to offer, or `null`. */
   protected readonly metaVariantImagesNote = computed<string | null>(() => metaVariantImagesNote(this.googleCreativeLibrary()));
   protected readonly metaVariantImageViews = computed<MetaVariantImageView[]>(() =>
-    metaVariantImageViews(this.metaVariants().length, this.metaVariantImages(), this.googleCreativeLibrary(), this.briefPersistence().briefId ?? '')
+    metaVariantImageViews(
+      this.metaVariants().length,
+      this.metaVariantImages(),
+      this.googleCreativeLibrary(),
+      this.briefPersistence().briefId ?? '',
+      this.metaVariantVideoViews().map((video) => video.assetId !== '')
+    )
   );
   /** The one Meta video upload (#6332): its state, the variant it is for, the file's name, the brief, and why it failed. */
   protected readonly metaVideoUploadStatus = signal<CreativeAssetUploadStatus>('idle');
@@ -6676,13 +6686,14 @@ export class ImplementationTabComponent implements OnInit {
                 library: this.googleCreativeLibrary(),
                 briefId: this.briefPersistence().briefId ?? '',
                 fresh: this.metaVideosFresh(),
+                thumbnailAvailable: this.metaVideoThumbnailAvailable(),
                 config: {
                   variants: this.metaVariantsForCreate(),
                   ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
                 },
               }),
           variantImage: metaVariantImageRefusal({
-            ...this.metaStoredImageContext(),
+            context: this.metaStoredImageContext(),
             images: this.metaVariantImages(),
             variants: this.metaVariantsForCreate(),
             library: this.googleCreativeLibrary(),
@@ -11634,9 +11645,13 @@ export class ImplementationTabComponent implements OnInit {
     return metaVariantsWithOwnImages(variants, this.metaVariantImages(), this.metaStoredImageContext());
   }
 
-  /** What a variant's own image is sent under (#8097): stored images offered, and the open brief. */
-  private metaStoredImageContext(): { available: boolean; briefId: string } {
-    return { available: this.metaAssetUploadAvailable(), briefId: this.briefPersistence().briefId ?? '' };
+  /** What a variant's own image is sent under (#8097), or a video ad's thumbnail (#8099). */
+  private metaStoredImageContext(): MetaVariantImageContext {
+    return {
+      available: this.metaAssetUploadAvailable(),
+      briefId: this.briefPersistence().briefId ?? '',
+      thumbnails: this.metaVideoThumbnailAvailable(),
+    };
   }
 
   /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), none beside a promoted post (#7981), else the variants. */

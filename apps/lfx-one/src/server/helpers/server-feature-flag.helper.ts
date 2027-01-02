@@ -1464,12 +1464,21 @@ export enum ServerFeatureFlag {
    * otherwise. The video is a stored asset whose bytes campaign-service uploads to the ad account, so it is only
    * meaningful together with `CampaignServiceMetaAssets` on the campaign-service create path; `canSetMetaVideo` needs all
    * three. Off (the default), the create route refuses the field, never drops it, and a create that does not select Meta
-   * never forwards it. On, it refuses what campaign-service would: an id that is not a UUID, a video beside `imageUrl` or
-   * `imageAssetId` on its variant, and a video on a create with a `leadFormId`. campaign-service waits at most 60 s for
+   * never forwards it. On, it refuses what campaign-service would: an id that is not a UUID, a video beside `imageUrl` on
+   * its variant, or beside `imageAssetId` without `CampaignServiceMetaVideoThumbnail`, and a video on a create with a
+   * `leadFormId`. campaign-service waits at most 60 s for
    * Meta to process the video during the create (`defaultVideoReadyWait`), so pass its paused staging probe with a 20 to
    * 30 MiB MP4 first. A request field only, so flipping it back strands nothing. Same accepted values as the flags above.
    */
   CampaignServiceMetaVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO',
+
+  /**
+   * Let a Meta video ad carry a stored image as its thumbnail (#8099): `metaConfig.variants[].imageAssetId` beside `videoAssetId`.
+   * A capability flag that only counts together with `CampaignServiceMetaVideo`: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1031) with its `META_VIDEO_THUMBNAIL_ENABLED` on. Off (the default), the form offers no thumbnail and
+   * the create route refuses one.
+   */
+  CampaignServiceMetaVideoThumbnail = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO_THUMBNAIL',
 
   /**
    * Offers an image UPLOAD in the Microsoft section of the create flow, sent as

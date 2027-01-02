@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_VIDEO_OFF_MESSAGE } from '../constants/campaign.constants';
+import { META_VIDEO_OFF_MESSAGE, META_VIDEO_THUMBNAIL_OFF_MESSAGE } from '../constants/campaign.constants';
 import type { MetaConfigRefusal } from '../interfaces/campaign.interface';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
@@ -17,7 +17,7 @@ import { goParseUuid } from './go-uuid.utils';
  */
 
 const VIDEO_KEY = 'videoAssetId';
-const IMAGE_KEYS = ['imageUrl', 'imageAssetId'] as const;
+const THUMBNAIL_KEY = 'imageAssetId';
 
 /** The variants of `record` as a list, or none: campaign-service fails to decode any other shape on its own. */
 function variantList(record: Record<string, unknown> | undefined): unknown[] {
@@ -30,26 +30,47 @@ function goText(value: unknown): value is string {
   return typeof value === 'string' && goTrimSpace(value) !== '';
 }
 
-/** Whether `variant` carries an image under any spelling Go's `encoding/json` reads as `imageUrl` or `imageAssetId`. */
-function hasImage(variant: Record<string, unknown>): boolean {
-  const images = IMAGE_KEYS.map(foldKey);
-  return Object.entries(variant).some(([key, value]) => images.includes(foldKey(key)) && goText(value));
+/** The keys of `variant` holding text that Go's `encoding/json` reads as `name`, in any spelling. */
+function keysFor(variant: Record<string, unknown>, name: string): string[] {
+  return Object.keys(variant).filter((key) => foldKey(key) === foldKey(name) && goText(variant[key]));
+}
+
+/**
+ * What is wrong with the images of video variant `i`, or `null`: an address, or a stored one (its thumbnail, #8099) that is
+ * off, misspelled or not a UUID.
+ */
+function imageRefusal(variant: Record<string, unknown>, i: number, thumbnailEnabled: boolean): MetaConfigRefusal | null {
+  const field = `metaConfig.variants[${i}].${THUMBNAIL_KEY}`;
+  if (keysFor(variant, 'imageUrl').length > 0) {
+    return {
+      field: `metaConfig.variants[${i}].${VIDEO_KEY}`,
+      message: `Variant ${i + 1} is a video ad, so it carries no image address. Remove its image.`,
+    };
+  }
+  const stored = keysFor(variant, THUMBNAIL_KEY);
+  if (stored.length === 0) return null;
+  if (!thumbnailEnabled) return { field, message: META_VIDEO_THUMBNAIL_OFF_MESSAGE };
+  if (stored.some((key) => key !== THUMBNAIL_KEY)) return { field, message: `Send variant ${i + 1}'s thumbnail as ${field}, spelled exactly.` };
+  if (goParseUuid(goTrimSpace(String(variant[THUMBNAIL_KEY]))) !== null) return null;
+  return { field, message: `Variant ${i + 1}'s thumbnail must be an image uploaded to this brief.` };
 }
 
 /**
  * Why `raw`'s video variants cannot be sent, or `null`. Typed runtime checks, since the create route forwards each
- * variant as it comes. `enabled` is `canSetMetaVideo()`. Refused, naming `metaConfig.variants[i].videoAssetId`:
+ * variant as it comes. `enabled` is `canSetMetaVideo()`, `thumbnailEnabled` `canSetMetaVideoThumbnail()`. Refused, naming
+ * `metaConfig.variants[i].videoAssetId`, or `imageAssetId` for a thumbnail:
  *
  * 1. on any variant, `videoAssetId` under another spelling, whatever the flag: campaign-service decodes keys ignoring
  *    case, so `VideoAssetId` would reach it past every check here (`metaConfigKeyVariant` reads top-level keys only);
  * 2. a present value that is not a string (`null` is absent); then nothing more for a variant whose id is blank;
  * 3. in campaign-service's order, per variant: any id while video ads are off (refused, never dropped, since the legacy
- *    creator ignores it), an id that is not a UUID as Go's `uuid.Parse` reads it, an image on the same variant (Meta
- *    uses one of the video's own thumbnails), then a non-blank `metaConfig.leadFormId` (video lead ads are not built).
+ *    creator ignores it), an id that is not a UUID as Go's `uuid.Parse` reads it, an image address on the same variant, a
+ *    stored image there (the video's thumbnail, campaign-service#1031) while thumbnails are off or whose id is not a UUID,
+ *    then a non-blank `metaConfig.leadFormId` (video lead ads are not built).
  *
  * Left to campaign-service: whether the asset exists for this brief and is an MP4, which it checks before any Meta call.
  */
-export function metaVideoRefusal(raw: unknown, enabled: boolean): MetaConfigRefusal | null {
+export function metaVideoRefusal(raw: unknown, enabled: boolean, thumbnailEnabled = false): MetaConfigRefusal | null {
   const record = metaConfigRecord(raw);
   const variants = variantList(record).map((entry) => metaConfigRecord(entry));
   const field = (i: number): string => `metaConfig.variants[${i}].${VIDEO_KEY}`;
@@ -71,12 +92,8 @@ export function metaVideoRefusal(raw: unknown, enabled: boolean): MetaConfigRefu
     if (goParseUuid(goTrimSpace(value)) === null) {
       return { field: field(i), message: `Variant ${i + 1}'s video must be a video uploaded to this brief.` };
     }
-    if (hasImage(variant)) {
-      return {
-        field: field(i),
-        message: `Variant ${i + 1} is a video ad, so it carries no image: Meta uses one of the video's own thumbnails. Remove its image.`,
-      };
-    }
+    const image = imageRefusal(variant, i, thumbnailEnabled);
+    if (image !== null) return image;
     if (goText(record?.['leadFormId'])) {
       return { field: field(i), message: `A video ad cannot use a lead form. Remove the lead form, or use an image on variant ${i + 1}.` };
     }

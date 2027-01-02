@@ -192,6 +192,8 @@ export function metaVideoCreateRefusal(input: {
   config: { variants: readonly MetaAdVariant[]; leadFormId?: string };
   /** The videos stored after the library read (`metaVideosNewerThanRead`). */
   fresh?: readonly string[];
+  /** Whether a video ad may carry a stored image as its thumbnail (#8099). */
+  thumbnailAvailable?: boolean;
 }): string | null {
   if (!input.available) {
     return anyVideoChosen(input.videos, input.count) ? 'Meta Ads: video ads are not available right now. Set each ad to no video to send image ads.' : null;
@@ -200,7 +202,7 @@ export function metaVideoCreateRefusal(input: {
     const problem = videoProblem(input.videos[i], input.library, input.briefId, input.fresh ?? []);
     if (problem !== '') return `Meta Ads: the video on variant ${i + 1} cannot be sent. ${problem}`;
   }
-  const refusal = metaVideoRefusal(input.config, true);
+  const refusal = metaVideoRefusal(input.config, true, input.thumbnailAvailable);
   return refusal === null ? null : `Meta Ads: ${refusal.message}`;
 }
 

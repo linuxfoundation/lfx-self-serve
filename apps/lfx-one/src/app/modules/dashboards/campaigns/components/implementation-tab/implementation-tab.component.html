@@ -6182,7 +6182,7 @@
                   @for (variant of metaVariants(); track $index; let i = $index) {
                     <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-meta-variant-' + i">
                       <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
-                      <!-- A video variant (#6332) carries no image: Meta uses one of the video's own thumbnails. -->
+                      <!-- A video variant (#6332) doesn't carry the shared image. -->
                       @if (!(metaVideoShown() && metaVariantVideoViews()[i]?.assetId)) {
                         <!-- Its own image (#8097) is named by the picker below. -->
                         @if (metaVariantImageViews()[i]?.assetId ? '' : metaPreviewImageLabel(); as imageLabel) {
@@ -6196,16 +6196,23 @@
                       @if (variant.description) {
                         <p class="text-xs text-gray-500">{{ variant.description | slice: 0 : metaCharLimits.description }}</p>
                       }
-                      <!-- The variant's own image (#8097): one of the brief's stored images, in place of the image every ad shares. Not on a video ad. -->
-                      @if (metaVariantImageShown() && !(metaVideoShown() && metaVariantVideoViews()[i]?.assetId) && metaVariantImageViews()[i]; as image) {
+                      <!-- The variant's own image (#8097): one of the brief's stored images, in place of the image every ad shares. On a video ad, its thumbnail where that is offered (#8099). -->
+                      @if (
+                        metaVariantImageShown() && (metaVideoThumbnailAvailable() || !metaVariantVideoViews()[i]?.assetId) && metaVariantImageViews()[i];
+                        as image
+                      ) {
                         <div class="mt-3" [attr.data-testid]="'implementation-meta-variant-own-image-' + i">
                           <lfx-ui-select
-                            label="Image"
+                            [label]="metaVariantVideoViews()[i]?.assetId ? 'Thumbnail' : 'Image'"
                             size="small"
                             [value]="image.assetId"
                             (valueChange)="onMetaVariantImagePick(i, $event)"
                             [error]="image.problem"
-                            hint="One of the brief's stored images, for this ad only."
+                            [hint]="
+                              metaVariantVideoViews()[i]?.assetId
+                                ? 'One of the brief\'s stored images, shown until the video plays.'
+                                : 'One of the brief\'s stored images, for this ad only.'
+                            "
                             [attr.data-testid]="'implementation-meta-variant-own-image-pick-' + i">
                             @for (option of image.options; track option.value) {
                               <lfx-ui-option [value]="option.value" [label]="option.label" />
@@ -6224,7 +6231,11 @@
                             [disabled]="metaVideoPickerHeld()"
                             (valueChange)="onMetaVariantVideoPick(i, $event)"
                             [error]="video.problem"
-                            hint="A video ad plays the MP4 in place of the image. Meta picks its thumbnail from the video."
+                            [hint]="
+                              metaVideoThumbnailAvailable()
+                                ? 'A video ad plays the MP4 in place of the image.'
+                                : 'A video ad plays the MP4 in place of the image. Meta picks its thumbnail from the video.'
+                            "
                             [attr.data-testid]="'implementation-meta-variant-video-pick-' + i">
                             @for (option of video.options; track option.value) {
                               <lfx-ui-option [value]="option.value" [label]="option.label" />
