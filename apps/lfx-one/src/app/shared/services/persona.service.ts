@@ -165,6 +165,9 @@ export class PersonaService {
   /** Correlates a resolved {@link PersonaApiResponse} back to the probeId that produced it, so {@link confirmActiveGrant} can look up same-scope recency without changing `refreshEnrichedPersonas`'s public `Observable<PersonaApiResponse | null>` contract. */
   private readonly grantProbeIdByResponse = new WeakMap<object, number>();
 
+  /** Set once an answer has filled the project lists — see {@link applyProjectLists}. */
+  private hasProjectAnswer = false;
+
   public constructor() {
     const stored = this.loadFromCookie();
     this.currentPersona = signal<PersonaType>(stored?.primary ?? 'contributor');
@@ -494,13 +497,12 @@ export class PersonaService {
         catchError(() => of(null))
       )
       .subscribe((response) => {
-        // If an `?enriched=true` request resolved first, keep its projects and FGA grants: this request carries
-        // no `?project=`, so it must not overwrite a project-scoped answer.
+        // If an `?enriched=true` request resolved first, keep its FGA grants: this request carries no `?project=`,
+        // so it must not overwrite a project-scoped answer. The project lists are merged in `applyProjectLists`.
         if (this.enrichedPersonasLoaded() && response && !response.error) {
           this.applyPersonaResponse(
             {
               ...response,
-              ...this.reconcileProjectLists(response),
               isMarketingAuditor: this.isMarketingAuditor(),
               isCampaignManager: this.isCampaignManager(),
             },
@@ -521,28 +523,33 @@ export class PersonaService {
   }
 
   /**
-   * Merges a later bootstrap answer into the held project lists, by uid. A confirmed (`tierResolved`) row is kept as held;
-   * otherwise the answer's row wins, so it can upgrade or add one. A held unconfirmed row was only kept because its batch
-   * lookup failed, so an answer that omits it drops it: the caller can't open that project.
+   * Replaces the project lists with an answer's, with one rule for every answer after the first, whatever order they arrive in:
+   * a row without `tierResolved` (kept by the server only because its batch lookup failed) is never newly introduced. If the
+   * held lists have it, the held row stays; if they don't, an earlier answer left it out and the caller can't open it.
    */
-  private reconcileProjectLists(response: PersonaApiResponse): Pick<PersonaApiResponse, 'projects' | 'personaProjects'> {
-    const confirmed = new Map(
-      this.detectedProjects()
-        .filter((project) => project.tierResolved)
-        .map((project) => [project.projectUid, project])
-    );
-    const listed = new Set(response.projects.map((project) => project.projectUid));
-    const projects = [
-      ...response.projects.map((project) => confirmed.get(project.projectUid) ?? project),
-      ...[...confirmed.values()].filter((project) => !listed.has(project.projectUid)),
-    ];
-    const personaProjects: PersonaApiResponse['personaProjects'] = {};
-    for (const { projectUid, projectSlug, projectName, personas } of projects) {
-      for (const persona of personas) {
-        (personaProjects[persona] ??= []).push({ projectUid, projectSlug, projectName });
-      }
+  private applyProjectLists(response: PersonaApiResponse): void {
+    if (!this.hasProjectAnswer) {
+      this.hasProjectAnswer = true;
+      this.personaProjects.set(response.personaProjects);
+      this.detectedProjects.set(response.projects);
+      return;
     }
-    return { projects, personaProjects };
+    const held = new Map(this.detectedProjects().map((project) => [project.projectUid, project]));
+    const projects = response.projects.flatMap((project) => {
+      if (project.tierResolved) return [project];
+      const known = held.get(project.projectUid);
+      return known ? [known] : [];
+    });
+    const kept = new Map(projects.map((project) => [project.projectUid, project]));
+    const personaProjects: PersonaApiResponse['personaProjects'] = {};
+    for (const [persona, rows] of Object.entries(response.personaProjects) as [PersonaType, PersonaProject[]][]) {
+      personaProjects[persona] = rows.flatMap((row) => {
+        const project = kept.get(row.projectUid);
+        return project ? [{ projectUid: project.projectUid, projectSlug: project.projectSlug, projectName: project.projectName }] : [];
+      });
+    }
+    this.personaProjects.set(personaProjects);
+    this.detectedProjects.set(projects);
   }
 
   private applyPersonaResponse(response: PersonaApiResponse | null, probeId?: number, projectSlug?: string, skipGrantScopeWrite?: boolean): void {
@@ -561,8 +568,7 @@ export class PersonaService {
 
     this.personaLookupFailed.set(false);
     console.info('[PersonaService] Persona detection response:', response);
-    this.personaProjects.set(response.personaProjects);
-    this.detectedProjects.set(response.projects);
+    this.applyProjectLists(response);
     this.isRootWriter.set(response.isRootWriter ?? false);
     this.isLFStaff.set(response.isLFStaff ?? false);
     this.isAuditor.set(response.isAuditor ?? false);
