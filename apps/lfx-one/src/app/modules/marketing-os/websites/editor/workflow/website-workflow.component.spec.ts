@@ -6,7 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WebsiteEditorService } from '../website-editor.service';
@@ -86,5 +86,73 @@ describe('Website review and recovery', () => {
       confirm: true,
       pages: [1, 2].map((id) => ({ item: { type: 'page', id }, seen: 3, chosen: [{ id: 'change-' + id, revision: 2 }] })),
     });
+  });
+
+  it('exposes busyState during delayed /reviews/batch writes and disables actions while blocked by parent confirmation', async () => {
+    const batchStream = new Subject<{ reviews: { item: { id: number } }[] }>();
+    const items = [1, 2].map((id) => ({
+      item: { type: 'page', id },
+      revision: 3,
+      title: 'Page ' + id,
+      changes: [
+        {
+          id: 'change-' + id,
+          revision: 2,
+          label: 'Title',
+          state: 'ready',
+          reviewId: null,
+          before: { type: 'plain', text: 'Initial' },
+          after: { type: 'plain', text: 'Revised ' + id },
+        },
+      ],
+    }));
+    const get = vi.fn(() => of({ siteId: 'development', you: 'sender', items, blockedPageIds: [] }));
+    const post = vi.fn(() => batchStream.asObservable());
+    const editor = {
+      busy: signal(''),
+      page: signal({ you: 'sender', draft: items[0] }),
+      canSend: signal(true),
+      reviews: signal({ reviewers: [{ id: 'reviewer', name: 'Reviewer' }] }),
+      publication: signal(null),
+      history: signal([]),
+    };
+    TestBed.configureTestingModule({
+      imports: [WebsiteWorkflowComponent],
+      providers: [
+        { provide: MarketingOsService, useValue: { generation: signal(1), status: signal('ready'), get, post } },
+        { provide: WebsiteEditorService, useValue: editor },
+      ],
+    });
+    const fixture = TestBed.createComponent(WebsiteWorkflowComponent);
+    fixture.componentRef.setInput('siteId', 'development');
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (name: string) => root.querySelector<HTMLButtonElement>('[data-testid="workflow-' + name + '"] button')!;
+
+    // When parent confirmation is open (`blocked=true`), load cannot start
+    fixture.componentRef.setInput('blocked', true);
+    fixture.detectChanges();
+    expect(button('load').disabled).toBe(true);
+
+    // Unblock, load, select both pages, pick reviewer, start delayed /reviews/batch
+    fixture.componentRef.setInput('blocked', false);
+    fixture.detectChanges();
+    button('load').click();
+    await fixture.whenStable();
+    root.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((row) => row.click());
+    fixture.detectChanges();
+    const select: UiSelectComponent = fixture.debugElement.query(By.directive(UiSelectComponent)).componentInstance;
+    select.value.set('reviewer');
+    fixture.detectChanges();
+
+    button('send').click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.busyState()).toBe(true);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    batchStream.next({ reviews: items.map((p) => ({ item: p.item })) });
+    batchStream.complete();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.busyState()).toBe(false);
   });
 });

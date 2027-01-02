@@ -20,9 +20,11 @@
         >
       }
       @if (!editing() && overview()?.current) {
-        <lfx-ui-button variant="secondary" size="small" (click)="startEdit()" data-testid="design-edit-btn">Edit Tokens</lfx-ui-button>
+        <lfx-ui-button variant="secondary" size="small" [disabled]="pending()" (click)="startEdit()" data-testid="design-edit-btn">Edit Tokens</lfx-ui-button>
       }
-      <lfx-ui-button size="small" [loading]="extracting()" (click)="reextract()" data-testid="design-reextract-btn">Extract from Live Site</lfx-ui-button>
+      <lfx-ui-button size="small" [loading]="extracting()" [disabled]="saving()" (click)="reextract()" data-testid="design-reextract-btn"
+        >Extract from Live Site</lfx-ui-button
+      >
     </div>
   </div>
 
@@ -32,7 +34,7 @@
   @if (error()) {
     <lfx-ui-note variant="warning" announce data-testid="design-error">
       {{ error() }}
-      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" size="small" [disabled]="pending()" (click)="load()">Try again</lfx-ui-button>
     </lfx-ui-note>
   }
 
@@ -60,7 +62,9 @@
                 <span class="muted">{{ v.summary }}</span>
               </div>
               @if (v.version !== current.version) {
-                <lfx-ui-button variant="secondary" size="small" [loading]="saving()" (click)="restoreVersion(v.version)">Restore</lfx-ui-button>
+                <lfx-ui-button variant="secondary" size="small" [loading]="saving()" [disabled]="extracting()" (click)="restoreVersion(v.version)"
+                  >Restore</lfx-ui-button
+                >
               } @else {
                 <lfx-ui-badge tone="success">Current</lfx-ui-badge>
               }
@@ -92,7 +96,7 @@
                   placeholder="#1A2B3C"
                   [value]="color.value"
                   [error]="color.error"
-                  [disabled]="saving()"
+                  [disabled]="pending()"
                   (valueChange)="updateColorValue(i, $event)"
                   [attr.data-testid]="'design-swatch-input-' + i" />
               </div>
@@ -103,24 +107,24 @@
           label="Voice & Tone"
           [value]="editVoice()"
           (valueChange)="editVoice.set($event)"
-          [disabled]="saving()"
+          [disabled]="pending()"
           data-testid="design-edit-voice" />
         <lfx-ui-textarea
           label="Writing Style Guidelines"
           [value]="editStyle()"
           (valueChange)="editStyle.set($event)"
-          [disabled]="saving()"
+          [disabled]="pending()"
           data-testid="design-edit-style" />
         <lfx-ui-input
           label="Change Note (optional)"
           placeholder="Describe what changed in this version"
           [value]="editSummary()"
           (valueChange)="editSummary.set($event)"
-          [disabled]="saving()"
+          [disabled]="pending()"
           data-testid="design-edit-summary" />
         <div class="flex justify-end gap-[8px]">
-          <lfx-ui-button variant="secondary" size="small" (click)="editing.set(false)" [disabled]="saving()">Cancel</lfx-ui-button>
-          <lfx-ui-button size="small" [loading]="saving()" [disabled]="hasInvalidSwatches()" (click)="saveEdits()" data-testid="design-save-btn">
+          <lfx-ui-button variant="secondary" size="small" (click)="cancelEdit()" [disabled]="pending()" data-testid="design-cancel-btn">Cancel</lfx-ui-button>
+          <lfx-ui-button size="small" [loading]="saving()" [disabled]="pending() || hasInvalidSwatches()" (click)="saveEdits()" data-testid="design-save-btn">
             Save New Version
           </lfx-ui-button>
         </div>
@@ -232,7 +236,7 @@
               </div>
               @if (canCreate()) {
                 <div class="flex justify-end">
-                  <lfx-ui-button size="small" (click)="useLayoutTemplate(layout)" [attr.data-testid]="'design-use-layout-' + layout.id">
+                  <lfx-ui-button size="small" [disabled]="pending()" (click)="useLayoutTemplate(layout)" [attr.data-testid]="'design-use-layout-' + layout.id">
                     Apply Layout to New {{ layout.targetType === 'post' ? 'Post' : 'Page' }} →
                   </lfx-ui-button>
                 </div>
@@ -369,7 +373,8 @@
                 <lfx-ui-button
                   variant="secondary"
                   size="small"
-                  (click)="usePattern.emit({ pattern, type: patternTarget(pattern) })"
+                  [disabled]="pending()"
+                  (click)="usePatternItem(pattern)"
                   [attr.data-testid]="'design-use-pattern-' + pattern.id">
                   {{ pattern.kind === 'article' ? 'New Post from Pattern →' : 'New Page from Pattern →' }}
                 </lfx-ui-button>
@@ -395,4 +400,14 @@
       <p class="muted"><strong>Writing style:</strong> {{ current.content.writingStyle }}</p>
     </section>
   }
+
+  <ng-template #discardConfirm>
+    <lfx-ui-modal heading="Discard design edits" data-dd-privacy="mask" data-dd-action-name="Marketing OS website design discard confirm">
+      <p>Your unsaved Design System token and voice changes will be lost.</p>
+      <div modalActions class="actions justify-end">
+        <lfx-ui-button variant="secondary" (click)="resolveDiscard(false)" data-testid="design-discard-stay">Keep editing</lfx-ui-button>
+        <lfx-ui-button (click)="resolveDiscard(true)" data-testid="design-discard-confirm">Discard</lfx-ui-button>
+      </div>
+    </lfx-ui-modal>
+  </ng-template>
 </div>

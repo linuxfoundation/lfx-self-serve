@@ -19,10 +19,10 @@
           icon="fa-light fa-rotate"
           ariaLabel="Reload page and reviews"
           [iconOnly]="true"
-          [disabled]="!!editor.busy()"
+          [disabled]="anyBusy()"
           (click)="editor.reload()"
           data-testid="editor-refresh" />
-        <lfx-ui-button variant="secondary" [ariaPressed]="reviewOpen()" (click)="review(!reviewOpen())" data-testid="editor-review">
+        <lfx-ui-button variant="secondary" [ariaPressed]="reviewOpen()" [disabled]="workflowBusy()" (click)="review(!reviewOpen())" data-testid="editor-review">
           {{ reviewOpen() ? 'Back to editor' : 'Review draft' }} · {{ changes().length }}
         </lfx-ui-button>
       </div>
@@ -34,7 +34,7 @@
   @if (editor.error(); as error) {
     <lfx-ui-note variant="error" announce data-testid="editor-error"
       >{{ error }}
-      <lfx-ui-button note-action variant="secondary" [disabled]="!!editor.busy()" (click)="editor.reload()">Reload</lfx-ui-button>
+      <lfx-ui-button note-action variant="secondary" [disabled]="anyBusy()" (click)="editor.reload()">Reload</lfx-ui-button>
     </lfx-ui-note>
   }
   @if (editor.notice(); as notice) {
@@ -342,8 +342,8 @@
       <div class="workspace review" data-testid="editor-review-panel">
         <section class="stack">
           <h2>Review draft</h2>
-          @if (proposals().size) {
-            <lfx-ui-note>Back in the editor, accept or discard your proposals before submitting.</lfx-ui-note>
+          @if (proposals().size || visualInlineDirty()) {
+            <lfx-ui-note>Back in the editor, accept or discard your unsaved wording before submitting.</lfx-ui-note>
           }
           @for (change of changes(); track change.id) {
             <div class="entry stack">
@@ -351,7 +351,7 @@
                 <lfx-ui-checkbox
                   [label]="change.label"
                   [checked]="chosen().includes(change)"
-                  [disabled]="!!editor.busy() || !eligible().includes(change)"
+                  [disabled]="anyBusy() || !eligible().includes(change)"
                   (checkedChange)="choose(change, $event)"
                   data-testid="editor-include" />
                 <ng-container *ngTemplateOutlet="undoAction; context: { $implicit: change }" />
@@ -372,7 +372,7 @@
             >
           } @else if (editor.writable() && !editor.waiting()) {
             @if (editor.reviews()?.reviewers?.length) {
-              <lfx-ui-select label="Reviewer" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="!!editor.busy()" data-testid="editor-reviewer">
+              <lfx-ui-select label="Reviewer" placeholder="Choose a reviewer" [(value)]="reviewer" [disabled]="anyBusy()" data-testid="editor-reviewer">
                 @for (person of editor.reviews()?.reviewers; track person.id) {
                   @if (person.id !== page.you) {
                     <lfx-ui-option
@@ -388,7 +388,7 @@
             }
             <lfx-ui-button [disabled]="!canSubmit() || !reviewerName()" (click)="submit(false)" data-testid="editor-send">Send for review</lfx-ui-button>
           }
-          <lfx-website-workflow [siteId]="editor.developmentId()" [blocked]="dirty()" (refreshed)="editor.reload()" />
+          <lfx-website-workflow [siteId]="editor.developmentId()" [blocked]="dirty() || confirming()" (refreshed)="editor.reload()" />
         </section>
         <section class="stack">
           @if (editor.history()?.length) {
@@ -398,7 +398,7 @@
                 <p>{{ receipts[receipt.state] }}</p>
                 <span class="muted">Publication {{ receipt.publicationId }}</span>
                 @if (first && editor.canRestoreDirect()) {
-                  <lfx-ui-button variant="secondary" [disabled]="!!editor.busy()" (click)="publish(true, true)" data-testid="editor-restore-direct"
+                  <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="publish(true, true)" data-testid="editor-restore-direct"
                     >Restore previous version</lfx-ui-button
                   >
                 } @else if (first && receipt.state === 'published' && receipt.version !== page.draft.source) {
@@ -414,7 +414,7 @@
                 ariaLabel="Submitted version"
                 placeholder="Choose a version"
                 [value]="editor.reviewId()"
-                [disabled]="!!editor.busy() || (editor.canReview() && !!note().trim())"
+                [disabled]="anyBusy() || (editor.canReview() && !!note().trim())"
                 (valueChange)="$event && editor.selectReview($event)"
                 data-testid="editor-version">
                 @for (row of editor.reviews()?.reviews; track row.id) {
@@ -444,19 +444,19 @@
                 <lfx-ui-note variant="warning">The page changed after submission. Ask the sender for a new version.</lfx-ui-note>
               }
               @if (editor.canReview()) {
-                <lfx-ui-textarea label="Feedback (required for changes)" [(value)]="note" [maxlength]="2000" [disabled]="!!editor.busy()" />
-                <lfx-ui-button [disabled]="!!editor.busy()" (click)="decide('approve')" data-testid="editor-approve">Approve version</lfx-ui-button>
+                <lfx-ui-textarea label="Feedback (required for changes)" [(value)]="note" [maxlength]="2000" [disabled]="anyBusy()" />
+                <lfx-ui-button [disabled]="anyBusy()" (click)="decide('approve')" data-testid="editor-approve">Approve version</lfx-ui-button>
 
                 <lfx-ui-button
                   variant="secondary"
-                  [disabled]="!!editor.busy() || !note().trim()"
+                  [disabled]="anyBusy() || !note().trim()"
                   (click)="decide('ask-for-change')"
                   data-testid="editor-request-changes"
                   >Request changes</lfx-ui-button
                 >
               }
               @if (editor.canWithdraw()) {
-                <lfx-ui-button variant="secondary" [disabled]="!!editor.busy()" (click)="decide('withdraw')" data-testid="editor-withdraw"
+                <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="decide('withdraw')" data-testid="editor-withdraw"
                   >Withdraw review</lfx-ui-button
                 >
               }
@@ -464,10 +464,10 @@
                 <p role="status">{{ receipts[receipt.state] }}</p>
               }
               @if (editor.canPublishReview()) {
-                <lfx-ui-button [disabled]="!!editor.busy()" (click)="publish(false)" data-testid="editor-publish">Publish approved version</lfx-ui-button>
+                <lfx-ui-button [disabled]="anyBusy()" (click)="publish(false)" data-testid="editor-publish">Publish approved version</lfx-ui-button>
               }
               @if (editor.canRestore()) {
-                <lfx-ui-button variant="secondary" [disabled]="!!editor.busy()" (click)="publish(true)" data-testid="editor-restore"
+                <lfx-ui-button variant="secondary" [disabled]="anyBusy()" (click)="publish(true)" data-testid="editor-restore"
                   >Restore previous version</lfx-ui-button
                 >
               }

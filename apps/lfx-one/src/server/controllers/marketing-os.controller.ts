@@ -402,7 +402,8 @@ export class MarketingOsController {
     return this.jsonHandler('marketing_os_website_read', (req, projectUid) => {
       const search: Record<string, string> = {};
       for (const [key, value] of Object.entries(req.query)) {
-        if (!query.includes(key) || typeof value !== 'string' || value.length > 200) throw invalid('query', 'Check the website filters.');
+        const maxLength = template === '/site-checks/sites/:site/preview' && key === 'path' ? 256 : 200;
+        if (!query.includes(key) || typeof value !== 'string' || value.length > maxLength) throw invalid('query', 'Check the website filters.');
         search[key] = value;
       }
       return this.service.website(req, projectUid, websitePath(template, req), 'GET', search);

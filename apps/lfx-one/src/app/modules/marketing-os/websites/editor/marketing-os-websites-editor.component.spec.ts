@@ -417,4 +417,74 @@ describe('Website page editor', () => {
     await press('editor-cancel');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  it('disables submit while visualInlineDirty is active even when saved changes are selected', async () => {
+    await load([title], true);
+    const instance = app.routeDebugElement!.componentInstance as unknown as {
+      visualInlineDirty: { set(v: boolean): void };
+      canSubmit(): boolean;
+    };
+    instance.visualInlineDirty.set(true);
+    await press('editor-review');
+    expect(instance.canSubmit()).toBe(false);
+    expect(find('editor-publish-direct')!.querySelector('button')!.disabled).toBe(true);
+    expect(find('editor-review-panel')?.textContent).toContain('accept or discard your unsaved wording before submitting');
+
+    instance.visualInlineDirty.set(false);
+    app.fixture.detectChanges();
+    await app.fixture.whenStable();
+    expect(instance.canSubmit()).toBe(true);
+    expect(find('editor-publish-direct')!.querySelector('button')!.disabled).toBe(false);
+  });
+
+  it('guards delayed WebsiteWorkflowComponent reconcile writes across canLeave, beforeunload, panel teardown, and parent actions', async () => {
+    await load([title], true);
+    // Load an uncertain direct receipt so workflow-check is rendered inside Review panel
+    editor.history.set([{ publicationId: 'pending-pub', item, state: 'unknown', version: 'original', live: 'not-checked' }]);
+    await press('editor-review');
+    const instance = app.routeDebugElement!.componentInstance as unknown as {
+      canLeave(): boolean | Promise<boolean>;
+      beforeLeave(ev: BeforeUnloadEvent): void;
+      review(show: boolean): void;
+      reviewOpen(): boolean;
+      workflowBusy(): boolean;
+    };
+
+    // Click Check receipt -> leaves delayed POST /publications/pending-pub/reconcile pending
+    await press('workflow-check');
+    const reconcileReq = http.expectOne(base + '/publications/pending-pub/reconcile');
+    expect(instance.workflowBusy()).toBe(true);
+    expect(instance.canLeave()).toBe(false);
+
+    const unloadEvent = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+    instance.beforeLeave(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Back-to-editor toggle and reload are disabled and review(false) cannot tear down the workflow child
+    expect(find('editor-review')!.querySelector('button')!.disabled).toBe(true);
+    expect(find('editor-refresh')!.querySelector('button')!.disabled).toBe(true);
+    instance.review(false);
+    app.fixture.detectChanges();
+    expect(instance.reviewOpen()).toBe(true);
+    expect(reconcileReq.cancelled).toBe(false);
+
+    // Flush delayed reconcile response -> workflow settles cleanly and unlocks leave/panel toggle
+    reconcileReq.flush({
+      publication: { publicationId: 'pending-pub', item, state: 'published', version: 'original', live: 'not-checked' },
+      match: 'submitted',
+    });
+    await Promise.resolve();
+    await app.fixture.whenStable();
+    http.match(base + '/visual').forEach((req) => req.flush({ jpeg: '', boxes: [], cropped: false, omitted: false }));
+    // Refreshed reload triggers discover/reviews/publications
+    discover(true).flush(page);
+    reviews();
+    http
+      .expectOne(base + '/publications?type=page&id=42')
+      .flush({ publications: [{ publicationId: 'pending-pub', item, state: 'published', version: 'original' }] });
+    await app.fixture.whenStable();
+    http.match(base + '/visual').forEach((req) => req.flush({ jpeg: '', boxes: [], cropped: false, omitted: false }));
+    expect(instance.workflowBusy()).toBe(false);
+    expect(instance.canLeave()).toBe(true);
+  });
 });

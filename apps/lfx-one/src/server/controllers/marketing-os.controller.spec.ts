@@ -708,4 +708,39 @@ describe('/api/marketing-os', () => {
     expect(updateWithReqId.status).toBe(400);
     expect(proxyRawRequest).not.toHaveBeenCalled();
   });
+
+  it('allows up to 256 characters strictly for preview path while keeping 200-char cap on all other websiteRead params', async () => {
+    const siteId = '32f14d21-c024-4668-b1c4-7bc1197be580';
+    const makePath = (len: number) => '/' + 'a'.repeat(len - 1);
+
+    // Preview path accepts 200, 201, and 256
+    for (const len of [200, 201, 256]) {
+      proxyRawRequest.mockClear();
+      const res = await get(`/site-checks/sites/${siteId}/preview?path=${encodeURIComponent(makePath(len))}`);
+      expect(res.status).toBe(200);
+      expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    }
+
+    // Preview path rejects 257
+    proxyRawRequest.mockClear();
+    const overPath = await get(`/site-checks/sites/${siteId}/preview?path=${encodeURIComponent(makePath(257))}`);
+    expect(overPath.status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+
+    // Non-path preview query param (`source`) stays capped at 200 (200 ok, 201 rejected)
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-checks/sites/${siteId}/preview?source=${'s'.repeat(200)}`)).status).toBe(200);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-checks/sites/${siteId}/preview?source=${'s'.repeat(201)}`)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+
+    // Other websiteRead routes (`items` `search`) stay capped at 200 (200 ok, 201 rejected)
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-drafts/sites/${siteId}/items?type=page&search=${'q'.repeat(200)}`)).status).toBe(200);
+    expect(proxyRawRequest).toHaveBeenCalledTimes(1);
+    proxyRawRequest.mockClear();
+    expect((await get(`/site-drafts/sites/${siteId}/items?type=page&search=${'q'.repeat(201)}`)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
 });

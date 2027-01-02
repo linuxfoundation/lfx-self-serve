@@ -73,7 +73,11 @@ export class MarketingOsWebsitesEditorComponent {
   private readonly query = toSignal(this.route.queryParamMap, { requireSync: true });
   private readonly confirmation = viewChild.required<TemplateRef<unknown>>('confirmation');
   private readonly assistantPanel = viewChild<WebsiteAssistantComponent>('assistantPanel');
+  private readonly workflowRef = viewChild(WebsiteWorkflowComponent);
   private dialog: DialogRef<boolean> | null = null;
+  protected readonly confirming = signal(false);
+  protected readonly workflowBusy = computed(() => !!this.workflowRef()?.busyState());
+  protected readonly anyBusy = computed(() => !!this.editor.busy() || this.workflowBusy());
   protected readonly editor = inject(WebsiteEditorService);
   protected readonly words = wording;
   protected readonly status = WEBSITE_EDITOR_STATUS;
@@ -142,9 +146,10 @@ export class MarketingOsWebsitesEditorComponent {
     return page ? pageParts(page.view) : [];
   });
   protected readonly liveValues = computed(() => new Map(this.parts().map((part) => [part.id, wording(part.value)])));
-  protected readonly canChange = computed(() => this.editor.writable() && !this.editor.waiting() && !this.editor.unresolved() && !this.editor.busy());
+  protected readonly canChange = computed(() => this.editor.writable() && !this.editor.waiting() && !this.editor.unresolved() && !this.anyBusy());
   protected readonly canSubmit = computed(
-    () => this.editor.canSend() && !this.editor.busy() && !this.proposals().size && this.chosen().length > 0 && this.chosen().length <= 200
+    () =>
+      this.editor.canSend() && !this.anyBusy() && !this.proposals().size && !this.visualInlineDirty() && this.chosen().length > 0 && this.chosen().length <= 200
   );
   protected readonly reviewerName = computed(() => this.editor.reviews()?.reviewers.find((row) => row.id === this.reviewer())?.name);
   protected readonly rows = computed(() => {
@@ -240,7 +245,7 @@ export class MarketingOsWebsitesEditorComponent {
 
   public canLeave(): boolean | Promise<boolean> {
     if (!this.editor.page()) return true;
-    if (this.editor.busy()) return false;
+    if (this.anyBusy()) return false;
     return !this.dirty() || this.ask('Discard changes', 'Your unsaved wording and comments will be lost.');
   }
 
@@ -329,7 +334,7 @@ export class MarketingOsWebsitesEditorComponent {
   }
 
   protected beforeLeave(event: BeforeUnloadEvent): void {
-    if (this.dirty() || this.editor.busy()) event.preventDefault();
+    if (this.dirty() || this.anyBusy()) event.preventDefault();
   }
 
   protected compatible(id: string): boolean {
@@ -405,6 +410,7 @@ export class MarketingOsWebsitesEditorComponent {
   }
 
   protected review(show: boolean): void {
+    if (!show && this.workflowBusy()) return;
     if (show) this.selection.set(new Map(this.chosen().map((row) => [row.id, row.revision])));
     this.reviewOpen.set(show);
   }
@@ -420,17 +426,18 @@ export class MarketingOsWebsitesEditorComponent {
       page.draft.revision +
       ' · ' +
       (direct ? 'This updates the development page in WordPress.' : 'Send this version to ' + this.reviewerName() + ' for review. WordPress won’t change.');
-    if (!(await this.ask(label, detail, chosen, direct)) || page !== this.editor.page()) return;
+    if (!(await this.ask(label, detail, chosen, direct)) || page !== this.editor.page() || !this.canSubmit()) return;
     if (direct) this.editor.publishDirect(chosen);
     else if (reviewer) this.editor.send(chosen, reviewer);
   }
 
   protected async decide(action: 'approve' | 'ask-for-change' | 'withdraw'): Promise<void> {
     const review = this.editor.review();
-    if (!review) return;
+    if (!review || this.anyBusy()) return;
     const labels = { approve: 'Approve version', 'ask-for-change': 'Request changes', withdraw: 'Withdraw review' };
     if (
       (await this.ask(labels[action], 'Version ' + review.number + ' · This decision won’t publish the page.', review.version.changes)) &&
+      !this.anyBusy() &&
       review === this.editor.review()
     ) {
       this.editor.decide(action, this.note());
@@ -440,6 +447,7 @@ export class MarketingOsWebsitesEditorComponent {
   protected async publish(restore: boolean, direct = false): Promise<void> {
     const page = this.editor.page(),
       review = this.editor.review();
+    if (this.anyBusy()) return;
     const label = restore ? 'Restore previous version' : 'Publish to WordPress';
     const receipt = direct ? this.editor.history()?.[0] : this.editor.publication();
     const detail = restore
@@ -447,7 +455,7 @@ export class MarketingOsWebsitesEditorComponent {
       : 'This publishes approved version ' + review?.number + ' to the development site.';
     const diff = direct ? [] : (review?.version.changes ?? []);
     const changes = restore ? diff.map((row) => ({ ...row, before: row.after, after: row.before })) : diff;
-    if (!(await this.ask(label, detail, changes, true)) || page !== this.editor.page() || review !== this.editor.review()) return;
+    if (!(await this.ask(label, detail, changes, true)) || this.anyBusy() || page !== this.editor.page() || review !== this.editor.review()) return;
     if (direct) this.editor.restoreDirect();
     else this.editor.publishReviewed(restore);
   }
@@ -469,15 +477,20 @@ export class MarketingOsWebsitesEditorComponent {
   }
 
   private async ask(action: string, detail: string, diff: WebsiteDifference[] = [], external = false): Promise<boolean> {
-    if (this.dialog || this.destroy.destroyed) return false;
+    if (this.dialog || this.destroy.destroyed || this.workflowBusy()) return false;
+    this.confirming.set(true);
     this.confirmAction.set(action);
     this.confirmDetail.set(detail);
     this.confirmDiff.set(diff);
     this.external.set(external);
     this.acknowledge.set(false);
-    this.dialog = this.modal.open<boolean>(this.confirmation(), { autoFocus: '[data-testid="editor-cancel"] button' });
-    const result = await firstValueFrom(this.dialog.closed, { defaultValue: undefined });
-    this.dialog = null;
-    return !this.destroy.destroyed && result === true && (!external || this.acknowledge());
+    try {
+      this.dialog = this.modal.open<boolean>(this.confirmation(), { autoFocus: '[data-testid="editor-cancel"] button' });
+      const result = await firstValueFrom(this.dialog.closed, { defaultValue: undefined });
+      this.dialog = null;
+      return !this.destroy.destroyed && result === true && (!external || this.acknowledge());
+    } finally {
+      this.confirming.set(false);
+    }
   }
 }

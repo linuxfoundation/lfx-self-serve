@@ -13,7 +13,7 @@
         <span class="muted">{{ site().address }}</span>
       }
     </nav>
-    @if (!composerOpen() && overview()) {
+    @if (!composerOpen() && !isDesignPanel() && overview()) {
       <lfx-ui-button
         [variant]="siteBotOpen() ? 'secondary-accent' : 'secondary'"
         [ariaExpanded]="siteBotOpen()"
@@ -41,6 +41,67 @@
         (saved)="onComposerSaved($event)"
         (closed)="closeComposer()" />
     }
+  } @else if (isDesignPanel()) {
+    <!-- Keep Design System mounted across background audit overview polling errors/retries so in-flight writes and unsaved token edits are never aborted -->
+    <div class="site-shell" [class.site-shell--with-bot]="siteBotOpen()">
+      <div class="flex min-w-0 flex-col gap-[24px]">
+        <nav class="tabs" aria-label="Website sections">
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: null, item: null, check: null }"
+            queryParamsHandling="merge"
+            data-testid="sites-tab-overview"
+            >Overview</a
+          >
+          @if (development()) {
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'pages', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-pages"
+              >Pages</a
+            >
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'posts', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-posts"
+              >Posts</a
+            >
+          }
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: 'design', item: null, check: null }"
+            queryParamsHandling="merge"
+            aria-current="page"
+            data-testid="sites-design"
+            >Design System</a
+          >
+          <a
+            [routerLink]="[root(), site().id]"
+            [queryParams]="{ panel: 'health', item: null, check: null }"
+            queryParamsHandling="merge"
+            data-testid="sites-full"
+            >Site Health</a
+          >
+          @if (development()) {
+            <a
+              [routerLink]="[root(), site().id]"
+              [queryParams]="{ panel: 'history', item: null, check: null }"
+              queryParamsHandling="merge"
+              data-testid="sites-history"
+              >History</a
+            >
+          }
+        </nav>
+        @if (error()) {
+          <div role="alert" class="row">
+            {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
+          </div>
+        }
+        <lfx-website-design-system [site]="site()" [devSite]="development()" [canCreate]="!!development()" (usePattern)="openPatternComposer($event)" />
+      </div>
+    </div>
   } @else if (error()) {
     <div role="alert" class="row">
       {{ error() }} <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="sites-overview-retry">Try again</lfx-ui-button>
@@ -49,10 +110,9 @@
     @let panel = query().get('panel');
     @let isPages = panel === 'pages' && development() && pageId === null;
     @let isPosts = panel === 'posts' && development() && pageId === null;
-    @let isDesign = panel === 'design' && pageId === null;
     @let isHistory = panel === 'history' && development() && pageId === null;
     @let isHealth = panel === 'health' || pageId !== null;
-    @let isOverview = !isPages && !isPosts && !isDesign && !isHistory && !isHealth;
+    @let isOverview = !isPages && !isPosts && !isHistory && !isHealth;
 
     <div class="site-shell" [class.site-shell--with-bot]="siteBotOpen()">
       <div class="flex min-w-0 flex-col gap-[24px]">
@@ -88,7 +148,6 @@
               [routerLink]="[root(), site().id]"
               [queryParams]="{ panel: 'design', item: null, check: null }"
               queryParamsHandling="merge"
-              [attr.aria-current]="isDesign ? 'page' : null"
               data-testid="sites-design"
               >Design System</a
             >
@@ -341,8 +400,6 @@
               <span class="muted">Loading posts from {{ dev.address }}…</span>
             </div>
           }
-        } @else if (isDesign) {
-          <lfx-website-design-system [site]="site()" [devSite]="development()" [canCreate]="!!development()" (usePattern)="openPatternComposer($event)" />
         } @else if (isHistory && development(); as dev) {
           <div class="row">
             <div>

@@ -67,6 +67,7 @@ export class WebsiteOverviewComponent implements OnInit {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly modal = inject(UiModalService);
   private readonly composerRef = viewChild(WebsiteComposerComponent);
+  private readonly designSystemRef = viewChild(WebsiteDesignSystemComponent);
   protected confirmation?: DialogRef<boolean>;
   private polling?: Subscription;
   private previewQueueSub?: Subscription;
@@ -81,6 +82,7 @@ export class WebsiteOverviewComponent implements OnInit {
 
   protected readonly pageId = this.route.snapshot.paramMap.get('pageId');
   protected readonly query = toSignal(this.route.queryParamMap, { requireSync: true });
+  protected readonly isDesignPanel = computed(() => this.query().get('panel') === 'design' && this.pageId === null);
   protected readonly overview = signal<AuditOverview | null>(null);
   protected readonly error = signal('');
   protected readonly actionError = signal('');
@@ -169,7 +171,8 @@ export class WebsiteOverviewComponent implements OnInit {
   protected readonly composerOpen = signal<{ type: 'page' | 'post'; editId: number | null; pattern: SiteDesignSectionPattern | null } | null>(null);
 
   public canLeave(): boolean | Promise<boolean> {
-    return this.composerRef()?.canLeave() ?? true;
+    if (this.composerOpen()) return this.composerRef()?.canLeave() ?? true;
+    return this.designSystemRef()?.canLeave() ?? true;
   }
 
   public ngOnInit(): void {
@@ -389,7 +392,9 @@ export class WebsiteOverviewComponent implements OnInit {
       });
   }
 
-  protected openNewItem(type: 'page' | 'post', pattern: SiteDesignSectionPattern | null = null): void {
+  protected async openNewItem(type: 'page' | 'post', pattern: SiteDesignSectionPattern | null = null): Promise<void> {
+    const design = this.designSystemRef();
+    if (design && !(await design.canLeave())) return;
     const targetPanel = type === 'post' ? 'posts' : 'pages';
     this.composerOpen.set({ type, editId: null, pattern });
     if (this.query().get('panel') !== targetPanel) {
@@ -401,12 +406,14 @@ export class WebsiteOverviewComponent implements OnInit {
     }
   }
 
-  protected openEditPost(id: number): void {
+  protected async openEditPost(id: number): Promise<void> {
+    const design = this.designSystemRef();
+    if (design && !(await design.canLeave())) return;
     this.composerOpen.set({ type: 'post', editId: id, pattern: null });
   }
 
   protected openPatternComposer(ev: { pattern: SiteDesignSectionPattern; type: 'page' | 'post' }): void {
-    this.openNewItem(ev.type, ev.pattern);
+    void this.openNewItem(ev.type, ev.pattern);
   }
 
   protected onComposerSaved(item: SiteWordPressCreatedItem): void {

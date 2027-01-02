@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type {
   AuditSite,
@@ -14,9 +15,12 @@ import type {
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
+import { UiModalComponent } from '@shared/uikit/modal/modal.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { firstValueFrom } from 'rxjs';
 
 import { AuditService } from './audit.service';
 
@@ -32,14 +36,18 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 @Component({
   selector: 'lfx-website-design-system',
-  imports: [DatePipe, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiNoteComponent, UiSpinnerComponent, UiTextareaComponent],
+  imports: [DatePipe, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiModalComponent, UiNoteComponent, UiSpinnerComponent, UiTextareaComponent],
   templateUrl: './website-design-system.component.html',
   styleUrl: './audit.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:beforeunload)': 'beforeLeave($event)' },
 })
 export class WebsiteDesignSystemComponent implements OnInit {
   private readonly api = inject(AuditService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly modal = inject(UiModalService);
+  private readonly discardDialogTemplate = viewChild<TemplateRef<unknown>>('discardConfirm');
+  private discardDialog: DialogRef<boolean> | null = null;
 
   public readonly site = input.required<AuditSite>();
   public readonly devSite = input<AuditSite>();
@@ -62,8 +70,20 @@ export class WebsiteDesignSystemComponent implements OnInit {
   protected readonly editColors = signal<EditableColorRow[]>([]);
 
   protected readonly hasInvalidSwatches = computed(() => this.editColors().some((c) => !!c.error || !HEX_RE.test(c.value.trim())));
+  public readonly pending = computed(() => this.saving() || this.extracting());
+  public readonly dirty = computed(() => {
+    if (!this.editing()) return false;
+    const content = this.overview()?.current?.content;
+    if (!content) return true;
+    if (this.editSummary().trim().length > 0) return true;
+    if (this.editVoice() !== content.voiceAndTone || this.editStyle() !== content.writingStyle) return true;
+    const rows = this.editColors();
+    if (rows.length !== content.colors.length) return true;
+    return rows.some((row, i) => row.value !== content.colors[i]?.value);
+  });
 
   public ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.discardDialog?.close(false));
     this.load();
     const dev = this.devSite();
     if (dev) {
@@ -77,7 +97,28 @@ export class WebsiteDesignSystemComponent implements OnInit {
     }
   }
 
+  public canLeave(): boolean | Promise<boolean> {
+    if (this.pending()) return false;
+    if (!this.dirty()) return true;
+    return this.confirmDiscard();
+  }
+
+  protected beforeLeave(event: BeforeUnloadEvent): void {
+    if (this.pending() || this.dirty()) event.preventDefault();
+  }
+
+  protected resolveDiscard(confirm: boolean): void {
+    this.discardDialog?.close(confirm);
+  }
+
+  protected async cancelEdit(): Promise<void> {
+    if (this.pending()) return;
+    if (this.dirty() && !(await this.confirmDiscard())) return;
+    this.editing.set(false);
+  }
+
   protected load(): void {
+    if (this.pending()) return;
     this.loading.set(true);
     this.error.set('');
     this.api
@@ -95,8 +136,9 @@ export class WebsiteDesignSystemComponent implements OnInit {
       });
   }
 
-  protected reextract(): void {
-    if (this.extracting()) return;
+  protected async reextract(): Promise<void> {
+    if (this.pending()) return;
+    if (this.dirty() && !(await this.confirmDiscard())) return;
     this.extracting.set(true);
     this.error.set('');
     this.notice.set('');
@@ -119,7 +161,7 @@ export class WebsiteDesignSystemComponent implements OnInit {
 
   protected startEdit(): void {
     const content = this.overview()?.current?.content;
-    if (!content) return;
+    if (!content || this.pending()) return;
     this.editVoice.set(content.voiceAndTone);
     this.editStyle.set(content.writingStyle);
     this.editColors.set(
@@ -160,7 +202,7 @@ export class WebsiteDesignSystemComponent implements OnInit {
 
   protected saveEdits(): void {
     const current = this.overview()?.current?.content;
-    if (!current || this.saving()) return;
+    if (!current || this.pending()) return;
     // Re-validate every color before saving (MOS-66)
     const validated = this.editColors().map((row) => {
       const trimmed = row.value.trim();
@@ -204,7 +246,7 @@ export class WebsiteDesignSystemComponent implements OnInit {
   }
 
   protected restoreVersion(version: number): void {
-    if (this.saving()) return;
+    if (this.pending()) return;
     this.saving.set(true);
     this.error.set('');
     this.notice.set('');
@@ -225,7 +267,9 @@ export class WebsiteDesignSystemComponent implements OnInit {
       });
   }
 
-  protected useLayoutTemplate(layout: SiteDesignLayout): void {
+  protected async useLayoutTemplate(layout: SiteDesignLayout): Promise<void> {
+    if (this.pending()) return;
+    if (this.dirty() && !(await this.confirmDiscard())) return;
     this.usePattern.emit({
       type: layout.targetType,
       pattern: {
@@ -238,7 +282,23 @@ export class WebsiteDesignSystemComponent implements OnInit {
     });
   }
 
+  protected async usePatternItem(pattern: SiteDesignSectionPattern): Promise<void> {
+    if (this.pending()) return;
+    if (this.dirty() && !(await this.confirmDiscard())) return;
+    this.usePattern.emit({ pattern, type: this.patternTarget(pattern) });
+  }
+
   protected patternTarget(pattern: SiteDesignSectionPattern): 'page' | 'post' {
     return pattern.kind === 'article' ? 'post' : 'page';
+  }
+
+  private async confirmDiscard(): Promise<boolean> {
+    const tpl = this.discardDialogTemplate();
+    if (!tpl || this.discardDialog || this.destroyRef.destroyed) return false;
+    this.discardDialog = this.modal.open<boolean>(tpl, { autoFocus: '[data-testid="design-discard-stay"] button' });
+    const confirmed = await firstValueFrom(this.discardDialog.closed, { defaultValue: false });
+    this.discardDialog = null;
+    if (confirmed) this.editing.set(false);
+    return !this.destroyRef.destroyed && confirmed === true;
   }
 }

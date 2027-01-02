@@ -479,4 +479,118 @@ describe('Website audits', () => {
     harness.detectChanges();
     expect(document.querySelector('[data-testid="composer-receipt"]')?.textContent).toContain('Saved draft');
   });
+
+  it('keeps Design System mounted across audit poll failures/retries and guards tab navigation during pending saves and dirty edits', async () => {
+    const overviewStream1 = new Subject<unknown>();
+    const overviewStream2 = new Subject<unknown>();
+    const saveStream = new Subject<unknown>();
+    let overviewCalls = 0;
+    const designPayload = {
+      siteId: site.id,
+      siteName: site.name,
+      siteUrl: site.address,
+      current: {
+        version: 1,
+        source: 'extracted',
+        summary: 'Initial v1',
+        updatedBy: 'admin',
+        updatedAt: '2027-01-01T09:00:00Z',
+        sourceUrl: site.address,
+        content: {
+          colors: [{ name: 'Primary', value: '#051545', role: 'Primary' }],
+          fonts: [{ name: 'Inter', family: 'Inter', role: 'Body' }],
+          typeScale: [],
+          spacing: [],
+          containerMaxWidth: '1200px',
+          buttons: [],
+          cards: [],
+          patterns: [],
+          logos: [],
+          mediaAssets: [],
+          layouts: [],
+          voiceAndTone: 'Initial Voice',
+          voiceAttributes: [],
+          writingStyle: 'Initial Style',
+        },
+      },
+      versions: [{ version: 1, source: 'extracted', summary: 'Initial v1', updatedBy: 'admin', updatedAt: '2027-01-01T09:00:00Z', sourceUrl: site.address }],
+    };
+
+    const originalGet = get.getMockImplementation()!;
+    get.mockImplementation((path: string, params?: Record<string, string>) => {
+      if (path === `/site-checks/sites/${site.id}`) return (++overviewCalls === 1 ? overviewStream1 : overviewStream2).asObservable();
+      if (path === `/site-checks/sites/${site.id}/design`) return of({ design: designPayload });
+      if (path.includes('/media')) return of({ rows: [], more: false });
+      return originalGet(path, params);
+    });
+    post.mockImplementation((path: string) => {
+      if (path === `/site-checks/sites/${site.id}/design/save`) return saveStream.asObservable();
+      return of({});
+    });
+
+    await show('/public?panel=design');
+    overviewStream1.next({ site, approved: true, canStart: true, pageLimit: 200, role: 'admin', last: check, running: null });
+    harness.detectChanges();
+
+    const designHost = document.querySelector('lfx-website-design-system');
+    expect(designHost).not.toBeNull();
+
+    // Open Edit Tokens, type an edit, and start a delayed save
+    (document.querySelector('[data-testid="design-edit-btn"] button') as HTMLButtonElement).click();
+    harness.detectChanges();
+    const voiceInput = document.querySelector<HTMLTextAreaElement>('[data-testid="design-edit-voice"] textarea')!;
+    voiceInput.value = 'Updated Design Voice';
+    voiceInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    (document.querySelector('[data-testid="design-save-btn"] button') as HTMLButtonElement).click();
+    harness.detectChanges();
+
+    // Background audit poll fails and user clicks Try again -> SAME Design System instance stays mounted & save stays alive
+    overviewStream1.error(new Error('audit poll dropped'));
+    harness.detectChanges();
+    expect(document.querySelector('lfx-website-design-system')).toBe(designHost);
+    const retryBtn = document.querySelector<HTMLButtonElement>('[data-testid="sites-overview-retry"] button');
+    expect(retryBtn).not.toBeNull();
+    retryBtn!.click();
+    harness.detectChanges();
+    expect(document.querySelector('lfx-website-design-system')).toBe(designHost);
+
+    // Tab switch (?panel=pages) is blocked while save is pending
+    const router = TestBed.inject(Router);
+    expect(await router.navigateByUrl(base + '/public?panel=pages')).toBe(false);
+    expect(document.querySelector('lfx-website-design-system')).toBe(designHost);
+
+    // Complete delayed save -> version updates to v2 without cancellation
+    saveStream.next({ design: { ...designPayload, current: { ...designPayload.current, version: 2 } } });
+    saveStream.complete();
+    harness.detectChanges();
+    expect(document.querySelector('[data-testid="design-notice"]')?.textContent).toContain('version 2');
+
+    // Reopen Edit Tokens and leave dirty -> tab switch prompts masked Discard modal
+    (document.querySelector('[data-testid="design-edit-btn"] button') as HTMLButtonElement).click();
+    harness.detectChanges();
+    const voiceInput2 = document.querySelector<HTMLTextAreaElement>('[data-testid="design-edit-voice"] textarea')!;
+    voiceInput2.value = 'Dirty Unsaved Voice';
+    voiceInput2.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    const blockedNav = router.navigateByUrl(base + '/public?panel=pages');
+    await Promise.resolve();
+    harness.detectChanges();
+    const stayBtn = document.querySelector<HTMLButtonElement>('[data-testid="design-discard-stay"] button');
+    expect(stayBtn).not.toBeNull();
+    stayBtn!.click();
+    harness.detectChanges();
+    expect(await blockedNav).toBe(false);
+    expect(document.querySelector('lfx-website-design-system')).toBe(designHost);
+
+    // Confirming Discard allows leaving to ?panel=pages
+    const confirmNav = router.navigateByUrl(base + '/public?panel=pages');
+    await Promise.resolve();
+    harness.detectChanges();
+    (document.querySelector('[data-testid="design-discard-confirm"] button') as HTMLButtonElement).click();
+    harness.detectChanges();
+    expect(await confirmNav).toBe(true);
+  });
 });

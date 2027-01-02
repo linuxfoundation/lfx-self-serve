@@ -37,6 +37,8 @@ export class WebsiteWorkflowComponent {
   protected readonly message = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal('');
+  /** Exposed to parent editor so route leave, unload, and panel teardown cannot cancel in-flight batch/reconcile writes. */
+  public readonly busyState = computed(() => !!this.busy());
   protected readonly words = wording;
   protected readonly reviewers = computed(() => this.editor.reviews()?.reviewers.filter((person) => person.id !== this.editor.page()?.you) ?? []);
   protected readonly chosen = computed(() => this.pages()?.filter((page) => this.selected().includes(page.item.id)) ?? []);
