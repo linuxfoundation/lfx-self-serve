@@ -20,6 +20,9 @@ import type {
   ProjectClaGroupCreate,
   ProjectClaGroupCreated,
   ProjectClaGroupList,
+  ProjectClaGroupProjects,
+  ProjectClaGroupTemplateUpdate,
+  ProjectClaGroupUpdate,
   ProjectClaNameCheck,
   ProjectClaPreviewRequest,
   ProjectClaTemplateType,
@@ -76,6 +79,11 @@ export class ProjectEasyclaService {
   private readonly gerritWritesSettled = signal(0);
   public readonly gerritWriteInFlight = computed((): boolean => this.gerritWritesPending() > 0);
   public readonly gerritWriteRevision = this.gerritWritesSettled.asReadonly();
+  // CLA Group edits outlive the dialog or tab that started them, so the page waits for one in flight and reads the CLA Group again after it.
+  private readonly claGroupWritesPending = signal(0);
+  private readonly claGroupWritesSettled = signal(0);
+  public readonly claGroupWriteInFlight = computed((): boolean => this.claGroupWritesPending() > 0);
+  public readonly claGroupWriteRevision = this.claGroupWritesSettled.asReadonly();
   // ICLA invalidations outlive the Signatures tab, so a remounted list still shows them and waits for one in flight.
   private readonly iclaInvalidationsPending = signal<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   private readonly noIclaInvalidationsInFlight: ReadonlySet<string> = new Set();
@@ -163,6 +171,28 @@ export class ProjectEasyclaService {
 
   public createClaGroup(projectUid: string, body: ProjectClaGroupCreate): Observable<ProjectClaGroupCreated> {
     return this.http.post<ProjectClaGroupCreated>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups`, body);
+  }
+
+  public updateClaGroup(projectUid: string, claGroupId: string, body: ProjectClaGroupUpdate): Observable<void> {
+    return this.trackWrite(this.claGroupWritesPending, this.claGroupWritesSettled, this.http.put<void>(this.claGroupUrl(projectUid, claGroupId), body));
+  }
+
+  public listClaGroupProjects(projectUid: string, claGroupId: string): Observable<ProjectClaGroupProjects> {
+    return this.http.get<ProjectClaGroupProjects>(`${this.claGroupUrl(projectUid, claGroupId)}/projects`);
+  }
+
+  public setClaGroupProjectEnrolled(projectUid: string, claGroupId: string, targetProjectUid: string, enroll: boolean): Observable<void> {
+    const url = `${this.claGroupUrl(projectUid, claGroupId)}/projects/${encodeURIComponent(targetProjectUid)}`;
+    return this.trackWrite(this.claGroupWritesPending, this.claGroupWritesSettled, enroll ? this.http.put<void>(url, {}) : this.http.delete<void>(url));
+  }
+
+  /** A `PUT` body, so the contact email stays out of addresses. */
+  public updateClaGroupTemplate(projectUid: string, claGroupId: string, body: ProjectClaGroupTemplateUpdate): Observable<void> {
+    return this.trackWrite(
+      this.claGroupWritesPending,
+      this.claGroupWritesSettled,
+      this.http.put<void>(`${this.claGroupUrl(projectUid, claGroupId)}/template`, body)
+    );
   }
 
   public listGithubOrganizations(projectUid: string): Observable<ProjectGithubOrganizationList> {
@@ -353,6 +383,10 @@ export class ProjectEasyclaService {
 
   public activityCsvUrl(projectUid: string, claGroupId: string | null): string {
     return `${this.activityUrl(projectUid, claGroupId)}/csv`;
+  }
+
+  private claGroupUrl(projectUid: string, claGroupId: string): string {
+    return `/api/projects/${encodeURIComponent(projectUid)}/easycla/cla-groups/${encodeURIComponent(claGroupId)}`;
   }
 
   private activityUrl(projectUid: string, claGroupId: string | null): string {

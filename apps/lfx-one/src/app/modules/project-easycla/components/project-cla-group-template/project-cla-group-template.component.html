@@ -43,6 +43,20 @@
         <dd class="font-semibold text-gray-900" data-testid="project-cla-template-name">{{ templateName() }}</dd>
       </dl>
 
+      @if (canEdit() && !group().customTemplate) {
+        <lfx-button
+          class="w-fit"
+          [label]="editLabel"
+          icon="fa-light fa-pen"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [disabled]="saving()"
+          [loading]="saving()"
+          (onClick)="edit.emit()"
+          data-testid="project-cla-template-edit" />
+      }
+
       @if (pdfUrl(); as url) {
         <a
           class="inline-flex w-fit items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"

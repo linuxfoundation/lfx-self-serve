@@ -50,7 +50,21 @@
     @case ('ready') {
       @if (ready(); as view) {
         <header class="flex flex-col gap-3" data-testid="project-cla-group-detail-header">
-          <h1 class="font-display text-2xl font-light text-gray-900" data-testid="project-cla-group-detail-title">{{ view.group.claGroupName }}</h1>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h1 class="font-display text-2xl font-light text-gray-900" data-testid="project-cla-group-detail-title">{{ view.group.claGroupName }}</h1>
+            @if (canEdit() && view.permissions.claGroupUpdate) {
+              <lfx-button
+                [label]="editCopy.editButton"
+                icon="fa-light fa-pen"
+                severity="secondary"
+                [outlined]="true"
+                size="small"
+                [disabled]="saving()"
+                [loading]="saving()"
+                (onClick)="editGroup(view)"
+                data-testid="project-cla-group-detail-edit" />
+            }
+          </div>
           @if (view.group.claGroupDescription) {
             <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-description">{{ view.group.claGroupDescription }}</p>
           }
@@ -102,28 +116,13 @@
             aria-labelledby="project-cla-group-detail-tab-projects"
             class="flex flex-col gap-3"
             data-testid="project-cla-group-detail-panel-projects">
-            <p class="text-sm text-gray-500">{{ copy.projectsHint }}</p>
-            @if (view.group.projects.length > 0) {
-              <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-                <table class="w-full text-left text-sm" data-testid="project-cla-group-detail-projects">
-                  <thead class="bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
-                    <tr>
-                      <th scope="col" class="px-4 py-2">{{ copy.projectName }}</th>
-                      <th scope="col" class="px-4 py-2">{{ copy.projectRepositories }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (project of view.group.projects; track project.projectSfid) {
-                      <tr class="border-t border-gray-100" data-testid="project-cla-group-detail-project">
-                        <td class="px-4 py-2 text-gray-900">{{ project.projectName }}</td>
-                        <td class="px-4 py-2 text-gray-700">{{ project.repositoriesCount }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            } @else {
-              <p class="text-sm text-gray-500" data-testid="project-cla-group-detail-no-projects">{{ copy.noProjects }}</p>
+            @if (project(); as activeProject) {
+              <lfx-project-cla-group-projects
+                [projectUid]="activeProject.uid"
+                [group]="view.group"
+                [canEnroll]="canEdit() && view.permissions.enrollProjectsUpdate"
+                [canUnenroll]="canEdit() && view.permissions.unenrollProjectsUpdate"
+                (manageRepositories)="selectTab('repositories')" />
             }
           </div>
         } @else if (activeTab() === 'repositories') {
@@ -167,7 +166,12 @@
             role="tabpanel"
             aria-labelledby="project-cla-group-detail-tab-template"
             data-testid="project-cla-group-detail-panel-template">
-            <lfx-project-cla-group-template [group]="view.group" [isLfStaff]="view.isLfStaff" />
+            <lfx-project-cla-group-template
+              [group]="view.group"
+              [isLfStaff]="view.isLfStaff"
+              [canEdit]="canEdit() && view.permissions.claGroupTemplateCreate"
+              [saving]="saving()"
+              (edit)="editTemplate(view)" />
           </div>
         }
       }

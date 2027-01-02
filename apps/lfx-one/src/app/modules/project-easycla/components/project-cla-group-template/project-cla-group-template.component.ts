@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, PLATFORM_ID, signal } from '@angular/core';
-import { PROJECT_CLA_TEMPLATE_COPY } from '@lfx-one/shared/constants';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
+import { PROJECT_CLA_EDIT_COPY, PROJECT_CLA_TEMPLATE_COPY } from '@lfx-one/shared/constants';
 import type { ProjectClaGroupDetail, ProjectClaTemplateType } from '@lfx-one/shared/interfaces';
+import { ButtonComponent } from '@components/button/button.component';
 
 @Component({
   selector: 'lfx-project-cla-group-template',
+  imports: [ButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './project-cla-group-template.component.html',
 })
@@ -16,8 +18,14 @@ export class ProjectClaGroupTemplateComponent {
 
   public readonly group = input.required<ProjectClaGroupDetail>();
   public readonly isLfStaff = input.required<boolean>();
+  public readonly canEdit = input(false);
+  /** An edit of the CLA Group is on its way. */
+  public readonly saving = input(false);
+  /** Edit Template was pressed. The page owns the dialog and the request (#6717). */
+  public readonly edit = output<void>();
 
   protected readonly copy = PROJECT_CLA_TEMPLATE_COPY;
+  protected readonly editLabel = PROJECT_CLA_EDIT_COPY.templateButton;
   protected readonly tabLabels: Record<ProjectClaTemplateType, string> = { icla: this.copy.iclaTab, ccla: this.copy.cclaTab };
   private readonly chosenType = signal<ProjectClaTemplateType | null>(null);
 
