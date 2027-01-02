@@ -1,0 +1,91 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<ng-template #summary>
+  <span class="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gray-200 text-gray-600">
+    <i class="fa-light fa-calendar text-sm" aria-hidden="true"></i>
+  </span>
+  <span class="flex min-w-0 flex-1 flex-col gap-1">
+    <span class="text-2xl font-semibold leading-none text-gray-900" data-testid="org-meetings-this-week-total">{{ counts().total | number }}</span>
+    <span class="text-xs text-gray-500" data-testid="org-meetings-this-week-types">{{ typeSummary() || 'No meetings scheduled this week' }}</span>
+  </span>
+</ng-template>
+
+@if (lensKey()) {
+  <section class="flex flex-col gap-4" aria-labelledby="org-meetings-this-week-heading" data-testid="org-meetings-this-week">
+    <div class="flex items-center gap-3">
+      <h2 id="org-meetings-this-week-heading" class="flex shrink-0 items-center gap-2 text-base font-medium text-gray-900">
+        <i class="fa-light fa-calendar-week text-lg" aria-hidden="true"></i>
+        <span>Meetings This Week</span>
+      </h2>
+      <div class="flex-1 self-center border-t border-gray-200"></div>
+    </div>
+    @if (loading()) {
+      <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" data-testid="org-meetings-this-week-loading">
+        <p-skeleton width="3rem" height="1.75rem" />
+        @for (row of [1, 2, 3]; track row) {
+          <p-skeleton width="100%" height="0.75rem" />
+        }
+      </div>
+    } @else if (emptyState(); as state) {
+      <lfx-org-lens-empty-state
+        [state]="state"
+        testId="org-meetings-this-week-empty"
+        [values]="{ orgName: companyName(), noun: 'meetings', period: 'this week' }"
+        (retry)="retry()" />
+    } @else {
+      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+        @if (counts().total > 0) {
+          <button
+            type="button"
+            class="flex w-full items-center gap-3 p-4 text-left hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 focus-visible:outline-none"
+            aria-haspopup="dialog"
+            [attr.aria-label]="'Meetings This Week: ' + counts().total + '. ' + typeSummary() + '. Show details'"
+            (click)="openPanel()"
+            data-testid="org-meetings-this-week-card">
+            <ng-container [ngTemplateOutlet]="summary" />
+            <i class="fa-light fa-chevron-right text-sm text-gray-400" aria-hidden="true"></i>
+          </button>
+        } @else {
+          <div class="flex items-center gap-3 p-4" data-testid="org-meetings-this-week-none">
+            <ng-container [ngTemplateOutlet]="summary" />
+          </div>
+        }
+        @if (visibleFoundations().length > 0) {
+          <ul class="flex flex-col divide-y divide-gray-100 border-t border-gray-200 px-4" aria-label="By foundation" data-testid="org-meetings-this-week-list">
+            @for (row of visibleFoundations(); track row.foundationId) {
+              <li class="flex items-center gap-3 py-3" [attr.data-testid]="'org-meetings-this-week-row-' + row.foundationSlug">
+                @if (row.foundationLogoUrl) {
+                  <img [src]="row.foundationLogoUrl" alt="" class="h-8 w-8 flex-shrink-0 rounded object-contain" />
+                } @else {
+                  <span
+                    class="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded bg-gray-100 text-xs font-medium text-gray-600"
+                    aria-hidden="true"
+                    >{{ row.foundationName.charAt(0) }}</span
+                  >
+                }
+                <div class="flex min-w-0 flex-1 flex-col">
+                  <span class="truncate text-sm font-medium text-gray-900">{{ row.foundationName }}</span>
+                  <span class="text-xs text-gray-500">{{ row.summary }}</span>
+                </div>
+                <span class="text-sm font-semibold text-gray-900">{{ row.counts.total | number }}</span>
+              </li>
+            }
+          </ul>
+        }
+        @if (hasMore()) {
+          <div class="border-t border-gray-200 px-4 py-3">
+            <button
+              type="button"
+              class="rounded text-sm text-blue-600 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+              aria-haspopup="dialog"
+              (click)="openPanel()"
+              data-testid="org-meetings-this-week-view-all">
+              View all {{ foundations().length }} foundations
+            </button>
+          </div>
+        }
+      </div>
+    }
+  </section>
+}

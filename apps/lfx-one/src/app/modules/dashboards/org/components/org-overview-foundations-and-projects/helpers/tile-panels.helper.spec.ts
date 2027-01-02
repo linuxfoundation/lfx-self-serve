@@ -7,6 +7,7 @@ import type { CommitteeMemberAssignment, OrgLensFoundationRow } from '@lfx-one/s
 import {
   matchesSearch,
   toMeetingPanelRows,
+  toMeetingTypeChips,
   pageOf,
   countPeople,
   countSeatKind,
@@ -127,6 +128,16 @@ describe('list helpers', () => {
     expect(matchesSearch('  KUBE ', 'Kubernetes', null)).toBe(true);
     expect(matchesSearch('x', 'Kubernetes')).toBe(false);
     expect(matchesSearch('', 'anything')).toBe(true);
+  });
+});
+
+describe('toMeetingTypeChips', () => {
+  it('lists only the types with meetings, in display order', () => {
+    expect(toMeetingTypeChips({ total: 5, board: 1, technical: 0, marketing: 0, workingGroup: 3, other: 1 })).toEqual([
+      { label: 'Board', count: 1 },
+      { label: 'Working Group', count: 3 },
+      { label: 'Other', count: 1 },
+    ]);
   });
 });
 

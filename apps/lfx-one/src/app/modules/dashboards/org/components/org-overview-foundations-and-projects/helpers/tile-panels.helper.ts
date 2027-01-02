@@ -10,6 +10,7 @@ import type {
   OrgLensMeetingPanelRow,
   OrgLensMeetingTypeCounts,
   OrgLensProjectPanelRow,
+  OrgLensTilePanelChip,
 } from '@lfx-one/shared/interfaces';
 
 /** Member foundations, the rows the Foundations tile counts (its total is the number of them). */
@@ -31,16 +32,20 @@ export function toFoundationPanelRows(rows: OrgLensFoundationRow[]): OrgLensFoun
   return result;
 }
 
-/** A foundation's meetings by type, for example "3 Board · 2 Working Group". */
-function meetingTypeSummary(c: OrgLensMeetingTypeCounts): string {
+/** The meeting types with at least one meeting, in display order; the counts sum to the total. */
+export function toMeetingTypeChips(c: OrgLensMeetingTypeCounts): OrgLensTilePanelChip[] {
   return [
     { label: 'Board', count: c.board },
     { label: 'Technical', count: c.technical },
     { label: 'Marketing', count: c.marketing },
     { label: 'Working Group', count: c.workingGroup },
     { label: 'Other', count: c.other },
-  ]
-    .filter((t) => t.count > 0)
+  ].filter((t) => t.count > 0);
+}
+
+/** A foundation's meetings by type, for example "3 Board · 2 Working Group". */
+function meetingTypeSummary(c: OrgLensMeetingTypeCounts): string {
+  return toMeetingTypeChips(c)
     .map((t) => `${t.count} ${t.label}`)
     .join(' · ');
 }

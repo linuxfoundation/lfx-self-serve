@@ -8,6 +8,7 @@ import { ORG_MEETINGS_DEFAULT_TIME_RANGE, ORG_MEETINGS_TIME_RANGE_LABELS } from 
 import type { OrgLensSectionOutcome, OrgMeetingsSpendBreakdown, OrgMeetingsSupportedTimeRange } from '@lfx-one/shared/interfaces';
 import { OrgLensMeetingsService } from '@services/org-lens-meetings.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { classifySectionError, sectionEmptyState } from '@shared/utils/org-lens-empty-state.utils';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, filter, map, of, switchMap, tap } from 'rxjs';
@@ -18,7 +19,7 @@ const EMPTY_SPEND: OrgMeetingsSpendBreakdown = { byFoundation: [], byProject: []
 
 @Component({
   selector: 'lfx-org-meetings-spend-breakdown',
-  imports: [OrgLensEmptyStateComponent, OrgSpendBarComponent, SkeletonModule],
+  imports: [OrgLensEmptyStateComponent, OrgSpendBarComponent, SkeletonModule, UiTooltipDirective],
   templateUrl: './org-meetings-spend-breakdown.component.html',
 })
 export class OrgMeetingsSpendBreakdownComponent {
@@ -45,12 +46,18 @@ export class OrgMeetingsSpendBreakdownComponent {
 
   protected readonly orgName: Signal<string> = computed(() => this.lensCompany.company().name);
   /** A CDP company's people are credited to it from their affiliations, so they are not called its employees. */
-  protected readonly peopleNoun: Signal<string> = computed(() => (this.lensCompany.isCdp() ? 'people' : 'employees'));
+  private readonly peopleNoun: Signal<string> = computed(() => (this.lensCompany.isCdp() ? 'people' : 'employees'));
   protected readonly heading: Signal<string> = computed(() =>
     this.lensCompany.isCdp() ? "Where this company's people spend time" : 'Where your people spend time'
   );
   /** "past 90 days" / "all time" — the coverage note reads it after a comma, where the `the` prefix would not fit "all time". */
-  protected readonly coveragePeriod: Signal<string> = computed(() => ORG_MEETINGS_TIME_RANGE_LABELS[this.timeRange()].toLowerCase());
+  private readonly coveragePeriod: Signal<string> = computed(() => ORG_MEETINGS_TIME_RANGE_LABELS[this.timeRange()].toLowerCase());
+  /** What the percentages are shares of and what is not counted; shown on hover or keyboard focus of the section title. */
+  protected readonly coverageNote: Signal<string> = computed(
+    () =>
+      `Percentages are shares of meeting attendance by ${this.orgName()} ${this.peopleNoun()}, ${this.coveragePeriod()}. ` +
+      'Only meetings scheduled in LFX are counted; communities that run meetings elsewhere (for example, Kubernetes) are not included.'
+  );
   /** "the past 90 days" — reads naturally after "recorded for". */
   protected readonly periodLabel: Signal<string> = computed(() => `the ${ORG_MEETINGS_TIME_RANGE_LABELS[this.timeRange()].toLowerCase()}`);
   /** Only a window the viewer changed can be reset; on the default the state renders reason-only. */

@@ -484,6 +484,19 @@ export const ORG_LENS_EMPLOYEE_VIEW_REGISTER: readonly OrgLensEmployeeViewRegist
     status: 'enforced',
     note: 'Aggregates by construction, with the shared strip as defence in depth. A role or project segment backed by one person is identifiable. Accepted by product decision: small counts have no minimum floor.',
   },
+  {
+    id: 'meetings.this-week',
+    page: 'meetings',
+    surface: 'Meetings This Week section and its panel',
+    endpoint: 'GET /api/orgs/:orgUid/lens/foundations-and-projects',
+    field: 'statStrip.meetingsThisWeek, rows[].meetingsThisWeek',
+    example: 'total: 25',
+    source: 'snowflake',
+    verdict: 'company-level',
+    enforcement: 'by-construction',
+    status: 'enforced',
+    note: "The Overview tile's figures: this week's meetings on the company's foundations, by type and by foundation. They count meetings, not attendees.",
+  },
 
   // ─── Navigation ────────────────────────────────────────────────────────────
   {

@@ -26,6 +26,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 import { OrgMeetingsInfluenceComponent } from './components/org-meetings-influence/org-meetings-influence.component';
 import { OrgMeetingsKpiCardsComponent } from './components/org-meetings-kpi-cards/org-meetings-kpi-cards.component';
 import { OrgMeetingsSpendBreakdownComponent } from './components/org-meetings-spend-breakdown/org-meetings-spend-breakdown.component';
+import { OrgMeetingsThisWeekComponent } from './components/org-meetings-this-week/org-meetings-this-week.component';
 import { OrgMeetingsTimeRangeComponent } from './components/org-meetings-time-range/org-meetings-time-range.component';
 
 // The employee leaderboard is a per-person surface and needs its own privacy review plus a real
@@ -42,6 +43,7 @@ import { OrgMeetingsTimeRangeComponent } from './components/org-meetings-time-ra
     PageHeaderComponent,
     OrgMeetingsTimeRangeComponent,
     OrgMeetingsKpiCardsComponent,
+    OrgMeetingsThisWeekComponent,
     OrgMeetingsSpendBreakdownComponent,
     OrgMeetingsInfluenceComponent,
     EmptyStateComponent,

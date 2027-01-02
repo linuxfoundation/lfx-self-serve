@@ -87,6 +87,18 @@ function hasContent(fixture: ComponentFixture<OrgMeetingsComponent>): boolean {
 }
 
 describe('OrgMeetingsComponent page gating', () => {
+  it("puts this week's meetings between the summary cards and the spend breakdown", async () => {
+    const { fixture } = await render();
+
+    const sections = [...query(fixture, '[data-testid="org-meetings-page"]')!.children].map((child) => child.tagName.toLowerCase());
+    expect(sections.slice(-4)).toEqual([
+      'lfx-org-meetings-kpi-cards',
+      'lfx-org-meetings-this-week',
+      'lfx-org-meetings-spend-breakdown',
+      'lfx-org-meetings-influence',
+    ]);
+  });
+
   it('shows the loading skeleton and no meetings sections before the page is ready', async () => {
     const { fixture } = await render({ pageReady: false });
 

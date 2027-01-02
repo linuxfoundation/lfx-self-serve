@@ -1,10 +1,10 @@
 ---
 title: Company Meetings
-description: How to read the Company lens Meetings page — how many of the company's employees attend Linux Foundation project meetings, where they spend that time by foundation, project, meeting type and role, how attendance adds to the company's influence on each project, and the time range.
+description: How to read the Company lens Meetings page — this week's meetings, how many of the company's employees attend Linux Foundation project meetings, where they spend that time by foundation, project, meeting type and role, how attendance adds to the company's influence on each project, and the time range.
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, meetings, attendance, influence, ecosystem-influence, time-range]
-last_updated: 2026-12-21
+last_updated: 2026-12-23
 intercom_collection: Company
 ---
 
@@ -18,13 +18,14 @@ The Company lens Meetings page shows how the selected company's employees take p
 
 The page heading is **Meetings**, and the line under it is **How your company's employees engage across Linux Foundation projects.** The page shows totals for the company only. It does not list people or individual meetings.
 
-The page has three sections, from top to bottom:
+The page has four sections, from top to bottom:
 
 1. Four cards with the company's meeting totals.
-2. **Where your people spend time**, which breaks the company's meeting attendance down.
-3. **How attendance impacts project influence**, a table of projects.
+2. **Meetings This Week**, the meetings scheduled this week in the foundations the company takes part in.
+3. **Where your people spend time**, which breaks the company's meeting attendance down.
+4. **How attendance impacts project influence**, a table of projects.
 
-Only meetings scheduled in LFX are counted. Communities that run their meetings elsewhere, such as Kubernetes, are not included.
+Only meetings scheduled in LFX are counted. Communities that run their meetings elsewhere, such as Kubernetes, are not included. To see this note on the page, point at the **Where your people spend time** title or move to it with the keyboard. The note also says whose attendance the percentages cover and for which time range.
 
 ## How do I open the Company lens Meetings page?
 
@@ -44,7 +45,7 @@ The Meetings page covers one company at a time. When you pick a company family i
 
 ## How do I change the time range on Meetings?
 
-You change the time range with the date menu next to the page heading. It changes all three sections.
+You change the time range with the date menu next to the page heading. It changes every section except **Meetings This Week**, which always shows the current week.
 
 1. Select the date menu. It shows the current range, **Past 365 days** by default.
 2. Select a range: **Past 90 days**, **Past 180 days**, **Past 365 days**, **Previous quarter**, **Previous year**, **Previous 5 years** or **Previous 10 years**. Each option shows the dates it covers.
@@ -63,6 +64,15 @@ The four cards count the selected company's meeting activity in the time range, 
 | **Foundations Supported** | Foundations whose meetings they attended      |
 
 With each number, the change shows as a percentage, such as **+12% vs. prior period**. It says **No change vs. prior period** when the number is unchanged, and **New** when there was nothing in the prior period.
+
+## What does Meetings This Week show?
+
+**Meetings This Week** shows how many meetings are scheduled this week in the foundations the company takes part in. The figures are the same as the **Meetings This Week** tile on the [Company Overview dashboard](../company-overview/). They count meetings, not the employees who attend them.
+
+- The card shows the total and its split into **Board**, **Technical**, **Marketing**, **Working Group** and **Other**. A type with no meetings is left out.
+- The list under it shows the five foundations with the most meetings this week.
+
+Select the card to open a panel with every foundation, which you can search and sort by meetings or by name. When there are more than five foundations, **View all** under the list opens the same panel. A week with nothing scheduled says **No meetings scheduled this week**.
 
 ## What does Where your people spend time show?
 
