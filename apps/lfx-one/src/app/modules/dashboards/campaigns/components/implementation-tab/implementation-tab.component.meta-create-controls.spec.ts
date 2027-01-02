@@ -152,6 +152,14 @@ describe('ImplementationTabComponent meta create controls', () => {
     expect(off.nativeElement.querySelector('[data-testid="implementation-meta-create-controls"]')).toBeNull();
   });
 
+  it('holds the audience estimate while Create leaves out a choice that shapes the audience (#8105)', async () => {
+    const f = await mount({ ...ALL_ON, audienceEstimate: true, specialAdCategories: null });
+    expect(c(f)['metaEstimateHold']()).toBeNull();
+    c(f)['metaCreateControls'].update((controls: Record<string, unknown>) => ({ ...controls, specialAdCategories: ['HOUSING'] }));
+    expect(c(f)['metaEstimateHold']()).toContain("can't be sent yet");
+    expect(c(f)['canSubmit']()).toBe(false);
+  });
+
   it('sends the Instagram account picked from the list (#8104)', async () => {
     const f = await mount({ ...ALL_ON, instagramAccountList: true });
     f.componentRef.setInput('metaInstagramDsaEnabled', true);

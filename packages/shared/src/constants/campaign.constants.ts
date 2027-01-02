@@ -1966,6 +1966,9 @@ export const META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE = 'The estimate covers one a
 /** Both change the goal Meta is asked about, which campaign-service v1.0.80 doesn't read for an estimate: it would size another ad set. */
 export const META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS = ['callPhoneNumber', 'messageApp'] as const;
 export const META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE = "The estimate doesn't cover ads that call a number or open a chat.";
+/** Create leaves the choice out of the request and is held on it, so an estimate would size a wider audience than the page shows. */
+export const META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE =
+  "A choice above that shapes the audience can't be sent yet, so an estimate would leave it out. Clear it, or wait until it is confirmed.";
 export const META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE = 'Add a geo target to estimate the audience.';
 export const META_AUDIENCE_ESTIMATE_FAILED_MESSAGE = "Couldn't get an estimate from Meta. Try again in a few minutes.";
 export const META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE = 'Meta is still preparing this audience. Try again in a few minutes.';

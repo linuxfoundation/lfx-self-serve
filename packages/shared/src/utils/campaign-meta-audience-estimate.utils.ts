@@ -5,6 +5,7 @@ import {
   META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE,
   META_AUDIENCE_ESTIMATE_KEYS,
   META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE,
+  META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE,
   META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE,
   META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS,
   META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,
@@ -48,11 +49,28 @@ function otherGoalKey(config: object): string | null {
   return META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS.find((key) => source[key] !== undefined && source[key] !== null) ?? null;
 }
 
-/** Why the page cannot ask yet with the create's `config`, or `null`. */
-export function metaAudienceEstimateHold(config: object, severalAdSets: boolean, placesNamed: boolean): string | null {
-  if (severalAdSets) return META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE;
-  if (otherGoalKey(config) !== null) return META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE;
-  return placesNamed ? null : META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE;
+/** Whether the draft asks for something that shapes the audience and that the create leaves out, as this deployment has not confirmed it. */
+function leavesOut(requested: object, sent: object): boolean {
+  const before = pick(requested, META_AUDIENCE_ESTIMATE_REQUEST_KEYS);
+  const after = pick(sent, META_AUDIENCE_ESTIMATE_REQUEST_KEYS);
+  return Object.keys(before).some((key) => !(key in after));
+}
+
+/**
+ * Why the page cannot ask yet, or `null`. `requested` is what the draft asks for, `sent` what the create carries of it, and
+ * `targetingHeld` whether the create is held on targeting it leaves out, which the two cannot show: both carry one `targeting`.
+ */
+export function metaAudienceEstimateHold(input: {
+  requested: object;
+  sent: object;
+  severalAdSets: boolean;
+  placesNamed: boolean;
+  targetingHeld: boolean;
+}): string | null {
+  if (input.severalAdSets) return META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE;
+  if (otherGoalKey(input.requested) !== null) return META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE;
+  if (input.targetingHeld || leavesOut(input.requested, input.sent)) return META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE;
+  return input.placesNamed ? null : META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE;
 }
 
 /** Why the estimate route refuses `raw` before the create's own checks, or `null`: it is no object, asks for several ad sets, or for ads that call a number or open a chat. */

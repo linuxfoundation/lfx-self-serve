@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE,
   META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE,
+  META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE,
   META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS,
   META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,
   META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE,
@@ -24,6 +25,7 @@ import {
 
 describe('what an estimate is asked with', () => {
   const config = { objective: 'traffic', geoTargets: ['US'], targeting: undefined, variants: [{ headline: 'A' }], budgetUsd: 500, callToAction: 'SIGN_UP' };
+  const ready = { requested: {}, sent: {}, severalAdSets: false, placesNamed: true, targetingHeld: false };
 
   it('keeps what decides the audience, and the ads only for the checks', () => {
     expect(metaAudienceEstimateConfig(config)).toEqual({ objective: 'traffic', geoTargets: ['US'], variants: [{ headline: 'A' }] });
@@ -42,11 +44,19 @@ describe('what an estimate is asked with', () => {
     [false, false, META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE],
     [false, true, null],
   ])('holds the button for several ad sets %s and a named place %s', (several, places, hold) => {
-    expect(metaAudienceEstimateHold({}, several, places)).toBe(hold);
+    expect(metaAudienceEstimateHold({ ...ready, severalAdSets: several, placesNamed: places })).toBe(hold);
+  });
+
+  it('holds while the create leaves out a choice that shapes the audience, and for no other choice', () => {
+    const hold = (over: Partial<typeof ready>) => metaAudienceEstimateHold({ ...ready, ...over });
+    expect(hold({ targetingHeld: true })).toBe(META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE);
+    expect(hold({ requested: { brandSafety: {} } })).toBe(META_AUDIENCE_ESTIMATE_NOT_SENT_MESSAGE);
+    expect(hold({ requested: { brandSafety: {} }, sent: { brandSafety: {} } })).toBeNull();
+    expect(hold({ requested: { spendCap: 100 } })).toBeNull();
   });
 
   it.each(META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS)('covers no ads with a %s, whose ad set has another goal', (key) => {
-    expect(metaAudienceEstimateHold({ [key]: 'x' }, false, true)).toBe(META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE);
+    expect(metaAudienceEstimateHold({ ...ready, requested: { [key]: 'x' } })).toBe(META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE);
     expect(metaAudienceEstimateRefusal({ geoTargets: ['US'], [key]: 'x' })).toEqual({
       field: `metaConfig.${key}`,
       message: META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,

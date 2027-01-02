@@ -543,6 +543,7 @@ import {
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
+  compactMetaAdOptions,
   compactMetaAudienceTargeting,
   copyMetaAudienceTargeting,
   defaultCampaignBiddingDraft,
@@ -4929,12 +4930,14 @@ export class ImplementationTabComponent implements OnInit {
   /** What an audience estimate (#8105) is asked with, and why it cannot be yet, or `null`. */
   protected readonly metaEstimateConfig = computed<MetaAudienceEstimateConfig>(() => metaAudienceEstimateConfig(this.metaAudienceFieldsNow()));
   protected readonly metaEstimateHold = computed<string | null>(() =>
-    metaAudienceEstimateHold(
-      // With what the draft asks for, confirmed or not: a call or chat this deployment hasn't confirmed still changes the goal.
-      { ...metaCreateControlsRequested(this.metaCreateControls()), ...this.metaAudienceFieldsNow() },
-      this.metaHasAdSets(),
-      this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0
-    )
+    metaAudienceEstimateHold({
+      // What the draft asks for, confirmed or not: a call or chat this deployment hasn't confirmed still changes the goal.
+      requested: { ...metaCreateControlsRequested(this.metaCreateControls()), ...compactMetaAdOptions(this.metaAdOptionsHeld()) },
+      sent: this.metaAudienceFieldsNow(),
+      severalAdSets: this.metaHasAdSets(),
+      placesNamed: this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0,
+      targetingHeld: [this.metaAudienceTargetingBlock(), this.metaDetailedTargetingBlock(), this.metaDeviceOsBlock()].some((block) => block !== null),
+    })
   );
 
   /**
