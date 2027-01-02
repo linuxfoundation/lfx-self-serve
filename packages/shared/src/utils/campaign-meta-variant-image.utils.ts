@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { META_THUMBNAILS_OFF_PROBLEM } from '../constants/campaign.constants';
 import type {
   CampaignImplementationDraft,
   CreativeAssetLibraryState,
@@ -57,9 +58,6 @@ export function metaVariantsWithOwnImages(
     return { ...rest, imageAssetId };
   });
 }
-
-/** Why a picked thumbnail cannot be sent where video ads take none (#8099), on a single ad or a carousel card (#8101). */
-export const META_THUMBNAILS_OFF_PROBLEM = 'Thumbnails for video ads are not available right now. Let Meta choose.';
 
 /** Why variant `index`'s own image cannot be sent, or `''`: a thumbnail where none is taken, no saved brief, picked for another brief, or gone from a library that was read. */
 function imageProblem(

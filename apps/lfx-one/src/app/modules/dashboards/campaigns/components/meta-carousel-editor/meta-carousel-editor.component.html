@@ -71,13 +71,14 @@
           <p class="text-xs text-amber-700" [attr.data-testid]="'meta-carousel-editor-image-warning-' + i">{{ view.imageWarning }}</p>
         }
       }
-      @if (urlAvailable() && view.videoAssetId === '') {
+      @if ((urlAvailable() && view.videoAssetId === '') || view.imageUrlProblem) {
         <lfx-ui-input
           label="Image URL"
           size="small"
           placeholder="https://example.org/card.png"
           [value]="view.imageUrl"
           (valueChange)="onTextChange(view.key, 'imageUrl', $event)"
+          [error]="view.imageUrlProblem"
           [hint]="canUpload() ? 'Used when no stored image is chosen.' : ''"
           [attr.data-testid]="'meta-carousel-editor-image-url-' + i" />
       }

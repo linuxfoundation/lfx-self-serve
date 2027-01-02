@@ -65,10 +65,11 @@ describe('MetaCarouselEditorComponent', () => {
     expect(all('meta-carousel-editor-videos-note')).toBe(1);
     expect(f.componentInstance.cards()[0]).toMatchObject({ videoAssetId: 'vid-1', videoAssetBriefId: 'b-1' });
     expect([all('meta-carousel-editor-video-'), all('meta-carousel-editor-image-url-'), all('meta-carousel-editor-image-')]).toEqual([2, 1, 2]);
-    // A thumbnail picked while they were taken stays in view, to be cleared.
+    // A thumbnail picked while they were taken, or an image URL, stays in view, to be cleared.
     c()['onImagePick']('card-1', 'img-1');
+    c()['onTextChange']('card-1', 'imageUrl', 'https://cdn/a.png');
     f.detectChanges();
-    expect(all('meta-carousel-editor-image-0')).toBe(1);
+    expect([all('meta-carousel-editor-image-0'), all('meta-carousel-editor-image-url-0')]).toEqual([1, 1]);
     c()['onVideoPick']('card-1', '');
     f.detectChanges();
     expect(all('meta-carousel-editor-image-url-')).toBe(2);

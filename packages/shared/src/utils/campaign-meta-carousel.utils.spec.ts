@@ -320,7 +320,8 @@ describe('the Implement tab carousel', () => {
     });
 
     it.each<[string, Partial<MetaCarouselCardDraft>, MetaCarouselImageContext, string | null]>([
-      ['a stored video', { imageAssetId: '' }, on, null],
+      ['a stored video', { imageAssetId: '', imageUrl: '' }, on, null],
+      ['a video card that keeps an image URL', { imageAssetId: '' }, on, 'Meta Ads: clear the image URL on card 2, or take its video off.'],
       ['a video while video cards are off', {}, ctx, 'Meta Ads: Card 2 of a carousel carries an image, not a video.'],
       ["another brief's video", { videoAssetBriefId: 'b2' }, on, 'Meta Ads: choose another video for card 2.'],
       ['a video no longer stored', { videoAssetId: 'gone' }, on, 'Meta Ads: choose another video for card 2.'],
@@ -330,7 +331,7 @@ describe('the Implement tab carousel', () => {
         on,
         'Meta Ads: the thumbnail on card 2 cannot be sent. Thumbnails for video ads are not available right now. Let Meta choose.',
       ],
-      ['a video newer than the library read', { videoAssetId: NEW, imageAssetId: '' }, { ...on, fresh: [NEW] }, null],
+      ['a video newer than the library read', { videoAssetId: NEW, imageAssetId: '', imageUrl: '' }, { ...on, fresh: [NEW] }, null],
       ['a thumbnail that is gone', { imageAssetId: 'gone' }, { ...on, thumbnails: true }, 'Meta Ads: choose another image for card 2.'],
       ['neither', { videoAssetId: '', videoAssetBriefId: '', imageAssetId: '', imageUrl: '' }, on, 'Meta Ads: Card 2 of a carousel needs an image or a video.'],
     ])('takes or holds %s', (_name, extra, context, expected) => {

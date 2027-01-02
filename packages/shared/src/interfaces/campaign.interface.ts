@@ -4662,6 +4662,8 @@ export interface MetaCarouselCardView extends MetaCarouselCardDraft {
   /** Why its video cannot be sent, or `''`, and its video picker (#8101). */
   videoProblem: string;
   videoOptions: LinkedInCarouselImageOption[];
+  /** Why a video card's image URL is in the way, or `''` (#8101): it takes none, and the URL is not dropped without a word. */
+  imageUrlProblem: string;
 }
 
 /** What the Meta carousel request reads: the capabilities and the brief its stored images must belong to. */

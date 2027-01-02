@@ -140,7 +140,7 @@ describe('ImplementationTabComponent meta carousel', () => {
     f.componentRef.setInput('metaCarouselVideoEnabled', true);
     carousel(f);
     const cards: Record<string, unknown>[] = c(f)['metaCarouselCards']();
-    c(f)['onMetaCarouselCardsChange'](cards.map((card, i) => (i === 1 ? { ...card, videoAssetId: VIDEO, videoAssetBriefId: 'b-1' } : card)));
+    c(f)['onMetaCarouselCardsChange'](cards.map((card, i) => (i === 1 ? { ...card, imageUrl: '', videoAssetId: VIDEO, videoAssetBriefId: 'b-1' } : card)));
     expect(c(f)['videoIdsInUse']()).toContain(VIDEO);
     c(f)['submit']();
     expect((sent()['variants'] as object[])[1]).toMatchObject({ videoAssetId: VIDEO });

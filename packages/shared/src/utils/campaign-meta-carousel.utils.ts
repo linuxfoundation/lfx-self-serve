@@ -8,6 +8,7 @@ import {
   META_CAROUSEL_MIN_CARDS,
   META_CAROUSEL_OFF_MESSAGE,
   META_CHAR_LIMITS,
+  META_THUMBNAILS_OFF_PROBLEM,
 } from '../constants/campaign.constants';
 import type {
   CreativeAssetLibraryState,
@@ -26,7 +27,6 @@ import { foldKey } from './campaign-linkedin-config.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { metaVideoRefusal } from './campaign-meta-video.utils';
 import { metaStoredVideoOptions, metaStoredVideoProblem } from './campaign-meta-video-form.utils';
-import { META_THUMBNAILS_OFF_PROBLEM } from './campaign-meta-variant-image.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
 import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.utils';
 
@@ -316,6 +316,7 @@ export function metaCarouselCardViews(
       card.imageAssetId,
       card.videoAssetId === '' ? 'No image (choose again)' : 'Chosen by Meta'
     ),
+    imageUrlProblem: card.videoAssetId !== '' && hasText(card.imageUrl) ? 'A video card takes no image URL. Clear it.' : '',
     videoProblem: metaStoredVideoProblem(cardVideo(card), library, briefId, media.fresh ?? []),
     videoOptions: cardVideoOptions(card, library, briefId, media.uploaded ?? [], media.fresh ?? []),
   }));
@@ -345,7 +346,7 @@ export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDr
 /**
  * Why a carousel create waits, or `null`: a picked video that cannot be sent (#8101); then, only while stored images can be
  * sent at all, a picked image that cannot (each message is under its card); then the request the tab would send, with the lead form it would carry, checked by
- * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then a picked thumbnail where none is taken; then, as campaign-service's `CreateCampaign`
+ * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then a picked thumbnail where none is taken, or an image URL on a video card; then, as campaign-service's `CreateCampaign`
  * checks every variant after the carousel's own rules (`internal/platform/meta/client.go`, v1.0.44), each card's headline (required), then each
  * card's lengths in order: the message (`META_CHAR_LIMITS.primaryText`, card 1's), headline and description. A card is
  * named by its position only.
@@ -370,6 +371,8 @@ export function metaCarouselCreateRefusal(
   if (refused !== null) return `Meta Ads: ${refused.message}`;
   const unsent = views.find((view) => thumbnailUnsent(view, thumbnails));
   if (unsent) return `Meta Ads: the thumbnail on card ${unsent.position} cannot be sent. ${META_THUMBNAILS_OFF_PROBLEM}`;
+  const addressed = views.find((view) => view.imageUrlProblem !== '');
+  if (addressed) return `Meta Ads: clear the image URL on card ${addressed.position}, or take its video off.`;
   const blank = variants.findIndex((variant) => variant.headline === '');
   if (blank !== -1) return `Meta Ads: give card ${blank + 1} a headline.`;
   // Then each card's copy lengths, counted by code point (Go's RuneCountInString), in campaign-service's order.
