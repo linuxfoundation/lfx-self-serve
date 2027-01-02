@@ -814,7 +814,8 @@ export class ProjectService {
    *
    * A batch that fails contributes no projects, so a failure reads as "no such project". With
    * `lookup.strict` it rejects instead, for a caller that drops what it cannot resolve and must not
-   * mistake an outage for an answer.
+   * mistake an outage for an answer. `lookup.onBatchFailure` receives the uids of each failed batch.
+   * `lookup.missingExpected` silences the omitted-uid warning for a caller that treats an omission as "not readable".
    *
    * Returns a map keyed by `uid` for O(1) lookup by the caller.
    */
@@ -822,7 +823,7 @@ export class ProjectService {
     req: Request,
     uids: string[] | Set<string>,
     options?: ApiRequestOptions,
-    lookup: { strict?: boolean; onBatchFailure?: () => void } = {}
+    lookup: { strict?: boolean; onBatchFailure?: (batch: string[]) => void; missingExpected?: boolean } = {}
   ): Promise<Map<string, Project>> {
     const idArray = Array.from(new Set(uids)).filter(Boolean);
     if (idArray.length === 0) return new Map();
@@ -833,9 +834,7 @@ export class ProjectService {
       batches.push(idArray.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
-    const batchResults = await Promise.all(
-      batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false, lookup.onBatchFailure))
-    );
+    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup)));
 
     // ROOT is an administrative pseudo-project — never surface it even if a caller accidentally passes its UID.
     const byUid = new Map<string, Project>();
@@ -9048,9 +9047,9 @@ export class ProjectService {
     req: Request,
     batch: string[],
     options?: ApiRequestOptions,
-    strict: boolean = false,
-    onBatchFailure?: () => void
+    lookup: { strict?: boolean; onBatchFailure?: (batch: string[]) => void; missingExpected?: boolean } = {}
   ): Promise<Project[]> {
+    const { strict = false, onBatchFailure, missingExpected = false } = lookup;
     try {
       const projects = await fetchAllQueryResources<Project>(
         req,
@@ -9076,7 +9075,9 @@ export class ProjectService {
           ),
         { failOnPartial: true }
       );
-      this.warnOnMissingProjectUids(req, batch, projects);
+      if (!missingExpected) {
+        this.warnOnMissingProjectUids(req, batch, projects);
+      }
       return projects;
     } catch (error) {
       logger.warning(
@@ -9089,7 +9090,7 @@ export class ProjectService {
         }
       );
       if (strict) throw error;
-      onBatchFailure?.();
+      onBatchFailure?.(batch);
       return [];
     }
   }

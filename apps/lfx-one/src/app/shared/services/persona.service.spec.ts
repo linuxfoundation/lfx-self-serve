@@ -3,6 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { makeStateKey, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { PersonaApiResponse } from '@lfx-one/shared/interfaces';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -487,5 +488,22 @@ describe('PersonaService — personaLookupFailed', () => {
     service.refreshEnrichedPersonas(false, 'cncf').subscribe();
     http.expectOne((req) => req.url.includes('project=cncf')).flush(mockResponse({ error: 'Failed to fetch persona detections' }));
     expect(service.personaLookupFailed()).toBe(false);
+  });
+});
+
+describe('PersonaService — persona project lists', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  // Server rendering once put unfiltered lists into TransferState; only the API drops projects the caller can't read.
+  it('starts empty, ignoring anything in the transferred auth state', () => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.inject(TransferState).set(makeStateKey<unknown>('auth'), {
+      projects: [{ projectUid: 'uid-a' }],
+      personaProjects: { contributor: [{ projectUid: 'uid-a' }] },
+    });
+
+    const service = TestBed.inject(PersonaService);
+
+    expect([service.detectedProjects(), service.personaProjects()]).toEqual([[], {}]);
   });
 });

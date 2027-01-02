@@ -152,12 +152,14 @@ describe('PersonaEnrichmentService.getEnrichedPersonas', () => {
     expect(loggerDebug).toHaveBeenCalledWith(req, 'get_enriched_personas', expect.any(String), { dropped_count: 2, lookup_failed: false });
   });
 
-  it('keeps unmatched rows that have a slug when a batch lookup fails, and drops blank-slug rows', async () => {
+  it('keeps slugged rows of a failed batch only, and drops its blank-slug rows', async () => {
     const slugged = makePersonaProject({ projectUid: 'uid-slugged', projectSlug: 'slug-slugged' });
     const blank = makePersonaProject({ projectUid: 'uid-blank', projectSlug: '' });
-    getPersonas.mockResolvedValueOnce({ projects: [slugged, blank], personaProjects: {}, error: null });
+    // Answered by another batch, which did not return it: still unreadable.
+    const denied = makePersonaProject({ projectUid: 'uid-denied', projectSlug: 'slug-denied' });
+    getPersonas.mockResolvedValueOnce({ projects: [slugged, blank, denied], personaProjects: {}, error: null });
     getProjectsByIds.mockImplementationOnce(async (_req, _uids, _options, lookup) => {
-      lookup.onBatchFailure();
+      lookup.onBatchFailure(['uid-slugged', 'uid-blank']);
       return new Map();
     });
 

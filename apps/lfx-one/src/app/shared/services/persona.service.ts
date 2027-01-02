@@ -494,8 +494,8 @@ export class PersonaService {
         catchError(() => of(null))
       )
       .subscribe((response) => {
-        // If enriched resolved first, preserve its project metadata and FGA grants instead of
-        // clobbering them with the sparse bootstrap payload (which never carries these fields).
+        // If an `?enriched=true` request resolved first, keep its projects and FGA grants: this request carries
+        // no `?project=`, so it must not overwrite a project-scoped answer.
         if (this.enrichedPersonasLoaded() && response && !response.error) {
           this.applyPersonaResponse(
             {
@@ -507,7 +507,7 @@ export class PersonaService {
             },
             undefined,
             undefined,
-            // The merged response's `*RootGrant` fields are stale (carried over from the sparse,
+            // The merged response's `*RootGrant` fields are stale (carried over from the
             // no-`?project=` bootstrap payload) while `isMarketingAuditor`/`isCampaignManager` above
             // were just patched in from the live, possibly project-scoped signals — re-deriving a
             // scope key from that mismatched pair would poison the ROOT map entry with a

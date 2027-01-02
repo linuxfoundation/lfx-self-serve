@@ -37,16 +37,15 @@ export class PersonaEnrichmentService {
       return base;
     }
 
-    logger.info(req, 'get_enriched_personas', 'Enriching persona-detected projects', {
+    logger.debug(req, 'get_enriched_personas', 'Enriching persona-detected projects', {
       project_count: base.projects.length,
     });
 
     const uids = base.projects.map((p) => p.projectUid).filter(Boolean);
-    let lookupFailed = false;
+    const unanswered = new Set<string>();
     const byUid = await this.projectService.getProjectsByIds(req, uids, undefined, {
-      onBatchFailure: () => {
-        lookupFailed = true;
-      },
+      onBatchFailure: (batch) => batch.forEach((uid) => unanswered.add(uid)),
+      missingExpected: true,
     });
 
     // The batch is read with the caller's token, so a project it does not return is one they can't open: no picker, role label or
@@ -56,14 +55,14 @@ export class PersonaEnrichmentService {
       if (match) {
         return [this.mergeProject(project, match)];
       }
-      return lookupFailed && project.projectSlug ? [project] : [];
+      return unanswered.has(project.projectUid) && project.projectSlug ? [project] : [];
     });
 
     const droppedCount = base.projects.length - visible.length;
     if (droppedCount > 0) {
       logger.debug(req, 'get_enriched_personas', 'Dropped persona projects with no readable record', {
         dropped_count: droppedCount,
-        lookup_failed: lookupFailed,
+        lookup_failed: unanswered.size > 0,
       });
     }
 

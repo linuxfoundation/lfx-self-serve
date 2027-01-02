@@ -153,16 +153,17 @@ Caches store the **in-flight Promise** so concurrent callers share one NATS roun
 
 ### 7. Enrichment
 
-`PersonaEnrichmentService.getEnrichedPersonas(req)` runs detection, then makes a **single batched** project-service call (`getProjectsByIds`) keyed by project UID to attach `projectName`, `logoUrl`, `parentProjectUid`, `description`, and `isFoundation`. When `base.error` is set or `base.projects` is empty, it returns the base response unchanged. Otherwise enrichment is fail-soft per project — batch failures or missing matches leave those entries un-enriched rather than aborting the whole response.
+`PersonaEnrichmentService.getEnrichedPersonas(req)` runs detection, then makes a **single batched** project-service call (`getProjectsByIds`) keyed by project UID to attach `projectName`, `logoUrl`, `parentProjectUid`, `description`, and `isFoundation`. When `base.error` is set or `base.projects` is empty, it returns the base response unchanged. The batch is read with the caller's token, so a project it does not return is one they can't open: it is dropped from `projects` and `personaProjects`. `personas` and `organizations` still come from every detection. A failed batch says nothing about access, so its entries that have a slug are kept un-enriched (blank-slug entries are dropped) rather than aborting the whole response.
 
 ## API endpoints
 
-One route serves both shapes (`apps/lfx-one/src/server/routes/persona.route.ts` → `PersonaController`):
+One route (`apps/lfx-one/src/server/routes/persona.route.ts` → `PersonaController`):
 
-| Endpoint                               | Returns                                                                                                                                         |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/user/personas`               | Raw detection (`PersonaApiResponse`) — `projectName`, `logoUrl`, `parentProjectUid`, and `description` null; `isFoundation` defaults to `false` |
-| `GET /api/user/personas?enriched=true` | Same, with project metadata batch-resolved                                                                                                      |
+| Endpoint                 | Returns                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET /api/user/personas` | `PersonaApiResponse` with project metadata batch-resolved and unreadable projects left out (see § 7) |
+
+The client also sends `?enriched=true` on its later requests; the server answers both the same way.
 
 The `PersonaApiResponse` payload:
 
@@ -180,9 +181,9 @@ interface PersonaApiResponse {
 
 ## SSR, cookie, and hydration
 
-1. **SSR** — `resolvePersonaForSsr(req, res)` is cookie-first: if the `lfx-active-persona-preset` cookie (`PERSONA_COOKIE_KEY`) is present it reads persona + organizations from it (non-blocking); otherwise it calls NATS, then writes a 30-day cookie (unless detection errored, so a transient NATS failure doesn't pin the user to `contributor`). The result seeds `AuthContext` (`persona`, `personas`, `organizations`, `projects`, `personaProjects`).
-2. **Hydration** — `AuthContext` crosses to the browser via Angular `TransferState` (key `auth`). `PersonaService` initializes its signals from it.
-3. **Refresh** — on first render `PersonaService.refreshFromApi()` hits `/api/user/personas`; `refreshEnrichedPersonas()` lazily hits `?enriched=true` once per session to upgrade project metadata. The cookie can't carry `projects` / `personaProjects`, so those always refresh from the API.
+1. **SSR** — `resolvePersonaForSsr(req, res)` is cookie-first: if the `lfx-active-persona-preset` cookie (`PERSONA_COOKIE_KEY`) is present it reads persona + organizations from it (non-blocking); otherwise it calls NATS, then writes a 30-day cookie (unless detection errored, so a transient NATS failure doesn't pin the user to `contributor`). The result seeds `AuthContext` (`persona`, `personas`, `organizations`). The project lists are not in it: only the API drops the projects the caller can't read.
+2. **Hydration** — `AuthContext` crosses to the browser via Angular `TransferState` (key `auth`). `PersonaService` initializes its persona signals from the cookie; `personaProjects` and `detectedProjects` start empty.
+3. **Refresh** — on first render `PersonaService.refreshFromApi()` hits `/api/user/personas`; which fills the project lists; `refreshEnrichedPersonas()` lazily hits `?enriched=true` once per session (guards and dashboards that need a fresh answer).
 
 ### Frontend `PersonaService`
 
@@ -221,7 +222,7 @@ graph TD
     DET["PersonaDetectionService<br/>NATS · normalize · map · cache"]
     ENR["PersonaEnrichmentService<br/>batch project metadata"]
     SSR["resolvePersonaForSsr<br/>cookie-first / NATS fallback"]
-    API["GET /api/user/personas (enriched optional)"]
+    API["GET /api/user/personas"]
   end
 
   subgraph fe["Angular app"]
@@ -234,8 +235,7 @@ graph TD
   ENR --> DET
   SSR --> DET
   API --> ENR
-  API --> DET
-  SSR -->|"AuthContext via TransferState + cookie"| SVC
+  SSR -->|"personas: AuthContext via TransferState + cookie"| SVC
   API -->|"PersonaApiResponse"| SVC
   SVC --> CONS
 ```
