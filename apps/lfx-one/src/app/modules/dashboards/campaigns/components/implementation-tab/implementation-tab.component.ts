@@ -4924,10 +4924,15 @@ export class ImplementationTabComponent implements OnInit {
   /** The region and city picks the create sends (#5904): with any, they replace the `countryCode` fallback. */
   protected readonly metaLocationPicksSent = computed(() => metaLocationPicksSent(this.metaDetailedTargeting(), this.metaDetailedTargetingEnabled()));
 
+  private readonly metaAudienceFieldsNow = computed(() => this.metaAudienceFields());
   /** What an audience estimate (#8105) is asked with, and why it cannot be yet, or `null`. */
-  protected readonly metaEstimateConfig = computed<MetaAudienceEstimateConfig>(() => metaAudienceEstimateConfig(this.metaAudienceFields()));
+  protected readonly metaEstimateConfig = computed<MetaAudienceEstimateConfig>(() => metaAudienceEstimateConfig(this.metaAudienceFieldsNow()));
   protected readonly metaEstimateHold = computed<string | null>(() =>
-    metaAudienceEstimateHold(this.metaHasAdSets(), this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0)
+    metaAudienceEstimateHold(
+      this.metaAudienceFieldsNow(),
+      this.metaHasAdSets(),
+      this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0
+    )
   );
 
   /**

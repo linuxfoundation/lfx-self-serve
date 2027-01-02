@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE,
   META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE,
+  META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS,
+  META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,
   META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE,
   META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE,
 } from '../constants/campaign.constants';
@@ -40,7 +42,15 @@ describe('what an estimate is asked with', () => {
     [false, false, META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE],
     [false, true, null],
   ])('holds the button for several ad sets %s and a named place %s', (several, places, hold) => {
-    expect(metaAudienceEstimateHold(several, places)).toBe(hold);
+    expect(metaAudienceEstimateHold({}, several, places)).toBe(hold);
+  });
+
+  it.each(META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS)('covers no ads with a %s, whose ad set has another goal', (key) => {
+    expect(metaAudienceEstimateHold({ [key]: 'x' }, false, true)).toBe(META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE);
+    expect(metaAudienceEstimateRefusal({ geoTargets: ['US'], [key]: 'x' })).toEqual({
+      field: `metaConfig.${key}`,
+      message: META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,
+    });
   });
 
   it.each<[string, unknown, string | null]>([

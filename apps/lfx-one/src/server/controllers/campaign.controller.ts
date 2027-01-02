@@ -306,6 +306,7 @@ import type {
   RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaConfigBody,
   MetaCreateControls,
   MetaInstagramAccountsResult,
   MetaPixelsResult,
@@ -6655,9 +6656,10 @@ export class CampaignController {
 
   /**
    * Meta's estimate of the audience the `metaConfig` in the body would target (#8105), asked before anything is created.
-   * 404 while it is off (`canEstimateMetaAudience`). The config is held to the create's own checks, 403s for the shared
-   * ad account's audiences, lead forms, block lists, custom conversions and website leads pixel included, and built as a
-   * create builds it; only what decides the audience is then sent (`metaAudienceEstimateToSend`). campaign-service's own
+   * 404 while it is off (`canEstimateMetaAudience`). The fields of `META_AUDIENCE_ESTIMATE_REQUEST_KEYS` are held to the
+   * create's own checks, 403s for the shared ad account's audiences, lead forms, block lists, custom conversions and website
+   * leads pixel included, and built as a create builds them. What a create also judges by its bidding, format, cost goal or
+   * button is left to the create. Only what decides the audience is then sent (`metaAudienceEstimateToSend`). campaign-service's own
    * 4xx pass through, and an answer without a readable size is a 502, never a 0.
    */
   public async estimateMetaAudience(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -6670,6 +6672,7 @@ export class CampaignController {
     if (projectSlug === null) {
       return;
     }
+    const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
     try {
       const raw: unknown = (req.body as { metaConfig?: unknown } | undefined)?.metaConfig;
       const refusal = metaAudienceEstimateRefusal(raw);
@@ -6677,14 +6680,13 @@ export class CampaignController {
         throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
       }
       this.refuseMetaKeyVariant(raw, operation);
-      const body = { metaConfig: metaAudienceEstimateConfig(raw as object) } as unknown as CampaignCreateRequest;
-      const targeting = await this.metaTargetingToForward(req, projectSlug, body);
-      const adOptions = this.metaAdOptionsToForward(body);
+      const body: MetaConfigBody = { metaConfig: metaAudienceEstimateConfig(raw as object) };
+      const targeting = await this.metaTargetingToForward(req, projectSlug, body, operation);
+      const adOptions = this.metaAdOptionsToForward(body, operation);
       await this.requireMetaWebsiteLeadsAccess(req, projectSlug, body, operation);
-      const leadFormId = await this.metaLeadFormToForward(req, projectSlug, body);
-      const controls = await this.metaCreateControlsToForward(req, projectSlug, body);
+      const leadFormId = await this.metaLeadFormToForward(req, projectSlug, body, operation);
+      const controls = await this.metaCreateControlsToForward(req, projectSlug, body, operation);
       const config = metaAudienceEstimateToSend(this.buildMetaConfig(body, targeting, adOptions, leadFormId, {}, null, controls) ?? {});
-      const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
       const estimate = metaAudienceEstimateFromPayload(await this.campaignServiceClient.estimateMetaAudience(req, projectSlug, config));
       if (estimate === null) {
         throw new MicroserviceError('campaign-service returned an unreadable Meta audience estimate.', 502, 'BAD_GATEWAY', {
@@ -12747,7 +12749,7 @@ export class CampaignController {
    * campaign's own budget, which stays only with a campaign budget.
    */
   private buildMetaConfig(
-    body: CampaignCreateRequest,
+    body: MetaConfigBody,
     targeting: MetaTargeting | null = null,
     adOptions: MetaAdOptions = {},
     leadFormId: string | null = null,
@@ -12870,10 +12872,9 @@ export class CampaignController {
    *   ads rule out (`metaAdOptionsRefusal` and `metaOptimizationGoalConflict`, the tab's own rules): 400 naming the field;
    * - otherwise each value trimmed and upper-cased, a blank one dropped as "Not set".
    */
-  private metaAdOptionsToForward(body: CampaignCreateRequest): MetaAdOptions {
+  private metaAdOptionsToForward(body: MetaConfigBody, operation = 'campaign_create'): MetaAdOptions {
     const meta = metaConfigRecord(body?.metaConfig);
     if (!meta) return {};
-    const operation = 'campaign_create';
     const answers: Required<MetaAdOptionsEnabled> = {
       callToAction: canSetMetaCallToAction(),
       conversionEvent: canSetMetaConversionEvent(),
@@ -12923,8 +12924,12 @@ export class CampaignController {
    * - otherwise the compacted fields (`compactMetaCreateControls`). The keys are spelled exactly: `metaConfigKeyVariant`
    *   refused any other spelling first.
    */
-  private async metaCreateControlsToForward(req: Request, projectSlug: string, body: CampaignCreateRequest): Promise<MetaCreateControls> {
-    const operation = 'campaign_create';
+  private async metaCreateControlsToForward(
+    req: Request,
+    projectSlug: string,
+    body: MetaConfigBody,
+    operation = 'campaign_create'
+  ): Promise<MetaCreateControls> {
     const meta = metaConfigRecord(body?.metaConfig);
     if (!meta) return {};
     const refusal = metaCreateControlsRefusal(meta, {
@@ -12995,8 +13000,7 @@ export class CampaignController {
    *   and campaign-service checks the same relation (lfx-v2-campaign-service#550);
    * - otherwise the trimmed id, or `null` for a blank "Not set".
    */
-  private async metaLeadFormToForward(req: Request, projectSlug: string, body: CampaignCreateRequest): Promise<string | null> {
-    const operation = 'campaign_create';
+  private async metaLeadFormToForward(req: Request, projectSlug: string, body: MetaConfigBody, operation = 'campaign_create'): Promise<string | null> {
     const meta = metaConfigRecord(body?.metaConfig);
     if (hasMetaLeadFormKeyVariant(meta)) {
       throw ServiceValidationError.forField('metaConfig.leadFormId', 'Send the lead form as metaConfig.leadFormId, spelled exactly.', {
@@ -13044,7 +13048,7 @@ export class CampaignController {
   }
 
   /** Holds website leads (#8095), which name a pixel of the shared ad account, to `global_marketing_ops`: 403, or 503 when it cannot be checked. */
-  private async requireMetaWebsiteLeadsAccess(req: Request, projectSlug: string, body: CampaignCreateRequest, operation: string): Promise<void> {
+  private async requireMetaWebsiteLeadsAccess(req: Request, projectSlug: string, body: MetaConfigBody, operation: string): Promise<void> {
     if (metaWebsiteLeadsNamed(body?.metaConfig)) {
       await this.requireMarketingOpsAccess(req, projectSlug, operation, 'Meta website leads', META_WEBSITE_LEADS_ACCESS_ERRORS);
     }
@@ -13067,8 +13071,7 @@ export class CampaignController {
    *   so they need no such check;
    * - otherwise the block with every default dropped, or `null` when nothing is left.
    */
-  private async metaTargetingToForward(req: Request, projectSlug: string, body: CampaignCreateRequest): Promise<MetaTargeting | null> {
-    const operation = 'campaign_create';
+  private async metaTargetingToForward(req: Request, projectSlug: string, body: MetaConfigBody, operation = 'campaign_create'): Promise<MetaTargeting | null> {
     const raw: unknown = body?.metaConfig?.targeting;
     if (raw === undefined || raw === null) return null;
     const flagRefusal = this.metaTargetingOffRefusal(raw);

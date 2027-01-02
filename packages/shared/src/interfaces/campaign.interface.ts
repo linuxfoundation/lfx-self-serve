@@ -6511,6 +6511,10 @@ export interface MetaInstagramPickerView {
   canList: boolean;
 }
 
+/** A request body as the Meta create's checks read it: a create's, or an estimate's (#8105), which carries only part of `metaConfig`. */
+export interface MetaConfigBody {
+  metaConfig?: Partial<MetaCampaignCreateRequest>;
+}
 /** The part of a Meta create an audience estimate is made from (#8105), as the page sends it. */
 export type MetaAudienceEstimateConfig = Partial<Pick<MetaCampaignCreateRequest, (typeof META_AUDIENCE_ESTIMATE_REQUEST_KEYS)[number]>>;
 /** Meta's audience estimate (`POST /api/campaigns/meta/audience-estimate`): a size only when `available`. */

@@ -6,6 +6,8 @@ import {
   META_AUDIENCE_ESTIMATE_KEYS,
   META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE,
   META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE,
+  META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS,
+  META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE,
   META_AUDIENCE_ESTIMATE_REQUEST_KEYS,
   META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE,
 } from '../constants/campaign.constants';
@@ -25,7 +27,7 @@ function pick(config: object, keys: readonly string[]): Record<string, unknown> 
   return Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 }
 
-/** The part of a create's `metaConfig` an estimate is asked with: what decides the audience, and what its checks need. */
+/** The part of a create's `metaConfig` an estimate is asked with: the fields that decide the audience, and those their checks read. */
 export function metaAudienceEstimateConfig(config: object): MetaAudienceEstimateConfig {
   return pick(config, META_AUDIENCE_ESTIMATE_REQUEST_KEYS);
 }
@@ -40,17 +42,26 @@ export function metaAudienceEstimateKey(projectSlug: string, config: MetaAudienc
   return JSON.stringify([projectSlug, { ...config, variants: undefined }]);
 }
 
-/** Why the page cannot ask yet, or `null`. */
-export function metaAudienceEstimateHold(severalAdSets: boolean, placesNamed: boolean): string | null {
+/** The first field of `config` that gives the ad set a goal no estimate covers, or `null`. */
+function otherGoalKey(config: object): string | null {
+  const source = config as Record<string, unknown>;
+  return META_AUDIENCE_ESTIMATE_OTHER_GOAL_KEYS.find((key) => source[key] !== undefined && source[key] !== null) ?? null;
+}
+
+/** Why the page cannot ask yet with the create's `config`, or `null`. */
+export function metaAudienceEstimateHold(config: object, severalAdSets: boolean, placesNamed: boolean): string | null {
   if (severalAdSets) return META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE;
+  if (otherGoalKey(config) !== null) return META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE;
   return placesNamed ? null : META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE;
 }
 
-/** Why the estimate route refuses `raw` before the create's own checks, or `null`: it is no object, or asks for several ad sets. */
+/** Why the estimate route refuses `raw` before the create's own checks, or `null`: it is no object, asks for several ad sets, or for ads that call a number or open a chat. */
 export function metaAudienceEstimateRefusal(raw: unknown): MetaConfigRefusal | null {
   const config = plainRecord(raw);
   if (!config) return { field: 'metaConfig', message: 'Send the campaign settings to estimate as metaConfig.' };
-  return config['adSets'] === undefined || config['adSets'] === null ? null : { field: 'metaConfig.adSets', message: META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE };
+  if (config['adSets'] !== undefined && config['adSets'] !== null) return { field: 'metaConfig.adSets', message: META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE };
+  const other = otherGoalKey(config);
+  return other === null ? null : { field: `metaConfig.${other}`, message: META_AUDIENCE_ESTIMATE_OTHER_GOAL_MESSAGE };
 }
 
 function isCount(value: unknown): value is number {
