@@ -1,0 +1,21 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<details class="rounded-lg border border-gray-200 bg-white" [open]="open()" (toggle)="onToggle($event)" data-testid="campaign-option-group">
+  <summary class="cursor-pointer p-5 text-sm font-semibold text-gray-900">
+    {{ title() }}
+    <span
+      class="ml-1 text-xs font-normal"
+      [class.text-gray-500]="!view().problem"
+      [class.text-red-600]="view().problem"
+      data-testid="campaign-option-group-status"
+      >{{ status() }}</span
+    >
+    @if (hint(); as text) {
+      <span class="mt-1 block text-xs font-normal text-gray-500">{{ text }}</span>
+    }
+  </summary>
+  <div class="flex flex-col gap-4 border-t border-gray-100 p-5">
+    <ng-content />
+  </div>
+</details>

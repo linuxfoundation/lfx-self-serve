@@ -192,6 +192,7 @@ describe('ImplementationTabComponent google audience segments', () => {
     const notice = () => fixture.nativeElement.querySelector('[data-testid="implementation-google-audience-segments-invalid"]');
 
     expect(c['googleAudienceSegmentsInvalidPosition']()).toBe(2);
+    expect(c['googleOptionGroups']().audience).toMatchObject({ changed: expect.arrayContaining(['Audience segments']), problem: true });
     expect(notice()?.textContent).toContain('Audience segment 2 cannot be sent');
     expect(c['canSubmit']()).toBe(false);
 

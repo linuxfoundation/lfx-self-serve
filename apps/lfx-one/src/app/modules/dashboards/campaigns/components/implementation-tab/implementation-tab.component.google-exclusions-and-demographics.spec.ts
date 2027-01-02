@@ -212,6 +212,8 @@ describe('ImplementationTabComponent google ad-group demographics', () => {
 
     expect(c['googleAdGroupDemographicsPayload']()).toEqual(expected);
     expect(c['googleAdGroupDemographicsError']()).toBeNull();
+    // The closed group names the panel only while the create carries something from it (#8120).
+    expect(c['googleOptionGroups']().audience.changed.includes('More demographics')).toBe(Object.keys(expected).length > 0);
   });
 
   it('submits the Display lists, copied rather than shared', STATE_ONLY, async () => {

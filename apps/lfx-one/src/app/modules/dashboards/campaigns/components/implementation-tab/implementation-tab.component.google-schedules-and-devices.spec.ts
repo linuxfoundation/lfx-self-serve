@@ -614,6 +614,16 @@ describe('ImplementationTabComponent google device exclusions on performance max
     expect(notice).toContain('Search campaigns do not take TV screens');
     expect(find('implementation-google-targeting-withheld')?.textContent).toContain('Search campaigns do not take TV screens');
     expect(find('implementation-google-targeting-withheld-live')?.textContent?.trim()).toBe(notice);
+    // The group counts what is sent: the tablet exclusion reads as set, a held TV screens one alone does not.
+    expect(c['googleOptionGroups']().audience.changed).toContain('Devices');
+    c['onGoogleDeviceBidModifiersChange'](excluded('CONNECTED_TV'));
+    expect(c['googleOptionGroups']().audience.changed).not.toContain('Devices');
+    // Ticked beside Search, Performance Max still sends it in its own campaign, so the group names it (#8120).
+    c['campaignForm'].patchValue({ includePerformanceMax: true });
+    fixture.detectChanges();
+    expect(c['googleOptionGroups']().audience.changed).toContain('Devices');
+    c['campaignForm'].patchValue({ includePerformanceMax: false });
+    c['onGoogleDeviceBidModifiersChange'](excluded('TABLET', 'CONNECTED_TV'));
 
     c['campaignForm'].patchValue({ includeSearch: false, includePerformanceMax: true });
     fixture.detectChanges();
