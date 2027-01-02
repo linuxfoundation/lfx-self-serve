@@ -270,6 +270,11 @@ describe('the other optimization goals (#8094)', () => {
     // Not offered to a caller who may not create a Leads campaign, whatever the deployment sends.
     expect(metaAdOptionsEnabledFor({ ...enabled, websiteLeads: true }, 'leads').conversionEvent).toBe(true);
     expect(metaAdOptionsEnabledFor({ ...enabled, websiteLeads: true }, 'leads', false).conversionEvent).toBe(false);
+    // An access check that gave no answer is not a no: a chosen event waits with Retry rather than Clear.
+    const unanswered = metaAdOptionsEnabledFor({ ...enabled, websiteLeads: true }, 'leads', null);
+    expect(unanswered.conversionEvent).toBeNull();
+    expect(metaAdOptionsEnabledFor(enabled, 'leads', null).conversionEvent).toBe(false);
+    expect(metaAdOptionsBlock({ conversionEvent: 'LEAD' }, unanswered, 'ready', 'brief-1')?.kind).toBe('failed');
     expect(metaAdOptionsForObjective({ conversionEvent: 'LEAD' }, 'leads')).toEqual({ conversionEvent: 'LEAD' });
     expect(metaAdOptionsForObjective({ conversionEvent: 'PURCHASE' }, 'leads')).toEqual({});
     // Leaving Leads drops its event too: Conversions starts on its own default, or on none while that event is not sent.

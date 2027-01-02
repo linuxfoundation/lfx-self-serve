@@ -2850,9 +2850,9 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaWebsiteLeads = computed<boolean>(() => metaWebsiteLeadsChosen(this.metaAdOptions(), this.metaObjective(), this.metaEventReplaced()));
   /** Whether something takes the place of the lead form under Leads: one of those two, or the conversion event. */
   private readonly metaLeadFormReplaced = computed<boolean>(() => this.metaEventReplaced() || this.metaWebsiteLeads());
-  /** `metaAdOptionsEnabled` as it stands on the objective chosen (`metaAdOptionsEnabledFor`). */
+  /** `metaAdOptionsEnabled` as it stands on the objective chosen, the Leads event only for a caller who may create a Leads campaign (`metaAdOptionsEnabledFor`). */
   private readonly metaAdOptionsEnabledInForce = computed<MetaAdOptionsEnabled>(() =>
-    metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective())
+    metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsEnabled())
   );
   /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
@@ -5945,8 +5945,7 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
     metaAdOptionViews(
-      // The Leads event only for a caller who may create a Leads campaign, as the objective itself (#8095).
-      metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsAvailable()),
+      this.metaAdOptionsEnabledInForce(),
       this.metaObjective(),
       this.metaManualBidding(),
       this.metaLeadFormRequested(),
