@@ -53,6 +53,7 @@ const {
   requireGoogleSharedNegativeKeywordListsAccess,
   requireGoogleAudiencesAccess,
   requireMetaCustomConversionsAccess,
+  requireMetaInstagramAccountsAccess,
 } = await import('./require-marketing-access.middleware');
 
 interface PersonaResult {
@@ -513,6 +514,7 @@ describe.each([
   ['requireGoogleSharedNegativeKeywordListsAccess', requireGoogleSharedNegativeKeywordListsAccess],
   ['requireGoogleAudiencesAccess', requireGoogleAudiencesAccess],
   ['requireMetaCustomConversionsAccess', requireMetaCustomConversionsAccess],
+  ['requireMetaInstagramAccountsAccess', requireMetaInstagramAccountsAccess],
 ])('%s', (_name, guard) => {
   beforeEach(() => {
     getPersonas.mockReset();

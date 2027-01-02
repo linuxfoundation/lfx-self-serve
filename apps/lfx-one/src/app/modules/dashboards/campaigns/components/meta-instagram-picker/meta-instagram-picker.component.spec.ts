@@ -42,10 +42,11 @@ describe('MetaInstagramPickerComponent', () => {
 
     emit('meta-instagram-picker-select', 'valueChange', META_INSTAGRAM_PICKER_OTHER);
     expect(fixture.componentInstance.accountId()).toBe('11');
+    expect(query('meta-instagram-picker-id')?.contains(document.activeElement)).toBe(true);
     emit('meta-instagram-picker-id', 'valueChange', '99');
     expect(fixture.componentInstance.accountId()).toBe('99');
     emit('meta-instagram-picker-list', 'onClick', undefined);
-    expect(query('meta-instagram-picker-select')).not.toBeNull();
+    expect(query('meta-instagram-picker-select')?.contains(document.activeElement)).toBe(true);
   });
 
   it('offers only the typed box, with why and the error, when the list is refused', () => {

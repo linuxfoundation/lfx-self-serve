@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, model, Signal, signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, model, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { META_INSTAGRAM_PICKER_LOADING, META_INSTAGRAM_PICKER_OTHER } from '@lfx-one/shared/constants';
@@ -26,6 +26,8 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 })
 export class MetaInstagramPickerComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly injector = inject(Injector);
 
   public readonly projectSlug = input.required<string>();
   /** Whether the create needs an account, why the held one cannot be sent (the parent's rule), and what it is for. */
@@ -45,8 +47,14 @@ export class MetaInstagramPickerComponent {
   protected readonly view = computed<MetaInstagramPickerView>(() => metaInstagramPickerView(this.picker(), this.accountId(), this.typing()));
 
   protected onPick(value: string | null): void {
-    if (value === META_INSTAGRAM_PICKER_OTHER) this.typing.set(true);
+    if (value === META_INSTAGRAM_PICKER_OTHER) this.type(true);
     else this.accountId.set(value ?? '');
+  }
+
+  /** Swap the list for the typed box or back. The control just used goes with its block, so focus moves to the one that replaces it. */
+  protected type(typing: boolean): void {
+    this.typing.set(typing);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('input, [role="combobox"]')?.focus(), { injector: this.injector });
   }
 
   /** The ad account's Instagram accounts, read whenever the project changes. A failure keeps the typed box, with why. */
