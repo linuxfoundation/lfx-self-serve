@@ -1443,8 +1443,8 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaFrequencyCap = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_FREQUENCY_CAP',
 
   /**
-   * Meta carousel ads (#6331): accept `metaConfig.format: 'carousel'` on create, ONE ad whose 2 to 10 image cards are the
-   * variants, with variant 1's primary text as its one message and never with a lead form.
+   * Meta carousel ads (#6331): accept `metaConfig.format: 'carousel'` on create, ONE ad whose 2 to 10 cards are the
+   * variants, each an image (or a video with `CampaignServiceMetaCarouselVideo`), with variant 1's primary text as its one message and never with a lead form.
    *
    * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service v1.0.44 DEPLOYED with `META_CAROUSEL_ENABLED` on
    * (linuxfoundation/lfx-v2-campaign-service#550 gap 10, #653), since campaign-service refuses any format but single with a

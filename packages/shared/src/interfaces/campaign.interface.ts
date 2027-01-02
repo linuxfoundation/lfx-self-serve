@@ -4523,8 +4523,8 @@ export type MetaAdFormat = (typeof META_AD_FORMATS)[number];
 
 /**
  * One Meta ad, or one card of a carousel (`format: 'carousel'`, #6331; campaign-service#550 gap 10). As a card, it shows
- * its own image, `headline` (the card's name), `description` and UTM-tagged link, and it carries no video. A carousel
- * has ONE message, variant 1's `primaryText`: every later card leaves `primaryText` empty or repeats it verbatim.
+ * its own image, or plays a stored video where `metaCarouselVideoEnabled` is a yes (#8101), with its `headline` (the
+ * card's name), `description` and UTM-tagged link. A carousel has ONE message, variant 1's `primaryText`: every later card leaves `primaryText` empty or repeats it verbatim.
  */
 export interface MetaAdVariant {
   primaryText: string;

@@ -169,7 +169,7 @@ export function metaCarouselUnavailable(format: MetaAdFormat, enabled: boolean |
 
 /**
  * Whether this deployment offers a Meta carousel: its own capability AND the Meta image capability, since every card
- * needs an image and none can carry one without it. An explicit no from either is no; both unread or one unread is
+ * needs an image or a stored video (#8101), and both come with it. An explicit no from either is no; both unread or one unread is
  * `null` (not yet known), so a restored carousel is held rather than sent or offered.
  */
 export function metaCarouselOffered(carouselEnabled: boolean | null, creativeEnabled: boolean | null): boolean | null {
@@ -322,10 +322,10 @@ export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDr
 }
 
 /**
- * Why a carousel create waits, or `null`: a picked video (#8101), then a picked image, that cannot be sent (the message is under the card), only while
- * stored images can be sent at all; then the request the tab would send, with the lead form it would carry, checked by
- * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then, as campaign-service's `CreateCampaign` checks every variant after
- * the carousel's own rules (`internal/platform/meta/client.go`, v1.0.44), each card's headline (required), then each
+ * Why a carousel create waits, or `null`: a picked video that cannot be sent (#8101); then, only while stored images can be
+ * sent at all, a picked image that cannot (each message is under its card); then the request the tab would send, with the lead form it would carry, checked by
+ * `metaCarouselRefusal` and `metaVideoRefusal` as the create route will; then, as campaign-service's `CreateCampaign`
+ * checks every variant after the carousel's own rules (`internal/platform/meta/client.go`, v1.0.44), each card's headline (required), then each
  * card's lengths in order: the message (`META_CHAR_LIMITS.primaryText`, card 1's), headline and description. A card is
  * named by its position only.
  */
@@ -336,10 +336,10 @@ export function metaCarouselCreateRefusal(
   context: MetaCarouselImageContext,
   leadFormId: string | null
 ): string | null {
-  // Without uploads only a card's URL is sent, and its picker is hidden: a stored pick is not a reason to wait.
   const views = metaCarouselCardViews(cards, library, context.briefId, { thumbnails: context.thumbnails });
   const unplayable = views.find((view) => view.videoProblem !== '');
   if (unplayable) return `Meta Ads: choose another video for card ${unplayable.position}.`;
+  // Without uploads only an image card's URL is sent, and its picker is hidden: a stored image is not a reason to wait.
   const misfit = context.uploadAvailable ? views.find((view) => view.imageProblem !== '') : undefined;
   if (misfit) return `Meta Ads: choose another image for card ${misfit.position}.`;
   const variants = metaCarouselVariantsForCreate(cards, message, context);

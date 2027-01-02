@@ -59,8 +59,10 @@ describe('MetaCarouselEditorComponent', () => {
     // A video card (#8101) hides its image address, and its stored image too unless that is its thumbnail (#8099).
     expect(all('meta-carousel-editor-video-')).toBe(0);
     f.componentRef.setInput('videosAvailable', true);
+    f.componentRef.setInput('library', { status: 'ready', assets: [], videos: [] });
     c()['onVideoPick']('card-1', 'vid-1');
     f.detectChanges();
+    expect(all('meta-carousel-editor-videos-note')).toBe(1);
     expect(f.componentInstance.cards()[0]).toMatchObject({ videoAssetId: 'vid-1', videoAssetBriefId: 'b-1' });
     expect([all('meta-carousel-editor-video-'), all('meta-carousel-editor-image-url-'), all('meta-carousel-editor-image-')]).toEqual([2, 1, 2]);
     c()['onVideoPick']('card-1', '');
