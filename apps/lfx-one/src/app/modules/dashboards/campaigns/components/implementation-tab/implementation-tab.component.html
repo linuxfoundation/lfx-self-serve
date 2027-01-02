@@ -6198,7 +6198,9 @@
                       }
                       <!-- The variant's own image (#8097): one of the brief's stored images, in place of the image every ad shares. On a video ad, its thumbnail where that is offered (#8099). -->
                       @if (
-                        metaVariantImageShown() && (metaVideoThumbnailAvailable() || !metaVariantVideoViews()[i]?.assetId) && metaVariantImageViews()[i];
+                        metaVariantImageShown() &&
+                          (metaVideoThumbnailAvailable() || !metaVariantVideoViews()[i]?.assetId || metaVariantImageViews()[i]?.assetId) &&
+                          metaVariantImageViews()[i];
                         as image
                       ) {
                         <div class="mt-3" [attr.data-testid]="'implementation-meta-variant-own-image-' + i">

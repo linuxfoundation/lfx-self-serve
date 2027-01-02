@@ -75,6 +75,8 @@ describe('an image per Meta ad (#8097)', () => {
     expect(second.problem).toContain('No longer in');
     // On a video ad the same pick is its thumbnail (#8099).
     expect(metaVariantImageViews(1, [], library([A]), 'b-1', [true])[0].options[0].label).toBe('Chosen by Meta');
+    // Where no thumbnail is taken, the pick stays only to be cleared.
+    expect(metaVariantImageViews(1, [img(A)], library([A, B]), 'b-1', [true], false)[0].options.map((option) => option.value)).toEqual(['', A]);
   });
 
   it.each<[string, MetaVariantImageDraft, Partial<Parameters<typeof metaVariantImageRefusal>[0]>, string | null]>([
@@ -84,7 +86,7 @@ describe('an image per Meta ad (#8097)', () => {
     ['one no longer stored', img(B), {}, 'variant 1 cannot be sent. No longer in'],
     ['one the library was not read for', img(B), { library: library([], 'error') }, null],
     ['one while stored images are off', img(A), { context: { ...ON, available: false } }, 'stored images are not available'],
-    ['one a video replaces', img(B), { variants: [{ videoAssetId: A }] }, null],
+    ['a thumbnail where none is taken', img(A), { variants: [{ videoAssetId: A }] }, 'the thumbnail on variant 1 cannot be sent. Thumbnails for video ads'],
     ['a thumbnail no longer stored', img(B), { context: THUMBS, variants: [{ videoAssetId: A }] }, 'the thumbnail on variant 1 cannot be sent'],
   ])('takes or refuses %s', (_case, image, extra, message) => {
     const refusal = metaVariantImageRefusal({ context: ON, images: [image], variants: [{}], library: library([A]), ...extra });

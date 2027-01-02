@@ -4564,7 +4564,8 @@ export class ImplementationTabComponent implements OnInit {
       this.metaVariantImages(),
       this.googleCreativeLibrary(),
       this.briefPersistence().briefId ?? '',
-      this.metaVariantVideoViews().map((video) => video.assetId !== '')
+      this.metaVariantVideoViews().map((video) => video.assetId !== ''),
+      this.metaVideoThumbnailAvailable()
     )
   );
   /** The one Meta video upload (#6332): its state, the variant it is for, the file's name, the brief, and why it failed. */

@@ -101,6 +101,11 @@ describe('metaVideoRefusal', () => {
       { imageAssetId: ID, ImageAssetID: ID },
       "Send variant 1's thumbnail as metaConfig.variants[0].imageAssetId, spelled exactly.",
     ],
+    [
+      'one beside a blank one under another spelling',
+      { imageAssetId: ID, ImageAssetID: '' },
+      "Send variant 1's thumbnail as metaConfig.variants[0].imageAssetId, spelled exactly.",
+    ],
   ])('reads a thumbnail where one is taken (#8099): %s', (_case, extra, message) => {
     expect(metaVideoRefusal(config(video(extra)), true, true)).toEqual(message === null ? null : { field: 'metaConfig.variants[0].imageAssetId', message });
   });

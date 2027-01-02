@@ -163,8 +163,7 @@ describe('ImplementationTabComponent meta video', () => {
     f.componentRef.setInput('metaAssetUploadEnabled', true);
     c(f)['onMetaVariantVideoPick'](1, A);
     c(f)['onMetaVariantImagePick'](1, IMAGE);
-    c(f)['submit']();
-    expect(sent()['variants'][1]).not.toHaveProperty('imageAssetId');
+    expect(c(f)['createBlockedReason']()).toContain('the thumbnail on variant 2 cannot be sent');
 
     f.componentRef.setInput('metaVideoThumbnailEnabled', true);
     expect(c(f)['createBlockedReason']()).toBeNull();

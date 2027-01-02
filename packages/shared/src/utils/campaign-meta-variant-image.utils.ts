@@ -58,9 +58,16 @@ export function metaVariantsWithOwnImages(
   });
 }
 
-/** Why variant `index`'s own image cannot be sent, or `''`: no saved brief, picked for another brief, or gone from a library that was read. */
-function imageProblem(image: MetaVariantImageDraft | undefined, library: CreativeAssetLibraryState, briefId: string, video: boolean): string {
+/** Why variant `index`'s own image cannot be sent, or `''`: a thumbnail where none is taken, no saved brief, picked for another brief, or gone from a library that was read. */
+function imageProblem(
+  image: MetaVariantImageDraft | undefined,
+  library: CreativeAssetLibraryState,
+  briefId: string,
+  video: boolean,
+  thumbnails: boolean
+): string {
   if (image === undefined || image.assetId === '') return '';
+  if (video && !thumbnails) return 'Thumbnails for video ads are not available right now. Let Meta choose.';
   // A failed re-save leaves the picks with no brief to send them for.
   if (briefId === '') return `Save the brief to send it, ${video ? 'or let Meta choose' : 'or choose the image above'}.`;
   const other = video ? 'or let Meta choose' : 'or the image above';
@@ -78,22 +85,25 @@ export function metaVariantImageViews(
   library: CreativeAssetLibraryState,
   briefId: string,
   /** Whether each variant is a video ad, whose image is its thumbnail (#8099). */
-  videos: readonly boolean[] = []
+  videos: readonly boolean[] = [],
+  thumbnails = true
 ): MetaVariantImageView[] {
   const stored = library.assets.map((asset) => ({ value: asset.id, label: `${storedCreativeAssetLabel(asset)}${asset.role === 'logo' ? ' · logo' : ''}` }));
   return Array.from({ length: count }, (_, i) => {
     const held = images[i]?.assetId ?? '';
+    // Where no thumbnail is taken, a video ad's pick can only be cleared.
+    const offered = videos[i] && !thumbnails ? [] : stored;
     // A held image the library does not list stays as its own option, so it can be seen and cleared.
-    const unlisted = held !== '' && !stored.some((option) => option.value === held) ? [{ value: held, label: `Stored image ${held.slice(0, 8)}` }] : [];
+    const unlisted = held !== '' && !offered.some((option) => option.value === held) ? [{ value: held, label: `Stored image ${held.slice(0, 8)}` }] : [];
     return {
       assetId: held,
-      options: [{ value: '', label: videos[i] ? 'Chosen by Meta' : 'The image above' }, ...unlisted, ...stored],
-      problem: imageProblem(images[i], library, briefId, videos[i] === true),
+      options: [{ value: '', label: videos[i] ? 'Chosen by Meta' : 'The image above' }, ...unlisted, ...offered],
+      problem: imageProblem(images[i], library, briefId, videos[i] === true, thumbnails),
     };
   });
 }
 
-/** Why the variants' own images hold Create, or `null`: never sent without a word as the shared image. `variants` are those the create would send, whose videos replace an image, or take it as their thumbnail. */
+/** Why the variants' own images hold Create, or `null`: never sent without a word as the shared image. `variants` are those the create would send, whose videos take an image as their thumbnail. */
 export function metaVariantImageRefusal(input: {
   context: MetaVariantImageContext;
   images: readonly MetaVariantImageDraft[];
@@ -102,12 +112,12 @@ export function metaVariantImageRefusal(input: {
 }): string | null {
   for (const [i, variant] of input.variants.entries()) {
     const image = input.images[i];
-    if (image === undefined || image.assetId === '' || (variant.videoAssetId && !input.context.thumbnails)) continue;
+    if (image === undefined || image.assetId === '') continue;
     const video = Boolean(variant.videoAssetId);
     if (!input.context.available) {
       return `Meta Ads: stored images are not available right now. Set variant ${i + 1} to ${video ? 'the thumbnail Meta chooses' : 'the image above'}.`;
     }
-    const problem = imageProblem(image, input.library, input.context.briefId, video);
+    const problem = imageProblem(image, input.library, input.context.briefId, video, input.context.thumbnails === true);
     if (problem !== '') return `Meta Ads: the ${video ? 'thumbnail' : 'image'} on variant ${i + 1} cannot be sent. ${problem}`;
   }
   return null;

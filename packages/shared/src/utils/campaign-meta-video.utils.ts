@@ -50,7 +50,9 @@ function imageRefusal(variant: Record<string, unknown>, i: number, thumbnailEnab
   const stored = keysFor(variant, THUMBNAIL_KEY);
   if (stored.length === 0) return null;
   if (!thumbnailEnabled) return { field, message: META_VIDEO_THUMBNAIL_OFF_MESSAGE };
-  if (stored.some((key) => key !== THUMBNAIL_KEY)) return { field, message: `Send variant ${i + 1}'s thumbnail as ${field}, spelled exactly.` };
+  // A blank one too: Go reads every spelling into the one field, so a later blank would wipe the id.
+  if (Object.keys(variant).some((key) => key !== THUMBNAIL_KEY && foldKey(key) === foldKey(THUMBNAIL_KEY)))
+    return { field, message: `Send variant ${i + 1}'s thumbnail as ${field}, spelled exactly.` };
   if (goParseUuid(goTrimSpace(String(variant[THUMBNAIL_KEY]))) !== null) return null;
   return { field, message: `Variant ${i + 1}'s thumbnail must be an image uploaded to this brief.` };
 }
