@@ -2165,6 +2165,8 @@ describe('EventRegisterComponent', () => {
       const page = create({}, StateOnlyRegisterComponent) as Paying;
       http.expectOne(STATUS).flush({ status: 'refunded' });
       await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', payments: true, form: baseForm({ tickets: [paidTicket] }) });
+      await settle();
       expect(page.view()).toBe('error');
       expect(sessionStorage.getItem('lfx-event-payment:summit')).toBeNull();
     });
@@ -2191,6 +2193,8 @@ describe('EventRegisterComponent', () => {
     ])('says what came of a %s payment', async (status, words) => {
       const page = comeBack();
       http.expectOne(STATUS).flush({ status });
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', payments: true, form: baseForm({ tickets: [paidTicket] }) });
       await settle();
       expect(page.view()).toBe('error');
       expect(page.errorMessage()?.toLowerCase()).toContain(words);

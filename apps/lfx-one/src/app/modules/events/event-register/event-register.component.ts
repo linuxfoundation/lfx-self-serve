@@ -734,6 +734,10 @@ export class EventRegisterComponent {
       await this.showPaidRegistration(generation);
       return;
     }
+    // This payment did not register them, but another may have: an existing registration is shown instead of the failure.
+    if (status !== 'pending' && ((await this.showExistingRegistration(generation)) || generation !== this.generation)) {
+      return;
+    }
     const messages = {
       refunding: EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
       refunded: EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
@@ -746,21 +750,24 @@ export class EventRegisterComponent {
 
   /** The normal success of a registration: the setup's "registered" answer, or the plain confirmation where the lookup is off. */
   private async showPaidRegistration(generation: number): Promise<void> {
-    try {
-      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(this.setupUrl()));
-      if (generation !== this.generation) {
-        return;
-      }
-      if (state.kind === 'registered') {
-        this.applyState(state);
-        return;
-      }
-    } catch {
-      // The registration is confirmed either way.
-    }
-    if (generation === this.generation) {
+    if (!(await this.showExistingRegistration(generation)) && generation === this.generation) {
       this.setView('confirmed');
     }
+  }
+
+  /** Shows the registration the setup lookup reports, if it reports one. */
+  private async showExistingRegistration(generation: number): Promise<boolean> {
+    try {
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(this.setupUrl()));
+      if (generation === this.generation && state.kind === 'registered') {
+        this.keepPaymentSession(null);
+        this.applyState(state);
+        return true;
+      }
+    } catch {
+      // No answer: what the checkout reported stands.
+    }
+    return false;
   }
 
   private initContactCards() {
