@@ -675,6 +675,7 @@ import {
   canSetMetaAdSchedule,
   canSetMetaFrequencyCap,
   canSetMetaCarousel,
+  canSetMetaCarouselCardLinks,
   canSetMetaVideo,
   canSetMetaVideoThumbnail,
   canSetMetaMoreOptimizationGoals,
@@ -12724,13 +12725,14 @@ export class CampaignController {
    * - a format other than blank or single while carousel ads are off (`canSetMetaCarousel`): 400, never a silent drop.
    *   Dropping it would create one ad per card where the operator chose one carousel ad;
    * - a carousel that breaks campaign-service's rules (`metaCarouselRefusal`, in campaign-service's order: no lead form,
-   *   2 to 10 variants, one message, an image and no video on every card): 400 naming the field;
+   *   2 to 10 variants, one message, an image and no video on every card), or a card's own link (#8100) that is off,
+   *   outside a carousel or not a full https address: 400 naming the field;
    * - otherwise the format trimmed and lower-cased. The cards are the variants, forwarded as they are.
    *
    * A differently cased `format` or `variants` key is refused before this, by `metaConfigKeyVariant`.
    */
   private metaFormatToForward(body: CampaignCreateRequest): MetaAdFormat | null {
-    const refusal = metaCarouselRefusal(body?.metaConfig, canSetMetaCarousel());
+    const refusal = metaCarouselRefusal(body?.metaConfig, canSetMetaCarousel(), { cardLinks: canSetMetaCarouselCardLinks() });
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation: 'campaign_create', service: 'campaign_controller' });
     }

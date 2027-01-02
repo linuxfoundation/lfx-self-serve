@@ -5,7 +5,7 @@ import { Component, computed, input, model, output } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { CREATIVE_ASSET_MIME_TYPES, META_CAROUSEL_MAX_CARDS, META_CAROUSEL_MIN_CARDS } from '@lfx-one/shared/constants';
 import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselCardView } from '@lfx-one/shared/interfaces';
-import { linkedInCarouselImagesNote, metaCarouselCardViews, moveLinkedInCarouselCard, newMetaCarouselCardDraft } from '@lfx-one/shared/utils';
+import { goTrimSpace, linkedInCarouselImagesNote, metaCarouselCardViews, moveLinkedInCarouselCard, newMetaCarouselCardDraft } from '@lfx-one/shared/utils';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
@@ -13,7 +13,7 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 
 /**
  * The Meta carousel editor on the Implement tab (#6331): the ad's one message and 2 to 10 cards, each an image (a stored
- * one from the brief's library or a pasted URL), a headline and an optional description, added, removed and reordered
+ * one from the brief's library or a pasted URL), a headline, an optional description and, where offered, its own link, added, removed and reordered
  * here. The parent owns the cards, the library read and the upload, sends them as `metaConfig.variants`, and holds Create;
  * the rules live in `campaign-meta-carousel.utils.ts`.
  */
@@ -34,6 +34,8 @@ export class MetaCarouselEditorComponent {
   public readonly uploadAvailable = input(false);
   /** Whether a card may carry a pasted image URL: an explicit yes from the Meta image capability. */
   public readonly urlAvailable = input(false);
+  /** Whether a card may open a page of its own (#8100). A link already typed keeps its field, so it can be cleared. */
+  public readonly linksAvailable = input(false);
   /** Files chosen to upload into the brief's library; the parent queues them, and they are offered once stored. */
   public readonly upload = output<File[]>();
 
@@ -46,10 +48,11 @@ export class MetaCarouselEditorComponent {
    * LinkedIn carousel's. Before the brief is saved the parent could not queue a chosen file, so none is offered.
    */
   protected readonly canUpload = computed(() => this.uploadAvailable() && this.briefId() !== '');
+  protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
   /** While uploads are offered, the library's state, including "save the brief" before there is one. */
   protected readonly imagesNote = computed(() => (this.uploadAvailable() ? linkedInCarouselImagesNote(this.library()) : ''));
 
-  protected onTextChange(key: string, field: 'headline' | 'description' | 'imageUrl', value: string): void {
+  protected onTextChange(key: string, field: 'headline' | 'description' | 'imageUrl' | 'linkUrl', value: string): void {
     this.cards.update((cards) => cards.map((card) => (card.key === key ? { ...card, [field]: value } : card)));
   }
 

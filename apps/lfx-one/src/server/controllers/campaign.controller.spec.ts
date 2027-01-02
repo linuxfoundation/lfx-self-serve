@@ -2979,6 +2979,17 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(error.toResponse()['errors'][0].field).toBe('metaConfig.format');
     });
 
+    it("takes a card's own link only while its flag is on (#8100)", async () => {
+      const variants = [{ ...CARDS[0], linkUrl: 'https://events.example/schedule' }, CARDS[1]];
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaCarouselCardLinks);
+      expect(await sendWith({ format: 'carousel', variants })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.variants[0].linkUrl');
+
+      isServerFeatureEnabled.mockImplementation(() => true);
+      expect(await sendWith({ format: 'carousel', variants })).toMatchObject({ variants });
+    });
+
     it('forwards the normalized format and the cards while the flag is on', async () => {
       isServerFeatureEnabled.mockImplementation(() => true);
 

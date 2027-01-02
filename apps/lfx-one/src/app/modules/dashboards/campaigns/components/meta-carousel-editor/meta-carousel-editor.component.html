@@ -5,7 +5,7 @@
   <legend class="float-left text-xs font-medium text-gray-700">Carousel cards ({{ cards().length }}/{{ maxCards }})</legend>
   <p id="meta-carousel-hint" class="text-xs text-gray-500">
     One ad of {{ minCards }} to {{ maxCards }} swipeable cards with one message. Each card needs its own image, and has a headline and an optional description.
-    Every card links to the registration page.
+    Every card links to the registration page{{ linksShown() ? ', unless you give it a link of its own' : '' }}.
   </p>
   <lfx-ui-textarea
     label="Message"
@@ -75,6 +75,17 @@
         [value]="view.description"
         (valueChange)="onTextChange(view.key, 'description', $event)"
         [attr.data-testid]="'meta-carousel-editor-description-' + i" />
+      @if (linksShown()) {
+        <lfx-ui-input
+          label="Link (optional)"
+          size="small"
+          placeholder="https://example.org/schedule"
+          [value]="view.linkUrl"
+          (valueChange)="onTextChange(view.key, 'linkUrl', $event)"
+          [error]="view.linkProblem"
+          hint="The page this card opens in place of the registration page, with the same tracking."
+          [attr.data-testid]="'meta-carousel-editor-link-' + i" />
+      }
       <div class="flex flex-wrap items-center gap-2">
         <lfx-button
           label="Move up"

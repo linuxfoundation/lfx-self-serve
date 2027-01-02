@@ -1456,6 +1456,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCarousel = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL',
 
   /**
+   * Let a card of a Meta carousel open a page of its own (#8100): `metaConfig.variants[].linkUrl`. A capability flag that only
+   * counts together with `CampaignServiceMetaCarousel`: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1032) with its `META_CAROUSEL_CARD_LINKS_ENABLED` on. Off (the default), the editor offers no link
+   * and the create route refuses one.
+   */
+  CampaignServiceMetaCarouselCardLinks = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS',
+
+  /**
    * Meta video ads (#6332): a create's `metaConfig.variants[].videoAssetId` (a stored video/mp4), and the creative-asset
    * upload takes an MP4 for it.
    *

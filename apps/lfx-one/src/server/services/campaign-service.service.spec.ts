@@ -5248,6 +5248,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaCarouselCardLinksEnabled: false,
       metaPixelListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
@@ -6115,6 +6116,24 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /** A Meta option that needs another capability: a yes only with its own flag and that one's. */
+  it.each([['metaCarouselCardLinksEnabled', ServerFeatureFlag.CampaignServiceMetaCarouselCardLinks, ServerFeatureFlag.CampaignServiceMetaCarousel]] as const)(
+    'reports %s only with %s and %s',
+    async (field, own, needed) => {
+      try {
+        const results = [];
+        for (const off of [null, own, needed]) {
+          isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== off);
+          proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+          results.push((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1'))[field]);
+        }
+        expect(results).toEqual([true, false, false]);
+      } finally {
+        isServerFeatureEnabled.mockImplementation(() => false);
+      }
+    }
+  );
+
   /** A Meta video ad's thumbnail (#8099): its own flag, and everything a video ad needs. */
   it('reports metaVideoThumbnailEnabled only with its own flag and video ads', async () => {
     const read = async (off: ServerFeatureFlag | null): Promise<boolean | undefined> => {
@@ -6522,6 +6541,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaAdScheduleEnabled: false,
       metaFrequencyCapEnabled: false,
       metaCarouselEnabled: false,
+      metaCarouselCardLinksEnabled: false,
       metaPixelListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,

@@ -4548,6 +4548,12 @@ export interface MetaAdVariant {
    * route refuses it with a 400 otherwise.
    */
   videoAssetId?: string;
+  /**
+   * The page a carousel card opens in place of the registration page (#8100; campaign-service#1032): an absolute https URL
+   * without credentials, which campaign-service tags with the same UTM parameters. Only on a carousel's variant, and ONLY
+   * when `CampaignListResult.metaCarouselCardLinksEnabled` is a yes; the create route refuses it with a 400 otherwise.
+   */
+  linkUrl?: string;
 }
 
 /**
@@ -4629,12 +4635,22 @@ export interface MetaCarouselCardDraft {
   headline: string;
   /** Optional; `''` sends none. */
   description: string;
+  /** The page this card opens, `''` for the registration page (#8100). */
+  linkUrl: string;
+}
+
+/** What a Meta carousel may carry beyond image cards with the registration link: each is its own capability, off unless it is a yes. */
+export interface MetaCarouselOptions {
+  /** Whether a card may open a page of its own (`canSetMetaCarouselCardLinks()`, #8100). */
+  cardLinks?: boolean;
 }
 
 /** One Meta carousel card as the editor shows it: its 1-based position, why its picked image cannot be used, and its picker. */
 export interface MetaCarouselCardView extends MetaCarouselCardDraft {
   position: number;
   imageProblem: string;
+  /** Why its link cannot be sent, or `''` (#8100). */
+  linkProblem: string;
   /** A warning that does not hold Create, or `''`: the picked image was stored as a logo (#6879). */
   imageWarning: string;
   imageOptions: LinkedInCarouselImageOption[];
@@ -4645,6 +4661,7 @@ export interface MetaCarouselImageContext {
   uploadAvailable: boolean;
   creativeAvailable: boolean;
   briefId: string;
+  options?: MetaCarouselOptions;
 }
 
 export interface MetaBriefCopy {
@@ -12698,6 +12715,8 @@ export interface CampaignListResult {
    * `cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL`. Deployment-wide.
    */
   metaCarouselEnabled?: boolean;
+  /** Whether a Meta carousel card may open a page of its own (#8100): `metaCarouselEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_CARD_LINKS`. */
+  metaCarouselCardLinksEnabled?: boolean;
   /**
    * Whether a Meta variant may carry `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9): the Meta creative
    * asset path (`cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ASSETS`) AND

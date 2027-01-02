@@ -1389,6 +1389,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaLeadFormsEnabled = signal<boolean | null>(null);
   /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
   protected readonly briefCampaignsMetaCarouselEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.metaCarouselCardLinksEnabled`. */
+  protected readonly briefCampaignsMetaCarouselCardLinksEnabled = signal<boolean | null>(null);
   /** The Meta pixel list and each Meta create control (`MetaCreateControlKey`), read and cleared together (`metaCreateCapabilities`). */
   protected readonly briefCampaignsMetaCreateCapabilities = signal<MetaCreateCapabilities>(metaCreateCapabilities(null));
   /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
@@ -4112,6 +4114,7 @@ export class CampaignsComponent {
         this.briefCampaignsMetaCallToActionEnabled.set(null);
         this.briefCampaignsMetaLeadFormsEnabled.set(null);
         this.briefCampaignsMetaCarouselEnabled.set(null);
+        this.briefCampaignsMetaCarouselCardLinksEnabled.set(null);
         this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
         this.briefCampaignsMetaVideoEnabled.set(null);
         this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
@@ -7520,6 +7523,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
           this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
           this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
+          this.briefCampaignsMetaCarouselCardLinksEnabled.set(result.metaCarouselCardLinksEnabled ?? null);
           this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
           this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
           this.briefCampaignsMetaVideoThumbnailEnabled.set(result.metaVideoThumbnailEnabled ?? null);
@@ -7644,6 +7648,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaCallToActionEnabled.set(null);
           this.briefCampaignsMetaLeadFormsEnabled.set(null);
           this.briefCampaignsMetaCarouselEnabled.set(null);
+          this.briefCampaignsMetaCarouselCardLinksEnabled.set(null);
           this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
           this.briefCampaignsMetaVideoEnabled.set(null);
           this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
@@ -7813,6 +7818,7 @@ export class CampaignsComponent {
       this.briefCampaignsMetaCallToActionEnabled.set(null);
       this.briefCampaignsMetaLeadFormsEnabled.set(null);
       this.briefCampaignsMetaCarouselEnabled.set(null);
+      this.briefCampaignsMetaCarouselCardLinksEnabled.set(null);
       this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
       this.briefCampaignsMetaVideoEnabled.set(null);
       this.briefCampaignsMetaVideoThumbnailEnabled.set(null);
@@ -7952,6 +7958,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
             this.briefCampaignsMetaLeadFormsEnabled.set(result.metaLeadFormsEnabled ?? null);
             this.briefCampaignsMetaCarouselEnabled.set(result.metaCarouselEnabled ?? null);
+            this.briefCampaignsMetaCarouselCardLinksEnabled.set(result.metaCarouselCardLinksEnabled ?? null);
             this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(result));
             this.briefCampaignsMetaVideoEnabled.set(result.metaVideoEnabled ?? null);
             this.briefCampaignsMetaVideoThumbnailEnabled.set(result.metaVideoThumbnailEnabled ?? null);
@@ -8074,6 +8081,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaCallToActionEnabled.set(null);
             this.briefCampaignsMetaLeadFormsEnabled.set(null);
             this.briefCampaignsMetaCarouselEnabled.set(null);
+            this.briefCampaignsMetaCarouselCardLinksEnabled.set(null);
             this.briefCampaignsMetaCreateCapabilities.set(metaCreateCapabilities(null));
             this.briefCampaignsMetaVideoEnabled.set(null);
             this.briefCampaignsMetaVideoThumbnailEnabled.set(null);

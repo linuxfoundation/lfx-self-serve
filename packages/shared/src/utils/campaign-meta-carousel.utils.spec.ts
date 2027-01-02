@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { META_CAROUSEL_OFF_MESSAGE } from '../constants/campaign.constants';
+import { META_CAROUSEL_LINKS_OFF_MESSAGE, META_CAROUSEL_OFF_MESSAGE } from '../constants/campaign.constants';
 import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselImageContext } from '../interfaces/campaign.interface';
 import {
   metaAdFormatToSend,
@@ -11,6 +11,7 @@ import {
   metaCarouselChosen,
   metaCarouselOffered,
   metaCarouselCreateRefusal,
+  metaCarouselLinkProblem,
   metaCarouselRefusal,
   metaCarouselSeed,
   metaCarouselUnavailable,
@@ -101,6 +102,47 @@ describe('metaCarouselRefusal', () => {
 });
 
 describe('metaAdFormatToSend', () => {
+  it.each<[string, unknown, boolean, string | null]>([
+    ['one link, as Go trims it', { format: 'carousel', variants: [...cards(1), card({ linkUrl: ' https://e.example/a ' })] }, true, null],
+    ['a link padded as only Go reads it', { format: 'carousel', variants: [...cards(1), card({ linkUrl: '\u0085https://e.example/a' })] }, true, null],
+    ['a link of a character Go keeps, while off', { variants: [card(), card({ linkUrl: '\uFEFF' })] }, false, META_CAROUSEL_LINKS_OFF_MESSAGE],
+    [
+      'a link padded with a character Go keeps',
+      { format: 'carousel', variants: [...cards(1), card({ linkUrl: '\uFEFFhttps://e.example/a' })] },
+      true,
+      "Card 2's link must be a full https:// address.",
+    ],
+    ['blank and null links while off', { variants: [card({ linkUrl: ' ' }), card({ linkUrl: null })] }, false, null],
+    ['a link while off', { format: 'carousel', variants: [...cards(1), card({ linkUrl: 'https://e.example' })] }, false, META_CAROUSEL_LINKS_OFF_MESSAGE],
+    ['a link on a single ad', { variants: [card(), card({ linkUrl: 'https://e.example' })] }, true, 'Only a card of a carousel opens a page of its own.'],
+    [
+      'a bad link, before the cards',
+      { format: 'carousel', variants: [card(), card({ linkUrl: 'e.example' })] },
+      true,
+      "Card 2's link must be a full https:// address.",
+    ],
+    ['a link that is not text, even while off', { variants: [card(), card({ linkUrl: 1 })] }, false, "Variant 2's link must be text."],
+    [
+      'another spelling, even while off',
+      { variants: [card(), card({ LinkURL: 'https://e.example' })] },
+      false,
+      "Send variant 2's link as metaConfig.variants[1].linkUrl, spelled exactly.",
+    ],
+  ])("reads a card's own link (#8100): %s", (_case, raw, cardLinks, message) => {
+    expect(metaCarouselRefusal(raw, true, { cardLinks })).toEqual(message === null ? null : { field: 'metaConfig.variants[1].linkUrl', message });
+  });
+
+  it.each([
+    ['', ''],
+    ['https://e.example/a?b=%20c#d', ''],
+    ['http://e.example', 'must be a full https:// address'],
+    ['https://:443', 'must be a full https:// address'],
+    ['https://user:secret@e.example', 'must not contain a user name or password'],
+    ['https://e.example/?a=1;b=2', 'has a malformed query string'],
+  ])('checks the link %j', (link, problem) => {
+    expect(metaCarouselLinkProblem(link)).toBe(problem);
+  });
+
   it.each<[unknown, string | null]>([
     [{ format: ' Carousel ' }, 'carousel'],
     [{ format: 'SINGLE' }, 'single'],
@@ -119,6 +161,7 @@ describe('the Implement tab carousel', () => {
     imageAssetId: '',
     imageAssetBriefId: '',
     imageUrl: '',
+    linkUrl: '',
     headline: '',
     description: '',
     ...extra,
@@ -238,6 +281,13 @@ describe('the Implement tab carousel', () => {
     if (expected === null) expect(refusal).toBeNull();
     else expect(refusal).toContain(expected);
     if (expected !== null) expect(refusal?.startsWith('Meta Ads: ')).toBe(true);
+  });
+
+  it('sends a typed link, and holds Create for it where links are not offered (#8100)', () => {
+    const linked = [ready[0], draft('card-2', { imageUrl: 'https://cdn/b.png', headline: 'Workshops', linkUrl: '\u0085https://e.example/b ' })];
+    expect(metaCarouselVariantsForCreate(linked, 'm', ctx).map((variant) => variant.linkUrl)).toEqual([undefined, 'https://e.example/b']);
+    expect(metaCarouselCreateRefusal(linked, 'm', library, { ...ctx, options: { cardLinks: true } }, null)).toBeNull();
+    expect(metaCarouselCreateRefusal(linked, 'm', library, ctx, null)).toBe(`Meta Ads: ${META_CAROUSEL_LINKS_OFF_MESSAGE}`);
   });
 
   // Uploads off: only each card's URL is sent and the picker is hidden, so a stored pick is never the reason.

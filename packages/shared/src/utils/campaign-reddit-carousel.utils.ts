@@ -20,7 +20,7 @@ import type {
 import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
-import { goDestinationUrlParts } from './campaign-reddit-utm.utils';
+import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.utils';
 import { goParseUuid } from './go-uuid.utils';
 
 /**
@@ -48,16 +48,6 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
 function setText(record: Record<string, unknown>, key: string): boolean {
   const value = record[key];
   return typeof value === 'string' && goTrimSpace(value) !== '';
-}
-
-/**
- * Whether a query string parses as Go's `url.ParseQuery` reads it: no `;` separator, and every `%` a valid escape.
- * campaign-service refuses the card otherwise, since it would silently drop a malformed pair when adding UTMs.
- */
-function goQueryParses(query: string): boolean {
-  if (query.includes(';')) return false;
-  // Go's QueryUnescape only needs each `%` to start two hex digits; the bytes need not be UTF-8 (`%ff` parses).
-  return !/%(?![0-9A-Fa-f]{2})/.test(query);
 }
 
 /**

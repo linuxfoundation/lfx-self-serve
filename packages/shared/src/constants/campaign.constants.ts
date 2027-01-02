@@ -2938,6 +2938,9 @@ export const META_OS_TARGETING_OFF_MESSAGE =
  * format, as campaign-service's own refusal, so it never advertises one the deployment cannot build.
  */
 export const META_CAROUSEL_OFF_MESSAGE = 'This Meta ad format is not available on this deployment. Reload the page, then create again with single-image ads.';
+/** The 400 a create gets for a carousel card's own link while this deployment cannot send one (#8100). */
+export const META_CAROUSEL_LINKS_OFF_MESSAGE =
+  'A link of its own for a Meta carousel card is not available on this deployment. Reload the page, then create again without it.';
 /** The 400 a create gets for a Meta variant's `videoAssetId` while video ads are off on this deployment (#6332). */
 export const META_VIDEO_OFF_MESSAGE = 'Meta video ads are not available on this deployment. Reload the page, then create again with image ads.';
 /** The 400 a create gets for a video ad's own thumbnail while this deployment cannot send one (#8099). */

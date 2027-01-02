@@ -1384,6 +1384,11 @@ export function canSetMetaCarousel(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCarousel);
 }
 
+/** Whether a card of a Meta carousel may open a page of its own (#8100): carousel ads, and its own flag. */
+export function canSetMetaCarouselCardLinks(): boolean {
+  return canSetMetaCarousel() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCarouselCardLinks);
+}
+
 /**
  * Whether a Meta variant may carry a `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9). Needs the Meta
  * creative asset path (`canUseMetaCreativeAssets`, which includes the campaign-service create path), since the video is
@@ -2140,6 +2145,7 @@ export class CampaignServiceClient {
         metaAdScheduleEnabled: canSetMetaAdSchedule(),
         metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
         metaCarouselEnabled: canSetMetaCarousel(),
+        metaCarouselCardLinksEnabled: canSetMetaCarouselCardLinks(),
         metaPixelListEnabled: canListMetaPixels(),
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
@@ -2313,6 +2319,7 @@ export class CampaignServiceClient {
       metaAdScheduleEnabled: canSetMetaAdSchedule(),
       metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
       metaCarouselEnabled: canSetMetaCarousel(),
+      metaCarouselCardLinksEnabled: canSetMetaCarouselCardLinks(),
       metaPixelListEnabled: canListMetaPixels(),
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),

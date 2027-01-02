@@ -2070,6 +2070,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
   public readonly metaCarouselEnabled = input<boolean | null>(null);
+  /** Whether a carousel card may open a page of its own (`CampaignListResult.metaCarouselCardLinksEnabled`, #8100). */
+  public readonly metaCarouselCardLinksEnabled = input<boolean | null>(null);
   /** @see metaCarouselOffered — the carousel capability and the image capability together (#6331). */
   protected readonly metaCarouselOfferedState = computed<boolean | null>(() => metaCarouselOffered(this.metaCarouselEnabled(), this.metaCreativeEnabled()));
   /** Whether a carousel is offered: an explicit yes from {@link metaCarouselOfferedState}, never a `null`. */
@@ -11665,12 +11667,13 @@ export class ImplementationTabComponent implements OnInit {
     };
   }
 
-  /** What a carousel card may send as its image: a stored one while uploads are offered, a URL while images are (#6331). */
+  /** What a carousel card may send: a stored image while uploads are offered, a URL while images are (#6331), a link of its own (#8100). */
   private metaCarouselImageContext(): MetaCarouselImageContext {
     return {
       uploadAvailable: this.metaAssetUploadAvailable(),
       creativeAvailable: this.metaCreativeAvailable(),
       briefId: this.briefPersistence().briefId ?? '',
+      options: { cardLinks: this.metaCarouselCardLinksEnabled() === true },
     };
   }
 
