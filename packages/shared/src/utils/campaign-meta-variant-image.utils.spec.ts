@@ -70,6 +70,7 @@ describe('an image per Meta ad (#8097)', () => {
   it.each<[string, MetaVariantImageDraft, Partial<Parameters<typeof metaVariantImageRefusal>[0]>, string | null]>([
     ['a stored image', img(A), {}, null],
     ['one of another brief', img(A, 'b-2'), {}, 'variant 1 cannot be sent. Stored for a different brief'],
+    ['one while no brief is saved', img(A), { briefId: '' }, 'variant 1 cannot be sent. Save the brief'],
     ['one no longer stored', img(B), {}, 'variant 1 cannot be sent. No longer in'],
     ['one the library was not read for', img(B), { library: library([], 'error') }, null],
     ['one while stored images are off', img(A), { available: false }, 'stored images are not available'],

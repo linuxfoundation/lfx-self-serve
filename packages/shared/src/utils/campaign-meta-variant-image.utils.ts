@@ -56,9 +56,11 @@ export function metaVariantsWithOwnImages(
   });
 }
 
-/** Why variant `index`'s own image cannot be sent, or `''`: picked for another brief, or gone from a library that was read. */
+/** Why variant `index`'s own image cannot be sent, or `''`: no saved brief, picked for another brief, or gone from a library that was read. */
 function imageProblem(image: MetaVariantImageDraft | undefined, library: CreativeAssetLibraryState, briefId: string): string {
-  if (image === undefined || image.assetId === '' || briefId === '') return '';
+  if (image === undefined || image.assetId === '') return '';
+  // A failed re-save leaves the picks with no brief to send them for.
+  if (briefId === '') return 'Save the brief to send it, or choose the image above.';
   if (image.assetBriefId !== briefId) return "Stored for a different brief. Choose one of this brief's images, or the image above.";
   if (library.status === 'ready' && !library.assets.some((asset) => asset.id === image.assetId)) {
     return "No longer in the brief's stored images. Choose another one, or the image above.";
