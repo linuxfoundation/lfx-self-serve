@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  META_LEAD_FORM_ID_PATTERN,
+  META_WEBSITE_LEADS_PIXEL_ID_PATTERN,
   META_DEFAULT_PLACEMENTS,
   META_DSA_NAME_MAX_LENGTH,
   META_DSA_TERRITORIES,
@@ -119,7 +119,7 @@ export function metaRequiresPixel(objective: MetaObjective, customConversion = f
 export function metaPixelValid(objective: MetaObjective, pixelId: string, customConversion = false, websiteLeads = false): boolean {
   if (!metaRequiresPixel(objective, customConversion, websiteLeads)) return true;
   const trimmed = pixelId.trim();
-  return (websiteLeads ? META_LEAD_FORM_ID_PATTERN : META_NUMERIC_ID_PATTERN).test(trimmed);
+  return (websiteLeads ? META_WEBSITE_LEADS_PIXEL_ID_PATTERN : META_NUMERIC_ID_PATTERN).test(trimmed);
 }
 
 /**

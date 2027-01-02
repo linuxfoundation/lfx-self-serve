@@ -13,14 +13,16 @@ import { metaCallToActionAllowedWithLeadForm } from './campaign-meta-lead-form.u
  * The Meta ad choice dropdowns the Implement tab offers: each only on an explicit yes and where the
  * objective takes it. An optimization goal shows on its own yes (#8094), and under manual bidding every goal but link clicks is disabled, and a call to action a lead
  * form cannot carry is disabled while the create carries one. A custom conversion (#7979), or a
- * phone number on leads (#7984), hides the conversion event it replaces. On leads the event replaces the lead form (#8095), so only the lead events show.
+ * phone number on leads (#7984), hides the conversion event it replaces. On leads the event replaces the lead form (#8095), so only the lead events show, and
+ * "Not set" names the form where the ads take one (`leadFormTaken`: a carousel doesn't).
  */
 export function metaAdOptionViews(
   enabled: MetaAdOptionsEnabled,
   objective: string,
   manualBidding: boolean,
   leadFormRequested: boolean,
-  eventReplaced = false
+  eventReplaced = false,
+  leadFormTaken = true
 ): MetaAdOptionView[] {
   const websiteLeads = (field: MetaAdOptionField): boolean => field.key === 'conversionEvent' && objective === 'leads';
   const values = (field: MetaAdOptionField): readonly string[] => {
@@ -33,7 +35,11 @@ export function metaAdOptionViews(
     .map(({ field, offered }) => ({
       key: field.key,
       label: field.label,
-      notSetLabel: websiteLeads(field) ? 'Not set (use a lead form)' : (field.notSetLabel ?? `Not set (${metaAdOptionValueLabel(field, values(field)[0])})`),
+      notSetLabel: websiteLeads(field)
+        ? leadFormTaken
+          ? 'Not set (use a lead form)'
+          : 'Not set'
+        : (field.notSetLabel ?? `Not set (${metaAdOptionValueLabel(field, values(field)[0])})`),
       options: offered.map((value) => ({
         value,
         label: metaAdOptionValueLabel(field, value),

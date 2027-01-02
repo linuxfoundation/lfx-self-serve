@@ -139,14 +139,14 @@ describe('metaAdOptionsAfterObjectiveChange', () => {
   const on: MetaAdOptionsEnabled = { conversionEvent: true };
 
   it('starts a switch to conversions on Complete registration, keeping the other choices', () => {
-    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', optimizationGoal: 'LINK_CLICKS' }, 'conversions', on)).toEqual({
+    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', optimizationGoal: 'LINK_CLICKS' }, 'traffic', 'conversions', on)).toEqual({
       callToAction: 'SIGN_UP',
       conversionEvent: 'COMPLETE_REGISTRATION',
     });
   });
 
   it('keeps an event already chosen', () => {
-    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'PURCHASE' }, 'conversions', on)).toEqual({ conversionEvent: 'PURCHASE' });
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'PURCHASE' }, 'traffic', 'conversions', on)).toEqual({ conversionEvent: 'PURCHASE' });
   });
 
   it.each<[string, MetaAdOptionsEnabled]>([
@@ -155,11 +155,11 @@ describe('metaAdOptionsAfterObjectiveChange', () => {
     ['conversions', { conversionEvent: null }],
     ['conversions', {}],
   ])('adds no event under %j with %j', (objective, enabled) => {
-    expect(metaAdOptionsAfterObjectiveChange({}, objective, enabled)).toEqual({});
+    expect(metaAdOptionsAfterObjectiveChange({}, 'traffic', objective, enabled)).toEqual({});
   });
 
   it('clears an event the new objective does not take', () => {
-    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', on)).toEqual({});
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', 'traffic', on)).toEqual({});
   });
 });
 
@@ -269,8 +269,15 @@ describe('the other optimization goals (#8094)', () => {
     expect(metaAdOptionsEnabledFor(enabled, 'conversions').conversionEvent).toBe(true);
     expect(metaAdOptionsForObjective({ conversionEvent: 'LEAD' }, 'leads')).toEqual({ conversionEvent: 'LEAD' });
     expect(metaAdOptionsForObjective({ conversionEvent: 'PURCHASE' }, 'leads')).toEqual({});
+    // Leaving Leads drops its event too: Conversions starts on its own default, or on none while that event is not sent.
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'leads', 'conversions', enabled)).toEqual({
+      conversionEvent: 'COMPLETE_REGISTRATION',
+    });
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'leads', 'conversions', { conversionEvent: false })).toEqual({});
     // A switch to Leads starts on the lead form, which an event would replace.
-    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', conversionEvent: 'LEAD' }, 'leads', enabled)).toEqual({ callToAction: 'SIGN_UP' });
+    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', conversionEvent: 'LEAD' }, 'traffic', 'leads', enabled)).toEqual({
+      callToAction: 'SIGN_UP',
+    });
   });
 
   it('answers each goal from the flag of its group', () => {

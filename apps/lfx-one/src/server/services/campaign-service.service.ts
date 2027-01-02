@@ -1233,9 +1233,9 @@ export function canSetMetaMoreOptimizationGoals(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals);
 }
 
-/** Whether a Meta create may carry a conversion event on the leads objective, a website leads campaign (#8095). The same conditions, on its own flag. */
+/** Whether a Meta create may carry a conversion event on the leads objective, a website leads campaign (#8095): where the Leads objective is offered, and its own flag. */
 export function canSetMetaWebsiteLeads(): boolean {
-  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaWebsiteLeads);
+  return canSetMetaLeadForm() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaWebsiteLeads);
 }
 
 /** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the options above. */

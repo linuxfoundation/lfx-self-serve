@@ -66,6 +66,7 @@ describe('metaAdOptionViews', () => {
     const [event] = metaAdOptionViews({ conversionEvent: true }, 'leads', false, true);
     expect(event.options.map((option) => option.value)).toEqual(['LEAD', 'COMPLETE_REGISTRATION', 'SUBMIT_APPLICATION', 'SUBSCRIBE']);
     expect(event.notSetLabel).toBe('Not set (use a lead form)');
+    expect(metaAdOptionViews({ conversionEvent: true }, 'leads', false, false, false, false)[0].notSetLabel).toBe('Not set');
     expect(metaAdOptionViews({ conversionEvent: true }, 'leads', false, false, true)).toEqual([]);
   });
 

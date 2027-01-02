@@ -2798,6 +2798,7 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals, { optimizationGoal: 'REACH' }, 'metaConfig.optimizationGoal'],
       [ServerFeatureFlag.CampaignServiceMetaWebsiteLeads, { objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      [ServerFeatureFlag.CampaignServiceMetaLeadForms, { objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [
         ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
         { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
@@ -2837,6 +2838,10 @@ describe('CampaignController.createCampaign cutover', () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
       expect(await sendWith(meta)).toBeNull();
       expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: 'META_WEBSITE_LEADS_RESTRICTED' });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access-check unavailable'));
+      vi.mocked(next).mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ statusCode: 503, code: 'META_WEBSITE_LEADS_ACCESS_UNAVAILABLE' });
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
       expect(await sendWith(meta)).toMatchObject({ objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' });
     });

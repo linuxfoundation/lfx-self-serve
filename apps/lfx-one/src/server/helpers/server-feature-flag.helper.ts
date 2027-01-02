@@ -1206,10 +1206,9 @@ export enum ServerFeatureFlag {
 
   /**
    * Offer a conversion event on the Leads objective of the Implement tab (#8095): `metaConfig.conversionEvent` with a `pixelId`, a
-   * website leads campaign in place of a lead form. A capability flag like the ones above, and the only one the event needs there:
-   * REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1134) with its `META_WEBSITE_LEADS_ENABLED` on.
-   * The Leads objective itself still needs `CampaignServiceMetaLeadForms`. Off (the default), the event is hidden under Leads and
-   * the create route refuses it.
+   * website leads campaign in place of a lead form. A capability flag that only counts together with `CampaignServiceMetaLeadForms`,
+   * which offers the Leads objective itself: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1134) with its `META_WEBSITE_LEADS_ENABLED` on.
+   * Off (the default), the event is hidden under Leads and the create route refuses it.
    */
   CampaignServiceMetaWebsiteLeads = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_WEBSITE_LEADS',
 

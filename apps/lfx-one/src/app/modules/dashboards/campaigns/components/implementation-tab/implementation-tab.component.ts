@@ -5898,7 +5898,8 @@ export class ImplementationTabComponent implements OnInit {
       this.metaObjective(),
       this.metaManualBidding(),
       this.metaLeadFormRequested(),
-      this.metaEventReplaced()
+      this.metaEventReplaced(),
+      !this.metaCarouselSelected()
     )
   );
   /** Why the Meta ad choices cannot be sent, or `null`: the create route's own rules. */
@@ -9255,10 +9256,11 @@ export class ImplementationTabComponent implements OnInit {
     this.pendingMetaDraft = null;
     // An objective the operator chooses is their answer, so the events seed (#6976) stands down.
     this.metaEventObjectiveSeedPending.set(false);
+    const previous = this.metaObjective();
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
     // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
     // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
-    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, this.metaObjective(), this.metaAdOptionsEnabled()));
+    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, previous, this.metaObjective(), this.metaAdOptionsEnabled()));
     // Only `leads` carries a lead form, so leaving it clears the form (#5940).
     this.metaLeadFormId.set(metaLeadFormForObjective(this.metaObjective(), this.metaLeadFormId()));
     // Only awareness takes a frequency cap, so leaving it clears the cap (#5904 row 5).
@@ -19584,7 +19586,7 @@ export class ImplementationTabComponent implements OnInit {
    * Re-applied on the same objective too, so a conversion event cleared by a foundation switch comes back.
    */
   private seedMetaEventObjective(objective: MetaObjective): void {
-    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), objective, this.metaAdOptionsEnabled());
+    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), this.metaObjective(), objective, this.metaAdOptionsEnabled());
     if (objective === this.metaObjective() && options.conversionEvent === this.metaAdOptions().conversionEvent) return;
     this.metaObjective.set(objective);
     this.metaAdOptions.set(options);

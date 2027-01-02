@@ -1870,6 +1870,8 @@ export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
  * a numeric string of at most 20 digits, the id of an existing form on the connection's Page.
  */
 export const META_LEAD_FORM_ID_PATTERN = /^[0-9]{1,20}$/;
+/** A pixel id as a website leads campaign takes it (`CheckWebsiteLeads`, #8095). */
+export const META_WEBSITE_LEADS_PIXEL_ID_PATTERN = /^[0-9]{1,20}$/;
 /** The only buttons campaign-service accepts on a lead form create, a subset of `META_CALL_TO_ACTIONS`. */
 export const META_LEAD_FORM_CALL_TO_ACTIONS = ['LEARN_MORE', 'SIGN_UP', 'APPLY_NOW', 'SUBSCRIBE', 'DOWNLOAD'] as const;
 /** What the Implement tab's lead form picker says while it has no list, one sentence each; the typed box still takes a form id. */

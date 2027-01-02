@@ -319,10 +319,12 @@ export function metaAdOptionsForObjective(options: MetaAdOptions, objective: str
  * The choices after the objective changes (#6879): those the new objective does not take cleared, as
  * {@link metaAdOptionsForObjective}, and a switch to `conversions` with no event chosen started on
  * `META_EVENT_CONVERSION_EVENT` while this deployment sends one. A chosen event is kept, and "Not set" stays choosable. A switch to
- * `leads` starts without one, since an event there replaces the lead form (#8095).
+ * `leads` starts without one, since an event there replaces the lead form (#8095), and a switch away from it leaves that event behind.
  */
-export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, objective: string, enabled: MetaAdOptionsEnabled): MetaAdOptions {
-  const kept = metaAdOptionsForObjective(options, objective);
+export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, previous: string, objective: string, enabled: MetaAdOptionsEnabled): MetaAdOptions {
+  // An event picked on Leads replaced the lead form there; it is no answer for the next objective.
+  const from = previous === 'leads' ? metaAdOptionsWithChoice(options, 'conversionEvent', null) : options;
+  const kept = metaAdOptionsForObjective(from, objective);
   if (objective === 'leads') return metaAdOptionsWithChoice(kept, 'conversionEvent', null);
   if (objective !== 'conversions' || enabled.conversionEvent !== true || kept.conversionEvent) return kept;
   return { ...kept, conversionEvent: META_EVENT_CONVERSION_EVENT };
