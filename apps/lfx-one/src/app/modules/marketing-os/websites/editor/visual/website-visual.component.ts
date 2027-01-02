@@ -303,8 +303,10 @@ export class WebsiteVisualComponent {
     // In-context editing directly on the rendered page (v2 edit-overlay behavior)
     const page = this.page();
     const saved = page.draft.changes.find((c) => c.partId === match.part.id);
+    const savedRevision = saved?.revision ?? 0;
     const proposed = this.proposals().get(match.part.id);
-    const currentValue = proposed?.value ?? saved?.after ?? match.part.value;
+    const validProposed = proposed && proposed.source === page.draft.source && proposed.seen === savedRevision ? proposed : undefined;
+    const currentValue = validProposed?.value ?? saved?.after ?? match.part.value;
     const editableFields = fieldsOf(match.part, currentValue).filter((f) => f.key !== 'href' && !f.key.endsWith('@'));
 
     // Non-text elements (e.g. pictures without text or layout) fall back to sidebar selection

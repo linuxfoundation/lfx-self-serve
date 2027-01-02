@@ -299,7 +299,7 @@ export class WebsiteAssistantComponent {
         source: turn.snapshot.source,
         partId: part.id,
         seen: saved?.revision ?? 0,
-        value: this.replacePrimaryText(part, currentValue, rec.suggestedValue.trim()),
+        value: this.replacePrimaryText(part, currentValue, rec.suggestedValue),
       });
       appliedIds.push(part.id);
     }
@@ -386,7 +386,7 @@ export class WebsiteAssistantComponent {
         source: this.batchSnapshot.source,
         partId: part.id,
         seen: saved?.revision ?? 0,
-        value: this.replacePrimaryText(part, currentValue, rec.suggestedValue.trim()),
+        value: this.replacePrimaryText(part, currentValue, rec.suggestedValue),
       });
       appliedIds.push(part.id);
     }

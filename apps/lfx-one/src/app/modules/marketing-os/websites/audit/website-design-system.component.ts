@@ -215,6 +215,7 @@ export class WebsiteDesignSystemComponent implements OnInit {
         next: (data) => {
           this.overview.set(data);
           this.saving.set(false);
+          this.editing.set(false);
           this.notice.set(`Restored Design System version ${version} as version ${data.current?.version ?? version}.`);
         },
         error: (err) => {

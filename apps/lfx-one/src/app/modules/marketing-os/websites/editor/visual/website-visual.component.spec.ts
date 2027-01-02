@@ -203,4 +203,34 @@ describe('WordPress visual preview', () => {
       },
     });
   });
+
+  it('ignores stale manual proposals whose source/revision no longer match the reloaded page when opening inline edit', async () => {
+    const { root, responses, fixture, set } = await setup();
+    // Simulate a reloaded page ('reloaded-source') while an older proposal still carries 'stale-source'
+    set('page', { ...page, draft: { ...page.draft, source: 'reloaded-source' } });
+    set('proposals', new Map([['title', { seen: 0, source: 'stale-source', value: { type: 'plain', text: 'Stale Proposal Wording' } }]]));
+    await fixture.whenStable();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    const latest = responses[responses.length - 1];
+    latest.next({
+      draft: { jpeg: '/9j/', cropped: false },
+      images: 0,
+      sections: 1,
+      boxes: [{ id: 'title', x: 2, y: 5, w: 20, h: 10 }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-mode-edit"] button')?.click();
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-field"]')?.click();
+    fixture.detectChanges();
+
+    const textarea = root.querySelector<HTMLTextAreaElement>('[data-testid="visual-inline-textarea"]');
+    expect(textarea).not.toBeNull();
+    // Must load the current page title ('About'), NOT 'Stale Proposal Wording'
+    expect(textarea!.value).toBe('About');
+  });
 });

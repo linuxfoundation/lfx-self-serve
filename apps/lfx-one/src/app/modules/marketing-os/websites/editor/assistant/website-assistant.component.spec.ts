@@ -220,7 +220,72 @@ describe('Website Bot', () => {
     expect(savedValue).toEqual({
       type: 'rich',
       text: [
-        { type: 'text', text: 'Explore our' },
+        { type: 'text', text: 'Explore our ' },
+        {
+          type: 'bold',
+          children: [
+            {
+              type: 'link',
+              href: 'https://pytorch.org/docs/',
+              children: [{ type: 'text', text: 'documentation' }],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('preserves whitespace next to protected inline nodes when applying batch SEO/AEO recommendations', () => {
+    page.update((before) => ({
+      ...before!,
+      view: {
+        ...before!.view,
+        parts: ['title', 'p-1'],
+        blocks: [
+          {
+            id: 'p-1',
+            label: 'Paragraph 1',
+            parts: ['p-1'],
+            type: 'paragraph',
+            text: [
+              { type: 'text', text: 'Read our ' },
+              {
+                type: 'bold',
+                children: [
+                  {
+                    type: 'link',
+                    href: 'https://pytorch.org/docs/',
+                    children: [{ type: 'text', text: 'documentation' }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    }));
+    post.mockReturnValueOnce(
+      of({
+        recommendations: [
+          {
+            partId: 'p-1',
+            label: 'Paragraph 1',
+            category: 'seo',
+            reason: 'Clearer opening verb',
+            suggestedValue: 'Browse our ',
+          },
+        ],
+      })
+    );
+    const { fixture, click } = mount();
+    fixture.componentInstance.triggerSuggestAll();
+    fixture.detectChanges();
+    click('apply-all');
+    expect(saveMany).toHaveBeenCalledTimes(1);
+    expect(saveMany.mock.calls[0][0][0].value).toEqual({
+      type: 'rich',
+      text: [
+        { type: 'text', text: 'Browse our ' },
         {
           type: 'bold',
           children: [
