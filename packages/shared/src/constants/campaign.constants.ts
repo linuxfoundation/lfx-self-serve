@@ -1808,7 +1808,10 @@ export const META_WEBSITE_LEAD_EVENTS: readonly string[] = [
   'SUBMIT_APPLICATION',
   'SUBSCRIBE',
 ] satisfies (typeof META_CONVERSION_EVENTS)[number][];
-/** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
+/**
+ * The traffic goals that answer to `metaOptimizationGoalEnabled`. Manual bidding takes only LINK_CLICKS, which campaign-service
+ * creates as a link-click bid cap.
+ */
 export const META_CLICK_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 /**
  * The optimization goals campaign-service takes on each objective (#8094; lfx-v2-campaign-service#1159), its default first.

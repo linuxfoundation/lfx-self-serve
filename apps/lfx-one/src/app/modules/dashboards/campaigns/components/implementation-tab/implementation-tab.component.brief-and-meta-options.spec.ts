@@ -910,6 +910,7 @@ describe('ImplementationTabComponent meta ad options', () => {
             createCampaign,
             getLinkedInAccounts: () => of([]),
             getLinkedInTargetingProfiles: () => of([]),
+            getMetaLeadForms: () => of({ pageId: '1', forms: [] }),
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
           },
         },
