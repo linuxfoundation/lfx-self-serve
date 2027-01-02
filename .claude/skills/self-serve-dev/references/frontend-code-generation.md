@@ -160,7 +160,7 @@ export class MyComponentComponent {
 ```html
 <!-- Use @if / @for (not *ngIf / *ngFor) -->
 @if (loading()) {
-<lfx-spinner />
+<lfx-ui-spinner />
 } @else {
 <div class="flex flex-col gap-4" data-testid="items-section">
   @for (item of items(); track item.id) {

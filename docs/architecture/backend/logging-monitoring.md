@@ -764,7 +764,7 @@ see [SSR Server Architecture](./ssr-server.md#static-asset-strategy).
 
 ## 📊 Health Check Filtering
 
-Liveness and readiness endpoints are excluded from automatic HTTP logging by being registered before the `pino-http` middleware:
+Automatic per-request logging is off for every route (`autoLogging: false`); request lines come only from `LoggerService` calls. Liveness and readiness endpoints are also registered before the `pino-http` middleware, so they never get a `req.log`:
 
 ```typescript
 // Liveness and readiness endpoints (registered before logger middleware)
@@ -791,12 +791,6 @@ app.use(httpLogger);
 ```
 
 `/readyz` reports not ready while the browser dist lacks the HTML shell, `main.js` or `styles.css` (the filenames carry a content hash in builds with `outputHashing`, and the check accepts either form). `checkBrowserBundleReady` caches its first success, so a ready pod does no filesystem work per probe, and it logs `readiness_check_failed` once per distinct reason rather than once per probe.
-
-URLs excluded from logging:
-
-- `/livez`
-- `/readyz`
-- `/.well-known/*`
 
 ## 🎯 Best Practices
 

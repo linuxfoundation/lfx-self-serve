@@ -35,16 +35,17 @@ documented source in any standards finding. Read the parts relevant to the diff
 before judging, every run, because the standards belong to the repo and move with
 it. They live in:
 
-- **`AGENTS.md`** — the source-of-truth order, the domain language (PCC, ED,
-  Admin Mode, personas, L2), commit/PR conventions, and the global "what NOT to
-  do" list.
+- **`AGENTS.md`** — the domain language (PCC, ED, Admin Mode, personas, L2),
+  the code, server and auth conventions, commit/PR conventions, and the review
+  protocol.
 - **`.claude/rules/`** — `component-organization.md` (Angular signal structure,
   `model()` vs `WritableSignal`, the DELETE→CREATE rule for full component
   replacements), `logging-patterns.md` (the Pino `LoggerService`, operation
   lifecycle, controller-vs-service logging responsibility), `styling.md`
   (Tailwind, `lfxColors`, `flex + flex-col + gap-*` not `space-y-*`),
-  `ssr-safety.md`, and `development-rules.md` (the shared package, M2M-vs-user
-  tokens, upstream-contract verification, code-quality rules).
+  `ssr-safety.md`, `development-rules.md` (the shared package, testing),
+  `server-rules.md` (M2M-vs-user tokens, upstream-contract verification, the AI
+  service), and `user-docs.md` (when a change must update `docs/user/`).
 - **The four `docs/reviews/` checklists** — `frontend-checklist.md` (PrimeNG
   wrapper strategy: prefer the LFX wrapper over a raw `<p-*>` in feature
   templates unless a documented exception applies, no function calls in

@@ -42,6 +42,8 @@ git remote -v
 
 The project requires environment variables to connect to backend services. All values are available through **1Password**.
 
+`.claude/settings.json` blocks agents from reading or editing `.env` files, including with `grep`. The contributor fills in, checks and updates `.env` themselves in every step below. Never ask them to paste its values into the chat.
+
 1. **Copy the env template:**
 
    ```bash
@@ -55,6 +57,8 @@ The project requires environment variables to connect to backend services. All v
    - If you don't have 1Password access, contact a code owner on Slack for help
 
 3. **Validate critical env vars are populated:**
+
+   Ask the contributor to run this check in their own terminal and tell you the result. It prints variable names only, never values.
 
    ```bash
    missing=()
@@ -103,7 +107,7 @@ This starts the Angular dev server with hot reload. The app should be available 
 If the contributor encounters issues, help them debug:
 
 - **Port in use:** Check if another process is using port 4200
-- **Auth errors:** Verify `.env` values match 1Password — re-run the env var validation from Step 3
+- **Auth errors:** Ask the contributor to compare their `.env` values with 1Password and re-run the env var validation from Step 3
 - **Build errors:** Run `yarn build` to see detailed error output
 - **Missing dependencies:** Run `yarn install` again
 - **Corepack issues:** Run `corepack enable && corepack prepare yarn@4.9.2 --activate`
@@ -114,7 +118,7 @@ The local stack uses **Authelia** at `https://auth.k8s.orb.local` (not Auth0 —
 
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` is required for local Authelia because the cert is self-signed. See README.
 - Local-mode detection: the server checks `issuerBaseUrl.includes('auth.k8s.orb.local')` in `m2m-token.util.ts`, `auth.middleware.ts`, and `profile.controller.ts`.
-- **Login broken?** Most common cause is stale cookies or a rotated client secret. Clear browser cookies for `localhost:4200`, then re-fetch the Authelia client secret and update `.env`:
+- **Login broken?** Most common cause is stale cookies or a rotated client secret. Clear browser cookies for `localhost:4200`, then have the contributor re-fetch the Authelia client secret in their own terminal and update `.env`:
 
   ```bash
   kubectl get secrets authelia-clients -n lfx \

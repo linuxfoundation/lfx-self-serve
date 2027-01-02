@@ -9,6 +9,7 @@ description: >
   audit code; the review protocol is owned by `AGENTS.md`'s **Pre-PR
   review** section, which names this skill in its `Preflight` value.
 context: fork
+background: false
 allowed-tools: Bash, Read, Glob, Grep
 ---
 

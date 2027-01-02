@@ -12,13 +12,13 @@ You are working on code that depends on the Self Serve lens/persona system: dash
 
 - The user mentions "lens", "persona", "PCC", "ED mode", "Admin Mode", "Maintainer view", or any persona variant.
 - A change touches `dashboards/` modules.
-- A component needs to gate UI behind persona checks (`isMaintainer`, `isVisitor`, `canEdit`, `hasPMOAccess`, or an ED check via `PersonaService` / `executiveDirectorGuard`).
+- A component needs to gate UI behind persona checks (`isMaintainer`, `isVisitor`, `canEdit`, `hasPMOAccess`, or an ED check via `PersonaService`; route guards live in `apps/lfx-one/src/app/shared/guards/`, and the server-side ED check is `require-executive-director.middleware.ts`).
 - A change touches `LensService`, `ProjectContextService`, or persona helpers.
 - A change touches `apps/lfx-one/src/server/utils/persona-helper` or `auth-helper`.
 
 ## Workflow
 
-1. **Re-read** `docs/architecture/frontend/lens-system.md` (the reference linked below) plus `docs/architecture/frontend/permission-persona-navigation-model-preread.md` for the navigation/permission model.
+1. **Read** `docs/architecture/frontend/lens-system.md` (the reference linked below) plus `docs/architecture/frontend/permission-persona-navigation-model-preread.md` for the navigation/permission model.
 2. **For backend persona work**, also read `docs/architecture/backend/impersonation.md`.
 3. **Identify which persona(s) the change applies to** and call them out explicitly in the plan. Self Serve personas are: Contributor, Maintainer, ED, Board Member. Admin Mode is a privileged variant for EDs and admins.
 4. **Gate UI with the right signal** — `!myRoleLoading() && !isVisitor()` (not just `!isVisitor()`) so content does not flash while the role is loading. This is a documented learnings-reviewer pattern.
