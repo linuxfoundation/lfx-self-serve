@@ -530,6 +530,8 @@ import type {
   MetaVideoStoredAt,
   MetaVideoUploadPending,
   GoogleSearchKeywordGroups,
+  CampaignOptionSetting,
+  GoogleOptionGroupId,
 } from '@lfx-one/shared/interfaces';
 import {
   briefRefusalOffersReplace,
@@ -1010,6 +1012,9 @@ import {
   googleTrackingFromDraft,
   googleTrackingHeldMessage,
   googleTrackingInputError,
+  campaignOptionListIsDefault,
+  googleOptionGroupViews,
+  isGoogleTrackingDraftEmpty,
 } from '@lfx-one/shared/utils';
 import {
   redditAdGroupBudgetsConflict,
@@ -1124,6 +1129,7 @@ import { CampaignGoogleDemandGenChannelsComponent } from '../campaign-google-dem
 import { CampaignGoogleFrequencyCapComponent } from '../campaign-google-frequency-cap/campaign-google-frequency-cap.component';
 import { CampaignGoogleContentSuitabilityComponent } from '../campaign-google-content-suitability/campaign-google-content-suitability.component';
 import { CampaignGoogleTrackingComponent } from '../campaign-google-tracking/campaign-google-tracking.component';
+import { CampaignOptionGroupComponent } from '../campaign-option-group/campaign-option-group.component';
 import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleLeadFormEditorComponent } from '../campaign-google-lead-form-editor/campaign-google-lead-form-editor.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
@@ -1256,6 +1262,7 @@ let linkedInVariantKeySequence = 0;
     CampaignGoogleFrequencyCapComponent,
     CampaignGoogleContentSuitabilityComponent,
     CampaignGoogleTrackingComponent,
+    CampaignOptionGroupComponent,
     CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleLeadFormEditorComponent,
     CampaignGoogleSearchAdsPanelComponent,
@@ -7397,6 +7404,143 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCreativeError: Signal<string | null> = this.initGoogleCreativeError();
   /** Display copy campaign-service would refuse on Google's editorial policy (#7421); see {@link initGoogleDisplayCopyPolicyError}. */
   protected readonly googleDisplayCopyPolicyError: Signal<string | null> = this.initGoogleDisplayCopyPolicyError();
+
+  /** Every optional Google setting in the collapsed groups (#8120): whether it is offered, changed from its default, and holding Create. */
+  private readonly googleOptionSettings = computed<CampaignOptionSetting<GoogleOptionGroupId>[]>(() => {
+    void this.campaignFormRevision();
+    const form = this.campaignForm.getRawValue();
+    const channel = this.googleBiddingChannel() !== null;
+    const demographics =
+      this.googleExcludedIncomeRanges().length + this.googleExcludedParentalStatuses().length + this.googleObservedDemographics().length > 0 ||
+      googleDisplayDemographicsCarried(this.googleDisplayDemographics());
+    const bidding =
+      form.googleBiddingStrategy.trim() !== '' ||
+      (this.googleTakesCpcBid() && form.googleCpcBid.trim() !== '') ||
+      (this.googleTakesTargetCpa() && form.googleTargetCpa.trim() !== '') ||
+      (this.googleTakesTargetRoas() && form.googleTargetRoas.trim() !== '');
+    const option = (
+      group: GoogleOptionGroupId,
+      label: string,
+      shown: boolean,
+      changed: boolean,
+      problem: boolean
+    ): CampaignOptionSetting<GoogleOptionGroupId> => ({
+      group,
+      label,
+      shown,
+      changed,
+      problem,
+    });
+    return [
+      option(
+        'audience',
+        'Languages',
+        this.googleLanguagesChannel() !== null,
+        !campaignOptionListIsDefault(this.googleLanguages(), GOOGLE_DEFAULT_LANGUAGES),
+        false
+      ),
+      option('audience', 'Ad schedule', this.googleAdSchedulesAvailable(), this.googleAdSchedules().length > 0, this.googleAdSchedulesError() !== null),
+      option(
+        'audience',
+        'Devices',
+        this.googleDeviceBidModifiersAvailable(),
+        this.googleDeviceBidModifiers().length > 0,
+        this.googleDeviceBidModifiersError() !== null
+      ),
+      option(
+        'audience',
+        'Excluded demographics',
+        this.googleDemographicExclusionsAvailable(),
+        this.googleExcludedAgeRanges().length + this.googleExcludedGenders().length > 0,
+        this.googleDemographicExclusionsError() !== null
+      ),
+      option(
+        'audience',
+        'Excluded locations',
+        this.googleExcludedGeoTargetsAvailable(),
+        this.googleExcludedGeoTargets().length > 0,
+        this.googleExcludedGeoTargetsError() !== null
+      ),
+      option('audience', 'More demographics', channel, demographics, this.googleAdGroupDemographicsError() !== null),
+      option(
+        'audience',
+        'Excluded websites',
+        this.googleExcludedPlacementsAvailable(),
+        form.googleExcludedPlacements.trim() !== '',
+        this.googleExcludedPlacementsError() !== null
+      ),
+      option('audience', 'Optimized targeting', this.googleDisplayOptimizedTargetingAvailable(), this.googleDisplayOptimizedTargeting(), false),
+      option(
+        'audience',
+        'Demand Gen channels',
+        this.googleDemandGenChannelsAvailable(),
+        this.googleDemandGenChannels() !== null,
+        this.googleDemandGenChannelsError() !== null
+      ),
+      option('audience', 'Frequency cap', this.googleFrequencyCapAvailable(), this.googleFrequencyCap() !== null, this.googleFrequencyCapError() !== null),
+      option('audience', 'Excluded content', this.googleContentSuitabilityAvailable(), this.googleExcludedContentLabels().length > 0, false),
+      option(
+        'audience',
+        'Audience segments',
+        this.googleAudienceSegmentsAvailable(),
+        this.googleAudienceSegments().length + this.googleSearchExcludedUserLists().length > 0,
+        false
+      ),
+      option(
+        'audience',
+        'Audience signal',
+        this.performanceMaxAudienceSignalShown(),
+        this.performanceMaxAudienceSignal() !== '',
+        this.performanceMaxAudienceSignalError() !== null
+      ),
+      option('extras', 'Callouts', this.googleCalloutsAvailable(), this.googleCallouts().length > 0, false),
+      option('extras', 'Sitelinks', this.googleSitelinksAvailable(), this.googleSitelinks().length > 0, false),
+      option('extras', 'Structured snippets', this.googleCalloutsAvailable(), this.googleStructuredSnippets().length > 0, false),
+      option(
+        'extras',
+        'Call, promotion or price extensions',
+        this.googleAssetExtensionsAvailable(),
+        this.googleCallExtensions().length + this.googlePromotions().length + this.googlePrices().length > 0,
+        false
+      ),
+      option('extras', 'Lead form', this.googleAssetExtensionsAvailable(), this.googleLeadForm() !== null, this.googleLeadFormError() !== null),
+      option('extras', 'Search partners', this.googleSearchAdsAvailable(), this.googleSearchPartners(), false),
+      option(
+        'extras',
+        'Display path',
+        this.googleSearchAdsAvailable(),
+        (this.googleSearchPath1() + this.googleSearchPath2()).trim() !== '',
+        this.googleSearchPathsError() !== null
+      ),
+      option(
+        'extras',
+        'More ads',
+        this.googleSearchAdsAvailable(),
+        this.googleAdditionalSearchAds().length > 0,
+        this.googleAdditionalSearchAdsError() !== null
+      ),
+      option(
+        'extras',
+        'Negative keywords',
+        this.googleSearchAdsAvailable(),
+        this.googleNegativeKeywordsText().trim() !== '' || this.googleSharedNegativeKeywordLists().length > 0,
+        this.googleNegativeKeywordsError() !== null
+      ),
+      option('bidding', 'Bidding strategy', channel, bidding, this.googleBiddingError() !== null),
+      option('bidding', 'Conversion actions', this.googleTakesConversionActions(), form.googleConversionActions.trim() !== '', false),
+      option(
+        'tracking',
+        'Advanced tracking',
+        this.googleTrackingAvailable(),
+        !isGoogleTrackingDraftEmpty(this.googleTracking()),
+        this.googleTrackingError() !== null
+      ),
+      option('tracking', 'Final URL expansion', this.googlePerformanceMaxFinalUrlExpansionAvailable(), this.googlePerformanceMaxFinalUrlExpansion(), false),
+    ];
+  });
+  /** The groups as the page shows them, closed until the user or a problem opens one. */
+  protected readonly googleOptionGroups = computed(() => googleOptionGroupViews(this.googleOptionSettings()));
+  protected readonly googleOptionGroupsShown = computed(() => Object.values(this.googleOptionGroups()).some((group) => group.shown));
   /** The Demand Gen format the create will not send, when it holds anything (#5226); `''` otherwise. */
   protected readonly demandGenFormatHeldMessage: Signal<string> = this.initDemandGenFormatHeldMessage();
   /** Whether the Demand Gen split into named ad groups is on AND Demand Gen's creative section is on screen (#5226). */

@@ -48,7 +48,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: '2026-12-21'
+last_updated: '2027-01-02'
 intercom_collection: Dashboards
 ---
 
@@ -59,6 +59,17 @@ When you create a Google Ads campaign from the **Campaigns** page in the Foundat
 1. Open **Campaigns** in the Foundation lens and choose **Paid Marketing**.
 2. Open the **Implement** tab for a brief that includes Google Ads.
 3. Tick a campaign type, such as **Search Campaign**. The tab opens with the types the brief planned ticked: **Search Campaign** for a brief with Search copy, and Demand Gen as well when it has Demand Gen copy. To plan Search alone, untick **Demand Gen** under **Google campaign types** on the **Plan** tab before generating the brief; to plan Demand Gen alone, untick **Search** there instead, and the tab opens with only Demand Gen ticked and the brief's countries. You can tick more than one: each ticked type is created as its own Google campaign when you select **Create Campaign**, and a **Daily budget split** appears where you set each type's whole-percent share of the daily budget. It starts even and must add up to 100%. Beside each share are its amount a day and, once the start and end dates are set, about how much it spends over the whole flight, so you can see how the total divides between the types. The types are created one after another, and if one is refused before it starts, the types after it are not sent; fix the reason and select **Create Campaign** again, and a type already created is returned rather than created twice. **Campaign Details** previews the name each campaign gets in Google Ads, one per ticked type, in the team's naming convention: `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <CNCF or LF Events> | <funnel>`, such as `Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU`. When the event name has no year, the year of the event's start date is added after it, so `KubeCon EU` becomes `KubeCon EU 2027`. The region comes from the event's country, and a short id is added at the end to keep each name unique. **Targeting (Google campaign name)**, under the preview, sets the targeting part of every name: **Prospecting** (the default), **Retargeting**, **Intent** or **Other**. Choose **Intent** when one campaign both prospects and retargets. It also names a Demand Gen or Display campaign's ad group, such as "Retargeting", unless the campaign is split into named ad groups, which keep the names you give them. The settings below are shown for the first ticked type; each type is sent only the settings it supports. The **Ad schedule** and **Devices** sections appear below the language settings when the type supports them, followed by **Demographic exclusions**, **Excluded locations** and **More demographics**. On Search, **Networks**, **Display path**, **More ads** and **Negative keywords** appear below **Search ad headlines** and **Search ad descriptions**. Those two headings name the ad their copy is for: only the Search ad uses it. Demand Gen takes its copy from its own **Demand Gen Creative** section.
+
+### What you need, and what is optional
+
+The top of the **Implement** tab holds what every Google campaign needs: its details, budget and dates, locations, and the ads themselves. Everything else sits below the ads under **Optional Google settings**, in closed groups:
+
+- **Who sees the ads**: languages, ad schedule, devices, demographics, audience segments, and who, where or what to leave out.
+- **Extra links, ads and negative keywords**: sitelinks, callouts and other ad extras, and for Search the display path, more ads, search partners and negative keywords.
+- **Bidding and conversions**: the bidding strategy and the conversion actions to count.
+- **Tracking and landing pages**: advanced tracking and final URL expansion, where your campaign type and deployment offer them.
+
+You can create a campaign without opening any of them. A closed group says **Using defaults**, or names what was changed, for example by a saved draft. If a setting in a group stops **Create Campaign**, the group opens and says **Needs a fix**. The settings described on the rest of this page are in these groups unless they are part of the ads.
 
 Before a Google campaign can be created, LFX One checks which campaign types and settings your deployment can send. While it checks, a notice above the campaign types says so. If the brief is not saved yet, the notice asks you to save it first, because the check is made against the saved brief. If the event already has a saved brief that you didn't open, your brief isn't saved, but the check still answers, so every setting shows while you choose **Open to edit** or **Replace saved brief**. If the check fails, select **Retry**. **Create Campaign** stays unavailable for Google Ads until the check has answered, so a campaign is never created as Search only, without its bidding, languages or negative keywords, because the check had not finished.
 

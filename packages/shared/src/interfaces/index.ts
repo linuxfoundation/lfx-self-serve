@@ -51,6 +51,7 @@ export * from './campaign-survey-audience.interface';
 export * from './campaign-meta-ad-preview.interface';
 export * from './campaign-daily-performance.interface';
 export * from './campaign-optimize.interface';
+export * from './campaign-option-group.interface';
 export * from './campaign-meta-audience.interface';
 export * from './campaign-reddit-entity-status.interface';
 export * from './campaign-reddit-ad-creative.interface';
