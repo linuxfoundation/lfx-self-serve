@@ -105,6 +105,7 @@ export class WebsiteComposerComponent implements OnInit {
   protected readonly loadedVersion = signal<string | undefined>(undefined);
   private readonly baseline = signal<ComposerSnapshot>({ title: '', slug: '', excerpt: '', content: '', categories: '' });
   private slugTouched = false;
+  private createRequestId = '';
 
   protected readonly isPublished = computed(() => this.currentStatus() === 'publish');
   protected readonly canWrite = computed(() => this.loadState() === 'ready' && !this.busy());
@@ -463,6 +464,7 @@ export class WebsiteComposerComponent implements OnInit {
 
   private invalidateConfirmation(): void {
     this.editVersion.update((v) => v + 1);
+    this.createRequestId = '';
     if (this.confirmingPublish()) this.confirmingPublish.set(false);
   }
 
@@ -536,6 +538,9 @@ export class WebsiteComposerComponent implements OnInit {
     this.error.set('');
     this.liveVerification.set(null);
     const existingId = this.currentId();
+    if (!existingId && !this.createRequestId) {
+      this.createRequestId = crypto.randomUUID();
+    }
     const request$ = existingId
       ? this.api.updateItem(this.devSite(), {
           type: this.itemType(),
@@ -550,6 +555,7 @@ export class WebsiteComposerComponent implements OnInit {
           confirm,
         })
       : this.api.createItem(this.devSite(), {
+          requestId: this.createRequestId,
           type: this.itemType(),
           title,
           content: formattedContent,

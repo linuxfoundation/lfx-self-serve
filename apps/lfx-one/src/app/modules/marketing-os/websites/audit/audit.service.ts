@@ -153,6 +153,7 @@ export class AuditService {
   public createItem(
     devSite: AuditSite,
     payload: {
+      requestId: string;
       type: 'page' | 'post';
       title: string;
       content: string;
