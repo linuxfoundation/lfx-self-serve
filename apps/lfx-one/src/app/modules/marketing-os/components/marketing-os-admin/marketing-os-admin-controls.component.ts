@@ -7,7 +7,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   MarketingOsApprovalRule,
   MarketingOsBoundariesPolicy,
-  MarketingOsComputer,
   MarketingOsCredential,
   MarketingOsEmailSettings,
   MarketingOsFailure,
@@ -406,110 +405,6 @@ export class MarketingOsAdminEmailComponent {
         error: (e: unknown) => {
           this.testing.set(false);
           this.failure.set(this.marketingOs.failure(e, 'Couldn’t send test email.'));
-        },
-      });
-  }
-}
-
-/** Admin -> Computers (isolated per-foundation Bot Sandboxes). */
-@Component({
-  selector: 'lfx-marketing-os-admin-computers',
-  imports: [DatePipe, UiBadgeComponent, UiButtonComponent, UiInputComponent, UiNoteComponent, UiSpinnerComponent],
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './marketing-os-admin-computers.component.html',
-})
-export class MarketingOsAdminComputersComponent {
-  private readonly marketingOs = inject(MarketingOsService);
-  private readonly destroyRef = inject(DestroyRef);
-
-  protected readonly computers = signal<MarketingOsComputer[] | null>(null);
-  protected readonly adding = signal(false);
-  protected readonly busy = signal(false);
-  protected readonly name = signal('');
-  protected readonly endpoint = signal('');
-  protected readonly probeNotice = signal('');
-  protected readonly failure = signal<MarketingOsFailure | null>(null);
-
-  public constructor() {
-    this.load();
-  }
-
-  protected load(): void {
-    this.marketingOs
-      .get<{ computers: MarketingOsComputer[] }>('/admin/controls/computers')
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ computers }) => this.computers.set(computers),
-        error: (e: unknown) => this.failure.set(this.marketingOs.failure(e, 'Couldn’t load computers.')),
-      });
-  }
-
-  protected register(): void {
-    if (!this.name().trim() || !this.endpoint().trim()) return;
-    this.busy.set(true);
-    this.marketingOs
-      .post('/admin/controls/computers', { name: this.name().trim(), endpoint: this.endpoint().trim(), egressMode: 'restricted' })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.busy.set(false);
-          this.adding.set(false);
-          this.name.set('');
-          this.endpoint.set('');
-          this.load();
-        },
-        error: (e: unknown) => {
-          this.busy.set(false);
-          this.failure.set(this.marketingOs.failure(e, 'Couldn’t register computer.'));
-        },
-      });
-  }
-
-  protected toggleStatus(comp: MarketingOsComputer): void {
-    this.busy.set(true);
-    this.marketingOs
-      .patch(`/admin/controls/computers/${comp.id}`, { status: comp.status === 'online' ? 'paused' : 'online' })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.busy.set(false);
-          this.load();
-        },
-        error: (e: unknown) => {
-          this.busy.set(false);
-          this.failure.set(this.marketingOs.failure(e, 'Couldn’t update computer.'));
-        },
-      });
-  }
-
-  protected checkHealth(comp: MarketingOsComputer): void {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.probeNotice.set('');
-    this.failure.set(null);
-    this.marketingOs
-      .post<{ computer: MarketingOsComputer; probe: { ok: boolean; status: string; latencyMs: number; detail: string } }>(
-        `/admin/controls/computers/${comp.id}/probe`,
-        {}
-      )
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ probe }) => {
-          this.busy.set(false);
-          if (probe.ok) {
-            this.probeNotice.set(`${comp.name}: ${probe.status} (${probe.detail}, ${probe.latencyMs}ms).`);
-          } else {
-            this.failure.set({
-              code: 'COMPUTER_PROBE_FAILED',
-              message: `${comp.name}: ${probe.status} (${probe.detail}).`,
-              status: 400,
-            });
-          }
-          this.load();
-        },
-        error: (e: unknown) => {
-          this.busy.set(false);
-          this.failure.set(this.marketingOs.failure(e, 'Health check failed.'));
         },
       });
   }

@@ -5,7 +5,7 @@ import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { MARKETING_OS_USAGE_TABS } from '@lfx-one/shared/constants';
+import { MARKETING_OS_USAGE_KINDS, MARKETING_OS_USAGE_TABS } from '@lfx-one/shared/constants';
 import { MarketingOsFailure, MarketingOsModelUsageResponse, MarketingOsUsageBreakdown, MarketingOsUsageGroup } from '@lfx-one/shared/interfaces';
 import { marketingOsHasModelUsage } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -16,13 +16,16 @@ import { UiEmptyStateComponent } from '../../../../shared/uikit/empty-state/empt
 import { UiInputComponent } from '../../../../shared/uikit/input/input.component';
 import { UiNoteComponent } from '../../../../shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '../../../../shared/uikit/spinner/spinner.component';
+import { UiSwitchOptionComponent } from '../../../../shared/uikit/switch/switch-option.component';
+import { UiSwitchComponent } from '../../../../shared/uikit/switch/switch.component';
 import { UiTabsComponent } from '../../../../shared/uikit/tabs/tabs.component';
+import { MarketingOsComputeUsageComponent } from './marketing-os-compute-usage.component';
 
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** MOS Design Choice 31: foundation model usage, spend ceilings, and breakdowns by model, Bot, person, and day. */
+/** MOS Design Choice 31: the company's usage. Model calls and spend, and time on Agent computers, for the same dates. */
 @Component({
   selector: 'lfx-marketing-os-model-usage',
   imports: [
@@ -34,7 +37,10 @@ function isoDaysAgo(days: number): string {
     UiInputComponent,
     UiNoteComponent,
     UiSpinnerComponent,
+    UiSwitchComponent,
+    UiSwitchOptionComponent,
     UiTabsComponent,
+    MarketingOsComputeUsageComponent,
   ],
   templateUrl: './marketing-os-model-usage.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -44,9 +50,14 @@ export class MarketingOsModelUsageComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly tabs = [...MARKETING_OS_USAGE_TABS];
-  protected readonly activeTab = signal<string>('models');
+  protected readonly kinds = [...MARKETING_OS_USAGE_KINDS];
+  protected readonly kind = signal<string>('model');
+  protected readonly computeGrouping = signal<string | null>('person');
+  protected readonly activeTab = signal<string | null>('models');
   protected readonly fromDate = signal(isoDaysAgo(29));
   protected readonly toDate = signal(isoDaysAgo(0));
+  /** The dates last asked for. A new object on every load, so Compute asks again too. */
+  protected readonly range = signal({ from: this.fromDate(), to: this.toDate() });
   protected readonly preset = signal<7 | 30 | 90 | 'custom'>(30);
   protected readonly usage = signal<MarketingOsModelUsageResponse | null>(null);
   protected readonly loading = signal(false);
@@ -65,7 +76,7 @@ export class MarketingOsModelUsageComponent {
 
   protected readonly breakdownLabel = computed(() => {
     const tab = this.activeTab() as MarketingOsUsageBreakdown;
-    if (tab === 'bots') return 'Bot';
+    if (tab === 'bots') return 'Agent';
     if (tab === 'people') return 'Person';
     if (tab === 'days') return 'Day';
     return 'Model';
@@ -141,6 +152,7 @@ export class MarketingOsModelUsageComponent {
   protected load(): void {
     if (!marketingOsHasModelUsage(this.marketingOs.session()) || this.loading()) return;
     this.loading.set(true);
+    this.range.set({ from: this.fromDate(), to: this.toDate() });
     this.failure.set(null);
     this.marketingOs
       .getModelUsage(this.fromDate(), this.toDate())

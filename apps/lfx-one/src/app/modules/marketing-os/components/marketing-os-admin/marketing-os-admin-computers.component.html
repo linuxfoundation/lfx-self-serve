@@ -1,58 +1,214 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<section class="flex w-full max-w-[840px] flex-col gap-[20px]" data-testid="marketing-os-admin-computers">
+<section class="flex w-full max-w-[840px] flex-col gap-[28px]" aria-labelledby="admin-computers-title" data-testid="marketing-os-admin-computers">
   <header class="flex flex-wrap items-start justify-between gap-[12px]">
-    <div class="flex flex-col gap-[6px]">
-      <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Computers</h1>
-      <p class="copy-14 text-ui-neutral-600">The isolated sandbox machines Bots run browser and document tools on for this foundation.</p>
+    <div class="flex min-w-0 flex-1 basis-[240px] flex-col gap-[6px]">
+      <h1 id="admin-computers-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Computers</h1>
+      <p class="copy-14 text-ui-neutral-600">
+        Each person in your company has a private computer that their Agents work on. It sleeps when nobody is using it.
+      </p>
     </div>
-    <lfx-ui-button icon="fa-light fa-plus" (click)="adding.set(!adding())">{{ adding() ? 'Close form' : 'Add computer' }}</lfx-ui-button>
+    <lfx-ui-button variant="secondary" icon="fa-light fa-arrows-rotate" [loading]="loading()" (click)="refresh()" data-testid="marketing-os-computers-refresh"
+      >Refresh</lfx-ui-button
+    >
   </header>
-  <div role="status" [class.sr-only]="!probeNotice()">
-    @if (probeNotice()) {
-      <lfx-ui-note variant="success" data-testid="marketing-os-computer-probe-notice">{{ probeNotice() }}</lfx-ui-note>
-    }
-  </div>
+
   @if (failure(); as err) {
-    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+    <lfx-ui-note variant="warning" [label]="data() ? 'Out of date.' : 'Couldn’t load computers.'" announce data-testid="marketing-os-computers-error">
+      {{ err.message }}
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
   }
-  @if (adding()) {
-    <form
-      class="flex flex-col gap-[12px] rounded-[12px] border border-ui-neutral-200 bg-ui-neutral-50/70 p-[18px]"
-      (submit)="$event.preventDefault(); register()">
-      <lfx-ui-input label="Name" placeholder="Event browser sandbox" [value]="name()" (valueChange)="name.set($event)" />
-      <lfx-ui-input label="Sandbox endpoint" placeholder="sandbox://agents.x-k8s.io/tlf-2" [value]="endpoint()" (valueChange)="endpoint.set($event)" />
-      <div class="flex justify-end gap-[8px]">
-        <lfx-ui-button type="button" variant="secondary" (click)="adding.set(false)">Cancel</lfx-ui-button>
-        <lfx-ui-button type="submit" [loading]="busy()">Register</lfx-ui-button>
+
+  @if (data(); as now) {
+    <section class="flex flex-col gap-[16px]" aria-label="Now and this month">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-[16px] gap-y-[4px]">
+        <p class="label-16 font-semibold text-ui-neutral-900" data-testid="marketing-os-computers-status">{{ status() }}</p>
+        @if (updatedAt(); as at) {
+          <p class="copy-13 text-ui-neutral-600">Updated {{ at | date: 'shortTime' }}</p>
+        }
       </div>
-    </form>
-  }
-  @if (computers(); as rows) {
-    <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
-      @for (comp of rows; track comp.id) {
-        <div class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-computer-row">
-          <div>
-            <div class="flex flex-wrap items-center gap-[8px]">
-              <span class="label-14 font-semibold text-ui-neutral-900">{{ comp.name }}</span>
-              <lfx-ui-badge [tone]="comp.status === 'online' ? 'success' : 'neutral'">{{ comp.status }}</lfx-ui-badge>
-              <lfx-ui-badge tone="neutral" variant="outline">Egress: {{ comp.egressMode }}</lfx-ui-badge>
-            </div>
-            <p class="copy-12 mt-[2px] font-mono text-ui-neutral-500">{{ comp.endpoint }} · Last seen {{ comp.lastSeenAt | date: 'short' }}</p>
-          </div>
-          <div class="flex gap-[8px]">
-            <lfx-ui-button size="small" variant="secondary" [disabled]="busy()" (click)="checkHealth(comp)" data-testid="marketing-os-computer-probe"
-              >Check health</lfx-ui-button
-            >
-            <lfx-ui-button size="small" variant="secondary" [disabled]="busy()" (click)="toggleStatus(comp)">{{
-              comp.status === 'online' ? 'Pause' : 'Resume'
-            }}</lfx-ui-button>
-          </div>
+      @if (spend(); as money) {
+        <div class="flex flex-col gap-[8px]" data-testid="marketing-os-computers-spend">
+          <p class="copy-14 text-ui-neutral-900">
+            {{ money.used }}
+            @if (money.budget !== null) {
+              of {{ usd(money.budget) }}
+            }
+            · {{ money.time }} awake this month ·
+            @if (money.budget === null) {
+              No budget set ·
+            }
+            Resets {{ now.month.resetsAt | date: 'MMM d' : 'UTC' }} (UTC)
+          </p>
+          @if (money.percent !== null) {
+            <lfx-ui-progress
+              label="Monthly budget used"
+              [showLabel]="false"
+              [value]="money.percent"
+              [tone]="money.tone"
+              [valueText]="money.used + ' of ' + usd(money.budget ?? 0)"
+              data-testid="marketing-os-computers-progress" />
+          }
+          @if (money.warning) {
+            <p class="copy-13 text-ui-neutral-700" data-testid="marketing-os-computers-warning">
+              <i class="ui-icon fa-light fa-triangle-exclamation mr-[4px]" aria-hidden="true"></i>{{ money.warning }}
+            </p>
+          }
+          @if (money.full) {
+            <p class="copy-13 text-ui-neutral-700" data-testid="marketing-os-computers-full">
+              This month’s budget is used up. New computers can’t start, and running ones are asked to save and sleep.
+            </p>
+          }
         </div>
       }
+    </section>
+
+    <section class="flex flex-col gap-[12px]" aria-labelledby="admin-computers-awake">
+      <h2 #awakeHeading id="admin-computers-awake" tabindex="-1" class="label-16 font-semibold text-ui-neutral-900 focus:outline-none">Awake now</h2>
+      @if (stopFailure(); as err) {
+        <lfx-ui-note variant="warning" announce data-testid="marketing-os-computers-stop-error">{{ err.message }}</lfx-ui-note>
+      }
+      @if (rows().length) {
+        <ul
+          class="divide-y divide-ui-neutral-200 overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white"
+          data-testid="marketing-os-computers-list">
+          @for (row of rows(); track row.computer.id) {
+            <li class="flex flex-wrap items-center justify-between gap-[12px] px-[18px] py-[14px]" data-testid="marketing-os-computers-row">
+              <div class="min-w-0 flex-1 basis-[200px]">
+                <p class="label-14 font-medium text-ui-neutral-900 [overflow-wrap:anywhere]">{{ row.computer.personId }}</p>
+                <p class="copy-13 mt-[2px] text-ui-neutral-600 [overflow-wrap:anywhere]">{{ row.source }} · {{ row.time }}</p>
+              </div>
+              @if (row.computer.stopping) {
+                <lfx-ui-badge tone="neutral">Saving and sleeping</lfx-ui-badge>
+              } @else {
+                <lfx-ui-button
+                  size="small"
+                  variant="secondary"
+                  [loading]="stopPending().has(row.computer.id)"
+                  [ariaLabel]="(stopPending().has(row.computer.id) ? 'Stopping ' : 'Stop ') + row.computer.personId + '’s computer'"
+                  (click)="askToStop(row.computer)"
+                  data-testid="marketing-os-computers-stop"
+                  >{{ stopPending().has(row.computer.id) ? 'Stopping' : 'Stop' }}</lfx-ui-button
+                >
+              }
+            </li>
+          }
+        </ul>
+      } @else {
+        <lfx-ui-empty-state
+          icon="fa-light fa-desktop"
+          heading="No computers awake"
+          description="A computer wakes when a person or an Agent needs it."
+          data-testid="marketing-os-computers-empty" />
+      }
+    </section>
+
+    @if (form(); as fields) {
+      <form
+        #limitsForm
+        class="flex flex-col gap-[16px]"
+        aria-labelledby="admin-computers-limits"
+        (submit)="$event.preventDefault(); save()"
+        data-testid="marketing-os-computers-limits">
+        <div>
+          <h2 id="admin-computers-limits" class="label-16 font-semibold text-ui-neutral-900">Limits</h2>
+          <p class="copy-13 mt-[2px] text-ui-neutral-600">A lower limit applies to new starts. Computers that are already awake keep running.</p>
+        </div>
+        @if (newer()) {
+          <lfx-ui-note variant="warning" label="Somebody else changed these limits." announce data-testid="marketing-os-computers-newer">
+            {{ newer() }} Saving replaces them with yours.
+          </lfx-ui-note>
+        }
+        <div class="grid grid-cols-1 gap-[16px] sm:grid-cols-2">
+          <lfx-ui-input
+            label="Awake at the same time"
+            inputmode="numeric"
+            suffixText="computers"
+            [hint]="
+              now.limits.awake > now.maximum.awake
+                ? 'The maximum is now ' + now.maximum.awake + ', so ' + now.maximum.awake + ' applies.'
+                : 'Up to ' + now.maximum.awake + ', set by the platform owner.'
+            "
+            [error]="errors().awake ?? ''"
+            [value]="fields.awake"
+            (valueChange)="edit('awake', $event)"
+            [disabled]="saving()"
+            data-testid="marketing-os-computers-limit-awake" />
+          <lfx-ui-input
+            label="Monthly budget"
+            inputmode="decimal"
+            prefixText="$"
+            placeholder="No limit"
+            [hint]="budgetHint()"
+            [error]="errors().monthlyBudget ?? ''"
+            [value]="fields.monthlyBudget"
+            (valueChange)="edit('monthlyBudget', $event)"
+            [disabled]="saving() || (now.hourlyRate === null && !fields.monthlyBudget)"
+            data-testid="marketing-os-computers-limit-budget" />
+          <lfx-ui-input
+            label="Hours per person each month"
+            inputmode="numeric"
+            suffixText="hours"
+            placeholder="No limit"
+            hint="Leave empty for no limit."
+            [error]="errors().personHours ?? ''"
+            [value]="fields.personHours"
+            (valueChange)="edit('personHours', $event)"
+            [disabled]="saving()"
+            data-testid="marketing-os-computers-limit-hours" />
+          <lfx-ui-input
+            label="Sleep when unused for"
+            inputmode="numeric"
+            suffixText="minutes"
+            hint="From 10 to 60."
+            [error]="errors().idleMinutes ?? ''"
+            [value]="fields.idleMinutes"
+            (valueChange)="edit('idleMinutes', $event)"
+            [disabled]="saving()"
+            data-testid="marketing-os-computers-limit-idle" />
+          <lfx-ui-input
+            label="Warn when the budget reaches"
+            inputmode="numeric"
+            suffixText="%"
+            [hint]="warnHint()"
+            [error]="errors().warnPercent ?? ''"
+            [value]="fields.warnPercent"
+            (valueChange)="edit('warnPercent', $event)"
+            [disabled]="saving()"
+            data-testid="marketing-os-computers-limit-warn" />
+        </div>
+        @if (saveFailure(); as err) {
+          <lfx-ui-note variant="warning" label="Not saved." announce data-testid="marketing-os-computers-save-error">{{ err.message }}</lfx-ui-note>
+        }
+        <div class="flex flex-wrap items-center gap-[8px]">
+          <lfx-ui-button type="submit" [loading]="saving()" [disabled]="!dirty()" data-testid="marketing-os-computers-save">Save limits</lfx-ui-button>
+          @if (dirty()) {
+            <lfx-ui-button type="button" variant="secondary" [disabled]="saving()" (click)="discard()" data-testid="marketing-os-computers-discard"
+              >Discard changes</lfx-ui-button
+            >
+          }
+          <p role="status" class="copy-13 text-ui-neutral-700" data-testid="marketing-os-computers-saved">{{ saved() ? 'Limits saved.' : '' }}</p>
+        </div>
+      </form>
+    }
+  } @else if (loading()) {
+    <div class="flex flex-col gap-[16px]" role="status" aria-label="Loading computers" data-testid="marketing-os-computers-loading">
+      <lfx-ui-skeleton width="220px" />
+      <lfx-ui-skeleton width="100%" height="64px" />
+      <lfx-ui-skeleton width="100%" height="64px" />
     </div>
-  } @else {
-    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading computers" /></div>
   }
 </section>
+
+<ng-template #stopDialog>
+  <lfx-ui-modal
+    [heading]="'Stop ' + stopping()?.personId + '’s computer?'"
+    subtitle="It will be asked to finish its current step, then save and sleep. They can start it again when there is room.">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="dialog?.close(false)" data-testid="marketing-os-computers-stop-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="dialog?.close(true)" data-testid="marketing-os-computers-stop-confirm">Stop computer</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

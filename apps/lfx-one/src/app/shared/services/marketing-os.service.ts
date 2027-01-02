@@ -22,6 +22,7 @@ import {
   MarketingOsApprovalLive,
   MarketingOsAuditQuery,
   MarketingOsAuditResponse,
+  MarketingOsComputeUsageResponse,
   MarketingOsBotAdminSummary,
   MarketingOsBrandAccessRequest,
   MarketingOsBrandBook,
@@ -170,6 +171,21 @@ export class MarketingOsService {
         const truncatedRaw = response.headers.get('openbot-export-truncated');
         const truncatedCount = truncatedRaw && /^\d+$/.test(truncatedRaw) ? Number(truncatedRaw) : null;
         return { csv: response.body ?? '', filename, truncatedCount };
+      }),
+      this.watch()
+    );
+  }
+
+  public getComputeUsage(from: string, to: string): Observable<MarketingOsComputeUsageResponse> {
+    return this.get<MarketingOsComputeUsageResponse>('/admin/computer-usage', { from, to });
+  }
+
+  public exportComputeCsv(from: string, to: string): Observable<{ csv: string; filename: string }> {
+    const { url, headers } = this.address('/admin/computer-usage/export');
+    return this.http.get(url, { headers, params: { from, to }, responseType: 'text', observe: 'response' }).pipe(
+      map((response) => {
+        const match = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '');
+        return { csv: response.body ?? '', filename: match?.[1] ?? `computer-usage-${from}-to-${to}.csv` };
       }),
       this.watch()
     );

@@ -292,14 +292,77 @@ export interface MarketingOsEmailSettings {
   updatedAt: string | null;
 }
 
-export interface MarketingOsComputer {
+/** Limits a company administrator sets for Agent computers. Null means no limit, and 0 means none. */
+export interface MarketingOsComputerLimits {
+  /** The version these values came from. A save with an older one is refused. */
+  revision: number;
+  awake: number;
+  monthlyBudget: number | null;
+  personHours: number | null;
+  idleMinutes: number;
+  warnPercent: number;
+}
+
+export interface MarketingOsAwakeComputer {
   id: string;
+  personId: string;
+  botId: string | null;
+  isolated: boolean;
+  startedAt: string;
+  stopping: boolean;
+}
+
+/** `GET /api/admin/computer-limits`. Money is in US dollars. */
+export interface MarketingOsComputerLimitsOverview {
+  limits: MarketingOsComputerLimits & { savedAt: string | null };
+  /** Set by the platform owner. */
+  maximum: { awake: number; monthlyBudget: number | null };
+  hourlyRate: number | null;
+  awake: MarketingOsAwakeComputer[];
+  waiting: number;
+  /** Cost is null when no time had a price. Time without one is counted apart. */
+  month: { seconds: number; cost: number | null; unpricedSeconds: number; budget: number | null; resetsAt: string };
+}
+
+/** What the person typed, before it is checked. */
+export type MarketingOsComputerLimitsForm = Record<Exclude<keyof MarketingOsComputerLimits, 'revision'>, string>;
+
+export interface MarketingOsComputerLimitsParse {
+  errors: Partial<MarketingOsComputerLimitsForm>;
+  limits: MarketingOsComputerLimits | null;
+}
+
+export interface MarketingOsComputeUsageRow {
+  day: string;
+  personId: string;
+  botId: string | null;
+  computer: string;
+  seconds: number;
+  cost: number | null;
+}
+
+/** `GET /api/admin/computer-usage`. */
+export interface MarketingOsComputeUsageResponse {
+  from: string;
+  to: string;
+  timeZone: string;
+  currency: string;
+  rows: MarketingOsComputeUsageRow[];
+}
+
+export type MarketingOsComputeGrouping = 'person' | 'agent' | 'day';
+
+export interface MarketingOsComputeGroup {
+  key: string;
   name: string;
-  endpoint: string;
-  status: 'online' | 'paused' | 'offline';
-  egressMode: 'restricted' | 'allowlist' | 'offline';
-  lastSeenAt: string;
-  createdAt: string;
+  seconds: number;
+  /** Null when no part had an agreed price. */
+  cost: number | null;
+  unpricedSeconds: number;
+}
+
+export interface MarketingOsComputeExportResult extends MarketingOsFileHeaders {
+  csv: string;
 }
 
 export interface MarketingOsPlugin {

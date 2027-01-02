@@ -81,6 +81,12 @@ router.patch(`${project}/admin/controls/computers/:id`, write, controller.patchC
 router.post(`${project}/admin/controls/computers/:id/remove`, write, controller.removeComputer);
 router.post(`${project}/admin/controls/computers/:id/probe`, write, controller.probeComputer);
 
+router.get(`${project}/admin/computer-limits`, read, controller.getComputerLimits);
+router.put(`${project}/admin/computer-limits`, write, controller.saveComputerLimits);
+router.post(`${project}/admin/computer-limits/computers/:id/stop`, write, controller.stopComputer);
+router.get(`${project}/admin/computer-usage`, read, controller.getComputeUsage);
+router.get(`${project}/admin/computer-usage/export`, read, controller.exportComputeCsv);
+
 router.get(`${project}/admin/controls/plugins`, read, controller.getPlugins);
 router.post(`${project}/admin/controls/plugins`, write, controller.addPlugin);
 router.patch(`${project}/admin/controls/plugins/:key`, write, controller.patchPlugin);

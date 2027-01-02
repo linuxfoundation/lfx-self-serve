@@ -8,7 +8,7 @@ import { MarketingOsService } from '@services/marketing-os.service';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MarketingOsAdminComputersComponent, MarketingOsAdminEmailComponent } from './marketing-os-admin-controls.component';
+import { MarketingOsAdminEmailComponent } from './marketing-os-admin-controls.component';
 import { MarketingOsAdminHubComponent } from './marketing-os-admin-hub.component';
 import { MarketingOsAdminPeopleComponent } from './marketing-os-admin-people.component';
 import { MarketingOsAdminShellComponent } from './marketing-os-admin-shell.component';
@@ -302,6 +302,28 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(connFix.nativeElement.textContent).toContain('Uses your LFX permissions');
   });
 
+  it('keeps the compute grouping when the person looks at Model usage and comes back', () => {
+    const rows = [{ day: '2026-12-31', personId: 'ana', botId: 'brand', computer: 'person', seconds: 3600, cost: 0.1 }];
+    const service = mockMarketingOs({ getComputeUsage: () => of({ from: '2026-12-01', to: '2026-12-31', timeZone: 'UTC', currency: 'USD', rows }) });
+    TestBed.configureTestingModule({
+      imports: [MarketingOsModelUsageComponent],
+      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(MarketingOsModelUsageComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const press = (selector: string, name: string) => {
+      [...el.querySelectorAll<HTMLElement>(selector)].find((item) => item.textContent?.trim() === name)?.click();
+      fixture.detectChanges();
+    };
+    press('[role="tab"]', 'Compute');
+    press('[data-testid="ui-switch-option-label"]', 'Agent');
+    expect(el.querySelector('[data-testid="marketing-os-compute-table"]')?.textContent).toContain('Brand Manager');
+    press('[role="tab"]', 'Model usage');
+    press('[role="tab"]', 'Compute');
+    expect(el.querySelector('[data-testid="marketing-os-compute-table"]')?.textContent).toContain('Brand Manager');
+  });
+
   it('opens the narrow-screen Admin menu in a drawer, and closes it on arrival and when access ends', async () => {
     const ended$ = new Subject<void>();
     const service = mockMarketingOs({ ended$ });
@@ -351,38 +373,6 @@ describe('Packet 02 Full Admin & Connections components', () => {
     hubFix.detectChanges();
     expect(hubFix.nativeElement.querySelector('[data-testid="marketing-os-admin-card-models"]')).toBeNull();
     expect(hubFix.nativeElement.querySelector('[data-testid="marketing-os-admin-card-model-usage"]')).toBeNull();
-  });
-
-  it('surfaces computer health probe failures as warnings rather than success notices', () => {
-    const service = mockMarketingOs({
-      get: vi.fn(() =>
-        of({
-          computers: [
-            {
-              id: 'comp-1',
-              name: 'Build Runner',
-              endpointUrl: 'https://runner.example.com',
-              status: 'unknown',
-              lastCheckedAt: null,
-              lastLatencyMs: null,
-              lastError: null,
-            },
-          ],
-        })
-      ),
-      post: vi.fn(() => of({ probe: { ok: false, status: 'offline', detail: 'Connection refused', latencyMs: 42 } })),
-    });
-    TestBed.configureTestingModule({
-      imports: [MarketingOsAdminComputersComponent],
-      providers: [provideRouter([]), { provide: MarketingOsService, useValue: service }],
-    });
-    const fixture = TestBed.createComponent(MarketingOsAdminComputersComponent);
-    fixture.detectChanges();
-    const checkBtn = Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button')).find((b) => b.textContent?.includes('Check health'));
-    checkBtn?.click();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Connection refused');
-    expect(fixture.nativeElement.querySelector('lfx-ui-note[variant="warning"]')).toBeTruthy();
   });
 
   it('rejects invalid SMTP ports and saves both shared email checkbox settings after correction', () => {
