@@ -17141,8 +17141,16 @@ export class ImplementationTabComponent implements OnInit {
       void this.campaignFormRevision();
       const form = this.campaignForm.getRawValue();
       const channel = this.googleBiddingChannel() !== null;
-      // What the create would send, not the lists held for a switch back to another campaign type.
-      const demographics = Object.keys(this.googleAdGroupDemographicsPayload()).length > 0;
+      // What the create would send, not the lists held for a switch back to another campaign type. Every ticked type
+      // becomes its own campaign, so a setting any of them sends counts, whichever type the page shows.
+      const ticked = channel ? this.selectedGoogleChannels() : [];
+      const sentOn = (channels: readonly GoogleCampaignChannel[]): boolean => ticked.some((type) => channels.includes(type));
+      const devices = this.googleDeviceBidModifiers().some(({ device }) => ticked.some((type) => googleAdsDevicesOn(type).some((taken) => taken === device)));
+      const demographics =
+        (sentOn(GOOGLE_CHANNELS_WITH_INCOME_EXCLUSIONS) && this.googleExcludedIncomeRanges().length > 0) ||
+        (sentOn(GOOGLE_CHANNELS_WITH_PARENTAL_EXCLUSIONS) && this.googleExcludedParentalStatuses().length > 0) ||
+        (sentOn(GOOGLE_CHANNELS_WITH_OBSERVED_DEMOGRAPHICS) && this.googleObservedDemographics().length > 0) ||
+        (sentOn(GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_TARGETING) && googleDisplayDemographicsCarried(this.googleDisplayDemographics()));
       const bidding =
         form.googleBiddingStrategy.trim() !== '' ||
         (this.googleTakesCpcBid() && form.googleCpcBid.trim() !== '') ||
@@ -17170,13 +17178,7 @@ export class ImplementationTabComponent implements OnInit {
           false
         ),
         option('audience', 'Ad schedule', this.googleAdSchedulesAvailable(), this.googleAdSchedules().length > 0, this.googleAdSchedulesError() !== null),
-        option(
-          'audience',
-          'Devices',
-          this.googleDeviceBidModifiersAvailable(),
-          this.googleDeviceBidModifiersSent().length > 0,
-          this.googleDeviceBidModifiersError() !== null
-        ),
+        option('audience', 'Devices', this.googleDeviceBidModifiersAvailable(), devices, this.googleDeviceBidModifiersError() !== null),
         option(
           'audience',
           'Excluded demographics',
