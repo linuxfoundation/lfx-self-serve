@@ -1881,6 +1881,9 @@ export const META_LEAD_FORM_PICKER_REASONS = {
 } as const;
 /** Why a `leads` draft holding a form is held when lead forms are off for this caller or foundation (#5940). */
 export const META_LEAD_FORM_UNAVAILABLE_REFUSAL = "Lead forms aren't available for this foundation. Choose another objective.";
+/** Why a Leads carousel is held while nothing takes the place of the lead form it can't use (#8095). */
+export const META_LEAD_FORM_CAROUSEL_REFUSAL = "A carousel can't use a lead form. Use single-image ads for the Leads objective.";
+export const META_LEAD_FORM_CAROUSEL_EVENT_REFUSAL = "A carousel can't use a lead form. Choose a conversion event, or use single-image ads.";
 export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
 /** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
 export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
@@ -1900,6 +1903,8 @@ export const META_PIXEL_PICKER_REASONS = {
 /** The typed Pixel ID box's hint, and the line shown under it while a create that optimizes for a pixel's event holds no numeric ID. */
 export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
 export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required to optimize for conversions on your website.';
+/** The same line for a website leads campaign, whose Pixel ID also has a length limit (`META_WEBSITE_LEADS_PIXEL_ID_PATTERN`). */
+export const META_WEBSITE_LEADS_PIXEL_ID_REQUIRED = 'A Meta Pixel ID of 1 to 20 digits is required to count leads on your website.';
 export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
 export const META_PIXELS_RESTRICTED_MESSAGE =
   "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";

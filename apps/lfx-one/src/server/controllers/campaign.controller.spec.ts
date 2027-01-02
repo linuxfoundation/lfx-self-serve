@@ -2826,6 +2826,20 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({})).not.toHaveProperty('callToAction');
     });
 
+    it('keeps a blank event on a lead form create as "Not set" while website leads are off (#8095)', async () => {
+      flagsWith([ServerFeatureFlag.CampaignServiceMetaWebsiteLeads]);
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+      const sent = await sendWith({ objective: 'leads', leadFormId: '9', conversionEvent: '' });
+      expect(sent).toMatchObject({ objective: 'leads', leadFormId: '9' });
+      expect(sent).not.toHaveProperty('conversionEvent');
+    });
+
+    it('names only the events website leads take when it refuses another (#8095)', async () => {
+      expect(await sendWith({ objective: 'leads', pixelId: '1', conversionEvent: 'BOGUS' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(JSON.stringify(error.toResponse())).not.toContain('Purchase');
+    });
+
     it('forwards another goal on its own flag alone (#8094)', async () => {
       flagsWith([ServerFeatureFlag.CampaignServiceMetaOptimizationGoal]);
       expect(await sendWith({ objective: 'awareness', optimizationGoal: 'ad_recall_lift' })).toMatchObject({ optimizationGoal: 'AD_RECALL_LIFT' });

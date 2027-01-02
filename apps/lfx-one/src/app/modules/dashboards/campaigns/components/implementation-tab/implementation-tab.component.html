@@ -5490,6 +5490,7 @@
               <lfx-meta-pixel-picker
                 [projectSlug]="activeFoundationSlug()"
                 [valid]="metaPixelValid()"
+                [errorText]="metaPixelRequiredText()"
                 [pixelId]="metaPixelId()"
                 (pixelIdChange)="onMetaPixelIdChange($event)"
                 data-testid="implementation-meta-pixel-picker" />
@@ -5515,7 +5516,7 @@
                   data-testid="implementation-meta-pixel-id" />
                 @if (!metaPixelValid()) {
                   <p id="meta-pixel-id-error" class="text-xs text-red-600" data-testid="implementation-meta-pixel-error">
-                    {{ metaPixelRequiredText }}
+                    {{ metaPixelRequiredText() }}
                   </p>
                 }
               </div>
@@ -5926,7 +5927,7 @@
           }
 
           <!-- The lead form of a Leads create (#5940): only under `leads`, which is offered only to a caller who may send one. -->
-          @if (metaLeadFormRequested()) {
+          @if (metaLeadFormPickerShown()) {
             <lfx-meta-lead-form-picker
               class="mb-4 block"
               [projectSlug]="activeFoundationSlug()"

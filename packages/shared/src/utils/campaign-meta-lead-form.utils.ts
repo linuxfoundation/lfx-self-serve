@@ -4,6 +4,8 @@
 import {
   DEFAULT_META_OBJECTIVE,
   META_LEAD_FORM_CALL_TO_ACTIONS,
+  META_LEAD_FORM_CAROUSEL_EVENT_REFUSAL,
+  META_LEAD_FORM_CAROUSEL_REFUSAL,
   META_LEAD_FORM_ID_PATTERN,
   META_LEAD_FORM_INACTIVE_REFUSAL,
   META_LEAD_FORM_UNAVAILABLE_REFUSAL,
@@ -129,6 +131,10 @@ export function metaLeadFormDraftRefusal(draft: MetaLeadFormDraft): MetaConfigRe
   if (draft.formReplaced) return null;
   const leadFormId = draft.leadFormId.trim();
   if (leadFormId === '') {
+    if (draft.formTaken === false) {
+      const message = draft.websiteLeadsOffered ? META_LEAD_FORM_CAROUSEL_EVENT_REFUSAL : META_LEAD_FORM_CAROUSEL_REFUSAL;
+      return { field: 'metaConfig.leadFormId', message };
+    }
     return {
       field: 'metaConfig.leadFormId',
       message: `Choose a lead form${draft.websiteLeadsOffered ? ' or a conversion event' : ''} for the Leads objective.`,

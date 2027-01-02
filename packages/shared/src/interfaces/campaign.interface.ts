@@ -6211,6 +6211,8 @@ export interface MetaLeadFormDraft {
   formReplaced?: boolean;
   /** Whether a conversion event is offered in the form's place (#8095), so the message names it. */
   websiteLeadsOffered?: boolean;
+  /** `false` when the ads can't carry a form (a carousel), so the message doesn't ask for one. Absent is `true`. */
+  formTaken?: boolean;
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */

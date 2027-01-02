@@ -12786,7 +12786,8 @@ export class CampaignController {
       moreOptimizationGoals: canSetMetaMoreOptimizationGoals(),
       websiteLeads: canSetMetaWebsiteLeads(),
     };
-    const enabled = metaAdOptionsEnabledFor(answers, meta['objective']);
+    // A blank event on leads is "Not set", not a website leads campaign, so it keeps the conversion event's own flag.
+    const enabled = metaWebsiteLeadsNamed(meta) ? metaAdOptionsEnabledFor(answers, meta['objective']) : answers;
     for (const field of META_AD_OPTION_FIELDS) {
       if (meta[field.key] !== undefined && meta[field.key] !== null && metaAdOptionAnswer(enabled, field.key, meta[field.key]) !== true) {
         throw ServiceValidationError.forField(`metaConfig.${field.key}`, metaAdOptionOffMessage(field), { operation, service: 'campaign_controller' });
@@ -12794,8 +12795,8 @@ export class CampaignController {
     }
     const manualBidding = (meta['bidding'] as { strategy?: unknown } | undefined)?.strategy === 'manual';
     const refusal =
-      metaAdOptionsRefusal(meta, meta['objective'], manualBidding, metaValueHeld(meta['leadFormId'])) ??
       metaWebsiteLeadsRefusal(meta, manualBidding) ??
+      metaAdOptionsRefusal(meta, meta['objective'], manualBidding, metaValueHeld(meta['leadFormId'])) ??
       metaWebsiteLeadsPixelRefusal(meta) ??
       metaOptimizationGoalConflict(meta);
     if (refusal !== null) {

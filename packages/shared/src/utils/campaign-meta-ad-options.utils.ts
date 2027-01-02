@@ -57,9 +57,12 @@ export function metaAdOptionAnswer(enabled: MetaAdOptionsEnabled, key: MetaAdOpt
   return goal === '' || (META_CLICK_OPTIMIZATION_GOALS as readonly string[]).includes(goal) ? enabled[key] : enabled.moreOptimizationGoals;
 }
 
-/** `enabled` as it stands on `objective`: a conversion event on leads is a website leads campaign, which answers to its own flag (#8095). */
-export function metaAdOptionsEnabledFor(enabled: MetaAdOptionsEnabled, objective: unknown): MetaAdOptionsEnabled {
-  return resolvedObjective(objective) === 'leads' ? { ...enabled, conversionEvent: enabled.websiteLeads } : enabled;
+/**
+ * `enabled` as it stands on `objective`: a conversion event on leads is a website leads campaign, which answers to its own flag
+ * (#8095). `leadsAllowed` is whether the caller may create a Leads campaign at all; the event is not offered to one who may not.
+ */
+export function metaAdOptionsEnabledFor(enabled: MetaAdOptionsEnabled, objective: unknown, leadsAllowed = true): MetaAdOptionsEnabled {
+  return resolvedObjective(objective) === 'leads' ? { ...enabled, conversionEvent: leadsAllowed ? enabled.websiteLeads : false } : enabled;
 }
 
 /** `raw` as a key-value record when it is a plain object, else `undefined`: the untrusted request body narrowed at runtime, not cast. */

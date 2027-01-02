@@ -29,17 +29,14 @@ export function metaAdOptionViews(
     if (field.key === 'optimizationGoal') return metaOptimizationGoals(objective, leadFormRequested);
     return websiteLeads(field) ? META_WEBSITE_LEAD_EVENTS : field.values;
   };
+  const leadsNotSetLabel = leadFormTaken ? 'Not set (use a lead form)' : 'Not set';
   return META_AD_OPTION_FIELDS.filter((field) => metaAdOptionApplies(field, objective) && !(eventReplaced && field.key === 'conversionEvent'))
     .map((field) => ({ field, offered: values(field).filter((value) => metaAdOptionAnswer(enabled, field.key, value) === true) }))
     .filter(({ offered }) => offered.length > 0)
     .map(({ field, offered }) => ({
       key: field.key,
       label: field.label,
-      notSetLabel: websiteLeads(field)
-        ? leadFormTaken
-          ? 'Not set (use a lead form)'
-          : 'Not set'
-        : (field.notSetLabel ?? `Not set (${metaAdOptionValueLabel(field, values(field)[0])})`),
+      notSetLabel: websiteLeads(field) ? leadsNotSetLabel : (field.notSetLabel ?? `Not set (${metaAdOptionValueLabel(field, values(field)[0])})`),
       options: offered.map((value) => ({
         value,
         label: metaAdOptionValueLabel(field, value),

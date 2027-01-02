@@ -70,6 +70,7 @@ import {
   TWITTER_MAX_TWEET_WEIGHTED_CHARS,
   META_CHAR_LIMITS,
   META_PIXEL_ID_REQUIRED,
+  META_WEBSITE_LEADS_PIXEL_ID_REQUIRED,
   META_DEFAULT_PLACEMENTS,
   META_MESSENGER_INBOX_RETIRED_REASON,
   canonicalMicrosoftMatchType,
@@ -2458,7 +2459,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly charLimits = CAMPAIGN_CHAR_LIMITS;
   protected readonly linkedInCharLimits = LINKEDIN_CHAR_LIMITS;
   protected readonly metaCharLimits = META_CHAR_LIMITS;
-  protected readonly metaPixelRequiredText = META_PIXEL_ID_REQUIRED;
+  protected readonly metaPixelRequiredText = computed(() => (this.metaWebsiteLeads() ? META_WEBSITE_LEADS_PIXEL_ID_REQUIRED : META_PIXEL_ID_REQUIRED));
   protected readonly metaObjectiveLabels = META_OBJECTIVE_LABELS;
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
@@ -5894,20 +5895,21 @@ export class ImplementationTabComponent implements OnInit {
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
     metaAdOptionViews(
-      this.metaAdOptionsEnabledInForce(),
+      // The Leads event only for a caller who may create a Leads campaign, as the objective itself (#8095).
+      metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsAvailable()),
       this.metaObjective(),
       this.metaManualBidding(),
       this.metaLeadFormRequested(),
       this.metaEventReplaced(),
-      !this.metaCarouselSelected()
+      this.metaLeadFormTaken()
     )
   );
   /** Why the Meta ad choices cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaAdOptionsError = computed<string | null>(
     () =>
       (
-        metaAdOptionsRefusal(this.metaAdOptionsHeld(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested()) ??
         metaWebsiteLeadsRefusal({ objective: this.metaObjective(), conversionEvent: this.metaAdOptionsHeld().conversionEvent }, this.metaManualBidding()) ??
+        metaAdOptionsRefusal(this.metaAdOptionsHeld(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested()) ??
         metaOptimizationGoalConflict({
           optimizationGoal: this.metaAdOptionsHeld().optimizationGoal,
           ...this.metaDeliveryRequested(),
@@ -5924,6 +5926,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaLeadFormRequested = computed<boolean>(
     () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
   );
+  /** Whether the ads can carry a lead form: a carousel can't. */
+  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected());
+  /** Whether the form picker shows: not where no form can be used, unless one is held and has to be seen to be removed. */
+  protected readonly metaLeadFormPickerShown = computed<boolean>(
+    () => this.metaLeadFormRequested() && (this.metaLeadFormTaken() || this.metaLeadFormId().trim() !== '')
+  );
   /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, a conversion event, a custom conversion or a phone number, and the form the create route's own rules (#5940). */
   protected readonly metaLeadFormError = computed<string | null>(
     () =>
@@ -5935,6 +5943,7 @@ export class ImplementationTabComponent implements OnInit {
         callToAction: this.metaAdOptions().callToAction,
         formReplaced: this.metaLeadFormReplaced(),
         websiteLeadsOffered: this.metaAdOptionsEnabled().websiteLeads === true,
+        formTaken: this.metaLeadFormTaken(),
       })?.message ??
       // A held form the Page now lists as inactive (#6107): refused here rather than at create.
       (this.metaLeadFormRequested() ? this.metaLeadFormHeldRefusal() : null)

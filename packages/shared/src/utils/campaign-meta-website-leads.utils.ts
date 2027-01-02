@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { META_WEBSITE_LEADS_PIXEL_ID_PATTERN, META_PIXEL_ID_REQUIRED, META_WEBSITE_LEAD_EVENTS } from '../constants/campaign.constants';
+import { META_WEBSITE_LEAD_EVENTS, META_WEBSITE_LEADS_PIXEL_ID_PATTERN, META_WEBSITE_LEADS_PIXEL_ID_REQUIRED } from '../constants/campaign.constants';
 import type { MetaAdOptions, MetaConfigRefusal } from '../interfaces/campaign.interface';
 import { metaAdOptionLabel, metaConfigRecord, metaConfigText, metaValueHeld } from './campaign-meta-ad-options.utils';
 
@@ -37,5 +37,5 @@ export function metaWebsiteLeadsRefusal(raw: unknown, manualBidding: boolean): M
 /** Why the pixel of a website leads create cannot be sent, or `null`: campaign-service needs a numeric id of at most 20 digits. */
 export function metaWebsiteLeadsPixelRefusal(raw: unknown): MetaConfigRefusal | null {
   if (!metaWebsiteLeadsNamed(raw) || META_WEBSITE_LEADS_PIXEL_ID_PATTERN.test(metaConfigText(metaConfigRecord(raw)?.['pixelId']))) return null;
-  return { field: 'metaConfig.pixelId', message: META_PIXEL_ID_REQUIRED };
+  return { field: 'metaConfig.pixelId', message: META_WEBSITE_LEADS_PIXEL_ID_REQUIRED };
 }

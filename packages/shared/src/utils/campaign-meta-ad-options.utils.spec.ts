@@ -267,6 +267,9 @@ describe('the other optimization goals (#8094)', () => {
     const enabled: MetaAdOptionsEnabled = { conversionEvent: true, websiteLeads: false };
     expect(metaAdOptionsEnabledFor(enabled, 'Leads').conversionEvent).toBe(false);
     expect(metaAdOptionsEnabledFor(enabled, 'conversions').conversionEvent).toBe(true);
+    // Not offered to a caller who may not create a Leads campaign, whatever the deployment sends.
+    expect(metaAdOptionsEnabledFor({ ...enabled, websiteLeads: true }, 'leads').conversionEvent).toBe(true);
+    expect(metaAdOptionsEnabledFor({ ...enabled, websiteLeads: true }, 'leads', false).conversionEvent).toBe(false);
     expect(metaAdOptionsForObjective({ conversionEvent: 'LEAD' }, 'leads')).toEqual({ conversionEvent: 'LEAD' });
     expect(metaAdOptionsForObjective({ conversionEvent: 'PURCHASE' }, 'leads')).toEqual({});
     // Leaving Leads drops its event too: Conversions starts on its own default, or on none while that event is not sent.
