@@ -46,7 +46,8 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
     return { profileRedesign: user ? await evaluateForUser(req, user, PROFILE_REDESIGN_FLAG) : false };
   }
   if (segments.length === 3 && segments[0] === 'events' && segments[2] === 'register') {
-    return { eventRegisterLook: user ? await evaluateForUser(req, user, EVENT_REGISTRATION_FLAG) : false };
+    // The same context the registration BFF enforces the flag with (username only), so the look is never picked for a viewer it would refuse.
+    return { eventRegisterLook: user ? await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_REGISTRATION_FLAG, false) : false };
   }
   if (lensGroupsList || groupPage) {
     return { groupsRedesign: user ? await evaluateForUser(req, user, GROUPS_REDESIGN_FLAG) : false };

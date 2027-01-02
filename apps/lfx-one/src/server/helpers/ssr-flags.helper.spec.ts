@@ -71,7 +71,8 @@ describe('resolveSsrFlags', () => {
     const req = request('/events/summit/register?utm_source=mail');
 
     expect(await resolveSsrFlags(req, user)).toEqual({ eventRegisterLook: true });
-    expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, EVENT_REGISTRATION_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+    // No context of its own: the one the BFF's `requireOffered` evaluates with.
+    expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, EVENT_REGISTRATION_FLAG, false);
     expect(await resolveSsrFlags(req, null)).toEqual({ eventRegisterLook: false });
   });
 

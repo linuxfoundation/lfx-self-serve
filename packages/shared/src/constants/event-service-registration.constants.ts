@@ -153,7 +153,8 @@ export const EVENT_REGISTER_CONTACT_AUTOFILL: Record<string, string> = {
   address1: 'address-line1',
   address2: 'address-line2',
   city: 'address-level2',
-  region_code: 'address-level1',
+  // Browsers fill a state's full name here, and the field takes only its short code.
+  region_code: 'off',
   postal_code: 'postal-code',
   country_code: 'country',
 };

@@ -4,8 +4,8 @@
 @if (eventLook) {
   <lfx-impersonation-banner />
   <!-- Phones: 16px fields (no zoom on focus) and 44px targets; room under the form for the pinned buttons (#8130). -->
-  <div
-    class="mx-auto flex min-h-screen w-full max-w-[1040px] flex-col gap-[16px] px-[16px] py-[12px] md:gap-[24px] md:px-[32px] md:py-[24px] max-md:pb-[112px] max-md:[&_input]:!text-[16px] max-md:[&_textarea]:!text-[16px] max-md:[&_input:not([type=radio]):not([type=checkbox])]:!min-h-[44px] max-md:[&_a]:min-h-[44px] max-md:[&_a]:content-center max-md:[&_button]:min-h-[44px]"
+  <main
+    class="mx-auto flex min-h-screen w-full max-w-[1040px] flex-col gap-[16px] px-[16px] py-[12px] md:gap-[24px] md:px-[32px] md:py-[24px] max-md:pb-[112px] max-md:[&_input]:!text-[16px] max-md:[&_textarea]:!text-[16px] max-md:[&_input:not([type=radio]):not([type=checkbox])]:!min-h-[44px] max-md:[&_[data-testid=ui-input-wrapper]]:!h-[44px] max-md:[&_a]:min-h-[44px] max-md:[&_a]:content-center max-md:[&_button]:min-h-[44px]"
     [class.!pt-[48px]]="impersonating()"
     data-testid="event-register-look">
     <lfx-event-register-header [slug]="slug()" [event]="look()?.event ?? null" [publicPage]="look()?.publicPage ?? false" />
@@ -27,7 +27,7 @@
     } @else {
       <ng-container [ngTemplateOutlet]="states" />
     }
-  </div>
+  </main>
 } @else if (showsForm()) {
   <div data-testid="event-register" data-dd-privacy="mask" data-dd-action-name="Event registration">
     <lfx-event-register-frame [steps]="steps" [current]="step()" [locked]="view() === 'submitting'" (stepSelected)="goToStep($event)">

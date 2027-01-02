@@ -25,7 +25,7 @@ export class RegisterEventHeaderComponent {
     const event = this.event();
     if (!event) return null;
     return {
-      title: withEventYear(event.name, event.start),
+      title: withEventYear(event.name, event.start, event.timezone),
       dates: formatPublicEventDayRange(event),
       city: [event.city, event.country].filter(Boolean).join(', '),
       color: readableEventColor(event.menu_color),

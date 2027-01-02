@@ -22,5 +22,7 @@ describe('event register utils', () => {
     expect(withEventYear('Test Summit', '2027-03-16T09:00:00Z')).toBe('Test Summit 2027');
     expect(withEventYear('Test Summit 2027', '2027-03-16T09:00:00Z')).toBe('Test Summit 2027');
     expect(withEventYear('Test Summit', undefined)).toBe('Test Summit');
+    expect(withEventYear('Test Summit', '2026-12-31T23:30:00Z', 'Asia/Tokyo')).toBe('Test Summit 2027');
+    expect(withEventYear('Test Summit', '2027-03-16T09:00:00Z', 'Not/AZone')).toBe('Test Summit 2027');
   });
 });

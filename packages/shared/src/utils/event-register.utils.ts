@@ -11,11 +11,18 @@ export function maskConfirmationNumber(value: string): string {
   return '•'.repeat(value.length - visible.length) + visible;
 }
 
-/** The event's name with its year, which most names already carry. */
-export function withEventYear(name: string, start: string | undefined): string {
-  const year = start ? new Date(start).getUTCFullYear() : NaN;
-  if (!name || Number.isNaN(year) || /\b20\d\d\b/.test(name)) return name;
-  return `${name} ${year}`;
+/** The event's name with its year, which most names already carry. The year is read in the event's time zone, as its dates are. */
+export function withEventYear(name: string, start: string | undefined, timeZone?: string): string {
+  if (!name || !start || Number.isNaN(Date.parse(start)) || /\b20\d\d\b/.test(name)) return name;
+  return `${name} ${yearIn(new Date(start), timeZone)}`;
+}
+
+function yearIn(date: Date, timeZone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: timeZone || 'UTC' }).format(date);
+  } catch {
+    return String(date.getUTCFullYear());
+  }
 }
 
 /** The event's colour when white text reads on it, else null so the page keeps its own. */

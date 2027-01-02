@@ -870,7 +870,7 @@ export class EventRegisterComponent {
       const start = event?.start ?? details?.startDate;
       const name = event?.name ?? details?.eventName ?? '';
       return {
-        name: withEventYear(name, start),
+        name: withEventYear(name, start, event?.timezone ?? details?.timezone),
         dates: formatPublicEventDayRange(event ?? { start, end: details?.endDate, timezone: details?.timezone }),
         venue: [event?.venue_name, event?.city].filter(Boolean).join(', '),
         color: readableEventColor(event?.menu_color),
