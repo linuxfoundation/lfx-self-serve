@@ -209,7 +209,7 @@ export interface EventRegisterLook {
   publicPage: boolean;
 }
 
-/** The header's colours, from the event's data (#8130). */
+/** What the register page's event header shows, derived from the event (#8130). */
 export interface EventRegisterHeaderView {
   title: string;
   dates: string;

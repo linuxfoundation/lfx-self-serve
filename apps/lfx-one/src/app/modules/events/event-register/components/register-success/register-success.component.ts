@@ -67,8 +67,11 @@ export class RegisterSuccessComponent {
               const eventName = this.eventName();
               return byEventId ? { slug: null, eventId: slug, eventName } : { slug, eventId: '', eventName };
             }),
-            // No button is the answer to "not offered"; the ticket and QR above stand on their own.
-            catchError(() => of(null))
+            // No button is the answer to "not offered" (403, 404); the ticket and QR above stand on their own.
+            catchError((error: HttpErrorResponse) => {
+              if (error.status !== 403 && error.status !== 404) console.error('Wallet pass could not be read', error.status);
+              return of(null);
+            })
           )
         )
       ),

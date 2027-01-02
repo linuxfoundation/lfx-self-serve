@@ -164,6 +164,16 @@ describe('EventRegisterComponent', () => {
       expect(host.querySelector('lfx-event-register-frame')).toBeNull();
     });
 
+    it('keeps the event header through "Register again" without reading it twice', async () => {
+      await openLook();
+      (fixture.componentInstance as unknown as Page).registerAgain();
+
+      http.expectNone(LOOK);
+      http.expectOne(SETUP);
+      fixture.detectChanges();
+      expect(part(fixture.nativeElement, 'event-register-event-name')?.textContent?.trim()).toBe('Test Summit 2027');
+    });
+
     it('keeps today’s page and asks for no header without it', async () => {
       create();
       http.expectNone(LOOK);
@@ -171,7 +181,7 @@ describe('EventRegisterComponent', () => {
       await settle();
       fixture.detectChanges();
 
-      expect(fixture.nativeElement.querySelector('lfx-event-register-event-header')).toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-event-register-header')).toBeNull();
       expect(fixture.nativeElement.querySelector('lfx-event-register-frame')).not.toBeNull();
     });
   });

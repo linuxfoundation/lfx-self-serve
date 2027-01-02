@@ -55,13 +55,13 @@ If the card cannot load, it says **Recommendations are unavailable right now.** 
 
 On the **Recommended for you** card, select **Register** to register. For events that take registrations in LFX, it opens registration in the app. Otherwise the button has an external-link icon and opens the event's registration page in a new tab. **View event** also opens the event's registration page in a new tab. An event with neither button has no online registration yet.
 
-Registration in LFX has three steps. Move between them with **Next** and **Back**, or select a finished step in the list on the left (on a narrow screen, the header shows which step you are on). **Cancel** returns you to Events.
+Registration in LFX has three steps. Move between them with **Continue** and **Back**, or select a finished step in the row above the form (on a phone it reads as **Step 2 of 3** with the step's name). To leave without registering, select the back link at the top of the page.
 
 1. **Ticket** — choose a ticket if there is more than one. Free tickets show **Free**; paid tickets show their price.
-2. **Your details** — check your details and address, which are filled in from your LFX profile. **Company** suggests the one on your profile; you can also type another. Changes here are used for this registration and don't change your LFX profile.
-3. **Questions and consents** — answer the event's questions. Required questions are marked with an asterisk. If the event has terms to agree to, such as a code of conduct, tick **I agree to this event's terms and policies**; the links below it open the terms. The **Summary** shows your ticket, any discount code and the total.
+2. **Your details** — check your details and address, which are filled in from your LFX profile. **Company** is filled in from your profile too, and you can change it. Changes here are used for this registration and don't change your LFX profile.
+3. **Questions and consents** — answer the event's questions. Required questions are marked with an asterisk. If the event has terms to agree to, such as a code of conduct, tick **I agree to this event's terms and policies**; the links below it open the terms.
 
-The registration page shows the event's name, dates and city above every step, with **Back to event** when the event has a public page. A **Summary** beside the form shows the ticket, any discount code and the total; on a phone it is one **Total** line that opens, and the total and the step's buttons stay at the bottom of the screen.
+The registration page shows the event's name, dates and city above every step, with a back link: **Back to event** when the event has a public page, otherwise **Back to events**. A **Summary** beside the form shows the ticket, any discount code and the total; on a phone it is one **Total** line that opens, and the total and the step's buttons stay at the bottom of the screen.
 
 When nothing is left to pay, select **Register**. When the registration is confirmed you see **You're registered** with your ticket, a QR code to use at check-in and your confirmation number with all but its last three characters hidden; **Show full number** shows it. When a wallet pass is available, **Add to wallet** opens it. Your confirmation is emailed to you. If confirmation takes a moment, keep the page open or come back to it later.
 

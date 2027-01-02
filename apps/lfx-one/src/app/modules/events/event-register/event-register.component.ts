@@ -3,20 +3,8 @@
 
 import { isPlatformBrowser, Location, NgTemplateOutlet } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import {
-  afterNextRender,
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  DestroyRef,
-  effect,
-  ElementRef,
-  inject,
-  Injector,
-  PLATFORM_ID,
-  signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ImpersonationBannerComponent } from '@app/shared/components/impersonation-banner/impersonation-banner.component';
@@ -158,6 +146,8 @@ export class EventRegisterComponent {
   protected readonly view = signal<EventRegisterPageView>('loading');
   protected readonly form = signal<EventServiceRegistrationForm | null>(null);
   protected readonly steps = EVENT_REGISTER_STEPS;
+  /** The event header is the page's heading in the event look, so a state's own heading is announced below it. */
+  protected readonly stateHeadingLevel = this.eventLook ? 2 : null;
   protected readonly nextLabel = this.eventLook ? 'Continue' : 'Next';
   /** The step's buttons in the event look: pinned above the keyboard and the home bar on a phone, right-aligned from md up. */
   protected readonly barClass =
@@ -817,6 +807,8 @@ export class EventRegisterComponent {
 
   /** Starts over for an event: nothing from the previous one (form, answers, errors, a registration, a pending poll) may show on this one. */
   private openEvent(slug: string, { mode, otherOnly }: { mode: EventRegisterMode; otherOnly: boolean } = { mode: 'self', otherOnly: false }): void {
+    // "Register a colleague" and "Register again" keep the event's header; another event reads its own.
+    const readLook = this.eventLook && !(slug === this.slug() && this.look()?.event);
     this.generation += 1;
     this.slug.set(slug);
     this.form.set(null);
@@ -853,17 +845,17 @@ export class EventRegisterComponent {
     this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
     void this.load(this.generation);
-    if (this.eventLook) {
-      void this.loadLook(this.generation);
+    if (readLook) {
+      void this.loadLook(slug);
     }
   }
 
   /** The event header's read. Best effort: without it the page keeps its plain header. */
-  private async loadLook(generation: number): Promise<void> {
+  private async loadLook(slug: string): Promise<void> {
     this.look.set(null);
     try {
-      const look = await firstValueFrom(this.http.get<EventRegisterLook>(`/api/events/${encodeURIComponent(this.slug())}/register/look`));
-      if (generation === this.generation) {
+      const look = await firstValueFrom(this.http.get<EventRegisterLook>(`/api/events/${encodeURIComponent(slug)}/register/look`));
+      if (slug === this.slug()) {
         this.look.set(look);
       }
     } catch {
@@ -891,7 +883,9 @@ export class EventRegisterComponent {
     if (!this.eventLook) return;
     const overlayState = inject(OverlayStateService);
     const phone = injectIsMobileViewport('(max-width: 767px)');
-    effect(() => overlayState.stickyBarVisible.set(phone() && this.showsForm()));
+    toObservable(computed(() => phone() && this.showsForm()))
+      .pipe(takeUntilDestroyed(destroyRef))
+      .subscribe((shown) => overlayState.stickyBarVisible.set(shown));
     destroyRef.onDestroy(() => overlayState.stickyBarVisible.set(false));
   }
 

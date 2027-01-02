@@ -144,7 +144,7 @@ export const EVENT_REGISTER_HEADER_MIN_CONTRAST = 4.5;
 /** How long the register page's header waits for the public event read before showing without it. */
 export const EVENT_REGISTER_LOOK_TIMEOUT_MS = 5_000;
 
-/** Keyboard types and autofill names for "Your details", by contact field (#8130 M4). */
+/** Autofill (`autocomplete`) names for "Your details", by contact field (#8130 M4). */
 export const EVENT_REGISTER_CONTACT_AUTOFILL: Record<string, string> = {
   first_name: 'given-name',
   last_name: 'family-name',
