@@ -282,6 +282,9 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
   } else if (input.video) {
     // The variants' videos (#6332): already a whole message (`metaVideoCreateRefusal`).
     return input.video;
+  } else if (input.variantImage) {
+    // Their own images (#8097): a whole message too (`metaVariantImageRefusal`).
+    return input.variantImage;
   }
   // Dynamic creative (#7980) and an Instagram chat (#7982) ask for an image below, which would hide the notice saying why the
   // chosen one is not sent.

@@ -70,11 +70,12 @@ function anyVideoChosen(videos: readonly MetaVariantVideoDraft[], count: number)
 
 /**
  * Whether the one Meta image is used by a variant: always while video ads are not offered (`available`), else while a
- * variant has no video chosen. When every variant is a video ad the image goes nowhere, so its input is hidden.
+ * variant has no video chosen. When every variant is a video ad, or sends an image of its own (`own`,
+ * `metaVariantImagesOwn`), the image goes nowhere, so its input is hidden.
  */
-export function metaImageWanted(count: number, videos: readonly MetaVariantVideoDraft[], available: boolean): boolean {
-  if (!available || count === 0) return true;
-  return Array.from({ length: count }, (_, i) => videos[i]?.assetId ?? '').some((id) => id === '');
+export function metaImageWanted(count: number, videos: readonly MetaVariantVideoDraft[], available: boolean, own: readonly boolean[] = []): boolean {
+  if (count === 0) return true;
+  return Array.from({ length: count }, (_, i) => (available && (videos[i]?.assetId ?? '') !== '') || own[i] === true).some((replaced) => !replaced);
 }
 
 /**

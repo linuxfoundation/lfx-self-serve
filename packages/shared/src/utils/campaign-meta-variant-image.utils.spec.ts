@@ -1,0 +1,81 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import type { CreativeAssetLibraryState, MetaAdVariant, MetaVariantImageDraft } from '../interfaces/campaign.interface';
+import {
+  metaVariantImageChosen,
+  metaVariantImageRefusal,
+  metaVariantImagesFromDraft,
+  metaVariantImagesOwn,
+  metaVariantImagesWith,
+  metaVariantImageViews,
+  metaVariantsWithOwnImages,
+} from './campaign-meta-variant-image.utils';
+
+const A = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+const B = '9b2c1e7a-0d4f-4e8b-a1c2-334455667788';
+const img = (assetId: string, assetBriefId = 'b-1'): MetaVariantImageDraft => ({ assetId, assetBriefId });
+const none = img('', '');
+const ON = { available: true, briefId: 'b-1' };
+const ad = (extra: Partial<MetaAdVariant> = {}): MetaAdVariant => ({ primaryText: 'p', headline: 'h', ...extra });
+const library = (ids: string[], status: CreativeAssetLibraryState['status'] = 'ready'): CreativeAssetLibraryState => ({
+  status,
+  assets: ids.map((id) => ({ id, role: id === B ? 'logo' : 'image' })) as unknown as CreativeAssetLibraryState['assets'],
+});
+
+describe('an image per Meta ad (#8097)', () => {
+  it('sets one variant, padding the earlier ones', () => {
+    expect(metaVariantImagesWith([], 1, img(A))).toEqual([none, img(A)]);
+    expect(metaVariantImageChosen([none, img(A)], 1)).toBe(false);
+    expect(metaVariantImageChosen([none, img(A)], 2)).toBe(true);
+  });
+
+  it.each<[string, MetaAdVariant, MetaVariantImageDraft, typeof ON, MetaAdVariant]>([
+    ['its own image over the shared address', ad({ imageUrl: 'https://x' }), img(A), ON, ad({ imageAssetId: A })],
+    ['its own image over the shared upload', ad({ imageAssetId: B }), img(A), ON, ad({ imageAssetId: A })],
+    ['the shared image without one', ad({ imageUrl: 'https://x' }), none, ON, ad({ imageUrl: 'https://x' })],
+    ['its video alone', ad({ videoAssetId: B }), img(A), ON, ad({ videoAssetId: B })],
+    ["nothing of another brief's", ad(), img(A, 'b-2'), ON, ad()],
+    ['nothing while stored images are off', ad(), img(A), { ...ON, available: false }, ad()],
+  ])('sends %s', (_case, variant, image, context, sent) => {
+    expect(metaVariantsWithOwnImages([variant], [image], context)).toEqual([sent]);
+  });
+
+  it('says which variants the shared image is not wanted on', () => {
+    expect(metaVariantImagesOwn([img(A), img(B, 'b-2')], 3, ON)).toEqual([true, false, false]);
+    expect(metaVariantImagesOwn([img(A)], 1, { ...ON, available: false })).toEqual([false]);
+  });
+
+  it("offers the image above and the brief's stored ones, and keeps a held one the library lacks", () => {
+    const [first, second] = metaVariantImageViews(2, [img(A), img('gone-1234567')], library([A, B]), 'b-1');
+    expect(first.options.map((option) => option.value)).toEqual(['', A, B]);
+    expect(first.options[2].label).toContain('logo');
+    expect(first.problem).toBe('');
+    expect(second.options[1]).toEqual({ value: 'gone-1234567', label: 'Stored image gone-123' });
+    expect(second.problem).toContain('No longer in');
+  });
+
+  it.each<[string, MetaVariantImageDraft, Partial<Parameters<typeof metaVariantImageRefusal>[0]>, string | null]>([
+    ['a stored image', img(A), {}, null],
+    ['one of another brief', img(A, 'b-2'), {}, 'variant 1 cannot be sent. Stored for a different brief'],
+    ['one no longer stored', img(B), {}, 'variant 1 cannot be sent. No longer in'],
+    ['one the library was not read for', img(B), { library: library([], 'error') }, null],
+    ['one while stored images are off', img(A), { available: false }, 'stored images are not available'],
+    ['one a video replaces', img(B), { variants: [{ videoAssetId: A }] }, null],
+  ])('takes or refuses %s', (_case, image, extra, message) => {
+    const refusal = metaVariantImageRefusal({ ...ON, images: [image], variants: [{}], library: library([A]), ...extra });
+    if (message === null) expect(refusal).toBeNull();
+    else expect(refusal).toContain(message);
+  });
+
+  it('restores a saved list, reading a malformed entry as no image', () => {
+    expect(metaVariantImagesFromDraft({})).toBeUndefined();
+    expect(metaVariantImagesFromDraft({ metaVariantImages: [img(A), null, { assetId: 5 }] as unknown as MetaVariantImageDraft[] })).toEqual([
+      img(A),
+      none,
+      none,
+    ]);
+  });
+});

@@ -66,6 +66,11 @@ describe('metaImageWanted', () => {
   ])('%s', (_case, count, videos, available, expected) => {
     expect(metaImageWanted(count, videos, available)).toBe(expected);
   });
+
+  it('is not wanted once every variant has a video or an image of its own (#8097)', () => {
+    expect(metaImageWanted(2, [vid(A)], true, [false, true])).toBe(false);
+    expect(metaImageWanted(2, [vid(A)], false, [false, true])).toBe(true);
+  });
 });
 
 describe('the variant video list', () => {

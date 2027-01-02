@@ -1,0 +1,115 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type {
+  CampaignImplementationDraft,
+  CreativeAssetLibraryState,
+  MetaAdVariant,
+  MetaVariantImageDraft,
+  MetaVariantImageView,
+} from '../interfaces/campaign.interface';
+import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
+import { metaConfigRecord, metaConfigText } from './campaign-meta-ad-options.utils';
+
+/**
+ * The image each Meta ad may carry in place of the one image every ad shares (#8097): a stored image of the open brief, sent as that
+ * variant's `imageAssetId`. Held by the variant's position, as the videos are (`campaign-meta-video-form.utils`), since the
+ * variants come from the brief's copy and are not edited on the tab. A variant with a video carries no image.
+ */
+
+const NO_IMAGE: MetaVariantImageDraft = { assetId: '', assetBriefId: '' };
+
+/** `images` with variant `index` set to `image`, padded so every earlier variant has an entry. */
+export function metaVariantImagesWith(images: readonly MetaVariantImageDraft[], index: number, image: MetaVariantImageDraft): MetaVariantImageDraft[] {
+  const next = Array.from({ length: Math.max(images.length, index + 1) }, (_, i) => ({ ...(images[i] ?? NO_IMAGE) }));
+  next[index] = { ...image };
+  return next;
+}
+
+/** Whether any of the first `count` variants has an image of its own chosen, for this brief or another. */
+export function metaVariantImageChosen(images: readonly MetaVariantImageDraft[], count: number): boolean {
+  return images.slice(0, count).some((image) => image.assetId !== '');
+}
+
+/** Whether variant `index` sends its own image: stored images are offered (`available`) and it was picked for the open brief. */
+function ownImage(images: readonly MetaVariantImageDraft[], index: number, context: { available: boolean; briefId: string }): string {
+  const image = images[index];
+  return context.available && context.briefId !== '' && image?.assetBriefId === context.briefId ? image.assetId : '';
+}
+
+/** Whether each of the first `count` variants sends an image of its own, so the shared one is not wanted there. */
+export function metaVariantImagesOwn(images: readonly MetaVariantImageDraft[], count: number, context: { available: boolean; briefId: string }): boolean[] {
+  return Array.from({ length: count }, (_, i) => ownImage(images, i, context) !== '');
+}
+
+/** The variants as a create sends them: one with its own image carries that in place of the shared one; a video ad keeps its video alone. */
+export function metaVariantsWithOwnImages(
+  variants: readonly MetaAdVariant[],
+  images: readonly MetaVariantImageDraft[],
+  context: { available: boolean; briefId: string }
+): MetaAdVariant[] {
+  return variants.map((variant, i) => {
+    const imageAssetId = ownImage(images, i, context);
+    if (imageAssetId === '' || variant.videoAssetId) return variant;
+    const { imageUrl: _shared, ...rest } = variant;
+    return { ...rest, imageAssetId };
+  });
+}
+
+/** Why variant `index`'s own image cannot be sent, or `''`: picked for another brief, or gone from a library that was read. */
+function imageProblem(image: MetaVariantImageDraft | undefined, library: CreativeAssetLibraryState, briefId: string): string {
+  if (image === undefined || image.assetId === '' || briefId === '') return '';
+  if (image.assetBriefId !== briefId) return "Stored for a different brief. Choose one of this brief's images, or the image above.";
+  if (library.status === 'ready' && !library.assets.some((asset) => asset.id === image.assetId)) {
+    return "No longer in the brief's stored images. Choose another one, or the image above.";
+  }
+  return '';
+}
+
+/** Each of the first `count` variants' image control: its pick, the brief's stored images (a logo marked as one), and why the pick cannot be sent. */
+export function metaVariantImageViews(
+  count: number,
+  images: readonly MetaVariantImageDraft[],
+  library: CreativeAssetLibraryState,
+  briefId: string
+): MetaVariantImageView[] {
+  const stored = library.assets.map((asset) => ({ value: asset.id, label: `${storedCreativeAssetLabel(asset)}${asset.role === 'logo' ? ' · logo' : ''}` }));
+  return Array.from({ length: count }, (_, i) => {
+    const held = images[i]?.assetId ?? '';
+    // A held image the library does not list stays as its own option, so it can be seen and cleared.
+    const unlisted = held !== '' && !stored.some((option) => option.value === held) ? [{ value: held, label: `Stored image ${held.slice(0, 8)}` }] : [];
+    return {
+      assetId: held,
+      options: [{ value: '', label: 'The image above' }, ...unlisted, ...stored],
+      problem: imageProblem(images[i], library, briefId),
+    };
+  });
+}
+
+/** Why the variants' own images hold Create, or `null`: never sent without a word as the shared image. `variants` are those the create would send, whose videos replace an image. */
+export function metaVariantImageRefusal(input: {
+  available: boolean;
+  images: readonly MetaVariantImageDraft[];
+  variants: readonly Pick<MetaAdVariant, 'videoAssetId'>[];
+  library: CreativeAssetLibraryState;
+  briefId: string;
+}): string | null {
+  for (const [i, variant] of input.variants.entries()) {
+    const image = input.images[i];
+    if (image === undefined || image.assetId === '' || variant.videoAssetId) continue;
+    if (!input.available) return `Meta Ads: stored images are not available right now. Set variant ${i + 1} to the image above.`;
+    const problem = imageProblem(image, input.library, input.briefId);
+    if (problem !== '') return `Meta Ads: the image on variant ${i + 1} cannot be sent. ${problem}`;
+  }
+  return null;
+}
+
+/** The variants' own images a restored draft sets back, each entry read field by field, or `undefined` when the draft carries no list. */
+export function metaVariantImagesFromDraft(draft: Pick<CampaignImplementationDraft, 'metaVariantImages'>): MetaVariantImageDraft[] | undefined {
+  const raw: unknown = draft.metaVariantImages;
+  if (!Array.isArray(raw)) return undefined;
+  return raw.map((entry: unknown) => {
+    const record = metaConfigRecord(entry);
+    return { assetId: metaConfigText(record?.['assetId']), assetBriefId: metaConfigText(record?.['assetBriefId']) };
+  });
+}

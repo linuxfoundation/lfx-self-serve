@@ -73,7 +73,10 @@ describe('ImplementationTabComponent meta video', () => {
     return { f, latest: () => captured };
   }
 
+  let libraryImages: object[] = [];
+
   beforeEach(async () => {
+    libraryImages = [];
     createCampaign = vi.fn().mockReturnValue(of({ result: { campaigns: [], errors: [] } }));
     upload$ = new Subject();
     cancelUpload = vi.fn();
@@ -98,7 +101,7 @@ describe('ImplementationTabComponent meta video', () => {
             getLinkedInAccounts: () => of([]),
             getLinkedInTargetingProfiles: () => of([]),
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
-            listCreativeAssets: () => of({ assets: [], documents: [], videos: [{ id: A, byteSize: 1, checksum: 'abcdef0123' }] }),
+            listCreativeAssets: () => of({ assets: libraryImages, documents: [], videos: [{ id: A, byteSize: 1, checksum: 'abcdef0123' }] }),
           },
         },
       ],
@@ -127,6 +130,30 @@ describe('ImplementationTabComponent meta video', () => {
     c(f)['onMetaVariantVideoPick'](1, '');
     c(f)['submit']();
     expect(sent()['variants'][1]).toEqual({ primaryText: 'Other', headline: 'Workshops', description: '', imageUrl: 'https://cdn/x.png' });
+  });
+
+  it('sends an image of its own on one ad, keeps it in the draft, and holds Create once it is not stored (#8097)', async () => {
+    const IMAGE = '9b2c1e7a-0d4f-4e8b-a1c2-334455667788';
+    libraryImages = [{ id: IMAGE, role: 'image' }];
+    const { f, latest } = await mount(null);
+    f.componentRef.setInput('metaAssetUploadEnabled', true);
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('[data-testid="implementation-meta-variant-own-image-1"]')).not.toBeNull();
+    c(f)['onMetaVariantImagePick'](1, IMAGE);
+    expect(latest()?.metaVariantImages).toEqual([
+      { assetId: '', assetBriefId: '' },
+      { assetId: IMAGE, assetBriefId: 'b-1' },
+    ]);
+    c(f)['submit']();
+    expect(sent()['variants'].map((variant: object) => ({ ...variant, primaryText: '', headline: '' }))).toEqual([
+      { primaryText: '', headline: '', description: '', imageUrl: 'https://cdn/x.png' },
+      { primaryText: '', headline: '', description: '', imageAssetId: IMAGE },
+    ]);
+
+    c(f)['onMetaVariantImagePick'](1, A);
+    expect(c(f)['createBlockedReason']()).toContain('the image on variant 2 cannot be sent');
   });
 
   const mp4 = (): { files: File[] } => ({ files: [new File([new Uint8Array(8)], 'promo.mp4', { type: 'video/mp4' })] });

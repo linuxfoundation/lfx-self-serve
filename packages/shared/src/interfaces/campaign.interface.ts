@@ -2171,6 +2171,8 @@ export interface CampaignImplementationDraft {
   metaVideoUploadPending?: MetaVideoUploadPending | null;
   /** The videos uploaded on the tab with their file names (#6332), so a video keeps its name in the picker once no variant holds it. */
   metaUploadedVideos?: MetaVariantVideoDraft[];
+  /** Each Meta variant's own stored image (#8097), by the variant's position. Kept whatever the capability says, as the videos are. */
+  metaVariantImages?: MetaVariantImageDraft[];
   /**
    * The Meta budget and its mode, which `submit()` sends as `budgetUsd`/`lifetimeBudget`.
    *
@@ -4557,6 +4559,20 @@ export interface MetaVariantVideoDraft {
   assetBriefId: string;
 }
 
+/** One Meta variant's own image (#8097): a stored image of a brief, `''` ids for the image every ad shares. */
+export interface MetaVariantImageDraft {
+  assetId: string;
+  assetBriefId: string;
+}
+
+/** One Meta variant's image control as the Implement tab shows it (#8097). */
+export interface MetaVariantImageView {
+  assetId: string;
+  options: LinkedInCarouselImageOption[];
+  /** Why the picked image cannot be sent, `''` for none. */
+  problem: string;
+}
+
 /** The one Meta video upload still in flight (#6332): the variant it is for, the file's name and the brief it is stored for. */
 export interface MetaVideoUploadPending {
   variant: number;
@@ -4684,6 +4700,8 @@ export interface MetaCreateRefusalInput {
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
   video?: string | null;
+  /** Why the variants' own images hold Create (#8097), `null` when clear; read where `video` is. */
+  variantImage?: string | null;
   /** Whether the campaign promotes an existing post (#7981, #7988), which takes the place of the variants and their videos. */
   boostPost?: boolean;
   /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */

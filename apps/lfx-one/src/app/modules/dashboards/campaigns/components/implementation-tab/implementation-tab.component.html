@@ -6060,7 +6060,7 @@
             <!-- Ad image (one image on every variant). Offered only on an explicit yes from
                `metaCreativeAvailable()`: the legacy creator reads no Meta image. The upload, like
                Reddit's, needs its own capability and wins over a pasted URL when both are set. Hidden once every
-               variant is a video ad (#6332), when the image goes on none of them. -->
+               variant is a video ad (#6332) or has its own image (#8097), when the image goes on none of them. -->
             @if (metaCreativeAvailable() && metaImageWanted()) {
               <div class="mb-4 flex flex-col gap-3" data-testid="implementation-meta-image">
                 <div class="flex flex-col gap-1">
@@ -6179,7 +6179,8 @@
                       <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
                       <!-- A video variant (#6332) carries no image: Meta uses one of the video's own thumbnails. -->
                       @if (!(metaVideoShown() && metaVariantVideoViews()[i]?.assetId)) {
-                        @if (metaPreviewImageLabel(); as imageLabel) {
+                        <!-- Its own image (#8097) is named by the picker below. -->
+                        @if (metaVariantImageViews()[i]?.assetId ? '' : metaPreviewImageLabel(); as imageLabel) {
                           <p class="mb-1 text-xs text-gray-500" [attr.data-testid]="'implementation-meta-variant-image-' + i">
                             <i class="fa-light fa-image mr-1" aria-hidden="true"></i>{{ imageLabel }}
                           </p>
@@ -6189,6 +6190,23 @@
                       <p class="mt-1 text-xs font-medium text-gray-600">{{ variant.headline | slice: 0 : metaCharLimits.headline }}</p>
                       @if (variant.description) {
                         <p class="text-xs text-gray-500">{{ variant.description | slice: 0 : metaCharLimits.description }}</p>
+                      }
+                      <!-- The variant's own image (#8097): one of the brief's stored images, in place of the image every ad shares. Not on a video ad. -->
+                      @if (metaVariantImageShown() && !(metaVideoShown() && metaVariantVideoViews()[i]?.assetId) && metaVariantImageViews()[i]; as image) {
+                        <div class="mt-3" [attr.data-testid]="'implementation-meta-variant-own-image-' + i">
+                          <lfx-ui-select
+                            label="Image"
+                            size="small"
+                            [value]="image.assetId"
+                            (valueChange)="onMetaVariantImagePick(i, $event)"
+                            [error]="image.problem"
+                            hint="One of the brief's stored images, for this ad only."
+                            [attr.data-testid]="'implementation-meta-variant-own-image-pick-' + i">
+                            @for (option of image.options; track option.value) {
+                              <lfx-ui-option [value]="option.value" [label]="option.label" />
+                            }
+                          </lfx-ui-select>
+                        </div>
                       }
                       <!-- The variant's video (#6332): a stored MP4 picked from the brief's library, or one uploaded here. Shown
                            on an explicit yes from `metaVideoAvailable()`, and kept while a video is chosen so it can be taken off. -->
