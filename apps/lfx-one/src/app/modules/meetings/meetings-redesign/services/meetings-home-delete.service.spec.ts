@@ -72,7 +72,7 @@ describe('MeetingsHomeDeleteService', () => {
 
   it('removes a deleted meeting at once, confirms with a dark toast and reloads the feeds', () => {
     service.delete(row(ONE_OFF));
-    confirmResult.next({ withReason: false });
+    confirmResult.next({ withReason: false, scope: 'all' });
 
     expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
     expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting deleted', description: undefined });
@@ -83,7 +83,7 @@ describe('MeetingsHomeDeleteService', () => {
   it("removes a past row's parent meeting, not its past record id", () => {
     const past = { ...SERIES, id: 'synthetic-meeting-1630560600000', meeting_id: 'synthetic-meeting' } as unknown as Meeting;
     service.delete(row(past));
-    confirmResult.next({ withReason: false });
+    confirmResult.next({ withReason: false, scope: 'all' });
 
     expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
     expect(userService.refreshUserMeetings).toHaveBeenCalledWith();
@@ -92,7 +92,7 @@ describe('MeetingsHomeDeleteService', () => {
 
   it('says the reason went to guests when one was sent', () => {
     service.delete(row(ONE_OFF));
-    confirmResult.next({ withReason: true });
+    confirmResult.next({ withReason: true, scope: 'all' });
 
     expect(toastShow).toHaveBeenCalledWith({
       variant: 'dark',
@@ -122,7 +122,7 @@ describe('MeetingsHomeDeleteService', () => {
 
       expect(modalOpen).toHaveBeenCalledTimes(1);
       expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({ row: row(SERIES, SECOND), occurrence: null });
-      confirmResult.next({ withReason: false });
+      confirmResult.next({ withReason: false, scope: 'all' });
 
       expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
       expect(store.removeOccurrence).not.toHaveBeenCalled();
@@ -137,12 +137,49 @@ describe('MeetingsHomeDeleteService', () => {
         occurrence: SECOND,
         origin: 'drawer',
       });
-      confirmResult.next({ withReason: false });
+      confirmResult.next({ withReason: false, scope: 'occurrence' });
 
       expect(results).toEqual([true]);
       expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', SECOND.occurrence_id);
       expect(store.removeMeeting).not.toHaveBeenCalled();
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
+    });
+
+    it('cancels this and the following dates, removes each of their rows and says so', () => {
+      const results: boolean[] = [];
+      service.cancelOccurrence(row(SERIES, FIRST), FIRST).subscribe((cancelled) => results.push(cancelled));
+      confirmResult.next({ withReason: false, scope: 'following', occurrenceIds: [FIRST.occurrence_id, SECOND.occurrence_id] });
+
+      expect(results).toEqual([true]);
+      expect(store.removeOccurrence).toHaveBeenCalledTimes(2);
+      expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', FIRST.occurrence_id);
+      expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', SECOND.occurrence_id);
+      expect(store.removeMeeting).not.toHaveBeenCalled();
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'This and following occurrences cancelled' });
+      expect(userService.refreshUserMeetings).toHaveBeenCalledWith();
+    });
+
+    it('removes only the picked date when a this-and-following result lists no dates', () => {
+      service.cancelOccurrence(row(SERIES, SECOND), SECOND).subscribe();
+      confirmResult.next({ withReason: false, scope: 'following' });
+
+      expect(store.removeOccurrence).toHaveBeenCalledTimes(1);
+      expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', SECOND.occurrence_id);
+    });
+
+    it('removes the whole meeting when all occurrences were cancelled from a date', () => {
+      const results: boolean[] = [];
+      service.cancelOccurrence(row(SERIES, SECOND), SECOND).subscribe((cancelled) => results.push(cancelled));
+      confirmResult.next({ withReason: true, scope: 'all' });
+
+      expect(results).toEqual([true]);
+      expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
+      expect(store.removeOccurrence).not.toHaveBeenCalled();
+      expect(toastShow).toHaveBeenCalledWith({
+        variant: 'dark',
+        message: 'Meeting deleted',
+        description: 'Your reason was included in the cancellation email to guests.',
+      });
     });
 
     it('cancels a date without a meetings list behind it, as on the meeting page', () => {
@@ -159,7 +196,7 @@ describe('MeetingsHomeDeleteService', () => {
       TestBed.inject(MeetingsHomeDeleteService)
         .cancelOccurrence(row(SERIES, SECOND), SECOND)
         .subscribe((cancelled) => results.push(cancelled));
-      confirmResult.next({ withReason: false });
+      confirmResult.next({ withReason: false, scope: 'occurrence' });
 
       expect(results).toEqual([true]);
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });

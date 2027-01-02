@@ -11,16 +11,66 @@
     </p>
   }
 
-  <lfx-ui-textarea
-    label="Reason (optional)"
-    hint="Included in the cancellation email sent to guests."
-    [error]="reasonError()"
-    [disabled]="busy()"
-    [(value)]="reason"
-    data-testid="meetings-home-delete-reason" />
+  @if (scopeChoice) {
+    <p class="text-[14px] leading-[20px] text-gray-700">This is a recurring meeting. Which dates do you want to cancel?</p>
+
+    <lfx-ui-radio-group ariaLabel="What to cancel" [disabled]="busy()" [(value)]="scope" data-testid="meetings-home-delete-scope-options">
+      <span class="flex flex-col gap-[4px] self-stretch">
+        <lfx-ui-radio class="[&_label]:font-medium" value="occurrence" label="This occurrence" data-testid="meetings-home-delete-scope-occurrence" />
+        <!-- The uikit radio has no description slot, so a click on the description picks the option too. -->
+        <span
+          class="cursor-pointer pl-[24px] text-[12px] leading-[16px] text-gray-500"
+          (click)="!busy() && scope.set('occurrence')"
+          data-testid="meetings-home-delete-scope-occurrence-description"
+          >Cancels only this date. The rest of the series stays.</span
+        >
+      </span>
+      <span class="flex flex-col gap-[4px] self-stretch">
+        <lfx-ui-radio
+          class="[&_label]:font-medium"
+          value="following"
+          label="This and following occurrences"
+          data-testid="meetings-home-delete-scope-following" />
+        <span
+          class="cursor-pointer pl-[24px] text-[12px] leading-[16px] text-gray-500"
+          (click)="!busy() && scope.set('following')"
+          data-testid="meetings-home-delete-scope-following-description"
+          >Ends the series on this date. Earlier dates stay on guests' calendars.</span
+        >
+      </span>
+      <span class="flex flex-col gap-[4px] self-stretch">
+        <lfx-ui-radio class="[&_label]:font-medium" value="all" label="All occurrences" data-testid="meetings-home-delete-scope-all" />
+        <span
+          class="cursor-pointer pl-[24px] text-[12px] leading-[16px] text-gray-500"
+          (click)="!busy() && scope.set('all')"
+          data-testid="meetings-home-delete-scope-all-description"
+          >Cancels the whole series, including past occurrences, and removes it from guests' calendars.</span
+        >
+      </span>
+    </lfx-ui-radio-group>
+  }
+
+  @if (showReason()) {
+    <lfx-ui-textarea
+      label="Reason (optional)"
+      hint="Included in the cancellation email sent to guests."
+      [error]="reasonError()"
+      [disabled]="busy()"
+      [(value)]="reason"
+      data-testid="meetings-home-delete-reason" />
+  }
 
   <lfx-ui-note variant="error" plain size="small" icon="fa-solid fa-circle-exclamation" data-testid="meetings-home-delete-note">
-    @if (occurrence) {
+    @if (occurrence && effectiveScope() === 'following') {
+      <span class="mb-[4px] block font-medium"
+        >You are canceling this and the following occurrences for all registrants of the meeting, not just yourself.</span
+      >
+      This ends the series on this date. Guests keep the earlier dates and receive an updated invitation for the shorter series.
+    } @else if (occurrence && effectiveScope() === 'all') {
+      <span class="mb-[4px] block font-medium">You are deleting this meeting for all registrants, not just yourself.</span>
+      This will permanently delete the whole series. Guests are notified, and it is removed from their calendars, including dates that already took place. This
+      action cannot be undone.
+    } @else if (occurrence) {
       <span class="mb-[4px] block font-medium"
         >You are canceling this occurrence for all registrants of the meeting, not just yourself. This is not how you unregister yourself from an
         occurrence.</span

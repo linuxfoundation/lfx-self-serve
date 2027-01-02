@@ -14,8 +14,9 @@ import { MeetingDeleteModalComponent } from '../components/meeting-delete-modal/
 import { MeetingsHomeStore } from './meetings-home.store';
 
 /**
- * Delete Meeting and Cancel Occurrence on the meetings home page; the menu item picks the scope.
- * @description Delete removes the whole series of a recurring meeting, also from a past row. The confirmation runs the request,
+ * Delete Meeting and Cancel Occurrence on the meetings home page; the menu item picks the dialog.
+ * @description Delete removes the whole series of a recurring meeting, also from a past row. Cancel Occurrence on a series asks
+ * for the scope: this date, this and following dates, or all dates; the last is the same delete as Delete Meeting. The confirmation runs the request,
  * then the rows go from the list at once and the feeds reload. Provided by the page, next to the store it updates;
  * the standalone meeting page has no list, so there only the feeds reload.
  */
@@ -54,9 +55,12 @@ export class MeetingsHomeDeleteService {
     // Not bound to the page: a request that finishes after it is left still confirms and reloads the feeds.
     ref.closed.pipe(take(1)).subscribe((done) => {
       if (!done) return;
-      if (occurrence) {
+      if (occurrence && done.scope === 'occurrence') {
         this.store?.removeOccurrence(row.meeting.id, occurrence.occurrence_id);
         this.toast.show({ variant: 'dark', message: 'Meeting occurrence cancelled' });
+      } else if (occurrence && done.scope === 'following') {
+        (done.occurrenceIds ?? [occurrence.occurrence_id]).forEach((occurrenceId) => this.store?.removeOccurrence(row.meeting.id, occurrenceId));
+        this.toast.show({ variant: 'dark', message: 'This and following occurrences cancelled' });
       } else {
         this.store?.removeMeeting(getMeetingSeriesUid(row.meeting));
         const description = done.withReason ? 'Your reason was included in the cancellation email to guests.' : undefined;

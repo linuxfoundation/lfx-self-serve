@@ -24,6 +24,7 @@ export * from './mailing-list.utils';
 export * from './meeting-attachment.utils';
 export * from './calendar-subscribe.utils';
 export * from './meeting-calendar.utils';
+export * from './meeting-cancel-scope.utils';
 export * from './meeting.utils';
 export * from './meeting-list.utils';
 export * from './meeting-export.utils';

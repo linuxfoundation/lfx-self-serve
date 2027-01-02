@@ -38,6 +38,12 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   // and @angular/common/http, which this suite mocks the barrel to avoid in the first place.
   ...(await vi.importActual<typeof import('@lfx-one/shared/utils/meeting-attendee-lock.utils')>('@lfx-one/shared/utils/meeting-attendee-lock.utils')),
   buildRecurrenceNeverEndDate: vi.fn(),
+  // Light doubles: the payload builder and the first-date check have their own specs in packages/shared, and the real module
+  // reaches @angular/common/http through meeting.utils. These keep the call visible: the built body names the date it was built for.
+  buildEndSeriesBeforeOccurrenceRequest: vi.fn((_meeting: unknown, occurrenceStartTime: string) => ({ built_for: occurrenceStartTime })),
+  isFirstMeetingOccurrence: vi.fn(
+    (meeting: { start_time: string }, occurrence: { start_time: string }) => Date.parse(occurrence.start_time) <= Date.parse(meeting.start_time)
+  ),
   getPastMeetingTranscriptUrl: vi.fn(),
   // Intentionally a light behavioral double, not a frozen copy meant to track the real predicate:
   // it only needs to exercise the placeholder-vs-blank branch in this file's dedup tests. The
@@ -3857,5 +3863,133 @@ describe('MeetingService ITX-proxied updates send If-Match', () => {
 
       expect(proxyRequestWithResponse).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('MeetingService.cancelFollowingOccurrences', () => {
+  const DAY_ONE = { occurrence_id: '1767225600', start_time: '2026-01-01T00:00:00.000Z', duration: 30 };
+  const DAY_TWO = { occurrence_id: '1767312000', start_time: '2026-01-02T00:00:00.000Z', duration: 30 };
+  const SERIES = {
+    id: 'meeting-1',
+    start_time: DAY_ONE.start_time,
+    recurrence: { type: RecurrenceType.DAILY, repeat_interval: 1 },
+    occurrences: [DAY_ONE, DAY_TWO],
+  } as unknown as Meeting;
+  let service: MeetingService;
+  let updateMeeting: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockReset();
+    service = new MeetingService();
+    updateMeeting = vi.spyOn(service, 'updateMeeting').mockResolvedValue({ status: 204 } as never);
+  });
+
+  it('ends the series before the date with the stored meeting, guarded by the ETag it was read with', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: { etag: '7' } });
+
+    await service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id);
+
+    expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/meeting-1', 'GET');
+    expect(updateMeeting).toHaveBeenCalledWith(req, 'meeting-1', { built_for: DAY_TWO.start_time }, '7');
+  });
+
+  it('finds the date whether the client sent its id in seconds or milliseconds', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await service.cancelFollowingOccurrences(req, 'meeting-1', `${DAY_TWO.occurrence_id}000`);
+
+    expect(updateMeeting).toHaveBeenCalledWith(req, 'meeting-1', { built_for: DAY_TWO.start_time }, undefined);
+  });
+
+  it('refuses a meeting that does not recur, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: { ...SERIES, recurrence: null }, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('answers not found for a date the meeting does not have, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', '1999999999')).rejects.toBeInstanceOf(ResourceNotFoundError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('refuses the first date of the series, since that is a whole-series cancel, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_ONE.occurrence_id)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('lets a failed write reach the caller', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: { etag: '7' } });
+    updateMeeting.mockRejectedValueOnce(new MicroserviceError('Precondition Failed', 412, 'PRECONDITION_FAILED'));
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id)).rejects.toBeInstanceOf(MicroserviceError);
+  });
+});
+
+describe('MeetingService.cancelFollowingOccurrences', () => {
+  const DAY_ONE = { occurrence_id: '1767225600', start_time: '2026-01-01T00:00:00.000Z', duration: 30 };
+  const DAY_TWO = { occurrence_id: '1767312000', start_time: '2026-01-02T00:00:00.000Z', duration: 30 };
+  const SERIES = {
+    id: 'meeting-1',
+    start_time: DAY_ONE.start_time,
+    recurrence: { type: RecurrenceType.DAILY, repeat_interval: 1 },
+    occurrences: [DAY_ONE, DAY_TWO],
+  } as unknown as Meeting;
+  let service: MeetingService;
+  let updateMeeting: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockReset();
+    service = new MeetingService();
+    updateMeeting = vi.spyOn(service, 'updateMeeting').mockResolvedValue({ status: 204 } as never);
+  });
+
+  it('ends the series before the date with the stored meeting, guarded by the ETag it was read with', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: { etag: '7' } });
+
+    await service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id);
+
+    expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/meeting-1', 'GET');
+    expect(updateMeeting).toHaveBeenCalledWith(req, 'meeting-1', { built_for: DAY_TWO.start_time }, '7');
+  });
+
+  it('finds the date whether the client sent its id in seconds or milliseconds', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await service.cancelFollowingOccurrences(req, 'meeting-1', `${DAY_TWO.occurrence_id}000`);
+
+    expect(updateMeeting).toHaveBeenCalledWith(req, 'meeting-1', { built_for: DAY_TWO.start_time }, undefined);
+  });
+
+  it('refuses a meeting that does not recur, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: { ...SERIES, recurrence: null }, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('answers not found for a date the meeting does not have, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', '1999999999')).rejects.toBeInstanceOf(ResourceNotFoundError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('refuses the first date of the series, since that is a whole-series cancel, writing nothing', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: {} });
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_ONE.occurrence_id)).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('lets a failed write reach the caller', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: SERIES, headers: { etag: '7' } });
+    updateMeeting.mockRejectedValueOnce(new MicroserviceError('Precondition Failed', 412, 'PRECONDITION_FAILED'));
+
+    await expect(service.cancelFollowingOccurrences(req, 'meeting-1', DAY_TWO.occurrence_id)).rejects.toBeInstanceOf(MicroserviceError);
   });
 });

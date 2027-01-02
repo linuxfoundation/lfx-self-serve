@@ -250,10 +250,20 @@ export interface MeetingDeleteDialogData {
   origin?: MeetingDialogOrigin;
 }
 
+/**
+ * How much of a recurring meeting a cancel covers: one date, that date and every later one, or the whole series.
+ * @description The same three scopes as PCC and Google Calendar's "Delete recurring event".
+ */
+export type MeetingCancelScope = 'occurrence' | 'following' | 'all';
+
 /** What the delete or cancel confirmation closes with once the request succeeded. */
 export interface MeetingDeleteDialogResult {
   /** A reason went out in the cancellation email to guests. */
   withReason: boolean;
+  /** What was cancelled; a delete of a whole meeting is `all`. */
+  scope: MeetingCancelScope;
+  /** On `following`, the ids of the dates the list drops: the chosen date and every later one. */
+  occurrenceIds?: string[];
 }
 
 /** What a meetings home dialog exports. */
