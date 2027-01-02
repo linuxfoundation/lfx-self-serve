@@ -10,6 +10,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { MARKETING_OS_ACCOUNT_HEADER, MARKETING_OS_APPROVALS_REFRESH_MS } from '@lfx-one/shared/constants';
 import { MarketingOsSession, MarketingOsSessionStatus } from '@lfx-one/shared/interfaces';
 import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
 import { EMPTY } from 'rxjs';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -60,9 +61,11 @@ describe('MarketingOsShellComponent', () => {
               'approvals',
               'spaces/brand-manager',
               'spaces/agntcon-event',
+              'spaces/new',
               'spaces/playbooks/start/:slug',
               'spaces/campaigns/:runId',
               'spaces/playbooks',
+              'spaces/:spaceId',
               'spaces',
               'files',
               'admin/model-settings',
@@ -73,6 +76,7 @@ describe('MarketingOsShellComponent', () => {
           },
         ]),
         { provide: MarketingOsPlaybooksService, useValue: { overview: () => EMPTY } },
+        { provide: MarketingOsSpacesService, useValue: { list: () => EMPTY } },
         { provide: MarketingOsService, useValue: marketingOs },
         { provide: ProjectContextService, useValue: { activeContextUid: projectUid, activeContext: signal({ name: 'Example' }) } },
         { provide: UserService, useValue: { impersonating } },
@@ -186,32 +190,32 @@ describe('MarketingOsShellComponent', () => {
   it.each(['spaces', 'spaces/agntcon-event'])('preserves %s bookmarks for Brand Book readers after the session opens', async (path) => {
     const { harness, find } = await show(path + '?project=example');
     expect(find('page-content')).toBeNull();
-    ready({ brand: true, playbooks: true });
+    ready({ brand: true, spaces: true });
     session.update((value) => ({ ...value, role: 'viewer' }));
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/marketing-os/spaces/brand-manager?project=example');
     expect(find('page-content')).not.toBeNull();
   });
 
-  it('opens Playbooks from the former event link for campaign managers', async () => {
-    ready({ playbooks: true });
+  it('opens Playbooks from the former event link for campaign managers when Spaces is enabled', async () => {
+    ready({ spaces: true });
     session.update((value) => ({ ...value, role: 'marketing_admin' }));
     const { find } = await show('spaces/agntcon-event?project=example');
     expect(TestBed.inject(Router).url).toBe('/marketing-os/spaces/playbooks?project=example');
     expect(find('page-content')).not.toBeNull();
   });
 
-  it.each(['spaces', 'spaces/playbooks', 'spaces/playbooks/start/event-launch-campaign', 'spaces/campaigns/a'])(
-    'requires enabled campaign access at %s',
+  it.each(['spaces', 'spaces/new', 'spaces/playbooks', 'spaces/playbooks/start/event-launch-campaign', 'spaces/campaigns/a'])(
+    'requires enabled Spaces access at %s (independent of playbooks flag)',
     async (path) => {
-      ready({ playbooks: true });
+      ready({ spaces: true });
       session.update((value) => ({ ...value, role: 'viewer' }));
       const { harness, find } = await show(path);
       expect(find('page-content')).toBeNull();
-      session.set({ role: 'admin', features: {} });
+      session.set({ role: 'admin', features: { playbooks: true } });
       await harness.fixture.whenStable();
       expect(find('page-content')).toBeNull();
-      session.set({ role: 'marketing_admin', features: { playbooks: true } });
+      session.set({ role: 'marketing_admin', features: { spaces: true } });
       await harness.fixture.whenStable();
       expect(find('page-content')).not.toBeNull();
     }

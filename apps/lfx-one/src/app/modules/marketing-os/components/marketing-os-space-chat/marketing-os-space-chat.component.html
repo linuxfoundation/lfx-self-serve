@@ -1,0 +1,208 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  class="flex h-full flex-col gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white"
+  [class.p-[14px]]="compact()"
+  [class.p-[20px]]="!compact()"
+  data-testid="space-chat-panel">
+  <div class="flex flex-wrap items-center justify-between gap-[8px] border-b border-ui-neutral-100 pb-[10px]">
+    <div class="flex items-center gap-[8px]">
+      <strong class="text-[14px] text-ui-neutral-900">{{ compact() ? 'Space Chat' : 'Team & Agent Conversation' }}</strong>
+      <lfx-ui-badge [tone]="space().agentPaused ? 'neutral' : 'accent'">
+        {{ space().agentPaused ? space().agentName + ' paused' : space().agentName + ' active' }}
+      </lfx-ui-badge>
+    </div>
+    <span class="text-[12px] text-ui-neutral-500">
+      {{ space().members.length }} {{ space().members.length === 1 ? 'member' : 'members' }}
+      @if (space().slack; as sl) {
+        · #{{ sl.channelName }} linked
+      }
+    </span>
+  </div>
+
+  <!-- Message Feed -->
+  <div
+    class="flex flex-1 flex-col gap-[10px] overflow-y-auto pr-[4px]"
+    [class.max-h-[540px]]="compact()"
+    [class.min-h-[340px]]="!compact()"
+    data-testid="space-message-log">
+    @for (msg of space().messages; track msg.id) {
+      <article
+        [id]="'space-msg-' + msg.id"
+        class="flex flex-col gap-[6px] rounded-ui-small border p-[12px] transition"
+        [class.border-ui-accent-500]="highlightedMessageId() === msg.id"
+        [class.ring-2]="highlightedMessageId() === msg.id"
+        [class.ring-ui-accent-200]="highlightedMessageId() === msg.id"
+        [class.border-ui-accent-200]="highlightedMessageId() !== msg.id && msg.authorType === 'agent'"
+        [class.bg-ui-accent-50/40]="msg.authorType === 'agent'"
+        [class.border-ui-neutral-200]="highlightedMessageId() !== msg.id && msg.authorType === 'person'"
+        [class.bg-white]="msg.authorType === 'person'"
+        [class.border-ui-neutral-100]="highlightedMessageId() !== msg.id && msg.authorType === 'system'"
+        [class.bg-ui-neutral-50]="msg.authorType === 'system'"
+        [attr.data-testid]="'space-message-' + msg.id">
+        @if (msg.parentMessageId && parentPreviews()[msg.parentMessageId]; as parentText) {
+          <div class="border-l-2 border-ui-neutral-300 pl-[8px] text-[12px] text-ui-neutral-500">Replying to {{ parentText }}</div>
+        }
+
+        <div class="flex flex-wrap items-center justify-between gap-[6px]">
+          <div class="flex items-center gap-[6px]">
+            <strong class="text-[13px] text-ui-neutral-900">{{ msg.authorName }}</strong>
+            @if (msg.authorType === 'agent') {
+              <lfx-ui-badge tone="accent">Agent</lfx-ui-badge>
+            } @else if (msg.authorType === 'system') {
+              <lfx-ui-badge tone="neutral">Update</lfx-ui-badge>
+            }
+          </div>
+          <span class="text-[11px] text-ui-neutral-500">{{ msg.createdAt | date: 'MMM d, h:mm a' }}</span>
+        </div>
+
+        <p class="whitespace-pre-line text-[14px] leading-relaxed text-ui-neutral-800">{{ msg.body }}</p>
+
+        @if (msg.actions.length > 0) {
+          <div class="flex flex-wrap gap-[6px] pt-[2px]">
+            @for (action of msg.actions; track action.label) {
+              <button
+                type="button"
+                (click)="triggerAction(action)"
+                class="rounded-ui-small border border-ui-accent-300 bg-white px-[10px] py-[4px] text-[12px] font-medium text-ui-accent-800 hover:bg-ui-accent-50">
+                {{ action.label }}
+              </button>
+            }
+          </div>
+        }
+
+        @if (msg.linkedRefs.length > 0) {
+          <div class="flex flex-wrap gap-[6px] pt-[2px]">
+            @for (ref of msg.linkedRefs; track ref.id) {
+              <button
+                type="button"
+                (click)="navigateTab.emit({ tab: ref.kind === 'task' ? 'tasks' : 'library', targetId: ref.id })"
+                class="inline-flex items-center gap-[4px] rounded-ui-full bg-ui-neutral-100 px-[10px] py-[2px] text-[12px] font-medium text-ui-neutral-800 hover:bg-ui-neutral-200">
+                <span>{{ ref.kind === 'task' ? 'Task' : 'Decision' }}: {{ ref.title }}</span>
+                <span class="text-ui-neutral-500">({{ ref.status }})</span>
+              </button>
+            }
+          </div>
+        }
+
+        @if (msg.authorType !== 'system') {
+          <div class="flex flex-wrap items-center gap-[10px] pt-[2px] text-[12px] text-ui-neutral-500">
+            <button type="button" (click)="startReply(msg)" class="hover:text-ui-neutral-900">Reply</button>
+            <button type="button" (click)="openPromote(msg, 'task')" class="hover:text-ui-neutral-900" data-testid="promote-to-task">Create task</button>
+            <button type="button" (click)="openPromote(msg, 'decision')" class="hover:text-ui-neutral-900" data-testid="promote-to-decision">
+              Save decision
+            </button>
+          </div>
+        }
+      </article>
+    }
+  </div>
+
+  <!-- Inline Promotion Form -->
+  @if (promoting(); as promo) {
+    <div class="flex flex-col gap-[8px] rounded-ui-small border border-ui-accent-300 bg-ui-accent-50/40 p-[12px]" data-testid="promote-message-form">
+      <div class="flex items-center justify-between">
+        <strong class="text-[13px] text-ui-neutral-900">
+          {{ promo.kind === 'task' ? 'Create Task from message' : 'Record Decision in Library' }}
+        </strong>
+        <button type="button" (click)="cancelPromote()" class="text-[12px] text-ui-neutral-600 hover:text-ui-neutral-900">Cancel</button>
+      </div>
+      <lfx-ui-input
+        label="Title"
+        size="small"
+        [value]="promoTitle()"
+        (valueChange)="promoTitle.set($event)"
+        placeholder="Title"
+        data-testid="promote-title-input" />
+      @if (promo.kind === 'task') {
+        <div class="grid gap-[8px] sm:grid-cols-2">
+          <lfx-ui-select
+            label="Assignee"
+            size="small"
+            [value]="promoAssigneeId()"
+            (valueChange)="promoAssigneeId.set($event ?? '')"
+            data-testid="promote-assignee-input">
+            @for (opt of assigneeOptions(); track opt.value) {
+              <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+            }
+          </lfx-ui-select>
+          <div class="flex flex-col gap-[4px]">
+            <label for="promo-due-date" class="text-[12px] font-medium text-ui-neutral-700">Due date</label>
+            <!-- Native date input preserves the browser date picker (UiInputType covers text/url/email/tel/password/search). -->
+            <input
+              id="promo-due-date"
+              type="date"
+              [ngModel]="promoDueDate()"
+              (ngModelChange)="promoDueDate.set($event)"
+              data-testid="promote-due-input"
+              class="h-ui-small rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] py-[4px] text-[13px]" />
+          </div>
+        </div>
+      } @else {
+        <lfx-ui-textarea
+          label="Decision summary"
+          [value]="promoSummary()"
+          (valueChange)="promoSummary.set($event)"
+          placeholder="Decision summary"
+          data-testid="promote-summary-input" />
+      }
+      <div class="flex justify-end">
+        <lfx-ui-button variant="primary" [disabled]="sending()" (click)="submitPromote()" data-testid="promote-submit-btn">
+          {{ promo.kind === 'task' ? 'Save task' : 'Save decision' }}
+        </lfx-ui-button>
+      </div>
+    </div>
+  }
+
+  @if (error()) {
+    <p class="text-[12px] text-red-700" role="alert">{{ error() }}</p>
+  }
+
+  <!-- Composer -->
+  <div class="flex flex-col gap-[8px] border-t border-ui-neutral-100 pt-[10px]">
+    @if (replyTo(); as parent) {
+      <div class="flex items-center justify-between rounded-ui-small bg-ui-neutral-100 px-[10px] py-[4px] text-[12px] text-ui-neutral-700">
+        <span>Replying to {{ parent.authorName }}: {{ parent.body.slice(0, 60) }}</span>
+        <button type="button" (click)="replyTo.set(null)" class="font-medium hover:underline">Clear</button>
+      </div>
+    }
+
+    <div class="flex flex-wrap items-center gap-[6px]">
+      <button
+        type="button"
+        [disabled]="sending()"
+        (click)="insertMention(space().agentName)"
+        class="rounded-ui-full border border-ui-accent-300 bg-ui-accent-50 px-[8px] py-[2px] text-[12px] font-medium text-ui-accent-800 hover:bg-ui-accent-100 disabled:opacity-50"
+        data-testid="mention-space-agent">
+        &#64;{{ space().agentName }}
+      </button>
+      @for (member of space().members.slice(0, 4); track member.personId) {
+        <button
+          type="button"
+          [disabled]="sending()"
+          (click)="insertMention(member.displayName || member.personId)"
+          class="rounded-ui-full border border-ui-neutral-200 bg-ui-neutral-50 px-[8px] py-[2px] text-[12px] text-ui-neutral-700 hover:bg-ui-neutral-100 disabled:opacity-50">
+          &#64;{{ member.displayName || member.personId }}
+        </button>
+      }
+    </div>
+
+    <div class="flex items-end gap-[8px]">
+      <lfx-ui-textarea
+        ariaLabel="Message teammates or mention Space Agent"
+        [disabled]="sending()"
+        [value]="draft()"
+        (valueChange)="draft.set($event)"
+        (keydown)="onComposerKeydown($event)"
+        placeholder="Message teammates or mention @Space Agent… (Enter to send, Shift + Enter for newline)"
+        data-testid="space-chat-input"
+        class="min-w-0 flex-1" />
+      <div class="flex flex-col justify-end gap-[6px]">
+        <lfx-ui-button variant="primary" [disabled]="sending() || !draft().trim()" (click)="send(false)" data-testid="space-chat-send">
+          {{ sending() ? 'Sending…' : 'Send' }}
+        </lfx-ui-button>
+      </div>
+    </div>
+  </div>
+</div>

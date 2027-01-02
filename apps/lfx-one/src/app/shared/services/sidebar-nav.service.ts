@@ -39,9 +39,9 @@ import {
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
-import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
 import { MarketingOsService } from '@services/marketing-os.service';
-import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks, marketingOsHasSpaces } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -74,7 +74,7 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
-  private readonly playbooks = inject(MarketingOsPlaybooksService);
+  private readonly spacesService = inject(MarketingOsSpacesService);
   private readonly marketingOs = inject(MarketingOsService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
@@ -166,7 +166,12 @@ export class SidebarNavService {
     }
     const session = this.marketingOs.session();
     if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
-    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
+    return {
+      admin: marketingOsCanAccessAdmin(session),
+      plans: session.features?.plans === true,
+      playbooks: marketingOsHasPlaybooks(session),
+      spaces: marketingOsHasSpaces(session),
+    };
   });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
@@ -1421,20 +1426,28 @@ export class SidebarNavService {
         }).map((entry) => {
           if (!('pages' in entry)) return pageItem(entry);
           const { group, label, icon, pages } = entry;
-          const items = pages.filter(({ page }) => (page !== 'spaces' && page !== 'spaces/playbooks') || this.menuAccess()?.playbooks).map(pageItem);
-          if (group === 'spaces' && this.menuAccess()?.playbooks && this.marketingOs.status() === 'ready') {
-            const rows = this.playbooks.sidebar();
-            for (const run of rows.visible) {
+          const items = pages
+            .filter(({ page }) => (page !== 'spaces' && page !== 'spaces/new' && page !== 'spaces/playbooks') || this.menuAccess()?.spaces)
+            .map(pageItem);
+          if (group === 'spaces' && this.menuAccess()?.spaces && this.marketingOs.status() === 'ready') {
+            const spaceRows = this.spacesService.sidebar();
+            for (const space of spaceRows.visible) {
               items.push({
-                label: run.title,
-                maskedActionName: 'Marketing OS open campaign',
+                label: space.title,
+                maskedActionName: 'Marketing OS open space',
                 icon: 'fa-light fa-hashtag',
-                routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
-                testId: `${testId}-run-${run.id}`,
+                routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/${space.id}`,
+                testId: `${testId}-space-${space.id}`,
               });
             }
-            if (rows.toggle)
-              items.push({ label: rows.toggle, icon: 'fa-light fa-ellipsis', command: () => this.playbooks.toggle(), testId: `${testId}-toggle-runs` });
+            if (spaceRows.toggle) {
+              items.push({
+                label: spaceRows.toggle,
+                icon: 'fa-light fa-ellipsis',
+                command: () => this.spacesService.toggle(),
+                testId: `${testId}-toggle-spaces`,
+              });
+            }
           }
           return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items };
         }),

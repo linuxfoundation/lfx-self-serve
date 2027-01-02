@@ -40,7 +40,7 @@ describe('MarketingOsService', () => {
     expect(probe.request.headers.get('MOS-Account')).toBeNull();
     expect(probe.request.headers.get('X-MOS-Request')).toBe('1');
     probe.flush({ ...session, project: { uid: 'project-b' }, features: { modelSettings: true } }, { headers: { 'MOS-Account': 'grant-b' } });
-    expect(answer).toHaveBeenCalledWith({ admin: true, plans: false, playbooks: false });
+    expect(answer).toHaveBeenCalledWith({ admin: true, plans: false, playbooks: false, spaces: false });
     expect(service.streamTarget('').headers).toMatchObject({ 'MOS-Account': 'grant-1' });
   });
 

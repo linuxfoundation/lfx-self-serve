@@ -672,4 +672,15 @@ describe('/api/marketing-os', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
   });
+
+  it('fetches a single Space artifact with an account-bound read and validates UUIDs', async () => {
+    expect((await get(`/spaces/${uid}/artifacts/${approvalId}`)).status).toBe(200);
+    expect(proxyRawRequest.mock.calls[0][2]).toBe(`/projects/${uid}/marketing-os/api/spaces/${uid}/artifacts/${approvalId}`);
+    expect(proxyRawRequest.mock.calls[0][3]).toMatchObject({ method: 'GET', headers: { 'MOS-Account': 'grant' } });
+    proxyRawRequest.mockClear();
+
+    expect((await get(`/spaces/${uid}/artifacts/not-a-uuid`)).status).toBe(400);
+    expect((await get(`/spaces/not-a-uuid/artifacts/${approvalId}`)).status).toBe(400);
+    expect(proxyRawRequest).not.toHaveBeenCalled();
+  });
 });

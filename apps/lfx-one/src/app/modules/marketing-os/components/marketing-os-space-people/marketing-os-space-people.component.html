@@ -1,0 +1,189 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[20px]" data-testid="space-people-tab">
+  @if (error()) {
+    <div class="rounded-ui-small border border-red-200 bg-red-50 px-[12px] py-[8px] text-[13px] text-red-800" role="alert">{{ error() }}</div>
+  }
+  @if (notice()) {
+    <div class="rounded-ui-small border border-ui-accent-200 bg-ui-accent-50 px-[12px] py-[8px] text-[13px] text-ui-accent-900" role="status">
+      {{ notice() }}
+    </div>
+  }
+
+  <!-- Teammates -->
+  <section class="flex flex-col gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+    <div class="flex flex-col gap-[2px]">
+      <h2 class="text-[15px] font-semibold text-ui-neutral-900">Teammates ({{ space().members.length }})</h2>
+      <p class="text-[13px] text-ui-neutral-600">
+        Visible to all project managers by default. Add teammates below so they appear in &#64;mentions and task assignments.
+      </p>
+    </div>
+
+    <form (ngSubmit)="addMember()" class="grid items-end gap-[8px] sm:grid-cols-[160px_minmax(0,1fr)_130px_auto]">
+      <lfx-ui-input
+        label="LFID"
+        size="small"
+        [value]="memberId()"
+        (valueChange)="memberId.set($event)"
+        placeholder="LFID (e.g. maya)"
+        data-testid="add-member-lfid" />
+      <lfx-ui-input
+        label="Display name"
+        size="small"
+        [value]="memberName()"
+        (valueChange)="memberName.set($event)"
+        placeholder="Display name (e.g. Maya Chen)"
+        data-testid="add-member-name" />
+      <lfx-ui-select label="Role" size="small" [value]="memberRole()" (valueChange)="memberRole.set($any($event ?? 'editor'))">
+        <lfx-ui-option value="owner" label="Owner" />
+        <lfx-ui-option value="editor" label="Editor" />
+        <lfx-ui-option value="viewer" label="Viewer" />
+      </lfx-ui-select>
+      <lfx-ui-button variant="secondary" type="submit" [disabled]="busy() || !memberId().trim()" data-testid="add-member-submit"> Add </lfx-ui-button>
+    </form>
+
+    <div class="flex flex-col gap-[6px]">
+      @for (member of space().members; track member.personId) {
+        <div class="flex items-center justify-between gap-[8px] rounded-ui-small border border-ui-neutral-100 px-[12px] py-[8px]">
+          <div class="flex items-center gap-[8px]">
+            <strong class="text-[13px] text-ui-neutral-900">{{ member.displayName || member.personId }}</strong>
+            <span class="text-[12px] text-ui-neutral-500">({{ member.personId }})</span>
+            <lfx-ui-badge tone="neutral">{{ member.role }}</lfx-ui-badge>
+          </div>
+          <button type="button" (click)="removeMember(member.personId)" class="text-[12px] text-ui-neutral-500 hover:text-red-600">Remove</button>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- Durable Space Agent & Proactive Routines -->
+  <section class="flex flex-col gap-[14px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+    <div class="flex flex-wrap items-center justify-between gap-[8px]">
+      <div class="flex items-center gap-[8px]">
+        <h2 class="text-[15px] font-semibold text-ui-neutral-900">Durable Space Agent</h2>
+        <lfx-ui-badge [tone]="space().agentPaused ? 'neutral' : 'accent'">
+          {{ space().agentPaused ? 'Paused' : 'Active' }}
+        </lfx-ui-badge>
+      </div>
+      <lfx-ui-button variant="secondary" (click)="toggleAgentPaused()" data-testid="toggle-agent-pause">
+        {{ space().agentPaused ? 'Resume Agent' : 'Pause Agent' }}
+      </lfx-ui-button>
+    </div>
+
+    <p class="text-[13px] text-ui-neutral-600">
+      Agent memory belongs to this Space — it retains the brief, decisions, tasks, highlights, and Brand Book context across teammates and sessions.
+    </p>
+
+    <div class="grid gap-[10px]">
+      <div class="max-w-[320px]">
+        <lfx-ui-input label="Agent name" size="small" [value]="agentName()" (valueChange)="onAgentNameChange($event)" data-testid="agent-name-input" />
+      </div>
+      <lfx-ui-textarea
+        label="Custom Space instructions"
+        [value]="agentInstructions()"
+        (valueChange)="onAgentInstructionsChange($event)"
+        placeholder="Tone, guardrails, reporting cadence, or focus areas for this Space…"
+        data-testid="agent-instructions-input" />
+      <div>
+        <lfx-ui-button variant="secondary" [disabled]="busy()" (click)="saveAgentSettings()">Save agent settings</lfx-ui-button>
+      </div>
+    </div>
+
+    <!-- Routines -->
+    <div class="flex flex-col gap-[10px] border-t border-ui-neutral-100 pt-[14px]">
+      <h3 class="text-[13px] font-semibold uppercase tracking-wide text-ui-neutral-500">Proactive routines ({{ space().routines.length }})</h3>
+      @for (routine of space().routines; track routine.id) {
+        <article class="flex flex-col gap-[8px] rounded-ui-small border border-ui-neutral-200 p-[12px]" [attr.data-testid]="'routine-row-' + routine.id">
+          <div class="flex flex-wrap items-center justify-between gap-[8px]">
+            <div class="flex items-center gap-[8px]">
+              <strong class="text-[14px] text-ui-neutral-900">{{ routine.title }}</strong>
+              <lfx-ui-badge [tone]="routine.status === 'active' ? 'accent' : 'neutral'">{{ routine.status }}</lfx-ui-badge>
+            </div>
+            <div class="flex flex-wrap items-center gap-[8px]">
+              <lfx-ui-select
+                [ariaLabel]="'Cadence for ' + routine.title"
+                size="small"
+                [value]="routine.cadence"
+                (valueChange)="updateRoutineCadence(routine, $any($event ?? routine.cadence))">
+                @for (opt of cadenceOptions; track opt.value) {
+                  <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+                }
+              </lfx-ui-select>
+              <lfx-ui-button variant="secondary" (click)="toggleRoutineStatus(routine)">
+                {{ routine.status === 'active' ? 'Pause' : 'Resume' }}
+              </lfx-ui-button>
+              <lfx-ui-button variant="primary" [disabled]="busy()" (click)="runRoutineNow(routine)" data-testid="run-routine-now">
+                Run check-in now
+              </lfx-ui-button>
+            </div>
+          </div>
+          @if (routine.instructions) {
+            <p class="text-[13px] text-ui-neutral-600">{{ routine.instructions }}</p>
+          }
+          @if (routine.lastRunAt) {
+            <span class="text-[12px] text-ui-neutral-500"> Last ran {{ routine.lastRunAt | date: 'MMM d, h:mm a' }} — {{ routine.lastSummary }} </span>
+          }
+        </article>
+      }
+
+      <form (ngSubmit)="addRoutine()" class="grid items-end gap-[8px] sm:grid-cols-[minmax(0,1fr)_170px_auto]">
+        <lfx-ui-input
+          label="New routine"
+          size="small"
+          [value]="newRoutineTitle()"
+          (valueChange)="newRoutineTitle.set($event)"
+          placeholder="Add proactive routine (e.g. Monday 9 AM blocker review)…" />
+        <lfx-ui-select label="Cadence" size="small" [value]="newRoutineCadence()" (valueChange)="newRoutineCadence.set($any($event ?? 'weekly'))">
+          @for (opt of cadenceOptions; track opt.value) {
+            <lfx-ui-option [value]="opt.value" [label]="opt.label" />
+          }
+        </lfx-ui-select>
+        <lfx-ui-button variant="secondary" type="submit" [disabled]="busy() || !newRoutineTitle().trim()">Add routine</lfx-ui-button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Optional Slack Channel Extension -->
+  <section class="flex flex-col gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]" data-testid="space-slack-section">
+    <div class="flex flex-wrap items-center justify-between gap-[8px]">
+      <div class="flex items-center gap-[8px]">
+        <h2 class="text-[15px] font-semibold text-ui-neutral-900">Optional Slack Channel</h2>
+        @if (space().slack; as sl) {
+          <lfx-ui-badge tone="accent">#{{ sl.channelName }}</lfx-ui-badge>
+        } @else {
+          <lfx-ui-badge tone="neutral">Not connected</lfx-ui-badge>
+        }
+      </div>
+      @if (space().slack) {
+        <lfx-ui-button variant="secondary" [disabled]="busy()" (click)="disconnectSlack()" data-testid="disconnect-slack-btn"> Disconnect Slack </lfx-ui-button>
+      }
+    </div>
+
+    <p class="text-[13px] text-ui-neutral-600">
+      Discuss work in Slack while keeping deliverables, versions, decisions, and approvals inside this Space. Disconnecting Slack leaves 100% of Space history
+      intact.
+    </p>
+
+    <div class="flex flex-wrap items-end gap-[12px]">
+      <div class="w-[220px]">
+        <lfx-ui-input
+          label="Channel name"
+          size="small"
+          [value]="slackChannelName()"
+          (valueChange)="onSlackChannelChange($event)"
+          placeholder="#dev-summit"
+          data-testid="slack-channel-input" />
+      </div>
+      <div class="pb-[4px]">
+        <lfx-ui-checkbox label="Post proactive agent updates" [checked]="slackProactive()" (checkedChange)="onSlackProactiveChange($event)" />
+      </div>
+      <div class="pb-[4px]">
+        <lfx-ui-checkbox label="Ping on pending approvals" [checked]="slackApprovals()" (checkedChange)="onSlackApprovalsChange($event)" />
+      </div>
+      <lfx-ui-button variant="primary" [disabled]="busy() || !slackChannelName().trim()" (click)="connectSlack()" data-testid="connect-slack-btn">
+        {{ space().slack ? 'Update channel' : 'Connect channel' }}
+      </lfx-ui-button>
+    </div>
+  </section>
+</div>

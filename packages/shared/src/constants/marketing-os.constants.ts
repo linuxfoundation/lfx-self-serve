@@ -136,7 +136,7 @@ export const MARKETING_OS_NAV: readonly (MarketingOsNavPage | MarketingOsNavGrou
     icon: 'fa-light fa-layer-group',
     pages: [
       { page: 'spaces', label: 'My Day', icon: 'fa-light fa-calendar-day' },
-      { page: 'spaces/playbooks', label: 'Playbooks', icon: 'fa-light fa-book-open' },
+      { page: 'spaces/new', label: 'New Space', icon: 'fa-light fa-plus' },
       { page: 'spaces/brand-manager', label: 'Brand Book', icon: 'fa-light fa-file' },
     ],
   },
@@ -228,6 +228,7 @@ export const MARKETING_OS_MAX_AUDIT_EXPORT_BYTES = 16 * 1024 * 1024;
 /** Every page of the section, including secondary Admin pages. */
 export const MARKETING_OS_PAGES: readonly MarketingOsNavPage[] = [
   ...MARKETING_OS_NAV.flatMap((entry) => ('pages' in entry ? entry.pages : [entry])),
+  { page: 'spaces/playbooks', label: 'Playbook templates', icon: 'fa-light fa-book-open' },
   { page: 'admin/model-settings', label: 'Model settings', icon: 'fa-light fa-sliders' },
   ...MARKETING_OS_ADMIN_SECTIONS.flatMap((section) => section.items.map((item) => ({ page: item.page, label: item.title, icon: item.icon }))),
 ];

@@ -245,5 +245,5 @@ export * from './confirm-company.constants';
 export * from './campaign-meta-spending-limit.constants';
 export * from './marketing-os.constants';
 export * from './marketing-os-files.constants';
-
+export * from './marketing-os-spaces.constants';
 export * from './marketing-os-plans.constants';

@@ -1,165 +1,263 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<lfx-marketing-os-spaces-header [playbooks]="catalog" data-testid="marketing-os-spaces">
-  <h1 #heading tabindex="-1" class="mb-[18px] font-display text-[clamp(26px,3cqw,34px)] font-medium leading-[1.2]">
-    {{ catalog ? 'Team playbooks' : 'My Day' }}
+<lfx-marketing-os-spaces-header [playbooks]="catalog">
+  <h1 #heading tabindex="-1" class="mb-[4px] text-[22px] font-semibold tracking-[-0.01em] text-ui-neutral-900 outline-none">
+    {{ catalog ? 'Playbook Templates' : 'My Day' }}
   </h1>
+  <p class="mb-[20px] text-[14px] text-ui-neutral-600">
+    @if (catalog) {
+      Reusable blueprints that spin up a Space with phases, milestones, deliverables, starter tasks, and proactive agent check-ins.
+    } @else {
+      What needs attention across your Spaces — proactive Space Agent check-ins, open tasks, and upcoming milestones.
+    }
+  </p>
 
   @if (failed()) {
-    <div class="flex flex-wrap items-center gap-[12px]" data-testid="marketing-os-spaces-error">
-      <p role="alert">Couldn’t load {{ catalog ? 'playbooks' : 'My Day' }}. Try again to refresh this page.</p>
-      <lfx-ui-button variant="secondary" (click)="load()" data-testid="marketing-os-spaces-retry">Try again</lfx-ui-button>
+    <div class="flex flex-col items-start gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[20px]" role="alert">
+      <p class="text-[14px] text-ui-neutral-800">Could not load Spaces right now. Check your connection and try again.</p>
+      <lfx-ui-button variant="secondary" (click)="load()">Retry</lfx-ui-button>
     </div>
-  } @else if (overview(); as data) {
-    @if (catalog) {
-      <section class="flex flex-col gap-[16px]" aria-labelledby="campaign-playbooks">
-        <div class="border-b border-ui-neutral-200 pb-[14px] pt-[10px]">
-          <h2 id="campaign-playbooks">Campaign Playbooks</h2>
-          @if (data.templates.length) {
-            <p class="copy-13 text-ui-neutral-600">Choose a playbook to start a campaign.</p>
-          }
-        </div>
-        @for (template of data.templates; track template.slug) {
-          <article class="rounded-[12px] border border-ui-neutral-200 px-[18px] py-[16px]" data-testid="marketing-os-spaces-template">
-            <div class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[14px] pt-[10px]">
-              <div class="min-w-0 flex-[1_1_180px]">
-                <div class="flex flex-wrap items-center gap-x-[6px] gap-y-[3px]">
-                  <h3>{{ template.title }}</h3>
-                  <lfx-ui-badge tone="accent" size="sm">LFX Built-in</lfx-ui-badge>
-                  <lfx-ui-badge tone="accent" size="sm" class="max-w-full" [attr.title]="template.category"
-                    ><span class="min-w-0 truncate">{{ template.category }}</span></lfx-ui-badge
-                  >
-                </div>
-                <p class="copy-13 text-ui-neutral-600">{{ template.summary }}</p>
-                <p class="copy-13 text-ui-neutral-600">
-                  {{ template.deliverables.length }} {{ template.deliverables.length === 1 ? 'deliverable' : 'deliverables' }} · {{ template.routines.length }}
-                  {{ template.routines.length === 1 ? 'routine' : 'routines' }} · {{ template.actions.length }}
-                  {{ template.actions.length === 1 ? 'action' : 'actions' }}
-                </p>
+  } @else if (!day()) {
+    <div class="flex items-center gap-[10px] py-[28px] text-[14px] text-ui-neutral-600">
+      <lfx-ui-spinner />
+      <span>Loading your Spaces…</span>
+    </div>
+  } @else if (catalog) {
+    <!-- Secondary Playbook Templates Catalog -->
+    <div class="flex flex-col gap-[16px]" data-testid="marketing-os-playbook-templates">
+      @for (playbook of playbooks(); track playbook.slug) {
+        <article class="flex flex-col gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[20px]">
+          <div class="flex flex-wrap items-start justify-between gap-[12px]">
+            <div class="flex min-w-0 flex-1 flex-col gap-[4px]">
+              <div class="flex flex-wrap items-center gap-[8px]">
+                <h2 class="text-[16px] font-semibold text-ui-neutral-900">{{ playbook.title }}</h2>
+                <lfx-ui-badge tone="neutral">{{ playbook.category }}</lfx-ui-badge>
               </div>
-              <lfx-ui-button
-                [link]="['start', template.slug]"
-                linkQueryParamsHandling="merge"
-                [ariaLabel]="'Run playbook ' + template.title"
-                data-testid="marketing-os-spaces-run-playbook"
-                >Run playbook</lfx-ui-button
-              >
+              <p class="text-[14px] text-ui-neutral-600">{{ playbook.summary }}</p>
             </div>
-          </article>
-        } @empty {
-          <p data-testid="marketing-os-spaces-no-templates">No playbook templates are available yet.</p>
-        }
-        <ng-container [ngTemplateOutlet]="work" />
-      </section>
-    } @else if (events()[0]; as first) {
-      <div class="day">
-        <section class="flex min-w-0 flex-col gap-[16px]">
-          <div class="flex flex-col gap-[16px] rounded-[16px] bg-ui-neutral-100 p-[20px]">
-            <h2>Start with {{ first.title }}</h2>
-            <p>{{ first.paceLabel }}. {{ first.nextTask }}</p>
+            <div class="flex shrink-0 items-center gap-[8px]">
+              <lfx-ui-button variant="secondary" (click)="togglePreview(playbook.slug)">
+                {{ expandedPlaybook() === playbook.slug ? 'Hide blueprint' : 'Preview blueprint' }}
+              </lfx-ui-button>
+              <a
+                [routerLink]="newSpaceLink"
+                [queryParams]="{ playbook: playbook.slug }"
+                queryParamsHandling="merge"
+                [attr.data-testid]="'use-playbook-' + playbook.slug"
+                class="inline-flex h-ui-default items-center rounded-ui-small bg-ui-accent-600 px-[12px] text-[13px] font-medium text-white hover:bg-ui-accent-700">
+                Create Space
+              </a>
+            </div>
           </div>
-          <h2>Events to review</h2>
-          @for (event of events(); track event.id) {
-            <div class="border-b border-ui-neutral-200 pb-[14px] pt-[10px]" data-testid="marketing-os-spaces-event">
-              <h3>{{ event.title }}</h3>
-              <p>
-                @if (event.watching) {
-                  <strong>Private watch: </strong>
+
+          @if (playbook.phases?.length) {
+            <div class="flex flex-wrap items-center gap-[6px]">
+              @for (phase of playbook.phases; track phase.id; let last = $last) {
+                <span class="rounded-ui-full bg-ui-neutral-100 px-[10px] py-[2px] text-[12px] font-medium text-ui-neutral-700">{{ phase.label }}</span>
+                @if (!last) {
+                  <span class="text-[12px] text-ui-neutral-400">→</span>
                 }
-                {{ event.paceLabel }}
-              </p>
-              @if (event.conflicts.length) {
-                <p class="copy-13 text-ui-neutral-600">Possible overlap</p>
               }
             </div>
           }
-        </section>
-        <aside class="flex min-w-0 flex-col gap-[16px]">
-          <ng-container [ngTemplateOutlet]="work" />
-          <h2>Proposed invitations</h2>
-          @for (event of invitations(); track event.id) {
-            <div class="border-b border-ui-neutral-200 pb-[14px] pt-[10px]" data-testid="marketing-os-spaces-invitation">
-              <strong>{{ event.send | slice: 0 : 10 | date: 'mediumDate' }}</strong>
-              <p>{{ event.title }}</p>
+
+          @if (expandedPlaybook() === playbook.slug) {
+            <div class="grid gap-[16px] border-t border-ui-neutral-200 pt-[14px] md:grid-cols-3">
+              <div class="flex flex-col gap-[6px]">
+                <h3 class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Deliverables ({{ playbook.deliverables.length }})</h3>
+                <ul class="flex flex-col gap-[4px] text-[13px] text-ui-neutral-700">
+                  @for (item of playbook.deliverables; track item.id) {
+                    <li>• {{ item.title }}</li>
+                  }
+                </ul>
+              </div>
+              <div class="flex flex-col gap-[6px]">
+                <h3 class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Agent routines ({{ playbook.routines.length }})</h3>
+                <ul class="flex flex-col gap-[4px] text-[13px] text-ui-neutral-700">
+                  @for (routine of playbook.routines; track routine.id) {
+                    <li>• {{ routine.title }}</li>
+                  }
+                </ul>
+              </div>
+              <div class="flex flex-col gap-[6px]">
+                <h3 class="text-[12px] font-semibold uppercase tracking-wide text-ui-neutral-500">Approval-gated actions</h3>
+                <ul class="flex flex-col gap-[4px] text-[13px] text-ui-neutral-700">
+                  @for (action of playbook.actions; track action.id) {
+                    <li>• {{ action.title }} ({{ action.connector }})</li>
+                  }
+                </ul>
+              </div>
             </div>
           }
-        </aside>
-      </div>
-    } @else {
-      <section class="flex flex-col gap-[16px]">
-        <ng-container [ngTemplateOutlet]="work" />
-        <div
-          class="flex flex-col items-start gap-[16px] rounded-[16px] bg-ui-neutral-100 p-[18px] @[821px]:px-[24px] @[821px]:py-[20px]"
-          data-testid="marketing-os-spaces-no-events">
-          <h2>No events yet</h2>
-          <p>Start with a team playbook to set a registration goal, plan checkpoints, and coordinate invitations.</p>
-          <lfx-ui-button link="playbooks" linkQueryParamsHandling="merge" data-testid="marketing-os-spaces-browse">Browse playbooks</lfx-ui-button>
-        </div>
-      </section>
-    }
+        </article>
+      }
+    </div>
   } @else {
-    <div class="flex items-center gap-[8px]" role="status" data-testid="marketing-os-spaces-loading">
-      <lfx-ui-spinner [size]="18" aria-hidden="true" />
-      {{ catalog ? 'Loading playbooks…' : 'Loading Spaces…' }}
+    <!-- My Day Cross-Space Rollup -->
+    <div class="flex flex-col gap-[24px]" data-testid="marketing-os-my-day">
+      @if (alerts().length > 0) {
+        <section class="flex flex-col gap-[10px]">
+          <h2 class="text-[14px] font-semibold uppercase tracking-wide text-ui-neutral-500">Space Agent check-ins</h2>
+          <div class="flex flex-col gap-[10px]">
+            @for (alert of alerts(); track alert.id) {
+              <article class="flex flex-col gap-[10px] rounded-ui-medium border border-ui-accent-200 bg-ui-accent-50/40 p-[16px]">
+                <div class="flex flex-wrap items-center justify-between gap-[8px]">
+                  <div class="flex items-center gap-[8px]">
+                    <lfx-ui-badge tone="accent">{{ alert.authorName }}</lfx-ui-badge>
+                    <a [routerLink]="alert.link" queryParamsHandling="merge" class="text-[14px] font-semibold text-ui-neutral-900 hover:underline">
+                      {{ alert.spaceName }}
+                    </a>
+                  </div>
+                  <span class="text-[12px] text-ui-neutral-500">{{ alert.createdAt | date: 'MMM d, h:mm a' }}</span>
+                </div>
+                <p class="whitespace-pre-line text-[14px] text-ui-neutral-800">{{ alert.body }}</p>
+                <div class="flex flex-wrap gap-[8px]">
+                  @for (action of alert.actions; track action.label) {
+                    <a
+                      [routerLink]="alert.link"
+                      [queryParams]="{ tab: action.tab }"
+                      queryParamsHandling="merge"
+                      class="inline-flex h-ui-small items-center rounded-ui-small border border-ui-neutral-300 bg-white px-[10px] text-[13px] font-medium text-ui-neutral-800 hover:bg-ui-neutral-50">
+                      {{ action.label }}
+                    </a>
+                  }
+                </div>
+              </article>
+            }
+          </div>
+        </section>
+      }
+
+      <!-- Active Spaces Grid -->
+      <section class="flex flex-col gap-[12px]">
+        <div class="flex flex-wrap items-center justify-between gap-[8px]">
+          <h2 class="text-[14px] font-semibold uppercase tracking-wide text-ui-neutral-500">Active Spaces ({{ spaces().length }})</h2>
+          <div class="flex items-center gap-[10px]">
+            <a [routerLink]="'playbooks'" queryParamsHandling="merge" class="text-[13px] font-medium text-ui-accent-700 hover:underline">
+              Browse Playbook templates
+            </a>
+          </div>
+        </div>
+
+        @if (spaces().length === 0) {
+          <div class="flex flex-col items-start gap-[12px] rounded-ui-medium border border-dashed border-ui-neutral-300 bg-white p-[24px]">
+            <h3 class="text-[16px] font-semibold text-ui-neutral-900">Start your first Space</h3>
+            <p class="max-w-[600px] text-[14px] text-ui-neutral-600">
+              Create a blank Space for open collaboration with teammates and a durable Space Agent, or launch one from a Playbook with phases, tasks,
+              milestones, and deliverables ready to go.
+            </p>
+            <div class="flex flex-wrap gap-[10px]">
+              <lfx-ui-button variant="primary" [link]="newSpaceLink" linkQueryParamsHandling="merge" data-testid="empty-new-space">
+                Create Space
+              </lfx-ui-button>
+              <lfx-ui-button variant="secondary" [link]="'playbooks'" linkQueryParamsHandling="merge"> Explore Playbooks </lfx-ui-button>
+            </div>
+          </div>
+        } @else {
+          <div class="grid gap-[14px] md:grid-cols-2">
+            @for (space of spaces(); track space.id) {
+              <article
+                class="flex flex-col justify-between gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px] transition hover:border-ui-neutral-300"
+                [attr.data-testid]="'space-card-' + space.id">
+                <div class="flex flex-col gap-[6px]">
+                  <div class="flex flex-wrap items-center justify-between gap-[8px]">
+                    <a [routerLink]="space.link" queryParamsHandling="merge" class="text-[16px] font-semibold text-ui-neutral-900 hover:text-ui-accent-700">
+                      {{ space.name }}
+                    </a>
+                    <div class="flex items-center gap-[6px]">
+                      @if (space.playbookTitle) {
+                        <lfx-ui-badge tone="accent">{{ space.playbookTitle }}</lfx-ui-badge>
+                      } @else {
+                        <lfx-ui-badge tone="neutral">Blank Space</lfx-ui-badge>
+                      }
+                      @if (space.slackChannel) {
+                        <lfx-ui-badge tone="neutral">#{{ space.slackChannel }}</lfx-ui-badge>
+                      }
+                    </div>
+                  </div>
+                  @if (space.purpose) {
+                    <p class="line-clamp-2 text-[13px] text-ui-neutral-600">{{ space.purpose }}</p>
+                  }
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-[8px] border-t border-ui-neutral-100 pt-[10px] text-[13px] text-ui-neutral-600">
+                  <div class="flex flex-wrap items-center gap-[12px]">
+                    <span>{{ space.openTasks }} open tasks</span>
+                    @if (space.blockedTasks > 0) {
+                      <span class="font-medium text-red-600">{{ space.blockedTasks }} blocked</span>
+                    }
+                    @if (space.deliverableCounts.total > 0) {
+                      <span>{{ space.deliverableCounts.ready }}/{{ space.deliverableCounts.total }} outputs</span>
+                    }
+                    @if (space.nextMilestone) {
+                      <span>Next: {{ space.nextMilestone.title }} ({{ space.nextMilestone.date }})</span>
+                    }
+                  </div>
+                  <div class="flex items-center gap-[8px]">
+                    <lfx-ui-button variant="secondary" [link]="space.link" linkQueryParamsHandling="merge">Open Space</lfx-ui-button>
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+
+      <!-- Tasks & Upcoming Milestones Across Spaces -->
+      <div class="grid gap-[20px] md:grid-cols-2">
+        <section class="flex flex-col gap-[10px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+          <h2 class="text-[14px] font-semibold uppercase tracking-wide text-ui-neutral-500">Tasks needing attention</h2>
+          @if (tasks().length === 0) {
+            <p class="text-[14px] text-ui-neutral-500">No open tasks across your Spaces yet.</p>
+          } @else {
+            <ul class="flex flex-col gap-[8px]">
+              @for (task of tasks(); track task.id) {
+                <li class="flex items-start justify-between gap-[8px] border-b border-ui-neutral-100 pb-[8px] last:border-b-0 last:pb-0">
+                  <div class="flex min-w-0 flex-col gap-[2px]">
+                    <a
+                      [routerLink]="task.link"
+                      [queryParams]="{ tab: 'tasks' }"
+                      queryParamsHandling="merge"
+                      class="text-[14px] font-medium text-ui-neutral-900 hover:underline">
+                      {{ task.title }}
+                    </a>
+                    <span class="text-[12px] text-ui-neutral-500">
+                      {{ task.spaceName }} · {{ task.assigneeName || 'Unassigned' }}{{ task.dueDate ? ' · Due ' + task.dueDate : '' }}
+                    </span>
+                  </div>
+                  <lfx-ui-badge [tone]="task.status === 'blocked' ? 'danger' : 'neutral'">{{ task.status }}</lfx-ui-badge>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <section class="flex flex-col gap-[10px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[18px]">
+          <h2 class="text-[14px] font-semibold uppercase tracking-wide text-ui-neutral-500">Upcoming milestones</h2>
+          @if (milestones().length === 0) {
+            <p class="text-[14px] text-ui-neutral-500">No upcoming milestones scheduled yet.</p>
+          } @else {
+            <ul class="flex flex-col gap-[8px]">
+              @for (m of milestones(); track m.id) {
+                <li class="flex items-start justify-between gap-[8px] border-b border-ui-neutral-100 pb-[8px] last:border-b-0 last:pb-0">
+                  <div class="flex min-w-0 flex-col gap-[2px]">
+                    <a
+                      [routerLink]="m.link"
+                      [queryParams]="{ tab: 'calendar' }"
+                      queryParamsHandling="merge"
+                      class="text-[14px] font-medium text-ui-neutral-900 hover:underline">
+                      {{ m.title }}
+                    </a>
+                    <span class="text-[12px] text-ui-neutral-500">{{ m.spaceName }} · {{ m.owner || 'Team' }}</span>
+                  </div>
+                  <span class="shrink-0 text-[12px] font-medium text-ui-neutral-700">{{ m.targetDate }}</span>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      </div>
     </div>
   }
 </lfx-marketing-os-spaces-header>
-
-<ng-template #work>
-  @if (runs().length) {
-    <h2>{{ catalog ? 'Active Playbook Runs' : 'Your work' }}</h2>
-    @for (run of runs(); track run.id) {
-      <div
-        class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[14px] pt-[10px]"
-        data-testid="marketing-os-spaces-run">
-        <div class="min-w-0 flex-[1_1_180px]">
-          <h3>{{ run.title }}</h3>
-          <p class="copy-13 text-ui-neutral-600">
-            {{ run.templateTitle }}
-            @if (run.deliverableCounts; as counts) {
-              {{ run.templateTitle ? ' · ' : '' }}{{ counts.ready }}/{{ counts.total }} deliverables{{ catalog ? ' ready' : '' }}
-            }
-            @if (run.nextMilestone; as next) {
-              {{ run.templateTitle || run.deliverableCounts ? ' · ' : '' }}Next
-              @if (catalog) {
-                {{ next.title }} ({{ next.date | slice: 0 : 10 | date: 'mediumDate' }})
-              } @else {
-                {{ next.date | slice: 0 : 10 | date: 'mediumDate' }}
-              }
-            }
-          </p>
-        </div>
-        <lfx-ui-button
-          variant="secondary"
-          [link]="[catalog ? '../campaigns' : 'campaigns', run.id]"
-          linkQueryParamsHandling="merge"
-          [ariaLabel]="'Open campaign ' + run.title"
-          data-testid="marketing-os-spaces-open"
-          >{{ catalog ? 'Open campaign' : 'Open' }}</lfx-ui-button
-        >
-      </div>
-    }
-  }
-  @if (!catalog && milestones().length) {
-    <h2>Campaign milestones</h2>
-    @for (item of milestones(); track item.key) {
-      <div
-        class="flex flex-wrap items-center justify-between gap-[12px] border-b border-ui-neutral-200 pb-[14px] pt-[10px]"
-        data-testid="marketing-os-spaces-milestone">
-        <div class="min-w-0 flex-[1_1_180px]">
-          <h3>{{ item.title }}</h3>
-          <p class="copy-13 text-ui-neutral-600">{{ item.date | slice: 0 : 10 | date: 'mediumDate' }} · {{ item.campaign }}</p>
-        </div>
-        <lfx-ui-button
-          variant="tertiary"
-          [link]="['campaigns', item.runId]"
-          linkQueryParamsHandling="merge"
-          [ariaLabel]="'Open ' + item.campaign + ' for ' + item.title"
-          data-testid="marketing-os-spaces-open-milestone"
-          >Open</lfx-ui-button
-        >
-      </div>
-    }
-  }
-</ng-template>

@@ -6,10 +6,9 @@ import { authGuard } from '@shared/guards/auth.guard';
 
 import type { MarketingOsArtifactsComponent } from './components/marketing-os-artifacts/marketing-os-artifacts.component';
 import type { MarketingOsBrandBookComponent } from './components/marketing-os-brand-book/marketing-os-brand-book.component';
-
-import type { MarketingOsCampaignSetupComponent } from './components/marketing-os-campaign-setup/marketing-os-campaign-setup.component';
 import type { MarketingOsChatComponent } from './components/marketing-os-chat/marketing-os-chat.component';
 import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
+import type { MarketingOsSpaceCreateComponent } from './components/marketing-os-space-create/marketing-os-space-create.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
 export const MARKETING_OS_ROUTES: Routes = [
@@ -61,11 +60,18 @@ export const MARKETING_OS_ROUTES: Routes = [
       // The shell resolves this saved link after the project's capabilities arrive.
       { path: 'spaces/agntcon-event', pathMatch: 'full', children: [] },
       {
+        path: 'spaces/new',
+        data: { deferProjectSwitch: true },
+        canDeactivate: [(component: MarketingOsSpaceCreateComponent | null) => component?.canLeave() ?? true],
+        loadComponent: () =>
+          import('./components/marketing-os-space-create/marketing-os-space-create.component').then((m) => m.MarketingOsSpaceCreateComponent),
+      },
+      {
         path: 'spaces/playbooks/start/:slug',
         data: { deferProjectSwitch: true },
-        canDeactivate: [(component: MarketingOsCampaignSetupComponent | null) => component?.canLeave() ?? true],
+        canDeactivate: [(component: MarketingOsSpaceCreateComponent | null) => component?.canLeave() ?? true],
         loadComponent: () =>
-          import('./components/marketing-os-campaign-setup/marketing-os-campaign-setup.component').then((m) => m.MarketingOsCampaignSetupComponent),
+          import('./components/marketing-os-space-create/marketing-os-space-create.component').then((m) => m.MarketingOsSpaceCreateComponent),
       },
       {
         path: 'spaces/campaigns/:runId',
@@ -76,6 +82,10 @@ export const MARKETING_OS_ROUTES: Routes = [
         path: 'spaces/playbooks',
         data: { playbooks: true },
         loadComponent: () => import('./components/marketing-os-spaces/marketing-os-spaces.component').then((m) => m.MarketingOsSpacesComponent),
+      },
+      {
+        path: 'spaces/:spaceId',
+        loadComponent: () => import('./components/marketing-os-space-shell/marketing-os-space-shell.component').then((m) => m.MarketingOsSpaceShellComponent),
       },
       {
         path: 'spaces',

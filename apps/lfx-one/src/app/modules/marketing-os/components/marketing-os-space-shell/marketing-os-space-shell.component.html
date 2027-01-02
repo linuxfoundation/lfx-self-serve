@@ -1,0 +1,133 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  data-dd-privacy="mask"
+  data-dd-action-name="Marketing OS Space Workspace"
+  class="mx-auto flex w-full max-w-[1380px] flex-col gap-[16px] px-[12px] py-[16px] pb-[48px] font-inter text-[15px] text-ui-neutral-900 sm:px-[24px]">
+  @if (loading()) {
+    <div class="flex items-center gap-[10px] py-[32px] text-[14px] text-ui-neutral-600">
+      <lfx-ui-spinner />
+      <span>Opening Space…</span>
+    </div>
+  } @else if (failed() || !space()) {
+    <div class="flex flex-col items-start gap-[12px] rounded-ui-medium border border-ui-neutral-200 bg-white p-[24px]" role="alert">
+      <h1 class="text-[18px] font-semibold text-ui-neutral-900">Space unavailable</h1>
+      <p class="text-[14px] text-ui-neutral-600">This Space could not be opened. Return to My Day or try loading it again.</p>
+      <div class="flex gap-[8px]">
+        <lfx-ui-button variant="secondary" link=".." linkQueryParamsHandling="merge">Back to My Day</lfx-ui-button>
+        <lfx-ui-button variant="primary" (click)="reload()">Retry</lfx-ui-button>
+      </div>
+    </div>
+  } @else if (space(); as s) {
+    <!-- Space Header -->
+    <header class="flex flex-col gap-[12px] border-b border-ui-neutral-200 pb-[12px]">
+      <div class="flex flex-wrap items-center justify-between gap-[10px]">
+        <div class="flex min-w-0 flex-wrap items-center gap-[10px]">
+          <a
+            routerLink=".."
+            queryParamsHandling="merge"
+            class="text-[13px] font-medium text-ui-neutral-600 hover:text-ui-neutral-900"
+            data-testid="back-to-my-day">
+            ← Spaces
+          </a>
+          <h1 class="text-[20px] font-semibold tracking-[-0.01em] text-ui-neutral-900" data-testid="space-title">{{ s.name }}</h1>
+          @if (s.playbookTitle) {
+            <lfx-ui-badge tone="accent">{{ s.playbookTitle }}</lfx-ui-badge>
+          } @else {
+            <lfx-ui-badge tone="neutral">Blank Space</lfx-ui-badge>
+          }
+          @if (s.slack; as sl) {
+            <lfx-ui-badge tone="neutral">#{{ sl.channelName }}</lfx-ui-badge>
+          }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-[8px]">
+          @if (activeTab() !== 'chat' && wideViewport()) {
+            <lfx-ui-button variant="secondary" (click)="chatRailOpen.set(!chatRailOpen())" data-testid="toggle-chat-rail">
+              {{ chatRailOpen() ? 'Hide Chat rail' : 'Show Chat rail' }}
+            </lfx-ui-button>
+          }
+          <lfx-ui-button variant="secondary" link="../new" linkQueryParamsHandling="merge">New Space</lfx-ui-button>
+        </div>
+      </div>
+
+      <!-- Six Consistent Space Tabs -->
+      <nav aria-label="Space views" role="tablist" class="flex flex-wrap items-center gap-[6px]">
+        @for (tab of tabs; track tab.id) {
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="activeTab() === tab.id"
+            [attr.data-testid]="'space-tab-' + tab.id"
+            (click)="selectTab(tab.id)"
+            class="inline-flex items-center gap-[6px] rounded-ui-full px-[12px] py-[6px] text-[13px] font-medium transition"
+            [class.bg-ui-neutral-900]="activeTab() === tab.id"
+            [class.text-white]="activeTab() === tab.id"
+            [class.bg-ui-neutral-100]="activeTab() !== tab.id"
+            [class.text-ui-neutral-700]="activeTab() !== tab.id"
+            [class.hover:bg-ui-neutral-200]="activeTab() !== tab.id">
+            <i [class]="tab.icon" aria-hidden="true"></i>
+            <span>{{ tab.label }}</span>
+            @if (tab.id === 'tasks' && openTaskCount() > 0) {
+              <span class="rounded-ui-full bg-white/20 px-[6px] text-[11px]">{{ openTaskCount() }}</span>
+            }
+          </button>
+        }
+      </nav>
+    </header>
+
+    <!-- Main Workspace + Optional Docked Right-Hand Desktop Chat Rail (panels stay mounted per Space ID to preserve unsaved drafts & in-flight writes) -->
+    @for (currentSpace of [s]; track currentSpace.id) {
+      <div class="grid gap-[18px]" [class.grid-cols-1]="!showDockedChat()" [class.grid-cols-[minmax(0,1fr)_370px]]="showDockedChat()">
+        <main class="min-w-0">
+          <div [hidden]="activeTab() !== 'chat'">
+            <lfx-marketing-os-space-chat
+              [space]="currentSpace"
+              [compact]="false"
+              [highlightedMessageId]="highlightedMessageId()"
+              [(draft)]="chatDraft"
+              (spaceUpdated)="onSpaceUpdated($event)"
+              (navigateTab)="selectTab($event.tab, $event.targetId)" />
+          </div>
+          <div [hidden]="activeTab() !== 'overview'">
+            <lfx-marketing-os-space-overview
+              [space]="currentSpace"
+              [availablePlaybooks]="playbooks()"
+              (spaceUpdated)="onSpaceUpdated($event)"
+              (navigateTab)="selectTab($event.tab, $event.targetId)" />
+          </div>
+          <div [hidden]="activeTab() !== 'tasks'">
+            <lfx-marketing-os-space-tasks [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" (jumpToMessage)="onJumpToMessage($event)" />
+          </div>
+          <div [hidden]="activeTab() !== 'calendar'">
+            <lfx-marketing-os-space-calendar [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" />
+          </div>
+          <div [hidden]="activeTab() !== 'library'">
+            <lfx-marketing-os-space-library
+              [space]="currentSpace"
+              [focusArtifactId]="focusArtifactId()"
+              (focusConsumed)="onFocusConsumed()"
+              (spaceUpdated)="onSpaceUpdated($event)"
+              (jumpToMessage)="onJumpToMessage($event)" />
+          </div>
+          <div [hidden]="activeTab() !== 'people'">
+            <lfx-marketing-os-space-people [space]="currentSpace" (spaceUpdated)="onSpaceUpdated($event)" />
+          </div>
+        </main>
+
+        @if (showDockedChat()) {
+          <aside class="sticky top-[16px] self-start" aria-label="Space Chat rail" data-testid="space-chat-rail">
+            <lfx-marketing-os-space-chat
+              [space]="currentSpace"
+              [compact]="true"
+              [highlightedMessageId]="highlightedMessageId()"
+              [(draft)]="chatDraft"
+              (spaceUpdated)="onSpaceUpdated($event)"
+              (navigateTab)="selectTab($event.tab, $event.targetId)" />
+          </aside>
+        }
+      </div>
+    }
+  }
+</div>

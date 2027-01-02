@@ -15,6 +15,10 @@ export function marketingOsHasPlaybooks(session: Partial<MarketingOsSession> | n
   return session?.features?.playbooks === true && (session.role === 'admin' || session.role === 'marketing_admin');
 }
 
+export function marketingOsHasSpaces(session: Partial<MarketingOsSession> | null): boolean {
+  return session?.features?.spaces === true && (session.role === 'admin' || session.role === 'marketing_admin');
+}
+
 /** V2 Spaces shows the first three runs in server order. Expansion never changes the underlying selection. */
 export function marketingOsSpaceRows<T extends { id: string; title: string }>(runs: readonly T[], expanded: boolean) {
   const limit = 3;

@@ -13,9 +13,9 @@ import {
   marketingOsHasBrandBook,
   marketingOsHasModelSettings,
   marketingOsHasModelUsage,
-  marketingOsHasPlaybooks,
+  marketingOsHasSpaces,
 } from '@lfx-one/shared/utils';
-import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { MarketingOsSpacesService } from '@services/marketing-os-spaces.service';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -58,7 +58,7 @@ export class MarketingOsShellComponent {
       if (current === 'presentations') return decks;
       return session?.features?.documents === true || (decks && session?.features?.creativeWork === true);
     }
-    if (current === 'spaces' || current === 'spaces/playbooks') return marketingOsHasPlaybooks(session);
+    if (current === 'spaces' || current === 'spaces/new' || current === 'spaces/playbooks') return marketingOsHasSpaces(session);
     if (this.pageIsModelSettings()) return marketingOsHasModelSettings(session);
     if (current === 'admin/model-usage') return marketingOsHasModelUsage(session);
     if (this.pageIsAdmin()) {
@@ -75,10 +75,10 @@ export class MarketingOsShellComponent {
     this.openActiveProject();
     this.resolveSavedSpacesLinks();
     this.refreshApprovals();
-    const playbooks = inject(MarketingOsPlaybooksService);
+    const spaces = inject(MarketingOsSpacesService);
     toObservable(this.marketingOs.session)
       .pipe(
-        switchMap((session) => (marketingOsHasPlaybooks(session) ? playbooks.overview().pipe(catchError(() => EMPTY)) : EMPTY)),
+        switchMap((session) => (marketingOsHasSpaces(session) ? spaces.list().pipe(catchError(() => EMPTY)) : EMPTY)),
         takeUntilDestroyed()
       )
       .subscribe();
@@ -134,7 +134,7 @@ export class MarketingOsShellComponent {
       const page = this.page();
       if (this.view() !== 'ready' || (page !== 'spaces' && page !== 'spaces/agntcon-event')) return null;
       const session = this.marketingOs.session();
-      if (marketingOsHasPlaybooks(session)) return page === 'spaces/agntcon-event' ? 'spaces/playbooks' : null;
+      if (marketingOsHasSpaces(session)) return page === 'spaces/agntcon-event' ? 'spaces/playbooks' : null;
       return marketingOsHasBrandBook(session) ? 'spaces/brand-manager' : null;
     });
     toObservable(destination)
@@ -157,6 +157,7 @@ export class MarketingOsShellComponent {
       if (path === 'artifacts' || path.startsWith('artifacts/')) return 'artifacts';
       if (path.startsWith('presentations/')) return 'presentations';
       if (path.startsWith('spaces/playbooks/') || path.startsWith('spaces/campaigns/')) return 'spaces/playbooks';
+      if (path.startsWith('spaces/') && path !== 'spaces/brand-manager' && path !== 'spaces/new' && path !== 'spaces/playbooks') return 'spaces';
       return MARKETING_OS_PAGES.find(({ page }) => page === path)?.page ?? 'chat';
     };
     const findShellSnapshot = (node: ActivatedRouteSnapshot): ActivatedRouteSnapshot | null => {
