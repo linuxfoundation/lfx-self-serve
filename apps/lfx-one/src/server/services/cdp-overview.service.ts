@@ -247,6 +247,7 @@ export class CdpOverviewService {
         p.PROJECT_NAME                                 AS PROJECT_NAME,
         p.IS_LF_PROJECT                                AS PROJECT_IS_LF_PROJECT,
         p.INFLUENCE_MAX_BUCKET                         AS PROJECT_INFLUENCE_MAX_BUCKET,
+        p.TECH_INFLUENCE_RAW                           AS PROJECT_TECHNICAL_INFLUENCE,
         p.CONTRIBUTORS_COUNT                           AS PROJECT_CONTRIBUTORS_COUNT,
         p.COLLABORATORS_COUNT                          AS PROJECT_COLLABORATORS_COUNT,
         p.COMMITS_COUNT                                AS PROJECT_COMMITS_COUNT
@@ -262,7 +263,7 @@ export class CdpOverviewService {
         p.COMMITS_COUNT DESC NULLS LAST
     `;
     return valkeyService.withCache<CdpOverviewFoundationsCacheEntry>(
-      buildCdpCompanyCacheKey(cdpId, 'overview:foundations'),
+      buildCdpCompanyCacheKey(cdpId, 'overview:foundations:v2'),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         try {

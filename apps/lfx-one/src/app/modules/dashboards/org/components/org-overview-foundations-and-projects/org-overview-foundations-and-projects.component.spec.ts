@@ -6,8 +6,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
-import { ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE } from '@lfx-one/shared/constants';
+import {
+  ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE,
+  ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION,
+  ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION,
+} from '@lfx-one/shared/constants';
 import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsResponse, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -17,6 +22,7 @@ import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { PlausibleService } from '@services/plausible.service';
+import { Tooltip } from 'primeng/tooltip';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +37,7 @@ function project(projectId: string, overrides: Partial<OrgLensFoundationProject>
     projectName: projectId,
     isLfProject: true,
     influence: 'Leading',
+    technicalInfluence: 'Leading',
     maintainers: 2,
     contributors: 9,
     collaborators: 4,
@@ -119,6 +126,48 @@ describe('OrgOverviewFoundationsAndProjectsComponent maintainer roles (lfx-self-
     expect(maintainers('envoy')).toBe('0');
     expect(maintainers('unavailable')).toBe('—');
     expect(maintainers('non-lf')).toBe('—');
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent project table headers (lfx-self-serve#7771)', () => {
+  const prefix = 'org-overview-foundations-and-projects';
+
+  it('titles the project column with the project count, with no separate caption line', async () => {
+    const el = (await render([project('k8s'), project('envoy')])).nativeElement as HTMLElement;
+    const caption = el.querySelector(`[data-testid="${prefix}-row-cncf-detail-caption"]`);
+
+    expect(caption?.tagName).toBe('TH');
+    expect(caption?.textContent?.trim()).toBe('Projects involved (2)');
+    expect(el.textContent?.match(/projects involved/gi)).toHaveLength(1);
+  });
+
+  it('shows each project’s technical influence, not the combined level, as a word, between the project name and Maintainers, with no colored dot', async () => {
+    const el = (await render([project('k8s', { influence: 'Leading', technicalInfluence: 'Contributing' })])).nativeElement as HTMLElement;
+    const table = el.querySelector(`[data-testid="${prefix}-row-cncf-detail"] table`)!;
+    const headers = Array.from(table.querySelectorAll('th')).map((th) => th.textContent?.trim());
+
+    expect(headers.slice(0, 3)).toEqual(['Projects involved (1)', 'Technical influence', 'Maintainers']);
+    expect(el.querySelector(`[data-testid="${prefix}-project-k8s-technical-influence"]`)?.textContent?.trim()).toBe('Contributing');
+    expect(table.querySelector('.rounded-full')).toBeNull();
+    // Contributing: three of the four bars filled, as on the Projects page.
+    const bars = Array.from(el.querySelectorAll(`[data-testid="${prefix}-project-k8s-technical-influence"] rect`));
+    expect(bars.map((bar) => bar.getAttribute('class'))).toEqual(['fill-blue-500', 'fill-blue-500', 'fill-blue-500', 'fill-blue-200']);
+  });
+
+  it('titles the count columns and explains each one on hover', async () => {
+    const fixture = await render([project('k8s')]);
+    const el = fixture.nativeElement as HTMLElement;
+    const header = (key: string): string => el.querySelector(`[data-testid="${prefix}-${key}-header"]`)?.textContent?.trim() ?? '';
+    const definition = (key: string): string =>
+      fixture.debugElement.query(By.css(`[data-testid="${prefix}-${key}-info"]`)).injector.get(Tooltip).content as string;
+
+    expect(header('maintainers')).toBe('Maintainers');
+    expect(header('contributors')).toBe('Contributors');
+    expect(header('collaborators')).toBe('Collaborators');
+    expect(definition('maintainers')).not.toContain('team members');
+    expect(definition('technical-influence')).toContain('code work');
+    expect(definition('contributors')).toBe(ORG_OVERVIEW_PROJECT_CONTRIBUTORS_DEFINITION);
+    expect(definition('collaborators')).toBe(ORG_OVERVIEW_PROJECT_COLLABORATORS_DEFINITION);
   });
 });
 

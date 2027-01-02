@@ -17,8 +17,6 @@ import {
   DEFAULT_ORG_TEAM_MEMBERS,
   HEALTH_SCORE_BADGE,
   HEALTH_SCORE_LABELS,
-  INFLUENCE_BAND_BAR_FILL_CLASS,
-  INFLUENCE_BAND_BAR_FILL_CLASS_LIGHT,
   INFLUENCE_BAND_LABELS,
   INFLUENCE_BAND_RANK,
   INFLUENCE_TREND_ARROW_BADGE_CLASS,
@@ -51,7 +49,6 @@ import {
 import type {
   AddableProjectOption,
   HealthScore,
-  InfluenceBand,
   OrgDropdownOption,
   OrgLensOrgScope,
   OrgLensProject,
@@ -62,7 +59,6 @@ import type {
   OrgProjectsEmptyAction,
   OrgProjectsEmptyState,
   OrgProjectsLinkedRow,
-  OrgProjectsSignalBar,
   OrgProjectsSortField,
   OrgProjectsWorkspace,
   OrgProjectsWorkspaceId,
@@ -71,7 +67,7 @@ import type {
   OrgTeamMembersOption,
   SortDirection,
 } from '@lfx-one/shared/interfaces';
-import { buildHealthAriaLabel, downloadCsv, formatHealthLabel, isPartialHealthScore, localDateStamp } from '@lfx-one/shared/utils';
+import { buildHealthAriaLabel, downloadCsv, formatHealthLabel, isPartialHealthScore, localDateStamp, buildInfluenceSignalBars } from '@lfx-one/shared/utils';
 import { MenuItem, MessageService } from 'primeng/api';
 import { DialogModule } from 'primeng/dialog';
 import { PopoverModule } from 'primeng/popover';
@@ -744,23 +740,6 @@ export class OrgProjectsComponent {
     downloadCsv(`org-lens-projects-${slug}-${localDateStamp()}.csv`, [header, ...body]);
   }
 
-  // Signal-strength bars for an influence band: filled count = rank (Leading 4 → Silent 1 → Non-LF 0),
-  // colored by band; remaining bars faded. Non-LF (0 filled) gets a diagonal slash from the template.
-  // Geometry mirrors the LFX Insights signal-bar icon: 4 evenly spaced, ascending, rounded bars in a 16×16 box.
-  protected bandBars(band: InfluenceBand): OrgProjectsSignalBar[] {
-    const heights = [5, 8.3, 11.6, 15];
-    const barWidth = 2.6;
-    const gap = 1.8;
-    const filled = INFLUENCE_BAND_RANK[band];
-    return heights.map((h, i) => ({
-      x: i * (barWidth + gap),
-      y: 16 - h,
-      w: barWidth,
-      h,
-      // Filled bars use the band color; unfilled use a lighter tint of the same color (org dashboard design).
-      colorClass: i < filled ? INFLUENCE_BAND_BAR_FILL_CLASS[band] : INFLUENCE_BAND_BAR_FILL_CLASS_LIGHT[band],
-    }));
-  }
   // Hover tooltip for the Influence Trend sparkline: combined / technical / ecosystem 1y deltas.
   protected trendTooltip(project: OrgLensProject): string {
     const t = project.trend;
@@ -1078,8 +1057,8 @@ export class OrgProjectsComponent {
           orgMetricsUnavailable,
           // Fallback rows have no org-scoped influence data; render neutral (no bars, "Unavailable") rather
           // than mapProject's active-row fallbacks, which would misreport "Silent" / "Non-LF Project".
-          technicalBars: orgMetricsUnavailable ? [] : this.bandBars(project.technicalInfluence),
-          ecosystemBars: orgMetricsUnavailable ? [] : this.bandBars(project.ecosystemInfluence),
+          technicalBars: orgMetricsUnavailable ? [] : buildInfluenceSignalBars(project.technicalInfluence),
+          ecosystemBars: orgMetricsUnavailable ? [] : buildInfluenceSignalBars(project.ecosystemInfluence),
           technicalBandLabel: orgMetricsUnavailable ? ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL : INFLUENCE_BAND_LABELS[project.technicalInfluence],
           ecosystemBandLabel: orgMetricsUnavailable ? ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL : INFLUENCE_BAND_LABELS[project.ecosystemInfluence],
           healthLabel: this.healthLabelFor(project),

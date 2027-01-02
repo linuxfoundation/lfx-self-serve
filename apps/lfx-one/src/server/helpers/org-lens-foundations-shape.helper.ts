@@ -118,6 +118,7 @@ export function shapeOrgLensFoundationsResponse(
         projectName: raw.PROJECT_NAME ?? raw.PROJECT_ID,
         isLfProject: raw.PROJECT_IS_LF_PROJECT === true,
         influence: raw.PROJECT_INFLUENCE_MAX_BUCKET,
+        technicalInfluence: raw.PROJECT_TECHNICAL_INFLUENCE ?? 'Silent',
         maintainers: raw.PROJECT_IS_LF_PROJECT === true ? projectRoles : 0,
         contributors: raw.PROJECT_CONTRIBUTORS_COUNT ?? 0,
         collaborators: raw.PROJECT_COLLABORATORS_COUNT ?? 0,

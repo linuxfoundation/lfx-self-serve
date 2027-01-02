@@ -57,6 +57,7 @@ export interface OrgLensFoundationsRawRow {
   PROJECT_NAME: string | null;
   PROJECT_IS_LF_PROJECT: boolean | null;
   PROJECT_INFLUENCE_MAX_BUCKET: ProjectInfluenceBucket | null;
+  PROJECT_TECHNICAL_INFLUENCE: ProjectInfluenceBucket | null;
   PROJECT_CONTRIBUTORS_COUNT: number | null;
   PROJECT_COLLABORATORS_COUNT: number | null;
   PROJECT_COMMITS_COUNT: number | null;

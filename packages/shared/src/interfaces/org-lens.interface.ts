@@ -81,7 +81,10 @@ export interface OrgLensFoundationProject {
   projectSlug: string;
   projectName: string;
   isLfProject: boolean;
+  /** The higher of the technical and ecosystem levels; the Projects tile counts by it. */
   influence: ProjectInfluenceBucket;
+  /** The technical (code) level alone, shown in the Overview's project table; the Memberships drawer does not read it. */
+  technicalInfluence?: ProjectInfluenceBucket;
   /**
    * LF maintainer roles of the account on the project overlapping the last 2 years (0 for a non-LF project, which the UI shows as a dash).
    * `null` when the roles table is unavailable (the UI shows a dash, never zero).

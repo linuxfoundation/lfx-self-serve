@@ -29,11 +29,11 @@ export class OrgLensFoundationsService {
   }
 
   public async getFoundationsAndProjects(accountId: string): Promise<OrgLensFoundationsAndProjectsResponse> {
-    // Serve but never cache incomplete maintainer data. v9 adds the TAC/TOC seat flag.
+    // Serve but never cache incomplete maintainer data. v10 adds each project's technical influence.
     let rolesMissing = false;
     return withOrgCache(
       accountId,
-      'foundations:v9',
+      'foundations:v10',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFoundationsAndProjects(accountId);
@@ -99,6 +99,7 @@ export class OrgLensFoundationsService {
         p.PROJECT_NAME                                 AS PROJECT_NAME,
         p.IS_LF_PROJECT                                AS PROJECT_IS_LF_PROJECT,
         p.INFLUENCE_MAX_BUCKET                         AS PROJECT_INFLUENCE_MAX_BUCKET,
+        p.TECH_INFLUENCE_NORMALIZED                    AS PROJECT_TECHNICAL_INFLUENCE,
         p.CONTRIBUTORS_COUNT                           AS PROJECT_CONTRIBUTORS_COUNT,
         p.COLLABORATORS_COUNT                          AS PROJECT_COLLABORATORS_COUNT,
         p.COMMITS_COUNT                                AS PROJECT_COMMITS_COUNT

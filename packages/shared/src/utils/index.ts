@@ -18,6 +18,7 @@ export * from './file.utils';
 export * from './form.utils';
 export * from './github-url.utils';
 export * from './html-utils';
+export * from './influence-bars.utils';
 export * from './iso-timestamp.utils';
 export * from './keyboard.utils';
 export * from './mailing-list.utils';
