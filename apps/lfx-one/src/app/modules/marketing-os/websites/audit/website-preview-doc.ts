@@ -139,7 +139,13 @@ export function emailPreview(source: string, onePager = false) {
   }
 
   // Reapply the shared email policy with no approved link destinations. Never use the original HTML as a fallback.
-  const body = stripResourceLoadingHtml(render(document.children, parts, '#222222', '#ffffff', 0), []);
+  let rendered: string;
+  try {
+    rendered = render(document.children, parts, '#222222', '#ffffff', 0);
+  } catch {
+    return null;
+  }
+  const body = stripResourceLoadingHtml(rendered, []);
   if (!hasCopy || !body) return null;
   const html = `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

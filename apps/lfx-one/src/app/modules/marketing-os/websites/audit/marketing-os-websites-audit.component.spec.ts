@@ -353,4 +353,52 @@ describe('Website audits', () => {
     expect(topicShare({ id: 'titles', state: 'measured', atLeast: false, total: 10000, pages: 1 })).toBe('<0.1%');
     expect(briefLine('one\nsecond\u202e line')).toBe('one second line');
   });
+
+  it('loads the fifth site overview immediately even when the first four sites have active running audits and tears down polls on destroy', async () => {
+    const fiveSites: AuditSite[] = [1, 2, 3, 4, 5].map((n) => ({
+      id: `site-${n}`,
+      address: `https://site-${n}.example`,
+      name: `Site ${n}`,
+      approved: true,
+      canStart: true,
+      canEdit: false,
+      canPublish: false,
+    }));
+    sites = fiveSites;
+    get.mockImplementation((path: string) => {
+      if (path === '/site-checks/sites') return of({ sites: fiveSites });
+      const match = /^\/site-checks\/sites\/(site-\d)$/.exec(path);
+      if (match) {
+        const currentSite = fiveSites.find((s) => s.id === match[1])!;
+        const idx = Number(match[1].split('-')[1]);
+        const activeCheck: AuditCheck | null =
+          idx <= 4 ? { ...check, id: `run-${idx}`, siteId: currentSite.id, home: currentSite.address, status: 'running' } : null;
+        return of({
+          site: currentSite,
+          approved: true,
+          canStart: true,
+          pageLimit: 200,
+          role: 'admin',
+          last: { ...check, siteId: currentSite.id, home: currentSite.address },
+          running: activeCheck,
+        });
+      }
+      if (path.endsWith('/preview')) return of({ preview: null });
+      return of({});
+    });
+
+    vi.useFakeTimers();
+    try {
+      await show('');
+      expect(get).toHaveBeenCalledWith('/site-checks/sites/site-5');
+      expect(document.body.textContent).toContain('Site 5');
+      const callsBeforeDestroy = get.mock.calls.filter((c) => c[0] === '/site-checks/sites/site-1').length;
+      harness.fixture.destroy();
+      await vi.advanceTimersByTimeAsync(15_000);
+      const callsAfterDestroy = get.mock.calls.filter((c) => c[0] === '/site-checks/sites/site-1').length;
+      expect(callsAfterDestroy).toBe(callsBeforeDestroy);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

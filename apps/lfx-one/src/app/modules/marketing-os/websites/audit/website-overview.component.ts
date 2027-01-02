@@ -3,7 +3,7 @@
 
 import { DialogRef } from '@angular/cdk/dialog';
 import { DatePipe, isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, PLATFORM_ID, signal, TemplateRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, PLATFORM_ID, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AUDIT_DRAFT_BATCH_SIZE } from '@lfx-one/shared/constants/marketing-os-websites-audit.constants';
@@ -66,6 +66,7 @@ export class WebsiteOverviewComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly modal = inject(UiModalService);
+  private readonly composerRef = viewChild(WebsiteComposerComponent);
   protected confirmation?: DialogRef<boolean>;
   private polling?: Subscription;
   private previewQueueSub?: Subscription;
@@ -166,6 +167,10 @@ export class WebsiteOverviewComponent implements OnInit {
 
   // Composer state (renders full-screen immersively with breadcrumb back to All Posts / All Pages)
   protected readonly composerOpen = signal<{ type: 'page' | 'post'; editId: number | null; pattern: SiteDesignSectionPattern | null } | null>(null);
+
+  public canLeave(): boolean | Promise<boolean> {
+    return this.composerRef()?.canLeave() ?? true;
+  }
 
   public ngOnInit(): void {
     this.destroyRef.onDestroy(() => {
@@ -576,8 +581,9 @@ export class WebsiteOverviewComponent implements OnInit {
       return;
     }
 
-    const scoreVal = typeof health?.score === 'number' ? health.score : (health?.score as { overall?: number } | undefined)?.overall;
-    const healthSummary = scoreVal !== undefined ? `Site Health is ${scoreVal}/100 (${this.overview()?.last?.pagesRead ?? 0} pages checked).` : '';
+    const scoreVal = health?.score?.score;
+    const healthSummary =
+      scoreVal !== undefined && scoreVal !== null ? `Site Health is ${scoreVal}/100 (${this.overview()?.last?.pagesRead ?? 0} pages checked).` : '';
     const aeoSummary = aeo
       ? `AEO is ${aeo.aeoScore}/100 with ${aeo.metadata.staleDateMentions.length} freshness alert(s) and ${aeo.metadata.imagesMissingAlt} missing alt tag(s).`
       : '';

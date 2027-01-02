@@ -51,6 +51,14 @@ export class AuditService {
     );
   }
 
+  public overviewOnce(site: AuditSite): Observable<AuditOverview> {
+    return this.readOverview(site);
+  }
+
+  public pollRunningOverview(site: AuditSite): Observable<AuditOverview> {
+    return this.browser ? timer(AUDIT_POLL_MS).pipe(switchMap(() => this.overview(site))) : EMPTY;
+  }
+
   public change(site: AuditSite, running: AuditCheck | null, requestId: string) {
     const call = running
       ? this.mos.post<{ check: AuditCheck }>('/site-checks/checks/' + running.id + '/stop', {})

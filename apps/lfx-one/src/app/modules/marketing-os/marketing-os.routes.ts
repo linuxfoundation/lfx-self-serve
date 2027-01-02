@@ -10,6 +10,7 @@ import type { MarketingOsBrandBookComponent } from './components/marketing-os-br
 import type { MarketingOsCampaignSetupComponent } from './components/marketing-os-campaign-setup/marketing-os-campaign-setup.component';
 import type { MarketingOsChatComponent } from './components/marketing-os-chat/marketing-os-chat.component';
 import type { MarketingOsPlansComponent } from './components/marketing-os-plans/marketing-os-plans.component';
+import type { MarketingOsWebsitesAuditComponent } from './websites/audit/marketing-os-websites-audit.component';
 import type { MarketingOsWebsitesEditorComponent } from './websites/editor/marketing-os-websites-editor.component';
 
 /** One address per page, so the sidebar can link to each. The shell, and the session it holds, stay while the page changes. */
@@ -50,7 +51,9 @@ export const MARKETING_OS_ROUTES: Routes = [
       },
       ...['sites/:siteId/pages/:pageId', 'sites/:siteId', 'sites'].map((path) => ({
         path,
+        data: { deferProjectSwitch: true },
         loadComponent: () => import('./websites/audit/marketing-os-websites-audit.component').then((m) => m.MarketingOsWebsitesAuditComponent),
+        canDeactivate: [(component: MarketingOsWebsitesAuditComponent | null) => component?.canLeave() ?? true],
       })),
       {
         path: 'plans',

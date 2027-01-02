@@ -1,8 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import type {
   AuditSite,
   SiteDesignLogo,
@@ -18,9 +20,12 @@ import { escapeHtml } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
+import { UiModalComponent } from '@shared/uikit/modal/modal.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
+import { firstValueFrom } from 'rxjs';
 
 import { emailPreview } from './website-preview-doc';
 import { AuditService } from './audit.service';
@@ -35,7 +40,7 @@ interface ComposerSnapshot {
 
 @Component({
   selector: 'lfx-website-composer',
-  imports: [UiBadgeComponent, UiButtonComponent, UiInputComponent, UiNoteComponent, UiSpinnerComponent, UiTextareaComponent],
+  imports: [UiBadgeComponent, UiButtonComponent, UiInputComponent, UiModalComponent, UiNoteComponent, UiSpinnerComponent, UiTextareaComponent],
   templateUrl: './website-composer.component.html',
   styleUrl: './audit.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -44,6 +49,10 @@ interface ComposerSnapshot {
 export class WebsiteComposerComponent implements OnInit {
   private readonly api = inject(AuditService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly modal = inject(UiModalService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly leaveConfirmTemplate = viewChild<TemplateRef<unknown>>('leaveConfirm');
+  private leaveDialog?: DialogRef<boolean>;
 
   public readonly publicSite = input<AuditSite | null>(null);
   public readonly devSite = input.required<AuditSite>();
@@ -125,8 +134,12 @@ export class WebsiteComposerComponent implements OnInit {
     );
   });
 
-  /** Approved isolated, sanitized document renderer for Preview (sandbox="" iframe srcdoc; zero raw DOM attachment). */
-  protected readonly isolatedPreviewDoc = computed<string>(() => {
+  /**
+   * Approved isolated, sanitized document renderer for Preview (sandbox="" iframe srcdoc; zero raw DOM attachment).
+   * Per docs/architecture/frontend/untrusted-html-preview.md, bypassSecurityTrustHtml is called ONLY on the
+   * reconstructed allowlisted output of emailPreview() (or the static CSP-locked fallback), never on raw input.
+   */
+  protected readonly isolatedPreviewDoc = computed<SafeHtml>(() => {
     const headingText = escapeHtml(this.title().trim() || 'Untitled');
     const summaryText = this.excerpt().trim() ? `<p><em>${escapeHtml(this.excerpt().trim())}</em></p><hr>` : '';
     const raw = this.content().trim();
@@ -143,10 +156,10 @@ export class WebsiteComposerComponent implements OnInit {
         .join('');
     }
     const wrapped = `<div><h1>${headingText}</h1>${summaryText}${bodyHtml}</div>`;
-    return (
+    const reconstructed =
       emailPreview(wrapped, true)?.html ??
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{margin:0;padding:24px;font:16px/1.6 Arial,sans-serif;color:#111827;background:#ffffff}</style></head><body><h1>${headingText}</h1><p>Preview unavailable for empty content.</p></body></html>`
-    );
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{margin:0;padding:24px;font:16px/1.6 Arial,sans-serif;color:#111827;background:#ffffff}</style></head><body><h1>${headingText}</h1><p>Preview unavailable for this content.</p></body></html>`;
+    return this.sanitizer.bypassSecurityTrustHtml(reconstructed);
   });
 
   protected readonly serpUrl = computed(() => {
@@ -175,6 +188,7 @@ export class WebsiteComposerComponent implements OnInit {
   });
 
   public ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.leaveDialog?.close(false));
     const id = this.editId();
     if (this.itemType() === 'post') {
       this.api
@@ -197,6 +211,21 @@ export class WebsiteComposerComponent implements OnInit {
     }
   }
 
+  public async canLeave(): Promise<boolean> {
+    if (this.busy()) return false;
+    if (!this.hasUnsavedChanges()) return true;
+    const tpl = this.leaveConfirmTemplate();
+    if (!tpl || this.leaveDialog || this.destroyRef.destroyed) return false;
+    this.leaveDialog = this.modal.open<boolean>(tpl, { autoFocus: '[data-testid="composer-leave-stay"] button' });
+    const result = await firstValueFrom(this.leaveDialog.closed, { defaultValue: undefined });
+    this.leaveDialog = undefined;
+    return result === true;
+  }
+
+  protected resolveLeave(confirm: boolean): void {
+    this.leaveDialog?.close(confirm);
+  }
+
   protected onBeforeUnload(event: BeforeUnloadEvent): void {
     if (this.hasUnsavedChanges() || this.busy()) {
       event.preventDefault();
@@ -209,6 +238,7 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected requestClose(): void {
+    if (this.busy()) return;
     if (this.hasUnsavedChanges()) {
       this.confirmingDiscard.set(true);
       return;
@@ -217,11 +247,13 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected confirmDiscardAndClose(): void {
+    if (this.busy()) return;
     this.confirmingDiscard.set(false);
     this.closed.emit();
   }
 
   protected onTitleChange(val: string): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     this.title.set(val);
     if (!this.slugTouched && !this.currentId()) {
@@ -236,22 +268,26 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected onSlugChange(val: string): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     this.slugTouched = true;
     this.slug.set(val);
   }
 
   protected onExcerptChange(val: string): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     this.excerpt.set(val);
   }
 
   protected onContentChange(val: string): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     this.content.set(val);
   }
 
   protected requestApplyPattern(pattern: SiteDesignSectionPattern): void {
+    if (this.busy()) return;
     if (this.content().trim() && this.hasUnsavedChanges()) {
       this.pendingPattern.set(pattern);
       return;
@@ -260,12 +296,14 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected confirmReplacePattern(): void {
+    if (this.busy()) return;
     const pattern = this.pendingPattern();
     this.pendingPattern.set(null);
     if (pattern) this.applyPatternNow(pattern);
   }
 
   protected insertAsset(url: string, alt: string): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     const safeAlt = alt.replace(/"/g, '&quot;');
     const block = `<!-- wp:image -->\n<figure class="wp-block-image"><img src="${url}" alt="${safeAlt}"/></figure>\n<!-- /wp:image -->`;
@@ -275,6 +313,7 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected toggleCategory(catId: number): void {
+    if (this.busy()) return;
     this.invalidateConfirmation();
     this.selectedCategories.update((ids) => (ids.includes(catId) ? ids.filter((id) => id !== catId) : [...ids, catId]));
   }
@@ -385,6 +424,7 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected applyRecommendationForTurn(turnId: string, rec: SiteItemRecommendation): void {
+    if (this.busy()) return;
     const turn = this.botMessages().find((m) => m.id === turnId);
     if (!turn || this.isTurnStale(turn.editVersion)) return;
     this.applyRecommendationRaw(rec);
@@ -397,6 +437,7 @@ export class WebsiteComposerComponent implements OnInit {
   }
 
   protected applyAllForTurn(turnId: string): void {
+    if (this.busy()) return;
     const turn = this.botMessages().find((m) => m.id === turnId);
     const recs = turn?.result?.recommendations ?? [];
     if (!turn || !recs.length || this.isTurnStale(turn.editVersion)) return;
@@ -534,7 +575,9 @@ export class WebsiteComposerComponent implements OnInit {
           .map((p) => `<!-- wp:paragraph -->\n<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>\n<!-- /wp:paragraph -->`)
           .join('\n\n');
 
+    const submittedSnapshot = this.currentSnapshot();
     this.busy.set(true);
+    this.confirmingDiscard.set(false);
     this.error.set('');
     this.liveVerification.set(null);
     const existingId = this.currentId();
@@ -569,12 +612,14 @@ export class WebsiteComposerComponent implements OnInit {
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (item) => {
         this.busy.set(false);
+        this.createRequestId = '';
         this.currentId.set(item.id);
         this.currentStatus.set(item.status);
         this.loadedVersion.set(item.version);
         this.slug.set(item.slug);
         this.receipt.set(item);
-        this.captureBaseline();
+        // Record the exact submitted snapshot as baseline (never an unpersisted edit made while saving).
+        this.baseline.set({ ...submittedSnapshot, slug: item.slug });
         this.saved.emit(item);
         if (item.status === 'publish' && item.link) {
           this.runLiveVerification(item.link, item.title, this.excerpt());

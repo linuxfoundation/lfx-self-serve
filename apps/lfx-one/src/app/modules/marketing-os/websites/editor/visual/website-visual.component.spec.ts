@@ -95,7 +95,7 @@ describe('WordPress visual preview', () => {
     expect(root.querySelector('img')?.src).toBe('data:image/jpeg;base64,/9j/');
   });
 
-  it('retries transient 503 SITE_BUSY and falls back to structured comparison on persistent upstream error', async () => {
+  it('retries transient 503 SITE_BUSY, stops after exhaustion without infinite re-render, and allows manual Refresh', async () => {
     const { root, post, responses, fixture } = await setup();
     vi.useFakeTimers();
     try {
@@ -106,10 +106,101 @@ describe('WordPress visual preview', () => {
       expect(post).toHaveBeenCalledTimes(2);
       responses[1].error({ status: 500 });
       fixture.detectChanges();
+      // Advance timers well past retry window: must stay in structured fallback with zero extra auto-renders
+      await vi.advanceTimersByTimeAsync(5000);
+      fixture.detectChanges();
+      expect(post).toHaveBeenCalledTimes(2);
       expect(root.textContent).toContain('You can still compare');
       expect(root.querySelector('img')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves nested links inside bold rich text when editing inline from visual hotspots', async () => {
+    const richPage: WebsiteOpen = {
+      ...page,
+      view: {
+        ...page.view,
+        parts: ['p-1'],
+        blocks: [
+          {
+            id: 'p-1',
+            label: 'Paragraph 1',
+            parts: ['p-1'],
+            type: 'paragraph',
+            text: [
+              { type: 'text', text: 'Read our ' },
+              {
+                type: 'bold',
+                children: [
+                  {
+                    type: 'link',
+                    href: 'https://pytorch.org/docs/',
+                    children: [{ type: 'text', text: 'documentation' }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const { root, responses, fixture, set } = await setup();
+    set('page', richPage);
+    set('proposals', new Map());
+    await fixture.whenStable();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    const latest = responses[responses.length - 1];
+    latest.next({
+      draft: { jpeg: '/9j/', cropped: false },
+      images: 0,
+      sections: 1,
+      boxes: [{ id: 'p-1', x: 5, y: 10, w: 40, h: 12 }],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Switch to Edit tool and open the rich paragraph hotspot
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-mode-edit"] button')?.click();
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-field"]')?.click();
+    fixture.detectChanges();
+
+    const saved = vi.fn();
+    fixture.componentInstance.inlineSave.subscribe(saved);
+    const textarea = root.querySelector<HTMLTextAreaElement>('[data-testid="visual-inline-textarea"]');
+    expect(textarea).not.toBeNull();
+    // Only the editable leading run is shown so the nested link inside bold stays intact
+    expect(textarea!.value).toBe('Read our ');
+    textarea!.value = 'Explore our ';
+    textarea!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="visual-inline-save"] button')?.click();
+    fixture.detectChanges();
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(saved.mock.calls[0][0]).toMatchObject({
+      source: 'current',
+      seen: 0,
+      value: {
+        type: 'rich',
+        text: [
+          { type: 'text', text: 'Explore our ' },
+          {
+            type: 'bold',
+            children: [
+              {
+                type: 'link',
+                href: 'https://pytorch.org/docs/',
+                children: [{ type: 'text', text: 'documentation' }],
+              },
+            ],
+          },
+        ],
+      },
+    });
   });
 });

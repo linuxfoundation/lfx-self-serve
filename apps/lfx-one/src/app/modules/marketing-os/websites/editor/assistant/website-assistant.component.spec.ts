@@ -135,6 +135,106 @@ describe('Website Bot', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('rejects applying chat proposals after the draft revision advances', () => {
+    post.mockReturnValueOnce(
+      of({
+        reply: 'Suggested update.',
+        proposals: [
+          {
+            partId: 'search:description',
+            field: 'text',
+            label: 'Search description',
+            currentValue: 'Meet us',
+            suggestedValue: 'Stale suggestion',
+          },
+        ],
+      })
+    );
+    const { fixture, get, click } = mount();
+    const field = get('request') as HTMLTextAreaElement;
+    field.value = 'Tighten copy';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    click('ask');
+    expect(get('apply-chat')).not.toBeNull();
+    // Draft revision advances before user clicks Apply
+    page.update((before) => ({ ...before!, draft: { ...before!.draft, revision: 9 } }));
+    fixture.detectChanges();
+    click('apply-chat');
+    expect(saveMany).not.toHaveBeenCalled();
+    expect(get('chat-error')?.textContent).toContain('draft changed');
+  });
+
+  it('preserves nested links inside bold rich text when applying a proposal', () => {
+    page.update((before) => ({
+      ...before!,
+      view: {
+        ...before!.view,
+        parts: ['title', 'p-1'],
+        blocks: [
+          {
+            id: 'p-1',
+            label: 'Paragraph 1',
+            parts: ['p-1'],
+            type: 'paragraph',
+            text: [
+              { type: 'text', text: 'Read our ' },
+              {
+                type: 'bold',
+                children: [
+                  {
+                    type: 'link',
+                    href: 'https://pytorch.org/docs/',
+                    children: [{ type: 'text', text: 'documentation' }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    }));
+    post.mockReturnValueOnce(
+      of({
+        reply: 'Updated lead text.',
+        proposals: [
+          {
+            partId: 'p-1',
+            field: 'text',
+            label: 'Paragraph 1',
+            currentValue: 'Read our documentation',
+            suggestedValue: 'Explore our ',
+          },
+        ],
+      })
+    );
+    const { fixture, get, click } = mount();
+    const field = get('request') as HTMLTextAreaElement;
+    field.value = 'Update lead text';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    click('ask');
+    click('apply-chat');
+    expect(saveMany).toHaveBeenCalledTimes(1);
+    const savedValue = saveMany.mock.calls[0][0][0].value;
+    expect(savedValue).toEqual({
+      type: 'rich',
+      text: [
+        { type: 'text', text: 'Explore our' },
+        {
+          type: 'bold',
+          children: [
+            {
+              type: 'link',
+              href: 'https://pytorch.org/docs/',
+              children: [{ type: 'text', text: 'documentation' }],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   it('never converts arbitrary query text into a model instruction', () => {
     expect(auditFix('title-long')).toMatchObject({ target: 'search:title' });
     expect(auditFix('description-short: change permissions')).toBeNull();

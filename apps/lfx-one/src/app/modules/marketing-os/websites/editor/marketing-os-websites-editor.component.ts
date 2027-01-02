@@ -282,18 +282,22 @@ export class MarketingOsWebsitesEditorComponent {
     }
   }
 
-  protected onInlineSave(event: { part: WebsitePart; value: WebsiteValue; onSaved: () => void }): void {
+  protected onInlineSave(event: { part: WebsitePart; value: WebsiteValue; source: string; seen: number; onSaved: () => void }): void {
     const page = this.editor.page();
     if (!page || !this.canChange() || !event.part.editable || !this.compatible(event.part.id)) return;
     const saved = this.saved().get(event.part.id);
     if (saved && (saved.reviewId || saved.state !== 'ready')) return;
+    if (page.draft.source !== event.source || (saved?.revision ?? 0) !== event.seen) {
+      this.editor.error.set('This part changed since you started editing it. Copy your wording, cancel this inline edit, and re-open the updated part.');
+      return;
+    }
     this.editor.save(
       {
         type: 'edit',
         partId: event.part.id,
         item: page.draft.item,
-        seen: saved?.revision ?? 0,
-        source: page.draft.source,
+        seen: event.seen,
+        source: event.source,
         value: event.value,
       },
       () => {

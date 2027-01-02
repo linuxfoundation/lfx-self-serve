@@ -18,7 +18,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import type { WebsiteOpen, WebsitePart, WebsiteProposal, WebsiteValue } from '@lfx-one/shared/interfaces/marketing-os-websites-editor.interface';
+import type { WebsiteInline, WebsiteOpen, WebsitePart, WebsiteProposal, WebsiteValue } from '@lfx-one/shared/interfaces/marketing-os-websites-editor.interface';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
@@ -37,6 +37,14 @@ interface VisualFrame {
   sections: number;
   images: number;
   boxes: { id: string; x: number; y: number; w: number; h: number }[];
+}
+
+function hasProtectedInline(nodes: readonly WebsiteInline[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'link' || (node.type === 'kept' && node.fixed)) return true;
+    if ('children' in node && hasProtectedInline(node.children)) return true;
+  }
+  return false;
 }
 
 /** MOS-52 live/draft visual preview with auto-render, interactive slider, in-context text editing, and Bot element selection. */
@@ -63,7 +71,7 @@ export class WebsiteVisualComponent {
   public readonly selectedIds = input<string[]>([]);
 
   public readonly selectPart = output<WebsitePart>();
-  public readonly inlineSave = output<{ part: WebsitePart; value: WebsiteValue; onSaved: () => void }>();
+  public readonly inlineSave = output<{ part: WebsitePart; value: WebsiteValue; source: string; seen: number; onSaved: () => void }>();
   public readonly askBot = output<{ part: WebsitePart; draftText?: string; onAccepted: () => void }>();
   public readonly inlineDirtyChange = output<boolean>();
   public readonly splitChange = output<number>();
@@ -78,6 +86,7 @@ export class WebsiteVisualComponent {
 
   private pending?: Subscription;
   private lastRequestKey = '';
+  private lastAttemptedKey = '';
   private lastPageKey = '';
   private draggingSlider = false;
   private readonly frameCache = new Map<string, VisualFrame>();
@@ -93,6 +102,8 @@ export class WebsiteVisualComponent {
     currentValue: WebsiteValue;
     text: string;
     originalText: string;
+    source: string;
+    seen: number;
   } | null>(null);
 
   protected readonly slider = computed(() => this.view() === 'Compare' && this.mode() === 'Slider');
@@ -169,6 +180,7 @@ export class WebsiteVisualComponent {
       }
       if (pageChanged) {
         this.frameCache.clear();
+        this.lastAttemptedKey = '';
       }
     });
 
@@ -188,7 +200,8 @@ export class WebsiteVisualComponent {
         return;
       }
       if (this.view() !== 'Draft' && !dirty) this.editingBox.set(null);
-      if (key === this.lastRequestKey && (this.snapshot()?.requestKey === key || this.busy())) return;
+      // Do not restart auto-render for a key that has already been attempted (including exhausted retries) until the body changes or the user manually refreshes.
+      if (key === this.lastAttemptedKey) return;
       queueMicrotask(() => this.render(false));
     });
   }
@@ -221,17 +234,19 @@ export class WebsiteVisualComponent {
       if (cached) {
         this.pending?.unsubscribe();
         this.lastRequestKey = key;
+        this.lastAttemptedKey = key;
         this.error.set('');
         this.busy.set(false);
         this.snapshot.set(cached);
         return;
       }
-      if (key === this.lastRequestKey && (this.busy() || this.snapshot()?.requestKey === key)) return;
+      if (key === this.lastAttemptedKey && (this.busy() || this.snapshot()?.requestKey === key)) return;
     } else {
       this.frameCache.delete(key);
     }
     this.pending?.unsubscribe();
     this.lastRequestKey = key;
+    this.lastAttemptedKey = key;
     this.userHidden.set(false);
     this.error.set('');
     this.busy.set(true);
@@ -306,6 +321,8 @@ export class WebsiteVisualComponent {
       currentValue,
       text: currentText,
       originalText: currentText,
+      source: page.draft.source,
+      seen: saved?.revision ?? 0,
     });
     queueMicrotask(() => {
       const el = this.inlineTextarea()?.nativeElement;
@@ -359,6 +376,8 @@ export class WebsiteVisualComponent {
     this.inlineSave.emit({
       part: active.part,
       value: nextValue,
+      source: active.source,
+      seen: active.seen,
       onSaved: () => {
         const latest = this.editingBox();
         if (latest?.part.id === partId && latest.text === trimmed) {
@@ -443,19 +462,15 @@ export class WebsiteVisualComponent {
 
   private extractEditableText(part: WebsitePart, value: WebsiteValue, editableFields: ReturnType<typeof fieldsOf>): string {
     if (editableFields.length === 1) return editableFields[0].value;
-    if (value.type === 'rich') {
-      const hasLinkOrFixed = value.text.some((n) => n.type === 'link' || (n.type === 'kept' && n.fixed));
-      if (!hasLinkOrFixed) return wording(value);
-    }
+    if (value.type === 'rich' && !hasProtectedInline(value.text)) return wording(value);
     return editableFields[0]?.value ?? wording(value);
   }
 
   private applyEditableText(part: WebsitePart, currentValue: WebsiteValue, nextText: string): WebsiteValue {
     const editableFields = fieldsOf(part, currentValue).filter((f) => f.key !== 'href' && !f.key.endsWith('@'));
     if (editableFields.length === 1) return replaceField(currentValue, editableFields[0].key, nextText);
-    if (currentValue.type === 'rich') {
-      const hasLinkOrFixed = currentValue.text.some((n) => n.type === 'link' || (n.type === 'kept' && n.fixed));
-      if (!hasLinkOrFixed) return { type: 'rich', text: [{ type: 'text', text: nextText }] };
+    if (currentValue.type === 'rich' && !hasProtectedInline(currentValue.text)) {
+      return { type: 'rich', text: [{ type: 'text', text: nextText }] };
     }
     return editableFields[0] ? replaceField(currentValue, editableFields[0].key, nextText) : currentValue;
   }

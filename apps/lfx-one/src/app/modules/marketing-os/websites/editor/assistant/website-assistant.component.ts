@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { WEBSITE_EDITOR_ERRORS } from '@lfx-one/shared/constants/marketing-os-websites-editor.constants';
 import type { SiteBatchPageRecommendation } from '@lfx-one/shared/interfaces/marketing-os-websites-audit.interface';
-import type { WebsiteCommand, WebsitePart, WebsiteValue } from '@lfx-one/shared/interfaces/marketing-os-websites-editor.interface';
+import type { WebsiteCommand, WebsiteInline, WebsitePart, WebsiteValue } from '@lfx-one/shared/interfaces/marketing-os-websites-editor.interface';
 import { MarketingOsService } from '@services/marketing-os.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -29,6 +29,12 @@ interface BotChatProposal {
   selected: boolean;
 }
 
+interface DraftSnapshotRef {
+  itemId: number;
+  source: string;
+  revision: number;
+}
+
 interface BotChatTurn {
   id: string;
   role: 'user' | 'assistant';
@@ -36,6 +42,15 @@ interface BotChatTurn {
   targetLabels?: string[];
   proposals?: BotChatProposal[];
   applied?: boolean;
+  snapshot?: DraftSnapshotRef;
+}
+
+function hasProtectedInline(nodes: readonly WebsiteInline[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'link' || (node.type === 'kept' && node.fixed)) return true;
+    if ('children' in node && hasProtectedInline(node.children)) return true;
+  }
+  return false;
 }
 
 /** Minimalistic Website Bot panel with selected-element chips above the input, Tab-complete ghost prompt, and clean proposal cards. */
@@ -54,6 +69,7 @@ export class WebsiteAssistantComponent {
   private readonly query = toSignal(this.route.queryParamMap, { requireSync: true });
   private readonly composerInput = viewChild<ElementRef<HTMLTextAreaElement>>('composerInput');
   private readonly transcriptBox = viewChild<ElementRef<HTMLElement>>('transcriptBox');
+  private readonly draftItemId = computed(() => this.editor.page()?.draft.item.id ?? 0);
 
   public readonly selected = input.required<string[]>();
   public readonly blocked = input.required<boolean>();
@@ -107,7 +123,7 @@ export class WebsiteAssistantComponent {
   });
   protected readonly showTabHint = computed(() => !this.prompt().trim() && !this.tabHintDismissed());
   protected readonly turns = linkedSignal({
-    source: () => this.editor.page()?.draft.item.id ?? 0,
+    source: this.draftItemId,
     computation: (): BotChatTurn[] => [],
   });
   protected readonly chatBusy = signal(false);
@@ -117,6 +133,7 @@ export class WebsiteAssistantComponent {
   protected readonly batchError = signal('');
   protected readonly batchItems = signal<(SiteBatchPageRecommendation & { selected: boolean })[]>([]);
   protected readonly selectedBatchCount = computed(() => this.batchItems().filter((i) => i.selected && i.suggestedValue.trim()).length);
+  private batchSnapshot: DraftSnapshotRef | null = null;
 
   public focusComposer(prefill?: string): boolean {
     let acceptedPrefill = true;
@@ -222,6 +239,7 @@ export class WebsiteAssistantComponent {
               text: reply.reply || (proposals.length ? 'Here are my suggested edits.' : 'Select an element on the page and tell me what to adjust.'),
               proposals,
               applied: false,
+              snapshot: { itemId: sentItemId, source: sentSource, revision: sentRevision },
             },
           ]);
           this.scrollTranscript();
@@ -254,6 +272,15 @@ export class WebsiteAssistantComponent {
   protected applyTurnProposals(turn: BotChatTurn): void {
     const page = this.editor.page();
     if (!page || !turn.proposals?.length || this.blocked() || this.chatBusy() || this.batchBusy() || !this.editor.writable()) return;
+    if (
+      !turn.snapshot ||
+      page.draft.item.id !== turn.snapshot.itemId ||
+      page.draft.source !== turn.snapshot.source ||
+      page.draft.revision !== turn.snapshot.revision
+    ) {
+      this.chatError.set('The draft changed since these suggestions were created. Ask Website Bot again for updated wording.');
+      return;
+    }
     const chosen = turn.proposals.filter((p) => p.selected && p.suggestedValue.trim());
     if (!chosen.length) return;
 
@@ -269,7 +296,7 @@ export class WebsiteAssistantComponent {
       commands.push({
         type: 'edit',
         item: page.draft.item,
-        source: page.draft.source,
+        source: turn.snapshot.source,
         partId: part.id,
         seen: saved?.revision ?? 0,
         value: this.replacePrimaryText(part, currentValue, rec.suggestedValue.trim()),
@@ -288,13 +315,16 @@ export class WebsiteAssistantComponent {
     const page = this.editor.page();
     const site = this.route.snapshot.paramMap.get('siteId');
     if (!page || !site || this.batchBusy() || this.chatBusy() || this.blocked() || !this.editor.writable()) return;
+    const sentItemId = page.draft.item.id;
+    const sentSource = page.draft.source;
+    const sentRevision = page.draft.revision;
     this.batchBusy.set(true);
     this.batchError.set('');
     this.mos
       .post<{ recommendations: SiteBatchPageRecommendation[] }>('/site-drafts/sites/' + encodeURIComponent(site) + '/assist-batch', {
         item: page.draft.item,
-        source: page.draft.source,
-        revision: page.draft.revision,
+        source: sentSource,
+        revision: sentRevision,
       })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -302,7 +332,10 @@ export class WebsiteAssistantComponent {
       )
       .subscribe({
         next: (reply) => {
+          const current = this.editor.page();
+          if (!current || current.draft.item.id !== sentItemId || current.draft.source !== sentSource || current.draft.revision !== sentRevision) return;
           const items = (reply.recommendations ?? []).map((rec) => ({ ...rec, selected: true }));
+          this.batchSnapshot = { itemId: sentItemId, source: sentSource, revision: sentRevision };
           this.batchItems.set(items);
           if (!items.length) {
             this.batchError.set('All editable SEO & AEO fields already look strong on this page.');
@@ -327,6 +360,15 @@ export class WebsiteAssistantComponent {
   protected applyAllBatch(): void {
     const page = this.editor.page();
     if (!page || this.blocked() || this.chatBusy() || this.batchBusy() || !this.editor.writable()) return;
+    if (
+      !this.batchSnapshot ||
+      page.draft.item.id !== this.batchSnapshot.itemId ||
+      page.draft.source !== this.batchSnapshot.source ||
+      page.draft.revision !== this.batchSnapshot.revision
+    ) {
+      this.batchError.set('The draft changed since these recommendations were generated. Run SEO/AEO recommendations again.');
+      return;
+    }
     const chosen = this.batchItems().filter((i) => i.selected && i.suggestedValue.trim());
     if (!chosen.length) return;
     const parts = pageParts(page.view);
@@ -341,7 +383,7 @@ export class WebsiteAssistantComponent {
       commands.push({
         type: 'edit',
         item: page.draft.item,
-        source: page.draft.source,
+        source: this.batchSnapshot.source,
         partId: part.id,
         seen: saved?.revision ?? 0,
         value: this.replacePrimaryText(part, currentValue, rec.suggestedValue.trim()),
@@ -351,6 +393,7 @@ export class WebsiteAssistantComponent {
     if (!commands.length) return;
     this.editor.saveMany(commands, () => {
       this.batchItems.set([]);
+      this.batchSnapshot = null;
       this.appliedBatch.emit(appliedIds);
     });
   }
@@ -358,9 +401,8 @@ export class WebsiteAssistantComponent {
   private replacePrimaryText(part: WebsitePart, currentValue: WebsiteValue, nextText: string): WebsiteValue {
     const editable = fieldsOf(part, currentValue).filter((f) => f.key !== 'href' && !f.key.endsWith('@'));
     if (editable.length === 1) return replaceField(currentValue, editable[0].key, nextText);
-    if (currentValue.type === 'rich') {
-      const hasLinkOrFixed = currentValue.text.some((n) => n.type === 'link' || (n.type === 'kept' && n.fixed));
-      if (!hasLinkOrFixed) return { type: 'rich', text: [{ type: 'text', text: nextText }] };
+    if (currentValue.type === 'rich' && !hasProtectedInline(currentValue.text)) {
+      return { type: 'rich', text: [{ type: 'text', text: nextText }] };
     }
     return editable[0] ? replaceField(currentValue, editable[0].key, nextText) : currentValue;
   }

@@ -8,7 +8,8 @@
       <nav class="flex flex-wrap items-center gap-[6px] text-[13px] text-ui-neutral-600" aria-label="Editor breadcrumb" data-testid="composer-breadcrumb">
         <button
           type="button"
-          class="inline-flex items-center gap-[6px] font-medium text-ui-accent-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+          class="inline-flex items-center gap-[6px] font-medium text-ui-accent-700 hover:underline disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+          [disabled]="busy()"
           (click)="requestClose()"
           data-testid="composer-back">
           <i class="fa-light fa-arrow-left" aria-hidden="true"></i>
@@ -90,9 +91,19 @@
           Website Bot
         </lfx-ui-button>
       }
-      <lfx-ui-button variant="tertiary" size="small" (click)="requestClose()" data-testid="composer-close">Close</lfx-ui-button>
+      <lfx-ui-button variant="tertiary" size="small" [disabled]="busy()" (click)="requestClose()" data-testid="composer-close">Close</lfx-ui-button>
     </div>
   </header>
+
+  <ng-template #leaveConfirm>
+    <lfx-ui-modal heading="Discard changes">
+      <p>Your unsaved changes will be lost.</p>
+      <div modalActions class="actions justify-end">
+        <lfx-ui-button variant="secondary" size="small" (click)="resolveLeave(false)" data-testid="composer-leave-stay">Keep editing</lfx-ui-button>
+        <lfx-ui-button size="small" (click)="resolveLeave(true)" data-testid="composer-leave-discard">Discard &amp; leave</lfx-ui-button>
+      </div>
+    </lfx-ui-modal>
+  </ng-template>
 
   <!-- Unsaved-changes guard banner on Close / Back -->
   @if (confirmingDiscard()) {
@@ -104,7 +115,9 @@
       <span class="text-[14px] font-medium text-ui-warning-900">You have unsaved edits. Leave without saving?</span>
       <div class="actions">
         <lfx-ui-button variant="secondary" size="small" (click)="confirmingDiscard.set(false)" data-testid="composer-keep-editing">Keep editing</lfx-ui-button>
-        <lfx-ui-button size="small" (click)="confirmDiscardAndClose()" data-testid="composer-confirm-discard">Discard &amp; leave</lfx-ui-button>
+        <lfx-ui-button size="small" [disabled]="busy()" (click)="confirmDiscardAndClose()" data-testid="composer-confirm-discard"
+          >Discard &amp; leave</lfx-ui-button
+        >
       </div>
     </div>
   }
@@ -121,7 +134,7 @@
       </span>
       <div class="actions">
         <lfx-ui-button variant="secondary" size="small" (click)="pendingPattern.set(null)">Keep current content</lfx-ui-button>
-        <lfx-ui-button size="small" (click)="confirmReplacePattern()" data-testid="composer-confirm-pattern">Replace content</lfx-ui-button>
+        <lfx-ui-button size="small" [disabled]="busy()" (click)="confirmReplacePattern()" data-testid="composer-confirm-pattern">Replace content</lfx-ui-button>
       </div>
     </div>
   }
@@ -199,7 +212,8 @@
           @for (logo of logos(); track logo.url) {
             <button
               type="button"
-              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              [disabled]="!canWrite()"
               (click)="insertAsset(logo.url, logo.label)">
               <img [src]="logo.url" [alt]="logo.label" class="h-[32px] max-w-full object-contain" />
               <span class="line-clamp-1 text-[11px] text-ui-neutral-700">{{ logo.label }}</span>
@@ -208,7 +222,8 @@
           @for (asset of mediaAssets().slice(0, 8); track asset.id) {
             <button
               type="button"
-              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              class="flex flex-col items-center gap-[4px] rounded-[8px] border border-ui-neutral-200 bg-white p-[8px] text-center hover:border-ui-accent-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ui-accent-600"
+              [disabled]="!canWrite()"
               (click)="insertAsset(asset.url, asset.alt)">
               <img [src]="asset.url" [alt]="asset.alt" class="h-[44px] w-full rounded-[4px] object-cover" />
               <span class="line-clamp-1 text-[11px] text-ui-neutral-700">{{ asset.label }}</span>
@@ -231,6 +246,7 @@
                     <lfx-ui-button
                       variant="secondary"
                       size="small"
+                      [disabled]="!canWrite()"
                       (click)="requestApplyPattern(pattern)"
                       [attr.data-testid]="'composer-pattern-' + pattern.id"
                       >{{ pattern.name }}</lfx-ui-button
@@ -275,7 +291,8 @@
                     @for (cat of categories(); track cat.id) {
                       <button
                         type="button"
-                        class="rounded-full border px-[12px] py-[4px] text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+                        class="rounded-full border px-[12px] py-[4px] text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ui-accent-600"
+                        [disabled]="!canWrite()"
                         [attr.aria-pressed]="selectedCategories().includes(cat.id)"
                         [class.border-ui-accent-600]="selectedCategories().includes(cat.id)"
                         [class.bg-ui-accent-50]="selectedCategories().includes(cat.id)"
@@ -315,6 +332,7 @@
             </div>
             <iframe
               sandbox=""
+              referrerpolicy="no-referrer"
               title="Isolated content preview"
               [srcdoc]="isolatedPreviewDoc()"
               class="min-h-[540px] w-full flex-1 rounded-[10px] border border-ui-neutral-200 bg-white"

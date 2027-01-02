@@ -31,7 +31,11 @@ export const WEBSITE_WRITES = [
   ['/site-checks/sites/:site/design/save', 256 * 1024, ['content', 'summary']],
   ['/site-checks/sites/:site/design/restore', 1024, ['version']],
   ['/site-checks/checks/:check/stop', 1024, []],
-  ['/site-drafts/sites/:site/create', 256 * 1024, ['type', 'title', 'content', 'slug', 'excerpt', 'status', 'categories', 'featuredMedia', 'confirm']],
+  [
+    '/site-drafts/sites/:site/create',
+    256 * 1024,
+    ['requestId', 'type', 'title', 'content', 'slug', 'excerpt', 'status', 'categories', 'featuredMedia', 'confirm'],
+  ],
   [
     '/site-drafts/sites/:site/update-item',
     256 * 1024,
