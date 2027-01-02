@@ -1942,6 +1942,33 @@ export const META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS = {
 } as const;
 
 /**
+ * The Meta audience estimate (#8105): campaign-service's `POST /projects/{project_id}/meta-ads/audience-estimate`
+ * (lfx-v2-campaign-service#1128), served as `POST /api/campaigns/meta/audience-estimate`.
+ */
+/** The `metaConfig` fields that decide the audience, all campaign-service reads of an estimate. */
+export const META_AUDIENCE_ESTIMATE_KEYS = [
+  'objective',
+  'geoTargets',
+  'targeting',
+  'placements',
+  'advantagePlacements',
+  'optimizationGoal',
+  'pixelId',
+  'conversionEvent',
+  'customConversionId',
+  'leadFormId',
+  'specialAdCategories',
+  'brandSafety',
+] as const;
+/** What the page sends: those, and what the create's own checks turn into them or judge them by. */
+export const META_AUDIENCE_ESTIMATE_REQUEST_KEYS = [...META_AUDIENCE_ESTIMATE_KEYS, 'morePlacements', 'valueBidding', 'variants'] as const;
+export const META_AUDIENCE_ESTIMATE_AD_SETS_MESSAGE = 'The estimate covers one ad set, and this campaign has several.';
+export const META_AUDIENCE_ESTIMATE_NO_PLACE_MESSAGE = 'Add a geo target to estimate the audience.';
+export const META_AUDIENCE_ESTIMATE_FAILED_MESSAGE = "Couldn't get an estimate from Meta. Try again in a few minutes.";
+export const META_AUDIENCE_ESTIMATE_NOT_READY_MESSAGE = 'Meta is still preparing this audience. Try again in a few minutes.';
+export const META_AUDIENCE_ESTIMATE_UNAVAILABLE_MESSAGE = "Meta gives no size for this audience. That doesn't mean nobody matches.";
+
+/**
  * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
  * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
  * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.

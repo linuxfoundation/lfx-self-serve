@@ -141,6 +141,7 @@ import type {
   CampaignServiceLinkedInLeadForms,
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
+  CampaignServiceMetaAudienceEstimate,
   CampaignServiceMetaInstagramAccounts,
   CampaignServiceMetaPixels,
   CampaignServiceMetaSpendingLimit,
@@ -1263,6 +1264,11 @@ export function canListMetaInstagramAccounts(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaInstagramAccountList);
 }
 
+/** Whether `POST /api/campaigns/meta/audience-estimate` answers and the Implement tab offers the estimate (#8105). */
+export function canEstimateMetaAudience(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAudienceEstimate);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418), one flag each,
  * each also needing the campaign-service create path. The brand-safety flag also answers the block list read.
@@ -2166,6 +2172,7 @@ export class CampaignServiceClient {
         metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
         metaPixelListEnabled: canListMetaPixels(),
         metaInstagramAccountListEnabled: canListMetaInstagramAccounts(),
+        metaAudienceEstimateEnabled: canEstimateMetaAudience(),
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
         metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
@@ -2343,6 +2350,7 @@ export class CampaignServiceClient {
       metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
       metaPixelListEnabled: canListMetaPixels(),
       metaInstagramAccountListEnabled: canListMetaInstagramAccounts(),
+      metaAudienceEstimateEnabled: canEstimateMetaAudience(),
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),
       metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
@@ -5593,6 +5601,28 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/instagram-accounts`,
       'GET'
+    );
+  }
+
+  /**
+   * Meta's estimate of the audience a create with this `metaConfig` would target (`estimate-meta-ads-audience`,
+   * lfx-v2-campaign-service#1128; #8105). A POST that reads only. Upstream checks the config as a create's, and the
+   * shared-account inputs on `global_marketing_ops`, as the BFF does first. Failures are left to the caller.
+   */
+  public async estimateMetaAudience(req: Request, projectSlug: string, metaConfig: Record<string, unknown>): Promise<CampaignServiceMetaAudienceEstimate> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'An audience estimate requires the project it is for.', {
+        operation: 'estimate_meta_audience',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaAudienceEstimate>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/audience-estimate`,
+      'POST',
+      undefined,
+      { metaConfig }
     );
   }
 

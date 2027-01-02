@@ -121,6 +121,7 @@ export function metaCreateCapabilities(
       CampaignListResult,
       | 'metaPixelListEnabled'
       | 'metaInstagramAccountListEnabled'
+      | 'metaAudienceEstimateEnabled'
       | 'metaSpendCapEnabled'
       | 'metaBrandSafetyEnabled'
       | 'metaAdvantageCreativeEnabled'
@@ -148,6 +149,7 @@ export function metaCreateCapabilities(
   return {
     pixelList: result?.metaPixelListEnabled ?? null,
     instagramAccountList: result?.metaInstagramAccountListEnabled ?? null,
+    audienceEstimate: result?.metaAudienceEstimateEnabled ?? null,
     spendCap: result?.metaSpendCapEnabled ?? null,
     brandSafety: result?.metaBrandSafetyEnabled ?? null,
     advantageCreative: result?.metaAdvantageCreativeEnabled ?? null,

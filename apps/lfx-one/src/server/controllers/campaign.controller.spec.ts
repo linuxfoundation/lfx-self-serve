@@ -82,6 +82,7 @@ const {
   loadBriefById,
   newsletterBriefNoteLinks,
   createCampaigns,
+  estimateMetaAudience,
   generateEmailCopy,
   legacyCreate,
   svcGetJobStatus,
@@ -136,6 +137,7 @@ const {
   loadBriefById: vi.fn(),
   newsletterBriefNoteLinks: vi.fn(),
   createCampaigns: vi.fn(),
+  estimateMetaAudience: vi.fn(),
   generateEmailCopy: vi.fn(),
   legacyCreate: vi.fn(),
   svcGetJobStatus: vi.fn(),
@@ -189,6 +191,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public loadBriefById = loadBriefById;
       public newsletterBriefNoteLinks = newsletterBriefNoteLinks;
       public createCampaigns = createCampaigns;
+      public estimateMetaAudience = estimateMetaAudience;
       public generateEmailCopy = generateEmailCopy;
       public getJobStatus = svcGetJobStatus;
       public searchHubSpotEmails = searchHubSpotEmails;
@@ -3053,6 +3056,58 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(await sendOn(['google-ads'])).toMatchObject({ variants: [{ primaryText: 'p', headline: 'h' }] });
       expect((envelopeFor(createCampaigns)['metaConfig'] as { variants: object[] }).variants[0]).not.toHaveProperty('videoAssetId');
+    });
+  });
+
+  /** The audience estimate (#8105): the create's own checks, then only what decides the audience; the helpers are tested in the shared package. */
+  describe('meta audience estimate', () => {
+    const config = { objective: 'traffic', geoTargets: ['US'], placements: {}, budgetUsd: 250, callToAction: 'SIGN_UP', targeting: { ageMin: 25 } };
+    async function estimate(metaConfig: unknown): Promise<unknown> {
+      await controller.estimateMetaAudience(buildReq({ metaConfig }, { project: 'tlf' }), res, next);
+      return vi.mocked(next).mock.calls[0]?.[0];
+    }
+
+    beforeEach(() => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+    });
+
+    it('sends only what decides the audience, and answers with the size', async () => {
+      estimateMetaAudience.mockResolvedValueOnce({
+        account_id: 'act_1',
+        status: 'available',
+        audience_size_lower_bound: 10,
+        audience_size_upper_bound: 20,
+        countries: ['US'],
+      });
+      expect(await estimate(config)).toBeUndefined();
+      expect(estimateMetaAudience).toHaveBeenCalledWith(expect.anything(), 'tlf', {
+        objective: 'traffic',
+        geoTargets: ['US'],
+        placements: {},
+        targeting: { ageMin: 25 },
+      });
+      expect(res.json).toHaveBeenCalledWith({ status: 'available', lower: 10, upper: 20, countries: ['US'] });
+    });
+
+    it.each<[string, Record<string, unknown>, number]>([
+      ['a custom audience without the role', { ...config, targeting: { customAudiences: ['1'] } }, 403],
+      ['a website leads pixel without the role', { objective: 'leads', geoTargets: ['US'], conversionEvent: 'LEAD', pixelId: '123' }, 403],
+      ['a lead form without the role', { objective: 'leads', geoTargets: ['US'], leadFormId: '123' }, 403],
+      ['a key spelled another way', { ...config, LeadFormId: '123' }, 400],
+      ['several ad sets', { ...config, adSets: [{}, {}] }, 400],
+    ])('refuses %s before asking campaign-service', async (_case, metaConfig, statusCode) => {
+      if (statusCode === 403) vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await estimate(metaConfig)).toMatchObject({ statusCode });
+      expect(estimateMetaAudience).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 while it is off, and 502 for an answer without a size', async () => {
+      estimateMetaAudience.mockResolvedValueOnce({ status: 'available', countries: ['US'] });
+      expect(await estimate(config)).toMatchObject({ statusCode: 502 });
+      vi.mocked(next).mockClear();
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaAudienceEstimate);
+      expect(await estimate(config)).toMatchObject({ statusCode: 404 });
+      expect(estimateMetaAudience).toHaveBeenCalledTimes(1);
     });
   });
 

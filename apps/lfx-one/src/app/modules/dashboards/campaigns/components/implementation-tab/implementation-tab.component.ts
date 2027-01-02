@@ -471,6 +471,7 @@ import type {
   LinkedInVariantView,
   MetaAdFormat,
   MetaAdVariant,
+  MetaAudienceEstimateConfig,
   MetaCarouselCardDraft,
   MetaCarouselImageContext,
   MetaCampaignCreateRequest,
@@ -869,6 +870,8 @@ import {
   metaAdSetsAllOwnAudience,
   metaAdSetsAudienceUnconfirmed,
   metaAdSetsCountries,
+  metaAudienceEstimateConfig,
+  metaAudienceEstimateHold,
   metaAdSetsDraftProblem,
   metaCreateControlsDraftRefusal,
   metaCreateControlsForCreate,
@@ -1115,6 +1118,7 @@ import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
 import { MetaAdSetsEditorComponent } from '../meta-ad-sets-editor/meta-ad-sets-editor.component';
 import { MetaCreateControlsComponent } from '../meta-create-controls/meta-create-controls.component';
+import { MetaAudienceEstimateComponent } from '../meta-audience-estimate/meta-audience-estimate.component';
 import { MetaInstagramPickerComponent } from '../meta-instagram-picker/meta-instagram-picker.component';
 import { MetaPixelPickerComponent } from '../meta-pixel-picker/meta-pixel-picker.component';
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
@@ -1247,6 +1251,7 @@ let linkedInVariantKeySequence = 0;
     MetaLeadFormPickerComponent,
     MetaAdSetsEditorComponent,
     MetaCreateControlsComponent,
+    MetaAudienceEstimateComponent,
     MetaInstagramPickerComponent,
     MetaPixelPickerComponent,
     MetaCarouselEditorComponent,
@@ -4918,6 +4923,12 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The region and city picks the create sends (#5904): with any, they replace the `countryCode` fallback. */
   protected readonly metaLocationPicksSent = computed(() => metaLocationPicksSent(this.metaDetailedTargeting(), this.metaDetailedTargetingEnabled()));
+
+  /** What an audience estimate (#8105) is asked with, and why it cannot be yet, or `null`. */
+  protected readonly metaEstimateConfig = computed<MetaAudienceEstimateConfig>(() => metaAudienceEstimateConfig(this.metaAudienceFields()));
+  protected readonly metaEstimateHold = computed<string | null>(() =>
+    metaAudienceEstimateHold(this.metaHasAdSets(), this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0)
+  );
 
   /**
    * The geo list a Google create would ACTUALLY send — one value for the preview and for `submit()`,
@@ -11286,28 +11297,11 @@ export class ImplementationTabComponent implements OnInit {
               lifetimeBudget: this.metaLifetimeBudget(),
               startDate: form.startDate,
               endDate: form.endDate,
-              // The SAME value the preview renders — see `metaEffectiveGeoTargets`. `metaWithAdSets` drops it for several ad sets.
-              geoTargets: this.metaEffectiveGeoTargets(),
-              // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
-              ...this.metaCreativesField(),
-              objective: this.metaObjective(),
-              placements: this.metaPlacementOverrides(),
-              // Sent only where `metaRequiresPixel`. Under every other objective the promoted object is
-              // a page id or nothing at all, so an id left in the box from an earlier selection
-              // would be a field the service ignores — and one a reader of the payload would
-              // reasonably take as meaningful. Trimmed to match the upstream trim.
-              ...metaPixelField(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion(), this.metaWebsiteLeads()),
+              // Where, whom and for what, the lead form, the create controls and the ads: what an estimate (#8105) is asked with too.
+              ...this.metaAudienceFields(),
               ...this.metaInstagramDsaFields(),
-              // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
-              ...this.metaTargetingField(),
-              // Only the choices this deployment confirmed; any other holds Create ({@link metaAdOptionsBlock}).
-              ...this.metaAdOptionsField(),
               // Only the schedule and cap this deployment confirmed; any other holds Create ({@link metaDeliveryBlock}).
               ...this.metaDeliveryRequested(),
-              // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
-              ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              // The Meta create controls (`MetaCreateControlKey`) this deployment sends; any other holds Create.
-              ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
               project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
               ...this.biddingField('meta-ads'),
             }),
@@ -19616,6 +19610,31 @@ export class ImplementationTabComponent implements OnInit {
       ...this.metaDeviceOsRequested(),
     };
     return Object.keys(targeting).length > 0 ? { targeting } : {};
+  }
+
+  /** The part of `metaConfig` that says where, whom and for what, with the ads: a create sends it, and an estimate (#8105) is made from it. */
+  private metaAudienceFields(): Partial<MetaCampaignCreateRequest> & Pick<MetaCampaignCreateRequest, 'geoTargets' | 'variants'> {
+    return {
+      // The SAME value the preview renders — see `metaEffectiveGeoTargets`. `metaWithAdSets` drops it for several ad sets.
+      geoTargets: this.metaEffectiveGeoTargets(),
+      // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
+      ...this.metaCreativesField(),
+      objective: this.metaObjective(),
+      placements: this.metaPlacementOverrides(),
+      // Sent only where `metaRequiresPixel`. Under every other objective the promoted object is
+      // a page id or nothing at all, so an id left in the box from an earlier selection
+      // would be a field the service ignores — and one a reader of the payload would
+      // reasonably take as meaningful. Trimmed to match the upstream trim.
+      ...metaPixelField(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion(), this.metaWebsiteLeads()),
+      // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
+      ...this.metaTargetingField(),
+      // Only the choices this deployment confirmed; any other holds Create ({@link metaAdOptionsBlock}).
+      ...this.metaAdOptionsField(),
+      // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
+      ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+      // The Meta create controls (`MetaCreateControlKey`) this deployment sends; any other holds Create.
+      ...metaCreateControlsForCreate(this.metaCreateControls(), this.metaCreateCapabilities()),
+    };
   }
 
   /** The Meta ad choices for the request: each only on an explicit yes, "Not set" never sent. */

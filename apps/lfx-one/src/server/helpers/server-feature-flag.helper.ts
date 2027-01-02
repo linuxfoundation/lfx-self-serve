@@ -1256,6 +1256,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaInstagramAccountList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_ACCOUNT_LIST',
 
   /**
+   * Open the Meta audience estimate (`POST /api/campaigns/meta/audience-estimate`, 404 while off) and offer it on the
+   * Implement tab (#8105). REQUIRES campaign-service v1.0.80 DEPLOYED (`estimate-meta-ads-audience`) with
+   * `META_AUDIENCE_ESTIMATE_ENABLED` on; while that is off every estimate is refused with a 400. It reads Meta and saves
+   * nothing, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaAudienceEstimate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_AUDIENCE_ESTIMATE',
+
+  /**
    * The Meta campaign spend cap, ad set brand safety and Advantage+ creative on the Implement tab (#7418, Meta brief E7
    * and E8), sent as `metaConfig.spendCap`, `brandSafety` and `advantageCreative`, one flag each. The brand-safety flag
    * also opens the block list read (`GET /api/campaigns/meta/publisher-block-lists`).

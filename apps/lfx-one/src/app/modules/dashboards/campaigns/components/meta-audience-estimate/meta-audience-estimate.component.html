@@ -1,0 +1,33 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" data-testid="meta-audience-estimate">
+  <lfx-button
+    class="self-start"
+    label="Estimate audience size"
+    size="small"
+    severity="secondary"
+    [outlined]="true"
+    [loading]="state().status === 'loading'"
+    [disabled]="hold() !== null"
+    (onClick)="estimate()"
+    data-testid="meta-audience-estimate-button" />
+  @if (hold(); as reason) {
+    <p class="text-xs text-gray-500" data-testid="meta-audience-estimate-hold">{{ reason }}</p>
+  }
+  <!-- Always rendered, so the polite region exists before the text it announces. -->
+  <div class="text-xs" role="status" aria-live="polite">
+    @if (state().status === 'loading') {
+      <p class="text-gray-500">Asking Meta…</p>
+    }
+    @if (errorText(); as message) {
+      <p class="text-red-600" data-testid="meta-audience-estimate-error">{{ message }}</p>
+    }
+    @if (result(); as shown) {
+      <p class="text-gray-700" data-testid="meta-audience-estimate-result">{{ shown.text }}</p>
+      @if (shown.outdated) {
+        <p class="text-amber-700" data-testid="meta-audience-estimate-outdated">The campaign's settings have changed since this estimate. Estimate again.</p>
+      }
+    }
+  </div>
+</div>

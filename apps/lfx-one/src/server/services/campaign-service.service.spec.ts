@@ -5253,6 +5253,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
       metaInstagramAccountListEnabled: false,
+      metaAudienceEstimateEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
@@ -5569,6 +5570,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     const own = [
       ServerFeatureFlag.CampaignServiceMetaPixelList,
       ServerFeatureFlag.CampaignServiceMetaInstagramAccountList,
+      ServerFeatureFlag.CampaignServiceMetaAudienceEstimate,
       ServerFeatureFlag.CampaignServiceMetaSpendCap,
       ServerFeatureFlag.CampaignServiceMetaBrandSafety,
       ServerFeatureFlag.CampaignServiceMetaAdvantageCreative,
@@ -5596,6 +5598,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       expect([
         result.metaPixelListEnabled,
         result.metaInstagramAccountListEnabled,
+        result.metaAudienceEstimateEnabled,
         result.metaSpendCapEnabled,
         result.metaBrandSafetyEnabled,
         result.metaAdvantageCreativeEnabled,
@@ -5614,6 +5617,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
         result.metaStoryImageEnabled,
         result.metaAdSetsEnabled,
       ]).toEqual([
+        expected,
         expected,
         expected,
         expected,
@@ -6553,6 +6557,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
       metaInstagramAccountListEnabled: false,
+      metaAudienceEstimateEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
       metaAdvantageCreativeEnabled: false,
@@ -7750,6 +7755,25 @@ describe('CampaignServiceClient.listMetaInstagramAccounts', () => {
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/instagram-accounts', 'GET');
 
     await expect(new CampaignServiceClient().listMetaInstagramAccounts(req, '')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CampaignServiceClient.estimateMetaAudience', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('POSTs the config alone, and refuses an empty project without calling the proxy', async () => {
+    const answer = { status: 'not_ready' };
+    proxyRequest.mockResolvedValueOnce(answer);
+    const config = { objective: 'traffic' };
+    expect(await new CampaignServiceClient().estimateMetaAudience(req, 'lf/ai', config)).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/audience-estimate', 'POST', undefined, {
+      metaConfig: config,
+    });
+
+    await expect(new CampaignServiceClient().estimateMetaAudience(req, '', config)).rejects.toBeInstanceOf(ServiceValidationError);
     expect(proxyRequest).toHaveBeenCalledTimes(1);
   });
 });

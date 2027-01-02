@@ -30,6 +30,7 @@ describe('ImplementationTabComponent meta create controls', () => {
   const ALL_ON: MetaCreateCapabilities = {
     pixelList: true,
     instagramAccountList: null,
+    audienceEstimate: null,
     spendCap: true,
     brandSafety: true,
     advantageCreative: true,
@@ -123,6 +124,7 @@ describe('ImplementationTabComponent meta create controls', () => {
     const off = await mount({
       pixelList: null,
       instagramAccountList: null,
+      audienceEstimate: null,
       spendCap: null,
       brandSafety: null,
       advantageCreative: null,
@@ -160,6 +162,17 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['submit']();
     await f.whenStable();
     expect(createCampaign.mock.calls.at(-1)?.[0]['metaConfig']).toMatchObject({ instagramUserId: '11' });
+  });
+
+  it('asks for an estimate with what the create sends (#8105)', async () => {
+    const f = await mount({ ...ALL_ON, audienceEstimate: true });
+    c(f)['onMetaPixelIdChange']('111');
+    c(f)['onMetaCreateControlsChange']({ ...emptyMetaCreateControlsDraft(), spendCap: '500', advantagePlacements: true });
+    f.detectChanges();
+    const panel = f.debugElement.query(By.css('[data-testid="implementation-meta-audience-estimate"]')).componentInstance;
+    expect(panel.config()).toMatchObject({ objective: 'conversions', geoTargets: ['US'], pixelId: '111', advantagePlacements: true });
+    expect(panel.config()).not.toHaveProperty('spendCap');
+    expect(panel.hold()).toBeNull();
   });
 
   it('sends the picked pixel and the controls on metaConfig', STATE_ONLY, async () => {
