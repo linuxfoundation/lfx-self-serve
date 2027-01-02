@@ -117,7 +117,7 @@ export const MARKETING_OS_ROUTES: Routes = [
           {
             path: 'computers',
             loadComponent: () =>
-              import('./components/marketing-os-admin/marketing-os-admin-controls.component').then((m) => m.MarketingOsAdminComputersComponent),
+              import('./components/marketing-os-admin/marketing-os-admin-computers.component').then((m) => m.MarketingOsAdminComputersComponent),
           },
           {
             path: 'models',

@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { MARKETING_OS_ADMIN_DAYS_OPTIONS, MARKETING_OS_ADMIN_SECTIONS } from '@lfx-one/shared/constants';
 import { MarketingOsAdminMenuSection, MarketingOsBotAdminSummary, MarketingOsFailure } from '@lfx-one/shared/interfaces';
-import { marketingOsHasModelSettings, marketingOsHasModelUsage } from '@lfx-one/shared/utils';
+import { marketingOsAgentName, marketingOsHasModelSettings, marketingOsHasModelUsage } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
 
 import { UiBadgeComponent } from '../../../../shared/uikit/badge/badge.component';
@@ -25,6 +25,7 @@ export class MarketingOsAdminHubComponent {
   private readonly marketingOs = inject(MarketingOsService);
   private readonly destroyRef = inject(DestroyRef);
 
+  protected readonly botLabel = marketingOsAgentName;
   protected readonly daysOptions = MARKETING_OS_ADMIN_DAYS_OPTIONS;
   protected readonly days = signal<7 | 30 | 90>(30);
   protected readonly summary = signal<MarketingOsBotAdminSummary | null>(null);
@@ -88,13 +89,6 @@ export class MarketingOsAdminHubComponent {
           this.failure.set(this.marketingOs.failure(error, 'Bot activity couldn’t be loaded.'));
         },
       });
-  }
-
-  protected botLabel(botId: string): string {
-    if (botId === 'general-assistant') return 'CMO Agent';
-    if (botId === 'brand-manager' || botId === 'brand') return 'Brand Manager';
-    if (botId === 'event-pacing') return 'Event Manager';
-    return botId;
   }
 
   protected statusTone(status: 'active' | 'new' | 'quiet'): 'success' | 'accent' | 'neutral' {

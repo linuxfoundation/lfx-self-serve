@@ -28,6 +28,7 @@ import type {
   MarketingOsApprovalDecisionResponse,
   MarketingOsApprovalLive,
   MarketingOsAuditExportResult,
+  MarketingOsComputeExportResult,
   MarketingOsAuditQuery,
   MarketingOsAuditResponse,
   MarketingOsBotAdminSummary,
@@ -299,6 +300,24 @@ export class MarketingOsService {
         truncatedCount,
         ...this.fileHeaders(response),
       };
+    });
+  }
+
+  public async exportComputeCsv(req: Request, projectUid: string, range: { from: string; to: string }): Promise<MarketingOsComputeExportResult> {
+    const request: MarketingOsUpstreamRequest = {
+      projectUid,
+      path: '/api/admin/computer-usage/export',
+      method: 'GET',
+      search: range,
+      headers: { Accept: 'text/csv, text/plain' },
+      timeoutMs: MARKETING_OS_READ_TIMEOUT_MS,
+    };
+    return this.withTimeout(request, async (signal) => {
+      const response = await this.send(req, { ...request, signal });
+      if (!response.headers.get('content-type')?.startsWith('text/csv')) throw await this.unexpected(response, request);
+      const bytes = await readBytes(response, MARKETING_OS_MAX_AUDIT_EXPORT_BYTES);
+      if (!bytes) throw await this.unexpected(response, request);
+      return { csv: new TextDecoder().decode(bytes), ...this.fileHeaders(response) };
     });
   }
 

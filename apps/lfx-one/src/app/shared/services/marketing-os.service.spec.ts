@@ -212,6 +212,18 @@ describe('MarketingOsService', () => {
     expect(service.status()).toBe('idle');
   });
 
+  it.each([
+    ['attachment; filename="usage.csv"', 'usage.csv'],
+    ['', 'computer-usage-2026-12-01-to-2026-12-30.csv'],
+  ])('names the compute usage file from "%s"', (disposition, filename) => {
+    open();
+    const answer = vi.fn();
+    service.exportComputeCsv('2026-12-01', '2026-12-30').subscribe(answer);
+    const request = http.expectOne(`${base}/admin/computer-usage/export?from=2026-12-01&to=2026-12-30`);
+    request.flush('day_utc\n', { headers: disposition ? { 'content-disposition': disposition } : {} });
+    expect(answer).toHaveBeenCalledWith({ csv: 'day_utc\n', filename });
+  });
+
   it('reads a logo with a POST, and sees a changed access in a refusal whose body is a file', () => {
     open();
     service.getLogo({ approvedId: 'now', url: 'https://brand.example/a.png' }).subscribe({ error: vi.fn() });

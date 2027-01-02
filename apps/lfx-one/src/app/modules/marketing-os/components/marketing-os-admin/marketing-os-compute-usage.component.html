@@ -1,0 +1,67 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-[16px]" data-testid="marketing-os-compute-usage">
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning" [label]="usage() ? 'Out of date.' : 'Couldn’t load compute usage.'" announce data-testid="marketing-os-compute-error">
+      {{ err.message }}
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+  @if (usage(); as data) {
+    <div class="flex flex-wrap items-end justify-between gap-[12px]">
+      <div>
+        <p class="label-16 font-semibold text-ui-neutral-900" data-testid="marketing-os-compute-total">{{ total().time }} awake · {{ total().cost }}</p>
+        <p class="copy-13 mt-[2px] text-ui-neutral-600">
+          {{ data.from }} to {{ data.to }}, {{ data.timeZone }} days, {{ data.currency }}. Disk space isn’t included.
+        </p>
+        <p class="copy-13 text-ui-neutral-600">The CSV lists every day, person, Agent and computer, however you group them here.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <lfx-ui-switch ariaLabel="Group by" size="small" [(value)]="grouping" data-testid="marketing-os-compute-grouping">
+          <lfx-ui-switch-option value="person" label="Person" />
+          <lfx-ui-switch-option value="agent" label="Agent" />
+          <lfx-ui-switch-option value="day" label="Day" />
+        </lfx-ui-switch>
+        <lfx-ui-button
+          size="small"
+          variant="secondary"
+          icon="fa-light fa-download"
+          [loading]="exporting()"
+          [disabled]="loading() || !data.rows.length"
+          (click)="exportCsv()"
+          data-testid="marketing-os-compute-export"
+          >Export CSV</lfx-ui-button
+        >
+      </div>
+    </div>
+    @if (exportFailure(); as err) {
+      <lfx-ui-note variant="warning" label="CSV not exported." announce data-testid="marketing-os-compute-export-error">
+        {{ err.message }}
+        <lfx-ui-button note-action variant="secondary" size="small" (click)="exportCsv()">Retry export</lfx-ui-button>
+      </lfx-ui-note>
+    }
+    <p role="status" class="copy-13 text-ui-neutral-700 empty:hidden" data-testid="marketing-os-compute-notice">{{ notice() }}</p>
+    @if (rows().length) {
+      <lfx-ui-table
+        bordered
+        label="Compute usage"
+        rowKey="key"
+        [columns]="columns()"
+        [rows]="rows()"
+        [footer]="footer()"
+        data-testid="marketing-os-compute-table" />
+    } @else {
+      <lfx-ui-empty-state
+        icon="fa-light fa-desktop"
+        heading="No computers used on these days"
+        description="Time appears here after a person or an Agent uses a computer."
+        data-testid="marketing-os-compute-empty" />
+    }
+  } @else if (loading()) {
+    <div class="flex flex-col gap-[12px]" role="status" aria-label="Loading compute usage" data-testid="marketing-os-compute-loading">
+      <lfx-ui-skeleton width="240px" />
+      <lfx-ui-skeleton width="100%" height="160px" />
+    </div>
+  }
+</div>

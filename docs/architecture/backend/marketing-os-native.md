@@ -85,6 +85,22 @@ Managers with `canGenerateFromWebsite` can prepare a Brand Manager conversation 
 
 **Send** checks the current version and existing private or pending work. Schema 7 sends `generate: true`, a request ID, the disclosed model, the HTTPS address and any notes to `POST …/brand-book/website`. The gateway restricts sources to the configured foundation. The client saves the proposal privately against the current base. A failed save can be retried without repeating model work while the proposal is in memory.
 
+## Computer limits and compute usage
+
+Under `/admin/computers`, a company administrator sets how many Agent computers may be awake at once, the monthly budget, the hours per person, the idle time and the warning level. They can also ask one computer to save and sleep. The Compute tab under `/admin/model-usage` shows awake time and cost by day, person or Agent.
+
+Under `/api/marketing-os/projects/:projectUid/admin`:
+
+| Route                                      | Use                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| `GET /computer-limits`                     | Limits, the platform owner's maximums, who is awake and this month's use       |
+| `PUT /computer-limits`                     | Save limits against the `revision` that was read. A stale revision returns 409 |
+| `POST /computer-limits/computers/:id/stop` | Ask one computer to save and sleep. The ID must be a UUID                      |
+| `GET /computer-usage?from=&to=`            | Use in a UTC date range. Both dates are required                               |
+| `GET /computer-usage/export?from=&to=`     | The same range as a CSV file                                                   |
+
+Express checks the shape of each request. The gateway checks the administrator role, the company and the maximums. It needs migration `computer_limits`. When no price is set, cost is unknown and the page says so; it is never shown as zero. No Agent computer reports to these records yet, so usage is empty until one does.
+
 ## Brand Book decisions
 
 Readers can use the approved version and request edit access. A manager can respond to a request. Responses do not change project permissions. Editors can compare a private draft, keep individual approved values and explicitly update a stale draft against the current book. Restore creates a private copy through `draft/restore`.

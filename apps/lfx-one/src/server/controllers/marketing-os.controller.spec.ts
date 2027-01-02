@@ -287,6 +287,9 @@ describe('/api/marketing-os', () => {
     ['a model settings read without the page’s header', 'GET', '/model-settings', {}],
     ['a model test from another origin', 'POST', '/model-settings/test', { ...own, Origin: 'https://other.example' }],
     ['a model change without an origin', 'POST', '/model-settings', own],
+    ['a limits change from another origin', 'PUT', '/admin/computer-limits', { ...own, Origin: 'https://other.example' }],
+    ['a computer stop without an origin', 'POST', '/admin/computer-limits/computers/11111111-2222-4333-8444-555555555555/stop', own],
+    ['a usage export without the page’s header', 'GET', '/admin/computer-usage/export', {}],
   ])('refuses %s', async (_name, method, path, headers) => {
     expect(await raw(method, path, headers)).toEqual({ status: 403, code: 'CROSS_SITE_REQUEST' });
     expect(proxyRawRequest).not.toHaveBeenCalled();

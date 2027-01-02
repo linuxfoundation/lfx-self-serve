@@ -75,6 +75,57 @@ describe('MarketingOsController (Admin endpoints)', () => {
     expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
   });
 
+  it('asks for both dates of compute usage, and downloads it as a CSV', async () => {
+    const adminJson = vi.fn().mockResolvedValue({ status: 200, account: null, data: { rows: [] } });
+    const exportComputeCsv = vi.fn().mockResolvedValue({ csv: 'day_utc,person\n' });
+    const controller = new MarketingOsController({ adminJson, exportComputeCsv } as unknown as MarketingOsService);
+    for (const query of [{}, { from: '2026-12-01' }, { from: '2026-12-30', to: '2026-12-01' }]) {
+      const next = vi.fn();
+      await controller.getComputeUsage(makeReq(query), makeRes().res, next as unknown as NextFunction);
+      await controller.exportComputeCsv(makeReq(query), makeRes().res, next as unknown as NextFunction);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    }
+    expect(adminJson).not.toHaveBeenCalled();
+    expect(exportComputeCsv).not.toHaveBeenCalled();
+
+    const range = { from: '2026-12-01', to: '2026-12-30' };
+    await controller.getComputeUsage(makeReq(range), makeRes().res, vi.fn() as unknown as NextFunction);
+    expect(adminJson).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, '/api/admin/computer-usage', 'GET', { search: range });
+    const file = makeRes();
+    await controller.exportComputeCsv(makeReq(range), file.res, vi.fn() as unknown as NextFunction);
+    expect(file.headers.get('content-disposition')).toBe('attachment; filename="computer-usage-2026-12-01-to-2026-12-30.csv"');
+    expect(file.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(file.getBody()).toBe('day_utc,person\n');
+  });
+
+  it('sends only a small object as new limits', async () => {
+    const adminJson = vi.fn().mockResolvedValue({ status: 200, account: null, data: { revision: 2 } });
+    const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);
+    for (const [body, refusal] of [
+      [[], 400],
+      ['awake', 400],
+      [{ awake: 'x'.repeat(2_100) }, 413],
+    ] as const) {
+      const next = vi.fn();
+      await controller.saveComputerLimits({ ...makeReq(), body } as unknown as Request, makeRes().res, next as unknown as NextFunction);
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: refusal }));
+    }
+    expect(adminJson).not.toHaveBeenCalled();
+    await controller.saveComputerLimits({ ...makeReq(), body: { awake: 3 } } as unknown as Request, makeRes().res, vi.fn() as unknown as NextFunction);
+    expect(adminJson).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, '/api/admin/computer-limits', 'PUT', { body: { awake: 3 } });
+  });
+
+  it('only stops a computer named by a UUID', async () => {
+    const adminJson = vi.fn().mockResolvedValue({ status: 200, account: null, data: {} });
+    const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);
+    const next = vi.fn();
+    const bad = { ...makeReq(), params: { projectUid: PROJECT_UID, id: '../limits' } } as unknown as Request;
+    await controller.stopComputer(bad, makeRes().res, next as unknown as NextFunction);
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(adminJson).not.toHaveBeenCalled();
+  });
+
   it('rejects limit/cursor on audit CSV export and sets strict download headers when valid', async () => {
     const exportAuditCsv = vi.fn().mockResolvedValue({
       csv: 'id,event\n1,audit.exported\n',

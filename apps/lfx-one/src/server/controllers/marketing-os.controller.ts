@@ -244,6 +244,19 @@ export class MarketingOsController {
     this.service.adminJson(req, projectUid, `/api/admin/controls/computers/${uuid(req.params['id'], 'id')}/probe`, 'POST', { body: {} })
   );
 
+  public readonly getComputerLimits = this.jsonHandler('get_marketing_os_computer_limits', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/computer-limits', 'GET')
+  );
+  public readonly saveComputerLimits = this.jsonHandler('save_marketing_os_computer_limits', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/computer-limits', 'PUT', { body: jsonObject(req.body, 2_048) })
+  );
+  public readonly stopComputer = this.jsonHandler('stop_marketing_os_computer', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, `/api/admin/computer-limits/computers/${uuid(req.params['id'], 'id')}/stop`, 'POST', { body: {} })
+  );
+  public readonly getComputeUsage = this.jsonHandler('get_marketing_os_compute_usage', (req, projectUid) =>
+    this.service.adminJson(req, projectUid, '/api/admin/computer-usage', 'GET', { search: computeRangeQuery(req.query) })
+  );
+
   public readonly getPlugins = this.jsonHandler('get_marketing_os_plugins', (req, projectUid) =>
     this.service.adminJson(req, projectUid, '/api/admin/controls/plugins', 'GET')
   );
@@ -482,6 +495,21 @@ export class MarketingOsController {
       if (exported.truncatedCount !== null) {
         res.setHeader('OpenBot-Export-Truncated', String(exported.truncatedCount));
       }
+      logger.success(req, operation, startTime, { project_uid: projectUid });
+      res.send(exported.csv);
+    } catch (error) {
+      refuse(res, error, next);
+    }
+  };
+
+  public readonly exportComputeCsv: RequestHandler = async (req, res, next) => {
+    const operation = 'export_marketing_os_compute_csv';
+    const startTime = logger.startOperation(req, operation);
+    try {
+      const projectUid = projectId(req.params['projectUid']);
+      const range = computeRangeQuery(req.query);
+      const exported = await this.service.exportComputeCsv(req, projectUid, range);
+      setFileHeaders(res, 'text/csv; charset=utf-8', exported, `attachment; filename="computer-usage-${range.from}-to-${range.to}.csv"`);
       logger.success(req, operation, startTime, { project_uid: projectUid });
       res.send(exported.csv);
     } catch (error) {
@@ -771,6 +799,14 @@ function usageRangeQuery(query: Request['query']): { from?: string; to?: string 
     if (days < 0 || days > 366) throw invalid('to', 'Choose a date range of up to 366 days');
   }
   return { ...(from && { from }), ...(to && { to }) };
+}
+
+/** Compute usage always needs both dates. */
+function computeRangeQuery(query: Request['query']): { from: string; to: string } {
+  const { from, to } = usageRangeQuery(query);
+  if (!from) throw invalid('from', 'from must be a YYYY-MM-DD date');
+  if (!to) throw invalid('to', 'to must be a YYYY-MM-DD date');
+  return { from, to };
 }
 
 function auditBaseQuery(query: Request['query']): Omit<MarketingOsAuditQuery, 'limit' | 'cursor'> {

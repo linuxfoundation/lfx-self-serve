@@ -156,7 +156,13 @@ export const MARKETING_OS_ADMIN_SECTIONS: readonly MarketingOsAdminMenuSection[]
       { page: 'admin/boundaries', title: 'Boundaries', description: 'Things no Bot may ever do.', icon: 'fa-light fa-shield-check', adminOnly: true },
       { page: 'admin/approvals', title: 'Approvals', description: 'What members’ Bots must ask before they act.', icon: 'fa-light fa-check-double' },
       { page: 'admin/email', title: 'Email', description: 'Outgoing email for approval notices.', icon: 'fa-light fa-envelope', adminOnly: true },
-      { page: 'admin/computers', title: 'Computers', description: 'The machines Bots run tools on.', icon: 'fa-light fa-desktop', adminOnly: true },
+      {
+        page: 'admin/computers',
+        title: 'Computers',
+        description: 'Who is using a computer now, and your company’s limits.',
+        icon: 'fa-light fa-desktop',
+        adminOnly: true,
+      },
     ],
   },
   {
@@ -198,8 +204,8 @@ export const MARKETING_OS_ADMIN_SECTIONS: readonly MarketingOsAdminMenuSection[]
     items: [
       {
         page: 'admin/model-usage',
-        title: 'Model usage',
-        description: 'Check calls, tokens, spend caps, and reported cost by model, Bot, and person.',
+        title: 'Usage',
+        description: 'Check model calls, computer time and cost by person, Agent and day.',
         icon: 'fa-light fa-chart-column',
         adminOnly: true,
       },
@@ -215,11 +221,20 @@ export const MARKETING_OS_ADMIN_SECTIONS: readonly MarketingOsAdminMenuSection[]
 ];
 
 export const MARKETING_OS_USAGE_TABS: readonly UiTabItem[] = [
-  { value: 'models', label: 'By model' },
-  { value: 'bots', label: 'By Bot' },
-  { value: 'people', label: 'By person' },
-  { value: 'days', label: 'By day' },
+  { value: 'models', label: 'Model' },
+  { value: 'bots', label: 'Agent' },
+  { value: 'people', label: 'Person' },
+  { value: 'days', label: 'Day' },
 ];
+
+/** The two kinds of usage on the Usage page. */
+export const MARKETING_OS_USAGE_KINDS: readonly UiTabItem[] = [
+  { value: 'model', label: 'Model usage' },
+  { value: 'compute', label: 'Compute' },
+];
+
+/** How often the Computers page asks who is awake. */
+export const MARKETING_OS_COMPUTERS_REFRESH_MS = 30_000;
 
 export const MARKETING_OS_ADMIN_DAYS_OPTIONS: readonly (7 | 30 | 90)[] = [7, 30, 90];
 export const MARKETING_OS_AUDIT_LIMIT_DEFAULT = 50;
@@ -291,6 +306,11 @@ export const MARKETING_OS_BRAND_STATUS: Readonly<Record<MarketingOsBrandVersionO
 
 /** Plain messages for the service's codes. A code that is not here gets the caller's own fallback. */
 export const MARKETING_OS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  COMPUTER_LIMITS_CHANGED: 'Somebody else changed these limits. Check the current values, then save again.',
+  COMPUTER_AWAKE_ABOVE_MAXIMUM: 'This is above the maximum for your company. Enter a lower number of computers.',
+  COMPUTER_BUDGET_ABOVE_CREDIT: 'This is above the monthly credit for your company. Enter a lower budget.',
+  COMPUTER_RATE_NOT_SET: 'A budget needs a price per hour, and none is set yet.',
+  USAGE_RANGE_TOO_LARGE: 'There are too many rows for these dates. Choose a shorter range.',
   MODEL_SETTINGS_CHANGED: 'These settings changed. Reload the latest settings before saving.',
   MODEL_KEY_MISSING: 'Enter an OpenRouter API key or ask the server administrator to configure one.',
   MODEL_KEY_REFUSED: 'OpenRouter rejected this API key. Check the key and try again.',

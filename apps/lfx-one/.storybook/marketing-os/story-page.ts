@@ -21,13 +21,16 @@ export class StoryPageComponent {
   }
 }
 
-export function page(path: string, component: Type<unknown>, factory: () => object, providers: Provider[] = []) {
+/** With a `shell`, the page sits in its real frame: the first part of `path` is the shell's address. */
+export function page(path: string, component: Type<unknown>, factory: () => object, providers: Provider[] = [], shell?: Type<unknown>) {
   const route = 'project/marketing-os/' + path;
+  const split = route.lastIndexOf('/');
+  const framed = { path: route.slice(0, split), component: shell, children: [{ path: route.slice(split + 1), component }] };
   return applicationConfig({
     providers: [
       provideRouter(
         [
-          { path: route, component },
+          shell ? framed : { path: route, component },
           { path: '**', component: StoryPageComponent, canActivate: [() => false] },
         ],
         withDisabledInitialNavigation()
