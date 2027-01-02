@@ -1215,7 +1215,8 @@ export function canSetMetaAudienceTargeting(): boolean {
 
 /**
  * Whether a Meta create may carry `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` (#5934),
- * one flag each, each also needing the campaign-service create path: the legacy creator never reads them.
+ * one flag each, each also needing the campaign-service create path: the legacy creator never reads them. The goal flag
+ * covers only `LINK_CLICKS` and `LANDING_PAGE_VIEWS`; `canSetMetaMoreOptimizationGoals` answers for the others.
  */
 export function canSetMetaCallToAction(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCallToAction);
@@ -1232,7 +1233,7 @@ export function canSetMetaMoreOptimizationGoals(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals);
 }
 
-/** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the three above. */
+/** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the options above. */
 export function canSetMetaAttributionSetting(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAttributionSetting);
 }

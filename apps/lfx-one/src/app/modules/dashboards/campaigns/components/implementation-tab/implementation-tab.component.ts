@@ -2038,8 +2038,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled` and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows
-   * the dropdown; `null` (unanswered) and `false` hide it and send nothing.
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, `metaMoreOptimizationGoalsEnabled` (#8094) and
+   * `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows the dropdown; `null` (unanswered) and
+   * `false` hide it and send nothing. The goal dropdown lists each goal only while the flag of its own group is on.
    */
   public readonly metaAdOptionsEnabled = input<MetaAdOptionsEnabled>({});
 

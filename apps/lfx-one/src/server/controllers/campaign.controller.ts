@@ -148,7 +148,9 @@ import {
   metaAdOptionsToSend,
   metaConfigKeyVariant,
   metaConfigRecord,
+  metaValueHeld,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
+import { metaOptimizationGoalConflict } from '@lfx-one/shared/utils/campaign-meta-optimization-goal.utils';
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-meta-dynamic-creative.utils';

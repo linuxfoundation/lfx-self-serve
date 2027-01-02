@@ -1183,7 +1183,8 @@ export enum ServerFeatureFlag {
 
   /**
    * Offer the Meta call to action, conversion event and optimization goal on the Implement tab (#5934),
-   * sent as `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`, one flag each.
+   * sent as `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal`, one flag each. The goal flag covers
+   * only `LINK_CLICKS` and `LANDING_PAGE_VIEWS`; every other goal is on `CampaignServiceMetaMoreOptimizationGoals`.
    *
    * CAPABILITY flags of the Bidding kind: each REQUIRES campaign-service v1.0.38 DEPLOYED with its own
    * `META_CALL_TO_ACTION_ENABLED`, `META_CONVERSION_EVENT_ENABLED` or `META_OPTIMIZATION_GOAL_ENABLED` on,
