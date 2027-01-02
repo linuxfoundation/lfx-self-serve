@@ -506,4 +506,25 @@ describe('PersonaService — persona project lists', () => {
 
     expect([service.detectedProjects(), service.personaProjects()]).toEqual([[], {}]);
   });
+
+  // An enriched request with a failed batch keeps slugged rows it could not check; a later bootstrap answer that omits one wins.
+  it('drops an unconfirmed row that the bootstrap answer arriving after the enriched one leaves out', () => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(PersonaService);
+    const http = TestBed.inject(HttpTestingController);
+    const row = (uid: string, tierResolved?: boolean) => ({ projectUid: uid, projectSlug: uid, projectName: null, tierResolved });
+    const rows = [row('confirmed', true), row('unconfirmed-readable'), row('unconfirmed-unreadable')];
+
+    service.refreshEnrichedPersonas().subscribe();
+    http
+      .expectOne((req) => req.url.includes('enriched=true'))
+      .flush(mockResponse({ projects: rows, personaProjects: { contributor: rows } } as unknown as Partial<PersonaApiResponse>));
+    (service as unknown as { refreshFromApi(): void }).refreshFromApi();
+    http.expectOne('/api/user/personas').flush(mockResponse({ projects: [row('unconfirmed-readable', true)] } as unknown as Partial<PersonaApiResponse>));
+
+    const uids = (list: { projectUid: string }[] = []) => list.map((project) => project.projectUid);
+    expect(uids(service.detectedProjects())).toEqual(['confirmed', 'unconfirmed-readable']);
+    expect(uids(service.personaProjects().contributor)).toEqual(['confirmed', 'unconfirmed-readable']);
+    http.verify();
+  });
 });

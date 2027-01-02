@@ -500,8 +500,7 @@ export class PersonaService {
           this.applyPersonaResponse(
             {
               ...response,
-              projects: this.detectedProjects(),
-              personaProjects: this.personaProjects(),
+              ...this.reconcileProjectLists(response),
               isMarketingAuditor: this.isMarketingAuditor(),
               isCampaignManager: this.isCampaignManager(),
             },
@@ -519,6 +518,20 @@ export class PersonaService {
         }
         this.applyPersonaResponse(response);
       });
+  }
+
+  /**
+   * The held project lists, less the unconfirmed rows `response` leaves out. A row without `tierResolved` was only kept because
+   * its batch lookup failed, so a later answer that omits it wins: the caller can't open that project.
+   */
+  private reconcileProjectLists(response: PersonaApiResponse): Pick<PersonaApiResponse, 'projects' | 'personaProjects'> {
+    const listed = new Set(response.projects.map((project) => project.projectUid));
+    const projects = this.detectedProjects().filter((project) => project.tierResolved || listed.has(project.projectUid));
+    const kept = new Set(projects.map((project) => project.projectUid));
+    const personaProjects = Object.fromEntries(
+      Object.entries(this.personaProjects()).map(([persona, rows]) => [persona, rows.filter((row) => kept.has(row.projectUid))])
+    );
+    return { projects, personaProjects };
   }
 
   private applyPersonaResponse(response: PersonaApiResponse | null, probeId?: number, projectSlug?: string, skipGrantScopeWrite?: boolean): void {
