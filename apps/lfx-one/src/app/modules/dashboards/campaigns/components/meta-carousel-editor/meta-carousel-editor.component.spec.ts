@@ -56,6 +56,13 @@ describe('MetaCarouselEditorComponent', () => {
     f.componentRef.setInput('linksAvailable', true);
     f.detectChanges();
     expect(all('meta-carousel-editor-link-')).toBe(2);
+    // A lead form (#8102) takes image cards without links.
+    f.componentRef.setInput('leadForm', true);
+    f.detectChanges();
+    expect(all('meta-carousel-editor-link-')).toBe(0);
+    expect(f.nativeElement.querySelector('#meta-carousel-hint')?.textContent).toContain('Every card opens the lead form.');
+    f.componentRef.setInput('leadForm', false);
+    f.detectChanges();
     // A video card (#8101) hides its image address, and its stored image too unless that is its thumbnail (#8099).
     expect(all('meta-carousel-editor-video-')).toBe(0);
     f.componentRef.setInput('videosAvailable', true);

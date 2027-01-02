@@ -46,6 +46,8 @@ export class MetaCarouselEditorComponent {
   /** Whether a card may play a stored video (#8101), and whether it then takes a thumbnail (#8099). A picked video keeps its picker. */
   public readonly videosAvailable = input(false);
   public readonly thumbnailsAvailable = input(false);
+  /** Whether the cards open a lead form (#8102), which takes only image cards without links. */
+  public readonly leadForm = input(false);
   /** The videos uploaded on this tab, which name them in the pickers. */
   public readonly uploadedVideos = input<MetaVariantVideoDraft[]>([]);
   /** Those of them the library read predates, offered though it does not list them. */
@@ -68,9 +70,15 @@ export class MetaCarouselEditorComponent {
    * LinkedIn carousel's. Before the brief is saved the parent could not queue a chosen file, so none is offered.
    */
   protected readonly canUpload = computed(() => this.uploadAvailable() && this.briefId() !== '');
-  protected readonly videosShown = computed(() => (this.videosAvailable() && this.briefId() !== '') || this.cards().some((card) => card.videoAssetId !== ''));
-  protected readonly videosNote = computed(() => (this.videosAvailable() ? metaCarouselVideosNote(this.library(), this.freshVideos()) : ''));
-  protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
+  private readonly videosOffered = computed(() => this.videosAvailable() && !this.leadForm());
+  protected readonly videosShown = computed(() => (this.videosOffered() && this.briefId() !== '') || this.cards().some((card) => card.videoAssetId !== ''));
+  protected readonly videosNote = computed(() => (this.videosOffered() ? metaCarouselVideosNote(this.library(), this.freshVideos()) : ''));
+  protected readonly linksShown = computed(() => (this.linksAvailable() && !this.leadForm()) || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
+  /** What a card opens, for the editor's hint. */
+  protected readonly linkHint = computed(() => {
+    if (this.leadForm()) return 'Every card opens the lead form.';
+    return `Every card links to the registration page${this.linksShown() ? ', unless you give it a link of its own' : ''}.`;
+  });
   /** While uploads are offered, the library's state, including "save the brief" before there is one. */
   protected readonly imagesNote = computed(() => (this.uploadAvailable() ? linkedInCarouselImagesNote(this.library()) : ''));
 

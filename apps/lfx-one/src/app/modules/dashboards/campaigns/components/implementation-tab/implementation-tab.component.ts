@@ -5976,8 +5976,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaLeadFormRequested = computed<boolean>(
     () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
   );
-  /** Whether the ads can carry a lead form: a carousel can't. */
-  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected());
+  /** Whether the ads can carry a lead form: a carousel only where the deployment sends one (#8102). */
+  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected() || this.metaLeadFormMediaEnabled() === true);
   /** Whether the form picker shows: not where no form can be used, unless one is held and has to be seen to be removed. */
   protected readonly metaLeadFormPickerShown = computed<boolean>(
     () => this.metaLeadFormRequested() && (this.metaLeadFormTaken() || this.metaLeadFormId().trim() !== '')

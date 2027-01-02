@@ -4804,8 +4804,9 @@ export interface MetaCampaignCreateRequest {
   /**
    * The creative format (#6331; campaign-service#550 gap 10). Absent, blank or `single` is one ad per variant, or one mixed from them all with `dynamicCreative`;
    * `carousel` is ONE ad whose 2 to 10 cards are `variants`, in order, each with an image (`imageUrl` or
-   * `imageAssetId`) and no video, with variant 1's `primaryText` as the one message, never with `leadFormId`. Sent as
-   * anything but single ONLY when `CampaignListResult.metaCarouselEnabled` is a yes; the create route refuses it with a
+   * `imageAssetId`) or, where `metaCarouselVideoEnabled` is a yes, a stored video (#8101), with variant 1's `primaryText`
+   * as the one message. It goes with `leadFormId` only where `metaLeadFormMediaEnabled` is a yes (#8102), and then on
+   * image cards without links. Sent as anything but single ONLY when `CampaignListResult.metaCarouselEnabled` is a yes; the create route refuses it with a
    * 400 otherwise.
    */
   format?: MetaAdFormat;

@@ -6021,7 +6021,8 @@
           }
 
           <!-- The ad format (#6331), offered on an explicit yes from `metaCarouselAvailable()`, and kept on screen while a carousel
-               can no longer be sent, so the operator can switch back. Carousel is not offered with a lead form, which it cannot carry. -->
+               can no longer be sent, so the operator can switch back. Carousel is offered with a lead form only where
+               `metaLeadFormMediaEnabled` is a yes (#8102). -->
           @if (metaCarouselAvailable() || metaFormat() !== 'single') {
             <lfx-ui-select
               class="mb-4 block"
@@ -6052,6 +6053,7 @@
               [urlAvailable]="metaCreativeAvailable()"
               [linksAvailable]="metaCarouselCardLinksEnabled() === true"
               [videosAvailable]="metaCarouselVideoEnabled() === true"
+              [leadForm]="metaLeadFormRequested()"
               [thumbnailsAvailable]="metaVideoThumbnailAvailable()"
               [uploadedVideos]="metaUploadedVideos()"
               [freshVideos]="metaVideosFresh()"
