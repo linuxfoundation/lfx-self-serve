@@ -6050,6 +6050,7 @@
               [briefId]="briefPersistence().briefId ?? ''"
               [uploadAvailable]="metaAssetUploadAvailable()"
               [urlAvailable]="metaCreativeAvailable()"
+              [linksAvailable]="metaCarouselCardLinksEnabled() === true"
               (upload)="onMetaCarouselUpload($event)"
               data-testid="implementation-meta-carousel" />
           } @else if (metaBoostPost()) {

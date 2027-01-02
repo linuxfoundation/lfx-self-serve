@@ -3,6 +3,7 @@
 
 import {
   META_AD_FORMATS,
+  META_CAROUSEL_LINKS_OFF_MESSAGE,
   META_CAROUSEL_MAX_CARDS,
   META_CAROUSEL_MIN_CARDS,
   META_CAROUSEL_OFF_MESSAGE,
@@ -16,10 +17,13 @@ import type {
   MetaCarouselCardDraft,
   MetaCarouselCardView,
   MetaCarouselImageContext,
+  MetaCarouselOptions,
   MetaConfigRefusal,
 } from '../interfaces/campaign.interface';
 import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
+import { foldKey } from './campaign-linkedin-config.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.utils';
 
 /**
  * Meta carousel ads (#6331): `metaConfig.format`, and a carousel's cards in `metaConfig.variants`. One set of rules for
@@ -40,21 +44,64 @@ function normalizedFormat(raw: Record<string, unknown> | undefined): string {
 }
 
 /**
- * Why `raw`'s format cannot be sent, or `null`. `carouselEnabled` is `canSetMetaCarousel()`. In campaign-service's order:
+ * Why a card's own link cannot be sent, as a clause, or `''` (#8100), read as campaign-service's `validateRegistrationURL`
+ * reads it: an absolute https URL with a host, no user info, and a query that parses. Blank is no link. Never echoes it.
+ */
+export function metaCarouselLinkProblem(link: string): string {
+  if (!hasText(link)) return '';
+  const url = goDestinationUrlParts(link.trim());
+  if (url === null || url.scheme !== 'https' || url.hostname === '') return 'must be a full https:// address';
+  if (url.hasUser) return 'must not contain a user name or password';
+  return goQueryParses(url.rawQuery) ? '' : 'has a malformed query string';
+}
+
+/**
+ * Why a variant's `linkUrl` cannot be sent, or `null` (#8100), as campaign-service's `checkMetaCardLinks`: first, whatever
+ * the flag, another spelling of the key, which campaign-service would read past every check here, and a value that is not
+ * text; then any link while `enabled` is not a yes, one outside a carousel, and one {@link metaCarouselLinkProblem} names.
+ */
+function metaCardLinkRefusal(variants: readonly unknown[], carousel: boolean, enabled: boolean): MetaConfigRefusal | null {
+  const cards = variants.map((entry) => metaConfigRecord(entry));
+  const field = (i: number): string => `metaConfig.variants[${i}].linkUrl`;
+  for (const [i, card] of cards.entries()) {
+    if (card && Object.keys(card).some((key) => key !== 'linkUrl' && foldKey(key) === foldKey('linkUrl'))) {
+      return { field: field(i), message: `Send variant ${i + 1}'s link as ${field(i)}, spelled exactly.` };
+    }
+    const value = card?.['linkUrl'];
+    if (value !== undefined && value !== null && typeof value !== 'string') return { field: field(i), message: `Variant ${i + 1}'s link must be text.` };
+  }
+  for (const [i, card] of cards.entries()) {
+    const link = card?.['linkUrl'];
+    if (!hasText(link)) continue;
+    if (!enabled) return { field: field(i), message: META_CAROUSEL_LINKS_OFF_MESSAGE };
+    if (!carousel) return { field: field(i), message: 'Only a card of a carousel opens a page of its own.' };
+    const problem = metaCarouselLinkProblem(link);
+    if (problem !== '') return { field: field(i), message: `Card ${i + 1}'s link ${problem}.` };
+  }
+  return null;
+}
+
+/**
+ * Why `raw`'s format cannot be sent, or `null`. `carouselEnabled` is `canSetMetaCarousel()`, `options`
+ * the capabilities a card needs beyond it. In campaign-service's order:
  *
- * 1. a `format` of another JSON type than text (null is absent);
+ * 1. a `format` of another JSON type than text (null is absent), then a card's own link (`metaCardLinkRefusal`);
  * 2. while carousel ads are off, any format but blank or single, with a message that names no format;
  * 3. a format other than single or carousel;
  * 4. for a carousel: a `leadFormId`; then 2 to 10 variants; variant 1's `primaryText` (the one message); then per card,
  *    in order, no video, an image (`imageUrl` or `imageAssetId`), and a `primaryText` empty or identical to card 1's.
  */
-export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean): MetaConfigRefusal | null {
+export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean, options: MetaCarouselOptions = {}): MetaConfigRefusal | null {
   const record = metaConfigRecord(raw);
   const format = record?.['format'];
   if (format !== undefined && format !== null && typeof format !== 'string') {
     return { field: 'metaConfig.format', message: 'The Meta ad format must be text.' };
   }
   const value = normalizedFormat(record);
+  const cards: unknown = record?.['variants'];
+  const variants: unknown[] = Array.isArray(cards) ? cards : [];
+  const link = metaCardLinkRefusal(variants, value === 'carousel', carouselEnabled && options.cardLinks === true);
+  if (link !== null) return link;
   if (value === '' || value === 'single') return null;
   if (!carouselEnabled) return { field: 'metaConfig.format', message: META_CAROUSEL_OFF_MESSAGE };
   if (value !== 'carousel') return { field: 'metaConfig.format', message: `The Meta ad format must be one of ${META_AD_FORMATS.join(', ')}.` };
@@ -62,8 +109,6 @@ export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean): Met
   if (hasText(record?.['leadFormId'])) {
     return { field: 'metaConfig.format', message: 'A carousel ad cannot use a lead form. Create single-image ads, or remove the lead form.' };
   }
-  const cards: unknown = record?.['variants'];
-  const variants: unknown[] = Array.isArray(cards) ? cards : [];
   if (variants.length < META_CAROUSEL_MIN_CARDS || variants.length > META_CAROUSEL_MAX_CARDS) {
     return { field: 'metaConfig.format', message: `A carousel needs ${META_CAROUSEL_MIN_CARDS} to ${META_CAROUSEL_MAX_CARDS} variants, one per card.` };
   }
@@ -130,7 +175,7 @@ export function metaCarouselOffered(carouselEnabled: boolean | null, creativeEna
 /** A new empty card, keyed after the highest `card-<n>` already in `cards`. */
 export function newMetaCarouselCardDraft(cards: readonly MetaCarouselCardDraft[]): MetaCarouselCardDraft {
   const next = cards.reduce((max, card) => Math.max(max, Number(/^card-(\d+)$/.exec(card.key)?.[1] ?? 0)), 0) + 1;
-  return { key: `card-${next}`, imageAssetId: '', imageAssetBriefId: '', imageUrl: '', headline: '', description: '' };
+  return { key: `card-${next}`, imageAssetId: '', imageAssetBriefId: '', imageUrl: '', headline: '', description: '', linkUrl: '' };
 }
 
 /**
@@ -176,12 +221,19 @@ function metaCarouselImageWarning(card: MetaCarouselCardDraft, library: Creative
   return asset?.role === 'logo' ? 'This image was stored as a logo. A carousel card shows it full size, so choose an ad image unless you mean it.' : '';
 }
 
+/** {@link metaCarouselLinkProblem} as the card shows it, or `''`. */
+function linkMessage(link: string): string {
+  const problem = metaCarouselLinkProblem(link);
+  return problem === '' ? '' : `The link ${problem}.`;
+}
+
 /** Each card as the editor shows it. */
 export function metaCarouselCardViews(cards: readonly MetaCarouselCardDraft[], library: CreativeAssetLibraryState, briefId: string): MetaCarouselCardView[] {
   return cards.map((card, index) => ({
     ...card,
     position: index + 1,
     imageProblem: metaCarouselImageProblem(card, library, briefId),
+    linkProblem: linkMessage(card.linkUrl),
     imageWarning: metaCarouselImageWarning(card, library),
     imageOptions: metaCarouselImageOptions(library, card.imageAssetId),
   }));
@@ -190,7 +242,8 @@ export function metaCarouselCardViews(cards: readonly MetaCarouselCardDraft[], l
 /**
  * The cards as `metaConfig.variants`, in order: card 1 carries the one message as its primary text and later cards none;
  * each its headline, its description when one was typed, and ONE image: a stored image picked for the open brief while
- * uploads are offered, else its pasted URL while images are, never both (campaign-service refuses the two).
+ * uploads are offered, else its pasted URL while images are, never both (campaign-service refuses the two). A link of its
+ * own (#8100) is always sent, so Create is held, not the link dropped, where it is no longer offered.
  */
 export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDraft[], message: string, context: MetaCarouselImageContext): MetaAdVariant[] {
   return cards.map((card, index) => {
@@ -199,6 +252,7 @@ export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDr
     const stored = context.uploadAvailable && context.briefId !== '' && card.imageAssetId !== '' && card.imageAssetBriefId === context.briefId;
     if (stored) variant.imageAssetId = card.imageAssetId;
     else if (context.creativeAvailable && hasText(card.imageUrl)) variant.imageUrl = card.imageUrl.trim();
+    if (hasText(card.linkUrl)) variant.linkUrl = card.linkUrl.trim();
     return variant;
   });
 }
@@ -223,7 +277,7 @@ export function metaCarouselCreateRefusal(
   if (misfit) return `Meta Ads: choose another image for card ${misfit.position}.`;
   const variants = metaCarouselVariantsForCreate(cards, message, context);
   const request = { format: 'carousel', variants, ...(leadFormId ? { leadFormId } : {}) };
-  const refused = metaCarouselRefusal(request, true);
+  const refused = metaCarouselRefusal(request, true, context.options);
   if (refused !== null) return `Meta Ads: ${refused.message}`;
   const blank = variants.findIndex((variant) => variant.headline === '');
   if (blank !== -1) return `Meta Ads: give card ${blank + 1} a headline.`;
@@ -262,6 +316,7 @@ export function metaCarouselCardsFromStored(stored: unknown): MetaCarouselCardDr
       imageUrl: text(card['imageUrl']),
       headline: text(card['headline']),
       description: text(card['description']),
+      linkUrl: text(card['linkUrl']),
     });
   }
   return cards;

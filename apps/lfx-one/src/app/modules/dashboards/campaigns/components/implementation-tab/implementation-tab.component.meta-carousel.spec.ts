@@ -123,6 +123,17 @@ describe('ImplementationTabComponent meta carousel', () => {
     expect(createCampaign).toHaveBeenCalledTimes(2);
   });
 
+  it("sends a card's own link where links are offered, and holds Create where they are not (#8100)", STATE_ONLY, async () => {
+    const { f } = await mount();
+    carousel(f);
+    const cards: Record<string, unknown>[] = c(f)['metaCarouselCards']();
+    c(f)['onMetaCarouselCardsChange'](cards.map((card, i) => ({ ...card, linkUrl: i === 1 ? 'https://example.com/schedule' : '' })));
+    expect(c(f)['createBlockedReason']()).toContain('is not available on this deployment');
+    f.componentRef.setInput('metaCarouselCardLinksEnabled', true);
+    c(f)['submit']();
+    expect(sent()['variants']).toMatchObject([{ headline: 'Keynotes' }, { headline: 'Workshops', linkUrl: 'https://example.com/schedule' }]);
+  });
+
   it('saves the format, cards and message in the draft, and holds a restored carousel the deployment no longer offers', STATE_ONLY, async () => {
     const first = await mount();
     carousel(first.f);

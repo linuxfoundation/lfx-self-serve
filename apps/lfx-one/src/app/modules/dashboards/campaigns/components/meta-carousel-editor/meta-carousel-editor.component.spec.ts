@@ -8,7 +8,15 @@ import { MetaCarouselEditorComponent } from './meta-carousel-editor.component';
 
 /** Wiring only: the card rules are `campaign-meta-carousel.utils.ts`'s, tested there. */
 describe('MetaCarouselEditorComponent', () => {
-  const card = (key: string): MetaCarouselCardDraft => ({ key, imageAssetId: '', imageAssetBriefId: '', imageUrl: '', headline: '', description: '' });
+  const card = (key: string): MetaCarouselCardDraft => ({
+    key,
+    imageAssetId: '',
+    imageAssetBriefId: '',
+    imageUrl: '',
+    headline: '',
+    description: '',
+    linkUrl: '',
+  });
   let f: ComponentFixture<MetaCarouselEditorComponent>;
   const c = (): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
 
@@ -42,7 +50,10 @@ describe('MetaCarouselEditorComponent', () => {
     expect(all('meta-carousel-editor-image-')).toBe(0);
     f.componentRef.setInput('uploadAvailable', true);
     f.componentRef.setInput('urlAvailable', true);
+    expect(all('meta-carousel-editor-link-')).toBe(0);
+    f.componentRef.setInput('linksAvailable', true);
     f.detectChanges();
+    expect(all('meta-carousel-editor-link-')).toBe(2);
     expect(all('meta-carousel-editor-image-url-')).toBe(2);
     expect(all('meta-carousel-editor-upload')).toBeGreaterThan(0);
   });

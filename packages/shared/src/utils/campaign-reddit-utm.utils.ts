@@ -296,6 +296,16 @@ function goParseUrl(raw: string): GoUrl | null {
 }
 
 /**
+ * Whether a query string parses as Go's `url.ParseQuery` reads it: no `;` separator, and every `%` a valid escape.
+ * campaign-service refuses the card otherwise, since it would silently drop a malformed pair when adding UTMs.
+ */
+export function goQueryParses(query: string): boolean {
+  if (query.includes(';')) return false;
+  // Go's QueryUnescape only needs each `%` to start two hex digits; the bytes need not be UTF-8 (`%ff` parses).
+  return !/%(?![0-9A-Fa-f]{2})/.test(query);
+}
+
+/**
  * What campaign-service checks a Reddit carousel card's destination on (#7481), read from Go's `url.Parse`: the scheme
  * (lower case), `URL.Hostname()`, whether any user info is present (even an empty one, as in `https://@host`), and the
  * raw query (the fragment already cut off). `null` where Go returns an error.
