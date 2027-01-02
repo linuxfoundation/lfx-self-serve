@@ -2,17 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpClient } from '@angular/common/http';
-import { afterNextRender, computed, inject, Injectable, makeStateKey, Signal, signal, TransferState, WritableSignal } from '@angular/core';
+import { afterNextRender, computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import { PERSONA_COOKIE_KEY, VALID_PERSONAS } from '@lfx-one/shared/constants';
-import {
-  Account,
-  AuthContext,
-  EnrichedPersonaProject,
-  PersistedPersonaState,
-  PersonaApiResponse,
-  PersonaProject,
-  PersonaType,
-} from '@lfx-one/shared/interfaces';
+import { Account, EnrichedPersonaProject, PersistedPersonaState, PersonaApiResponse, PersonaProject, PersonaType } from '@lfx-one/shared/interfaces';
 import { isBoardScopedPersona, isProjectScopedPersona } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
 import { catchError, Observable, of, take, tap } from 'rxjs';
@@ -29,7 +21,6 @@ export class PersonaService {
   private readonly cookieService = inject(SsrCookieService);
   private readonly cookieRegistry = inject(CookieRegistryService);
   private readonly accountContextService = inject(AccountContextService);
-  private readonly transferState = inject(TransferState);
 
   public readonly currentPersona: WritableSignal<PersonaType>;
   public readonly allPersonas: WritableSignal<PersonaType[]>;
@@ -179,14 +170,13 @@ export class PersonaService {
     this.currentPersona = signal<PersonaType>(stored?.primary ?? 'contributor');
     this.allPersonas = signal<PersonaType[]>(stored?.all ?? ['contributor']);
     this.userSelected = signal<boolean>(stored?.userSelected === true);
-    const authState = this.transferState.get(makeStateKey<AuthContext>('auth'), { authenticated: false, user: null });
-    this.personaProjects = signal<Partial<Record<PersonaType, PersonaProject[]>>>(authState.personaProjects ?? {});
-    this.detectedProjects = signal<EnrichedPersonaProject[]>(authState.projects ?? []);
+    this.personaProjects = signal<Partial<Record<PersonaType, PersonaProject[]>>>({});
+    this.detectedProjects = signal<EnrichedPersonaProject[]>([]);
     this.isBoardScoped = computed(() => isBoardScopedPersona(this.currentPersona()));
     this.canViewExecutiveDashboards = computed(() => this.currentPersona() === 'executive-director' || this.isLFStaff());
     this.hasBoardRole = this.initHasBoardRole();
     this.hasProjectRole = this.initHasProjectRole();
-    // Cookie can't carry personaProjects/detectedProjects, so always refresh from API after hydration.
+    // Neither the cookie nor SSR carries personaProjects/detectedProjects (only the API filters out projects the caller can't read).
     this.personaLoaded = signal(false);
 
     afterNextRender(() => {

@@ -119,8 +119,6 @@ export interface SsrPersonaResult {
   persona: PersonaType;
   personas: PersonaType[];
   organizations?: Account[];
-  projects?: EnrichedPersonaProject[];
-  personaProjects?: Partial<Record<PersonaType, PersonaProject[]>>;
 }
 
 /** Stores in-flight promise to collapse concurrent lookups. */

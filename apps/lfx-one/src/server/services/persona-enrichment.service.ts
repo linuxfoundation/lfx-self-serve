@@ -23,7 +23,7 @@ export class PersonaEnrichmentService {
   }
 
   /**
-   * Returns a PersonaApiResponse with projects enriched from the project service.
+   * Returns a PersonaApiResponse with projects enriched from the project service, without the projects the caller can't read.
    * On error or empty projects, returns the base response unchanged so callers degrade gracefully.
    */
   public async getEnrichedPersonas(req: Request, projectSlug?: string): Promise<PersonaApiResponse> {
@@ -42,31 +42,39 @@ export class PersonaEnrichmentService {
     });
 
     const uids = base.projects.map((p) => p.projectUid).filter(Boolean);
-    const byUid = await this.projectService.getProjectsByIds(req, uids);
-
-    const enriched = base.projects.map((project) => {
-      const match = byUid.get(project.projectUid);
-      if (!match) {
-        // isFoundation defaults to false from persona detection; without a project record
-        // computeIsFoundation cannot run, so foundation projects are misclassified as regular
-        // projects — affecting dashboard routing, row type, and health-score display.
-        logger.warning(req, 'get_enriched_personas', 'No matching project returned from batch, keeping un-enriched entry', {
-          project_uid: project.projectUid,
-          project_slug: project.projectSlug,
-        });
-        return project;
-      }
-      return this.mergeProject(project, match);
+    let lookupFailed = false;
+    const byUid = await this.projectService.getProjectsByIds(req, uids, undefined, {
+      onBatchFailure: () => {
+        lookupFailed = true;
+      },
     });
 
-    const personaProjects = this.buildPersonaProjectsMap(enriched);
+    // The batch is read with the caller's token, so a project it does not return is one they can't open: no picker, role label or
+    // link may name it. A failed batch says nothing about access, so then a row that still has a slug is kept.
+    const visible = base.projects.flatMap((project) => {
+      const match = byUid.get(project.projectUid);
+      if (match) {
+        return [this.mergeProject(project, match)];
+      }
+      return lookupFailed && project.projectSlug ? [project] : [];
+    });
 
-    return { ...base, projects: enriched, personaProjects };
+    const droppedCount = base.projects.length - visible.length;
+    if (droppedCount > 0) {
+      logger.debug(req, 'get_enriched_personas', 'Dropped persona projects with no readable record', {
+        dropped_count: droppedCount,
+        lookup_failed: lookupFailed,
+      });
+    }
+
+    // `personas` and `organizations` come from every detection and are left as they are: hiding a project changes no role.
+    return { ...base, projects: visible, personaProjects: this.buildPersonaProjectsMap(visible) };
   }
 
   private mergeProject(base: EnrichedPersonaProject, project: Project): EnrichedPersonaProject {
     return {
       ...base,
+      projectSlug: base.projectSlug || project.slug,
       projectName: project.name ?? base.projectName,
       logoUrl: project.logo_url ? project.logo_url : null,
       parentProjectUid: project.parent_uid ? project.parent_uid : null,

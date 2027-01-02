@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-31
+last_updated: 2027-01-02
 intercom_collection: Dashboards
 ---
 
@@ -32,7 +32,7 @@ These choices are remembered in your browser, so the card can appear again on an
    - **Foundation Health**, if you are a board member or executive director. It shows the foundation you last selected in the Foundation lens. See [Foundation Health Metrics](../foundation-health-metrics/).
    - **Recent Progress**, if you are a contributor or maintainer. See [Recent Progress](#recent-progress) below.
 
-The line under the title names your role and projects, for example "Your contributor activity on _project_" or "Your maintainer activity across 3 projects."
+The line under the title names your role and projects, for example "Your contributor activity on _project_" or "Your maintainer activity across 3 projects." A project you can't open, such as one that isn't public yet where you only belong to a group, isn't named or counted here or in the project lists below, and isn't listed under your role in the sidebar.
 
 ### If you have more than one role
 
