@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex w-full flex-col gap-[16px]">
+  <p class="m-0 text-[14px] font-medium text-gray-700 md:hidden" data-testid="event-register-step-count">
+    Step {{ current() + 1 }} of {{ steps().length }} · {{ steps()[current()].label }}
+  </p>
+  <nav class="hidden md:block" aria-label="Registration steps" data-testid="event-register-nav">
+    <ol class="m-0 flex list-none flex-row flex-wrap gap-[8px] p-0">
+      @for (step of steps(); track step.id; let index = $index) {
+        <li>
+          <button
+            type="button"
+            class="flex min-h-[44px] flex-row items-center gap-[8px] rounded-full border border-gray-200 bg-white px-[16px] text-[13px] text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            [class.!border-gray-900]="index === current()"
+            [class.font-medium]="index === current()"
+            [class.!text-gray-900]="index <= current()"
+            [disabled]="index >= current() || locked()"
+            [attr.aria-current]="index === current() ? 'step' : null"
+            (click)="stepSelected.emit(index)"
+            [attr.data-testid]="'event-register-nav-' + step.id">
+            @if (index < current()) {
+              <i class="fa-light fa-check" aria-hidden="true"></i>
+              <span class="sr-only">Completed:</span>
+            } @else {
+              <span aria-hidden="true">{{ index + 1 }}</span>
+            }
+            {{ step.label }}
+          </button>
+        </li>
+      }
+    </ol>
+  </nav>
+
+  <!-- The summary sits beside the form from md up, and under it on a phone. -->
+  <div class="grid grid-cols-1 gap-[16px] md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-[24px]">
+    <div class="flex min-w-0 flex-col gap-[20px]" data-testid="event-register-content">
+      <ng-content />
+    </div>
+    <aside class="min-w-0 md:sticky md:top-[16px]">
+      <ng-content select="[summary]" />
+    </aside>
+  </div>
+</div>

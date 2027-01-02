@@ -13,6 +13,7 @@ import {
   findPublicEventPricedTicket,
   formatPublicEventBannerDate,
   formatPublicEventDate,
+  formatPublicEventDayRange,
   formatPublicEventPrice,
   isAppleSafari,
 } from './public-event.utils';
@@ -228,5 +229,17 @@ describe('isAppleSafari', () => {
     expect(isAppleSafari('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140.0 Safari/537.36')).toBe(false);
     expect(isAppleSafari('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/140.0 Mobile/15E148 Safari/604.1')).toBe(false);
     expect(isAppleSafari('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36')).toBe(false);
+  });
+});
+
+describe('formatPublicEventDayRange', () => {
+  const format = (start?: string, end?: string, timezone = 'Europe/Madrid') => formatPublicEventDayRange({ start, end, timezone });
+
+  it('writes one day or a range with the year, in the event time zone', () => {
+    expect(format('2027-03-15T08:00:00Z')).toBe('March 15, 2027');
+    expect(format('2027-03-15T08:00:00Z', 'not a date')).toBe('March 15, 2027');
+    expect(format('2027-03-15T08:00:00Z', '2027-03-18T16:00:00Z')).toMatch(/^March 15 . 18, 2027$/);
+    expect(format('2027-03-15T23:30:00Z', undefined, 'Asia/Tokyo')).toBe('March 16, 2027');
+    expect(format()).toBe('');
   });
 });

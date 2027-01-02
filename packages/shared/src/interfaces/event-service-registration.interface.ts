@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { PublicEvent } from './public-event.interface';
+
 /**
  * Native event registration through lfx-v2-event-service (epic #6524, D3). Wire shapes follow the service's "Frontend integration guide";
  * Cvent is never called from LFX. Nothing here is to be logged: answers, contact details and `confirmation_number` are personal.
@@ -239,4 +241,20 @@ export interface EventServicePaidResult {
   reason?: string;
   registration_uid?: string;
   cvent_attendee_id?: string;
+}
+
+/** What the register page's event look shows above the form (#8130): the public event page's own read, and whether that page is served. */
+export interface EventRegisterLook {
+  event: PublicEvent | null;
+  /** The viewer can open `/events/:slug`, so "Back to event" leads somewhere. */
+  publicPage: boolean;
+}
+
+/** What the register page's event header shows, derived from the event (#8130). */
+export interface EventRegisterHeaderView {
+  title: string;
+  dates: string;
+  city: string;
+  color: string | null;
+  coverUrl: string | null;
 }

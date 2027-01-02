@@ -134,3 +134,27 @@ export const EVENT_REGISTER_ON_BEHALF_INVALID_MESSAGE = 'Please check their deta
 /** Added while "Myself" is on offer: the service refuses the caller's own email here. */
 export const EVENT_REGISTER_ON_BEHALF_SELF_HINT = 'To register yourself, choose Myself.';
 export const EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE = "We could not confirm the registration yet. They'll get a confirmation email once it goes through.";
+
+/** How many characters of a confirmation number stay readable until "Show full number" (#8130). */
+export const EVENT_REGISTER_CONFIRMATION_VISIBLE_CHARS = 3;
+
+/** White text on the event's colour needs at least this contrast; below it the header keeps the default colour (#8130). */
+export const EVENT_REGISTER_HEADER_MIN_CONTRAST = 4.5;
+
+/** How long the register page's header waits for the public event read before showing without it. */
+export const EVENT_REGISTER_LOOK_TIMEOUT_MS = 5_000;
+
+/** Autofill (`autocomplete`) names for "Your details", by contact field (#8130 M4). */
+export const EVENT_REGISTER_CONTACT_AUTOFILL: Record<string, string> = {
+  first_name: 'given-name',
+  last_name: 'family-name',
+  company: 'organization',
+  job_title: 'organization-title',
+  address1: 'address-line1',
+  address2: 'address-line2',
+  city: 'address-level2',
+  // Browsers fill a state's full name here, and the field takes only its short code.
+  region_code: 'off',
+  postal_code: 'postal-code',
+  country_code: 'country',
+};

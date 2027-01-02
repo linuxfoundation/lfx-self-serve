@@ -407,6 +407,7 @@ export * from './formation-stage-strip.utils';
 export * from './share-kit.utils';
 export * from './public-event.utils';
 export * from './event-registration-link.utils';
+export * from './event-register.utils';
 export * from './event-company-codes.utils';
 export * from './event-service-event.utils';
 export * from './campaign-google-brief-check.utils';

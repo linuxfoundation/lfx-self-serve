@@ -69,6 +69,38 @@ describe('EventServiceRegistrationController', () => {
     flag.payments = false;
   });
 
+  describe('the event header read (#8130)', () => {
+    const publicEvents = { getPublicEvent: vi.fn() };
+    const withLook = new EventServiceRegistrationController(undefined, undefined, publicEvents);
+    const event = { slug: 'summit', name: 'Test Summit' };
+
+    it('is not found without event-registration, and reads nothing', async () => {
+      flag.enabled = false;
+      const { req, res, next } = call();
+      await withLook.getLook(req, res as never, next);
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+      expect(publicEvents.getPublicEvent).not.toHaveBeenCalled();
+    });
+
+    it('answers with the public event read', async () => {
+      publicEvents.getPublicEvent.mockResolvedValue(event);
+      const { req, res, next } = call();
+      await withLook.getLook(req, res as never, next);
+
+      expect(res.json).toHaveBeenCalledWith({ event, publicPage: true });
+    });
+
+    it('answers with no event when the read fails', async () => {
+      publicEvents.getPublicEvent.mockRejectedValue(new Error('down'));
+      const { req, res, next } = call();
+      await withLook.getLook(req, res as never, next);
+
+      expect(res.json).toHaveBeenCalledWith({ event: null, publicPage: false });
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
   describe('an LFX event ID in place of the slug (#7822)', () => {
     const ID = 'a0AMockEventId0001';
     const withIds = new EventServiceRegistrationController(undefined, {
