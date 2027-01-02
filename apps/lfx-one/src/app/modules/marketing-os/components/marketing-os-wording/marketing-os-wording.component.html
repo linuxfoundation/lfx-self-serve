@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (change().passages.length) {
+  <div class="edge flex min-w-0 flex-col gap-[12px] rounded-ui-sm p-[12px]">
+    <p class="copy-13 text-ui-neutral-600">{{ beforeLabel() }} to {{ afterLabel().toLowerCase() }}</p>
+    @for (passage of change().passages; track $index) {
+      <div class="flex min-w-0 flex-col gap-[8px]">
+        <div class="whitespace-pre-wrap">
+          <!-- Keep the passage's own spaces. -->
+          <!-- prettier-ignore -->
+          @for (part of passage.parts; track $index) {@switch (part.kind) {@case ('removed') {<del class="rounded-ui-xs bg-ui-danger-100 px-[2px] text-ui-danger-900 [box-decoration-break:clone]" data-testid="marketing-os-wording-removed"><span class="sr-only">Removed: </span>{{ part.text }}<span class="sr-only"> </span></del>}@case ('added') {<ins class="rounded-ui-xs bg-ui-success-100 px-[2px] text-ui-success-900 no-underline [box-decoration-break:clone]" data-testid="marketing-os-wording-added"><span class="sr-only">Added: </span>{{ part.text }}<span class="sr-only"> </span></ins>}@default {<span>{{ part.text }}</span>}}}
+        </div>
+        <span class="copy-13 text-ui-neutral-600">{{ passage.counts }}</span>
+        @if (passage.factNote) {
+          <lfx-ui-note variant="warning">{{ passage.factNote }}</lfx-ui-note>
+        }
+      </div>
+    }
+  </div>
+} @else {
+  <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-[12px]">
+    @for (rows of [change().before, change().after]; track $index) {
+      <div
+        class="min-w-0 rounded-ui-sm p-[12px]"
+        [class.bg-ui-neutral-100]="$first"
+        [class.edge]="$last"
+        [attr.data-testid]="$first ? 'marketing-os-wording-before' : 'marketing-os-wording-after'">
+        <h4 class="mb-[8px] heading-14">{{ $first ? beforeLabel() : afterLabel() }}</h4>
+        @if (!rows.length) {
+          <p class="text-ui-neutral-600">None</p>
+        } @else if (change().list) {
+          <ol class="flex list-decimal flex-col gap-[8px] pl-[20px]">
+            @for (row of rows; track $index) {
+              <li class="whitespace-pre-wrap">{{ row }}</li>
+            }
+          </ol>
+        } @else {
+          <p class="whitespace-pre-wrap">{{ rows[0] }}</p>
+        }
+      </div>
+    }
+  </div>
+}

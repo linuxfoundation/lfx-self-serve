@@ -1,0 +1,99 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-8" data-testid="marketing-os-book">
+  @for (section of sections(); track section.key) {
+    <section class="flex flex-col gap-4" [attr.data-testid]="'marketing-os-book-' + section.key">
+      <h2 class="flex items-center gap-3 text-base font-medium text-ui-neutral-900">
+        {{ section.label }}
+        @if (changes()?.changed?.includes(section.key)) {
+          <lfx-ui-badge tone="accent" data-testid="marketing-os-book-changed">Changed</lfx-ui-badge>
+        }
+      </h2>
+
+      @switch (section.kind) {
+        @case ('text') {
+          <dl class="flex flex-col gap-4">
+            @for (entry of section.entries; track entry.label) {
+              <div class="flex flex-col gap-1" data-print-keep>
+                <dt class="text-xs font-medium text-ui-neutral-600">
+                  {{ entry.label }}
+                  @if (entry.quoted) {
+                    <span class="font-normal">(quoted from the source)</span>
+                  }
+                </dt>
+                <dd class="break-words text-sm text-ui-neutral-900">
+                  @if (entry.href) {
+                    <a class="underline" target="_blank" rel="noopener noreferrer" [href]="entry.href">{{ entry.value }}</a>
+                  } @else {
+                    <span class="whitespace-pre-wrap">{{ entry.value }}</span>
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+        }
+        @case ('list') {
+          <ul class="flex list-disc flex-col gap-2 pl-5 text-sm text-ui-neutral-900">
+            @for (item of section.items; track $index) {
+              <li class="whitespace-pre-wrap break-words" data-print-keep>{{ item }}</li>
+            }
+          </ul>
+        }
+        @case ('colors') {
+          <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            @for (swatch of section.swatches; track $index) {
+              <li class="edge flex flex-col overflow-hidden rounded-ui-sm" data-print-keep data-testid="marketing-os-swatch">
+                <div
+                  class="flex h-[72px] items-end p-3 text-xs font-medium"
+                  [class.text-white]="swatch.textOn === 'white'"
+                  [class.text-black]="swatch.textOn === 'black'"
+                  [style.background-color]="swatch.value"
+                  aria-hidden="true">
+                  Aa
+                </div>
+                <div class="flex flex-col gap-1 p-3 text-xs text-ui-neutral-600">
+                  <span class="break-words text-sm font-medium text-ui-neutral-900">{{ swatch.name }}</span>
+                  <span class="font-mono">{{ swatch.value }}</span>
+                  <span
+                    >{{ swatch.textOn === 'white' ? 'White' : 'Black' }} text {{ swatch.contrast }}:1, {{ swatch.passesAa ? 'passes AA' : 'below AA' }}</span
+                  >
+                </div>
+              </li>
+            }
+          </ul>
+        }
+        @case ('records') {
+          <ul class="grid gap-4 sm:grid-cols-2">
+            @for (record of section.records; track $index) {
+              <li class="edge flex min-w-0 flex-col gap-3 rounded-ui-sm p-4" data-print-keep>
+                @if (section.key === 'logos' && logos()[record.at(-1)?.value ?? '']; as logo) {
+                  <img
+                    class="h-[64px] max-w-full self-start object-contain"
+                    [class.bg-ui-neutral-900]="logo.endsWith('-white.svg')"
+                    [src]="logo"
+                    [alt]="record[0].value"
+                    data-testid="marketing-os-logo" />
+                }
+                <dl class="flex flex-col gap-2">
+                  @for (entry of record; track entry.label) {
+                    <div class="flex flex-col gap-1">
+                      <dt class="text-xs font-medium text-ui-neutral-600">{{ entry.label }}</dt>
+                      <dd class="break-words text-sm text-ui-neutral-900">
+                        @if (entry.href) {
+                          <a class="break-all underline" target="_blank" rel="noopener noreferrer" [href]="entry.href">{{ entry.value }}</a>
+                        } @else {
+                          <span class="whitespace-pre-wrap">{{ entry.value }}</span>
+                        }
+                      </dd>
+                    </div>
+                  }
+                </dl>
+              </li>
+            }
+          </ul>
+        }
+      }
+    </section>
+  }
+</div>

@@ -250,3 +250,12 @@ export const LAUNCHDARKLY_SERVER_INIT_TIMEOUT_SECONDS = 3;
  * Remove the flag once the page is generally available.
  */
 export const EVENT_WORKSPACE_FLAG = 'event-workspace';
+
+/**
+ * LaunchDarkly flag (boolean, default off) for the native Marketing OS page: chat, approvals and the Brand Book at
+ * `/foundation/marketing-os` and `/project/marketing-os`. The browser reads it for the sidebar entry and the route
+ * guard, and the server reads it on every `/api/marketing-os` request, which answers 404 while it is off.
+ *
+ * Separate from `mktg-os-agents-enabled`, which keeps gating the built-in Marketing kit.
+ */
+export const MARKETING_OS_NATIVE_FLAG = 'marketing-os-native';

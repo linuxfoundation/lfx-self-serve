@@ -31,7 +31,7 @@ const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/m
 // Wallet pass downloads (/api/events/:slug/my-pass/apple and /google): their `?token=` is a signed, user-bound credential (#6561).
 // Mirrors WALLET_PASS_DOWNLOAD_PATH_PATTERN in packages/shared/src/utils/credential-redaction.utils.ts.
 const WALLET_PASS_CREDENTIAL_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)$/i;
-// Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
+// Levels of nested URLs followed. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
 const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
 export const MENTOR_INVITE_UPSTREAM_PATH = '/mentorship/v1/mentor-invites/';
@@ -44,6 +44,22 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 // Mirrors the incoming route in credential-redaction.utils.ts and the query-service shape in SearchService.
 const PEOPLE_SEARCH_PATH = /^\/api\/search\/users\/?$/i;
+// The upload name is private on both sides of the Marketing OS relay.
+const MARKETING_OS_FILES_PATH = /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i;
+const MARKETING_OS_ADMIN_PATH = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\//i;
+const MARKETING_OS_PERSON_PREFIX = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\/+org\/+people\/+(?=[^/])/i;
+
+// Suppress the whole Undici span, including the URL in exceptions recorded on 5xx.
+export function isUpstreamMarketingOsAdminPii(url) {
+  const path = routedPath(url.pathname);
+  return /\/projects\/[^/]+\/marketing-os\/api\/admin\//i.test(path) &&
+    (url.searchParams.has('search') || /\/admin\/org\/people\/[^/]+/i.test(path));
+}
+
+export function isUpstreamMarketingOsUpload(url) {
+  return /\/projects\/[^/]+\/marketing-os\/api\/files\/?$/i.test(url.pathname) && url.searchParams.has('name');
+}
+
 // Project Lens ICLA search: `searchTerm` is a name, email or username. Mirrors the incoming route in credential-redaction.utils.ts.
 const ICLA_SIGNATURE_SEARCH_PATH = /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i;
 // The EasyCLA request ProjectClaService.listIclaSignatures makes carries the same term.
@@ -110,8 +126,8 @@ function routedPath(pathname) {
 }
 
 /**
- * Redacts invite credentials and people-search terms from inbound span URLs,
- * including nested URLs. A URL nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
+ * Redacts credentials, upload filenames and search terms from inbound span URLs,
+ * including nested URLs. Beyond {@link MAX_RETURN_TO_DEPTH}, replace the whole URL because its path can contain an LFID.
  */
 export function redactCredentialUrl(rawUrl) {
   return redactCredentialUrlAt(rawUrl, 0);
@@ -121,25 +137,34 @@ function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
+    const normalizedPath = routedPath(url.pathname);
     const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
-    let redacted = false;
+    const personPrefix = MARKETING_OS_PERSON_PREFIX.exec(normalizedPath)?.[0];
+    if (personPrefix) {
+      const segments = url.pathname.split('/');
+      segments[personPrefix.split('/').length - 1] = 'redacted';
+      url.pathname = segments.join('/');
+    }
+    let redacted = !!personPrefix;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
       if (
         (isCredentialPath && key === 'token') ||
         (PEOPLE_SEARCH_PATH.test(path) && (key === 'name' || key === 'tags')) ||
+        (MARKETING_OS_FILES_PATH.test(normalizedPath) && key === 'name') ||
+        (MARKETING_OS_ADMIN_PATH.test(normalizedPath) && key === 'search') ||
         (ICLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CCLA_SIGNATURE_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (CLA_ACTIVITY_SEARCH_PATH.test(path) && key === 'searchTerm') ||
         (ORG_AUDIT_LOG_SEARCH_PATH.test(path) && key === 'search') ||
-        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(routedPath(url.pathname)) && key.toLowerCase() === 'code') ||
+        (DISCOUNT_CODE_PAGE_PATH_PATTERN.test(normalizedPath) && key.toLowerCase() === 'code') ||
         (SIGN_IN_CALLBACK_PATH_PATTERN.test(path) && key === 'state')
       ) {
         redacted = true;
         return [key, 'redacted'];
       }
-      if ((key === 'returnTo' && value) || isNestedUrlWithQuery(value)) {
-        const next = depth < MAX_RETURN_TO_DEPTH ? redactCredentialUrlAt(value, depth + 1) : value.split('?')[0];
+      if ((key === 'returnTo' && value) || isNestedUrl(value)) {
+        const next = depth < MAX_RETURN_TO_DEPTH ? redactCredentialUrlAt(value, depth + 1) : 'redacted';
         if (next !== value) {
           redacted = true;
           return [key, next];
@@ -157,10 +182,10 @@ function redactCredentialUrlAt(rawUrl, depth) {
   }
 }
 
-// A query value that is itself a root-relative or absolute URL with a query. Mirrors isNestedUrlWithQuery in
+// A query value that is itself a root-relative or absolute URL. Mirrors isNestedUrl in
 // packages/shared/src/utils/credential-redaction.utils.ts.
-function isNestedUrlWithQuery(value) {
-  return (value.startsWith('/') || /^https?:\/\//i.test(value)) && value.includes('?');
+function isNestedUrl(value) {
+  return value.startsWith('/') || /^https?:\/\//i.test(value);
 }
 
 // Minimal JSON logger for otel.mjs — serverLogger is not available here since
@@ -288,12 +313,14 @@ if (!otlpEndpoint) {
           const url = req.url || '';
           return url === '/livez' || url === '/readyz' || url.startsWith('/.well-known');
         },
-        // Server spans record the query string in url.query (the only HTTP semconv emitted since
-        // 0.221), which can carry credentials or people-search terms.
+        // The path can carry a Marketing OS LFID, and the query can carry credentials or typed searches.
         requestHook: (span, request) => {
           if (typeof request.url !== 'string') return;
           const redacted = redactCredentialUrl(request.url);
           if (redacted === request.url) return;
+          if (MARKETING_OS_PERSON_PREFIX.test(routedPath(redacted.split('?')[0]))) {
+            span.setAttribute('url.path', redacted.split('?')[0]);
+          }
           span.setAttribute('url.query', redacted.split('?')[1] ?? '');
         },
         applyCustomAttributesOnSpan: (span, request, response) => {
@@ -374,6 +401,8 @@ if (!otlpEndpoint) {
               CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
               // The query-service request URL carries the same search term as the inbound people search.
               isUpstreamPeopleSearch(url) ||
+              isUpstreamMarketingOsUpload(url) ||
+              isUpstreamMarketingOsAdminPii(url) ||
               isUpstreamIclaSignatureSearch(url) ||
               isUpstreamCclaSignatureSearch(url) ||
               isUpstreamClaEventsSearch(url)

@@ -1,0 +1,39 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[760px] flex-col gap-[20px]" data-testid="marketing-os-admin-email">
+  <header class="flex flex-col gap-[6px]">
+    <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Email</h1>
+    <p class="copy-14 text-ui-neutral-600">Outgoing email for approval notices. Keep SMTP passwords in Credentials and reference their key ID here.</p>
+  </header>
+  <div role="status" [class.sr-only]="!notice()">
+    @if (notice()) {
+      <lfx-ui-note variant="success">{{ notice() }}</lfx-ui-note>
+    }
+  </div>
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning">{{ err.message }}</lfx-ui-note>
+  }
+  @if (loaded()) {
+    <form class="flex flex-col gap-[16px] rounded-[12px] border border-ui-neutral-200 bg-white p-[20px]" (submit)="$event.preventDefault(); save()">
+      <lfx-ui-checkbox label="Enable outgoing email notifications" [(checked)]="enabled" />
+      <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-3">
+        <div class="sm:col-span-2">
+          <lfx-ui-input label="SMTP host" placeholder="smtp.sendgrid.net" [value]="smtpHost()" (valueChange)="smtpHost.set($event)" />
+        </div>
+        <lfx-ui-input label="Port" placeholder="587" [value]="smtpPort()" (valueChange)="smtpPort.set($event)" />
+      </div>
+      <lfx-ui-input label="From address" placeholder="marketing-os@example.org" [value]="fromAddress()" (valueChange)="fromAddress.set($event)" />
+      <lfx-ui-input label="SMTP credential key ID" placeholder="SMTP_RELAY_PASSWORD" [value]="credentialKeyId()" (valueChange)="credentialKeyId.set($event)" />
+      <lfx-ui-checkbox label="Send an email when an approval waits in Inbox" [(checked)]="notifyApprovals" />
+      <div class="flex flex-wrap justify-end gap-[8px]">
+        <lfx-ui-button type="button" variant="secondary" [loading]="testing()" [disabled]="saving()" (click)="sendTest()" data-testid="marketing-os-email-test"
+          >Send test email</lfx-ui-button
+        >
+        <lfx-ui-button type="submit" [loading]="saving()" data-testid="marketing-os-email-save">Save email settings</lfx-ui-button>
+      </div>
+    </form>
+  } @else {
+    <div class="flex justify-center py-12"><lfx-ui-spinner [size]="22" label="Loading email settings" /></div>
+  }
+</section>

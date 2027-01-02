@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AKRITES_ENABLED_FLAG,
@@ -20,6 +21,10 @@ import {
   MENTORSHIP_FOUNDATION_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_PATH,
   MENTORSHIP_PROJECT_PROGRAMS_TITLE,
+  MARKETING_OS_LABEL,
+  MARKETING_OS_NATIVE_FLAG,
+  MARKETING_OS_NAV,
+  MARKETING_OS_ROUTE_SEGMENT,
   MKTG_OS_AGENTS_ENABLED_FLAG,
   MKTG_OS_AGENTS_LABEL,
   ORG_EASYCLA_PATH,
@@ -33,8 +38,10 @@ import {
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
-import { CdpCompanyNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
-import { isFormationStageGate } from '@lfx-one/shared/utils';
+import { CdpCompanyNavItem, CdpSectionKey, MarketingOsNavPage, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { MarketingOsService } from '@services/marketing-os.service';
+import { isFormationStageGate, marketingOsCanAccessAdmin, marketingOsHasPlaybooks } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -67,6 +74,8 @@ export class SidebarNavService {
   private readonly personaService = inject(PersonaService);
   private readonly lensService = inject(LensService);
   private readonly projectContextService = inject(ProjectContextService);
+  private readonly playbooks = inject(MarketingOsPlaybooksService);
+  private readonly marketingOs = inject(MarketingOsService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly userService = inject(UserService);
@@ -89,6 +98,8 @@ export class SidebarNavService {
   private readonly isAkritesEnabled = this.featureFlagService.getBooleanFlag(AKRITES_ENABLED_FLAG, false);
   /** Dark-launch gate for the Marketing OS marketplace; hides the nav item on project and foundation lenses when off. */
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
+  /** Dark-launch gate for the native Marketing OS page, matching `marketingOsEnabledGuard`; independent of the entry above. */
+  private readonly isMarketingOsNativeEnabled = this.featureFlagService.getBooleanFlag(MARKETING_OS_NATIVE_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
   private readonly isOrgAuditLogEnabled = this.featureFlagService.getBooleanFlag(ORG_LENS_AUDIT_LOG_FLAG, false);
@@ -120,6 +131,43 @@ export class SidebarNavService {
    * here shapes the menu only, so it follows the menu lens and leaves the page's lens alone.
    */
   private readonly menuLens = this.lensService.menuLens;
+
+  private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
+  private readonly marketingScope = computed(() => {
+    const lens = this.menuLens();
+    if (!this.browser || !this.isMarketingOsNativeEnabled() || !this.userService.authenticated() || this.userService.impersonating()) return '';
+    if (lens !== 'project' && lens !== 'foundation') return '';
+    return this.projectContextService.menuContext()?.uid ?? '';
+  });
+  private readonly pendingMenuScope = computed(() => {
+    const uid = this.marketingScope();
+    return uid && this.marketingOs.status() === 'idle' ? uid : '';
+  });
+  /** Outside the workspace, ask for a menu hint. Never let a previous project's answer stand in for an open session. */
+  private readonly menuHint = toSignal(
+    toObservable(this.pendingMenuScope).pipe(
+      switchMap((uid) =>
+        uid
+          ? this.marketingOs.menuAccess(uid).pipe(
+              map((access) => ({ ...access, uid })),
+              startWith(null)
+            )
+          : of(null)
+      )
+    ),
+    { initialValue: null }
+  );
+  private readonly menuAccess = computed(() => {
+    const uid = this.marketingScope();
+    if (!uid) return null;
+    if (this.marketingOs.status() === 'idle') {
+      const hint = this.menuHint();
+      return hint?.uid === uid ? hint : null;
+    }
+    const session = this.marketingOs.session();
+    if (this.marketingOs.status() !== 'ready' || session?.project.uid !== uid) return null;
+    return { admin: marketingOsCanAccessAdmin(session), plans: session.features?.plans === true, playbooks: marketingOsHasPlaybooks(session) };
+  });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
   // when they have writer (or owner-equivalent) permission on the currently
@@ -244,6 +292,7 @@ export class SidebarNavService {
         // Mktg OS agents is dark-launched: when its flag is on, the entry is inserted between
         // Documents (last of projectLensItems) and the Governance section in the project sidebar.
         const mktgOsItems = this.isMktgOsAgentsEnabled() ? [this.mktgOsAgentsNavItem] : [];
+        const marketingOsNativeItems = this.marketingOsNavItems('project');
         // Initiatives (#347) follows canWrite — CF lists a project's initiatives to its writers only. So does Mentorship
         // Programs (lfx-mentorship#398), right after it: the gateway lists a project's programs on
         // `mentorship_program_creator`, which its writers hold.
@@ -254,7 +303,15 @@ export class SidebarNavService {
         // director whose scoped foundations cover the active project (see `canSeeParticipatingOrgs`).
         const participatingOrgsItems = this.canSeeParticipatingOrgs() ? [this.projectParticipatingOrgsNavItem] : [];
         const easyclaItems = this.projectEasycla.menuEntryVisible() ? [this.projectEasyclaNavItem] : [];
-        const items = [...coreItems, ...participatingOrgsItems, ...easyclaItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
+        const items = [
+          ...coreItems,
+          ...participatingOrgsItems,
+          ...easyclaItems,
+          ...writerItems,
+          ...mktgOsItems,
+          ...marketingOsNativeItems,
+          this.projectGovernanceSection,
+        ];
         // Marketing-only FGA users who are also hybrid personas (e.g. a project role plus a
         // marketing_auditor/campaign_manager grant) land here via getAllowedLensIds()/isHybridPersona
         // rather than the foundation lens — they must still reach Campaign Impact/Campaigns
@@ -698,6 +755,7 @@ export class SidebarNavService {
       if (this.isMktgOsAgentsEnabled()) {
         items.push(this.foundationMktgOsAgentsNavItem);
       }
+      items.push(...this.marketingOsNavItems('foundation'));
 
       items.push({
         label: 'Governance',
@@ -781,6 +839,9 @@ export class SidebarNavService {
     // `/foundation/mktg-os-agents` is already routed and guarded for this lens.
     if (this.isMktgOsAgentsEnabled() && !this.hasFullFoundationAccess()) {
       items.push(this.foundationMktgOsAgentsNavItem);
+    }
+    if (!this.hasFullFoundationAccess()) {
+      items.push(...this.marketingOsNavItems('foundation'));
     }
 
     // A root `auditor` FGA grant reaches this lens without any of hasFullFoundationAccess's grants
@@ -1331,5 +1392,53 @@ export class SidebarNavService {
     if (sectionIndex === -1) return [...items, ...extra];
     const section = items[sectionIndex];
     return items.map((item, index) => (index === sectionIndex ? { ...section, items: [...(section.items ?? []), ...extra] } : item));
+  }
+
+  /** The native Marketing OS section, dark-launched behind its own flag. The Inbox counts what waits while its session is open. */
+  private marketingOsNavItems(lens: 'project' | 'foundation'): SidebarMenuItem[] {
+    if (!this.isMarketingOsNativeEnabled()) return [];
+    const uid = this.projectContextService.menuContext()?.uid;
+    const pending = uid && this.marketingOs.session()?.project.uid === uid ? this.marketingOs.pendingCount() : 0;
+    const testId = `sidebar-${lens}-marketing-os`;
+    const pageItem = ({ page, label, icon }: MarketingOsNavPage): SidebarMenuItem => ({
+      label,
+      icon,
+      routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/${page}`,
+      testId: `${testId}-${page === 'spaces' ? 'spaces-day' : page.replace('/', '-')}`,
+      ...(page === 'spaces/playbooks' && { activeOnSubpaths: true }),
+      ...(page === 'approvals' && pending > 0 && { badge: String(pending), badgeLabel: `${pending} waiting for your review` }),
+    });
+    return [
+      {
+        label: MARKETING_OS_LABEL.title,
+        isSection: true,
+        expanded: true,
+        testId,
+        items: MARKETING_OS_NAV.filter((entry) => {
+          if (!('page' in entry)) return true;
+          if (entry.page === 'plans') return this.menuAccess()?.plans;
+          return entry.page !== 'admin' || this.menuAccess()?.admin;
+        }).map((entry) => {
+          if (!('pages' in entry)) return pageItem(entry);
+          const { group, label, icon, pages } = entry;
+          const items = pages.filter(({ page }) => (page !== 'spaces' && page !== 'spaces/playbooks') || this.menuAccess()?.playbooks).map(pageItem);
+          if (group === 'spaces' && this.menuAccess()?.playbooks && this.marketingOs.status() === 'ready') {
+            const rows = this.playbooks.sidebar();
+            for (const run of rows.visible) {
+              items.push({
+                label: run.title,
+                maskedActionName: 'Marketing OS open campaign',
+                icon: 'fa-light fa-hashtag',
+                routerLink: `/${lens}/${MARKETING_OS_ROUTE_SEGMENT}/spaces/campaigns/${run.id}`,
+                testId: `${testId}-run-${run.id}`,
+              });
+            }
+            if (rows.toggle)
+              items.push({ label: rows.toggle, icon: 'fa-light fa-ellipsis', command: () => this.playbooks.toggle(), testId: `${testId}-toggle-runs` });
+          }
+          return { label, icon, isGroup: true, expanded: true, testId: `${testId}-${group}`, items };
+        }),
+      },
+    ];
   }
 }

@@ -1,0 +1,380 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (bot(); as current) {
+  <!-- The window less the layout's own padding, and below lg less its menu bar too, so the message box is always on screen. -->
+  <section
+    class="flex h-[calc(100dvh-3rem)] min-h-[480px] min-w-0 max-lg:h-[calc(100dvh-7.5rem)]"
+    [attr.aria-label]="current.name"
+    data-testid="marketing-os-chat">
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="mx-auto flex w-full items-start justify-between gap-[16px] pb-[12px]" [class]="welcome() ? 'max-w-[640px]' : 'max-w-[760px]'">
+        <div class="flex min-w-0 flex-col items-start gap-[10px]">
+          @if (identities().length > 1) {
+            <lfx-ui-button
+              variant="tertiary"
+              size="small"
+              class="-ml-[8px]"
+              trailingIcon="fa-light fa-chevron-down"
+              [ariaLabel]="current.name + '. Choose another agent'"
+              [menu]="botMenu"
+              data-testid="marketing-os-bot-switcher">
+              <ng-container [ngTemplateOutlet]="identity" />
+            </lfx-ui-button>
+          } @else {
+            <p class="label-13" data-testid="marketing-os-bot-identity"><ng-container [ngTemplateOutlet]="identity" /></p>
+          }
+          @if (!welcome()) {
+            <h1
+              class="font-inter text-[24px] font-semibold leading-[32px] tracking-tight line-clamp-2 min-w-0 break-words text-ui-neutral-900"
+              data-testid="marketing-os-chat-title">
+              {{ title() }}
+            </h1>
+          }
+          @if (!welcome() || preparingBuild()) {
+            <lfx-ui-button variant="secondary" size="small" icon="fa-light fa-pen-to-square" (click)="newChat()" data-testid="marketing-os-new-chat"
+              >New Chat</lfx-ui-button
+            >
+          }
+        </div>
+        <div class="flex shrink-0 gap-[4px]" data-testid="marketing-os-chat-actions">
+          <!-- A disabled button takes no focus and shows no tooltip, so the wrapper carries both. -->
+          <span
+            class="inline-flex rounded-ui-full focus-visible:shadow-focus focus-visible:outline-none"
+            tabindex="0"
+            role="group"
+            aria-label="Agent Computer"
+            lfxUiTooltip="Agent Computer — coming soon"
+            lfxUiTooltipSide="bottom"
+            data-testid="marketing-os-computer">
+            <lfx-ui-button
+              variant="tertiary"
+              iconOnly
+              icon="fa-light fa-desktop"
+              ariaLabel="Agent Computer — coming soon"
+              [disabled]="true"
+              data-testid="marketing-os-computer-button" />
+          </span>
+          <lfx-ui-button
+            variant="tertiary"
+            iconOnly
+            ariaLabel="Properties"
+            lfxUiTooltip="Properties"
+            lfxUiTooltipSide="bottom"
+            popoverLabel="Properties"
+            popoverAlign="end"
+            popoverPadding="none"
+            [popoverWidth]="336"
+            [popover]="properties"
+            data-testid="marketing-os-properties-button">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M4 7a3 3 0 0 1 3 -3h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3z" />
+              <path d="M8 9h8M8 12h8M8 15h8" />
+            </svg>
+          </lfx-ui-button>
+          <lfx-ui-button
+            variant="tertiary"
+            iconOnly
+            icon="fa-light fa-clock-rotate-left"
+            ariaLabel="History"
+            lfxUiTooltip="History"
+            lfxUiTooltipSide="bottom"
+            (click)="openHistory()"
+            data-testid="marketing-os-history-button" />
+          <lfx-ui-button
+            variant="tertiary"
+            iconOnly
+            icon="fa-light fa-folder-bookmark"
+            ariaLabel="Library"
+            lfxUiTooltip="Library"
+            lfxUiTooltipSide="bottom"
+            (click)="openLibrary()"
+            data-testid="marketing-os-library-button" />
+        </div>
+      </header>
+
+      <div class="flex min-h-0 flex-1 flex-col" [class.overflow-y-auto]="welcome()">
+        @if (welcome()) {
+          <div class="mx-auto mt-auto flex w-full max-w-[640px] flex-col items-start gap-[12px] pb-[24px]" data-testid="marketing-os-welcome">
+            <lfx-marketing-os-bot-mark [character]="current.character" [size]="54" expression="welcome" />
+            <h1 class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight break-words text-ui-neutral-900" data-testid="marketing-os-greeting">
+              {{ greeting() }}
+            </h1>
+            @if (current.character !== 'cmo' && current.pitch) {
+              <p class="copy-14 text-ui-neutral-600">{{ current.pitch }}</p>
+            }
+          </div>
+        } @else {
+          <div class="flex min-h-0 flex-1 flex-col">
+            <div
+              #scroller
+              class="min-h-0 flex-1 overflow-y-auto focus-visible:shadow-focus focus-visible:outline-none"
+              tabindex="0"
+              role="region"
+              aria-label="Conversation"
+              (scroll)="onScroll()"
+              data-testid="marketing-os-transcript">
+              <div class="mx-auto flex w-full max-w-[760px] flex-col gap-[24px] py-[16px]">
+                @for (turn of turns(); track turn.id; let last = $last) {
+                  @if (turn.question !== null) {
+                    <div
+                      class="copy-14 ml-auto max-w-[85%] break-words rounded-ui-md bg-ui-neutral-100 px-[16px] py-[12px] text-ui-neutral-900"
+                      data-testid="marketing-os-message-user">
+                      <span class="sr-only">You: </span><span class="whitespace-pre-wrap">{{ turn.question }}</span>
+                    </div>
+                  }
+                  @if ($first && draftSaved()) {
+                    <p role="status" class="copy-14 text-ui-neutral-900" data-testid="marketing-os-brand-draft-saved">
+                      Your private Brand Book draft is saved. Only you can see it until you request review.
+                      <a class="font-medium underline" routerLink="../spaces/brand-manager" queryParamsHandling="preserve">Review changes in Brand Book</a>
+                    </p>
+                  }
+                  @if (turn.items.length || turn.steps.length || (last && activity())) {
+                    <lfx-marketing-os-chat-reply
+                      [attr.data-latest-reply]="last ? '' : null"
+                      [turn]="turn"
+                      [bot]="current"
+                      [expression]="last ? expression() : null"
+                      [activity]="last ? activity() : ''"
+                      [detailsOpen]="detailsDocked() && detailsTurn()?.id === turn.id"
+                      (detailsRequested)="showDetails(turn.id)" />
+                  }
+                } @empty {
+                  @if (activity()) {
+                    <p class="copy-14 flex items-center justify-center gap-[8px] py-[48px] text-ui-neutral-600" aria-hidden="true">
+                      <lfx-ui-spinner [size]="16" />{{ activity() }}
+                    </p>
+                  }
+                }
+                @if (transcript().notice; as notice) {
+                  <p class="copy-13 text-ui-neutral-600" data-testid="marketing-os-chat-notice">{{ notice }}</p>
+                }
+                @if (transcript().error; as error) {
+                  <lfx-ui-note variant="error" announce data-testid="marketing-os-run-error">{{ error.message }}</lfx-ui-note>
+                }
+              </div>
+            </div>
+            @if (away()) {
+              <button
+                type="button"
+                class="label-13 inline-flex shrink-0 items-center gap-[6px] self-center rounded-ui-full bg-ui-background-100 px-[14px] py-[8px] font-medium text-ui-neutral-900 shadow-menu hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none"
+                (click)="scrollToEnd()"
+                data-testid="marketing-os-scroll-end">
+                <i class="ui-icon fa-light fa-arrow-down" aria-hidden="true"></i>Scroll to end
+              </button>
+            }
+          </div>
+        }
+
+        <div class="mx-auto flex w-full flex-col gap-[12px]" [class]="welcome() ? 'mb-auto max-w-[640px]' : 'max-w-[760px] pt-[8px]'">
+          @if (pendingApprovals().length) {
+            <lfx-ui-note variant="warning" announce data-testid="marketing-os-approval-banner">
+              {{ pendingApprovals()[0].title }}
+              @if (pendingApprovals().length > 1) {
+                and {{ pendingApprovals().length - 1 }} more
+              }
+              needs your approval.
+              <a class="font-medium underline" routerLink="../approvals" queryParamsHandling="preserve" data-testid="marketing-os-approval-link"
+                >Review in Inbox</a
+              >
+            </lfx-ui-note>
+          }
+          @if (failure(); as problem) {
+            <lfx-ui-note variant="error" announce data-testid="marketing-os-chat-failure">
+              {{ problem.message }}
+              @if (status() === 'disconnected') {
+                <lfx-ui-button note-action variant="secondary" (click)="reconnect()" data-testid="marketing-os-reconnect">Reconnect</lfx-ui-button>
+              }
+            </lfx-ui-note>
+          }
+
+          @if (canAddEvent()) {
+            <lfx-marketing-os-event-picker />
+          } @else if (status() === 'idle' && returnedEventId()) {
+            <lfx-ui-note variant="warning" announce data-testid="marketing-os-event-unavailable">
+              The event is unavailable. Remove it to send just your question.
+              <lfx-ui-button note-action variant="secondary" (click)="returnedEventId.set(null)" data-testid="marketing-os-event-remove"
+                >Remove event</lfx-ui-button
+              >
+            </lfx-ui-note>
+          }
+          <!-- One box for the welcome and the conversation, so sending the first message keeps the keyboard in it. -->
+          <lfx-marketing-os-chat-composer
+            [(draft)]="draft"
+            [character]="current.character"
+            [botName]="current.name"
+            [ready]="readyToSend()"
+            [running]="transcript().running"
+            [stopping]="stopping()"
+            [suggestion]="suggestion()"
+            [turnKey]="turnKey()"
+            [starter]="welcome()"
+            [disclosure]="disclosure()"
+            [outside]="!preparingBuild() && chatOutside() === true"
+            [filesOutside]="filesOutside()"
+            (sent)="send()"
+            (stopped)="stop()" />
+        </div>
+      </div>
+    </div>
+
+    @if (detailsDocked()) {
+      <aside
+        class="ml-[24px] flex w-[340px] shrink-0 flex-col border-l border-ui-neutral-alpha-200 pl-[24px]"
+        aria-label="Details"
+        data-testid="marketing-os-details-pane">
+        <div class="flex items-center justify-between pb-[16px]">
+          <h2 class="heading-20 text-ui-neutral-900">Details</h2>
+          <lfx-ui-button
+            variant="tertiary"
+            iconOnly
+            icon="fa-light fa-xmark"
+            ariaLabel="Close details"
+            (click)="closeDetails()"
+            data-testid="marketing-os-details-close" />
+        </div>
+        <lfx-marketing-os-chat-details class="min-h-0 flex-1 overflow-y-auto" [turn]="detailsTurn()" />
+      </aside>
+    }
+
+    <div class="sr-only" role="status" data-testid="marketing-os-chat-status">{{ activity() }}</div>
+  </section>
+
+  <ng-template #identity>
+    <span class="inline-flex min-w-0 items-center gap-[8px]">
+      <lfx-marketing-os-bot-mark [character]="current.character" [size]="20" [expression]="expression() === 'working' ? 'working' : 'idle'" />
+      <strong class="font-medium text-ui-neutral-900">{{ current.name }}</strong>
+    </span>
+  </ng-template>
+
+  <ng-template #properties let-close="close">
+    <lfx-marketing-os-chat-properties
+      [brandBook]="brandBook()"
+      [brandManager]="bot()?.character === 'brand'"
+      [drafting]="!!draft()"
+      [preparingBuild]="!!preparingBuild()"
+      (promptChosen)="close(); insert($event)"
+      (closed)="close()" />
+  </ng-template>
+} @else if (bots()) {
+  <lfx-ui-empty-state
+    icon="fa-light fa-robot"
+    heading="No agents yet"
+    description="A Marketing OS administrator can add agents for this project."
+    [headingLevel]="1"
+    data-testid="marketing-os-no-bots" />
+} @else if (failure(); as problem) {
+  <lfx-ui-empty-state
+    icon="fa-light fa-triangle-exclamation"
+    heading="Chat couldn’t be loaded"
+    [description]="problem.message"
+    [headingLevel]="1"
+    data-testid="marketing-os-chat-load-error">
+    <lfx-ui-button empty-state-action variant="secondary" (click)="retryBots()">Try Again</lfx-ui-button>
+  </lfx-ui-empty-state>
+} @else {
+  <div class="flex justify-center py-16" data-testid="marketing-os-chat-loading"><lfx-ui-spinner [size]="24" label="Loading chat" /></div>
+}
+
+<ng-template #botMenu>
+  <lfx-ui-menu ariaLabel="Agents" data-testid="marketing-os-bot-menu">
+    @for (item of identities(); track item.id) {
+      <lfx-ui-menu-item
+        [trailingIcon]="item.id === bot()?.id ? 'fa-light fa-check' : ''"
+        (triggered)="selectBot(item.id)"
+        data-testid="marketing-os-bot-option">
+        <span class="inline-flex items-center gap-[8px]"><lfx-marketing-os-bot-mark [character]="item.character" [size]="20" />{{ item.name }}</span>
+      </lfx-ui-menu-item>
+    }
+  </lfx-ui-menu>
+</ng-template>
+
+<ng-template #historyDrawer>
+  <lfx-marketing-os-chat-history [botName]="bot()?.name ?? ''" (chosen)="openThread($event)" (newChat)="newChat()" (closed)="closeDrawer()" />
+</ng-template>
+
+<ng-template #detailsDrawer>
+  <lfx-ui-drawer heading="Details" data-dd-privacy="mask" data-dd-action-name="Marketing OS reply details" data-testid="marketing-os-details-drawer">
+    <lfx-marketing-os-chat-details [turn]="detailsTurn()" />
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #libraryDrawer>
+  <lfx-ui-drawer heading="Library" data-dd-privacy="mask" data-dd-action-name="Marketing OS Library" data-testid="marketing-os-library-drawer">
+    @if (savedThread(); as thread) {
+      <lfx-marketing-os-saved-outputs [thread]="thread" [running]="status() !== 'idle'" [openSeparately]="keepChat()" />
+    }
+    <lfx-marketing-os-chat-library
+      [incompleteTurnIds]="transcript().incompleteTurnIds"
+      [turns]="turns()"
+      [busy]="status() !== 'idle' || !!transcript().error || !!transcript().cancelled"
+      [canReuse]="!draft() && status() === 'idle' && !preparingBuild()"
+      (reuse)="reuseReply($event)">
+      <lfx-ui-empty-state
+        icon="fa-light fa-folder-bookmark"
+        heading="No replies yet"
+        description="Completed replies from this conversation will appear here."
+        data-testid="marketing-os-library-empty" />
+    </lfx-marketing-os-chat-library>
+    <div drawerFooter class="flex flex-wrap gap-[8px]">
+      @if (keepChat()) {
+        <p class="copy-13 w-full text-ui-neutral-600">Links open in a new tab to keep your chat here.</p>
+        @if (brandBook()) {
+          <a
+            routerLink="../spaces/brand-manager"
+            queryParamsHandling="preserve"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="label-14 flex min-h-[40px] items-center gap-[8px] rounded-ui-xs px-[8px] text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+            >Open Brand Book <i aria-hidden="true" class="ui-icon fa-light fa-arrow-up-right-from-square"></i
+          ></a>
+        }
+        <a
+          routerLink="../files"
+          queryParamsHandling="preserve"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="label-14 flex min-h-[40px] items-center gap-[8px] rounded-ui-xs px-[8px] text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+          >Open Files <i aria-hidden="true" class="ui-icon fa-light fa-arrow-up-right-from-square"></i
+        ></a>
+      } @else {
+        @if (brandBook()) {
+          <lfx-ui-button
+            variant="secondary"
+            icon="fa-light fa-palette"
+            link="../spaces/brand-manager"
+            linkQueryParamsHandling="preserve"
+            data-testid="marketing-os-library-brand-manager"
+            >Open Brand Manager</lfx-ui-button
+          >
+        }
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-folder-open"
+          link="../files"
+          linkQueryParamsHandling="preserve"
+          data-testid="marketing-os-library-files"
+          >Open Files</lfx-ui-button
+        >
+      }
+    </div>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #leaveDialog>
+  <lfx-ui-modal heading="Discard unsent message?" subtitle="Your message will be lost if you leave this chat.">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="closeConfirmation(false)" data-testid="marketing-os-keep-writing">Keep writing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="closeConfirmation(true)" data-testid="marketing-os-discard-message">Discard message</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

@@ -879,13 +879,13 @@ export class NavbarComponent extends NavMenuBase {
    * and every run of top-level items between sections is one block — a new run starts at an item
    * flagged `dividerBefore`, which draws the dashed rule above it.
    */
-  private toMenuBlocks<T extends SidebarMenuItem & { trackKey: string; items?: T[] }>(items: T[]): NavbarMenuBlock<T>[] {
+  private toMenuBlocks<T extends SidebarMenuItem & { trackKey: string; blockKey: string; items?: T[] }>(items: T[]): NavbarMenuBlock<T>[] {
     const blocks: NavbarMenuBlock<T>[] = [];
     let run: NavbarMenuBlock<T> | null = null;
     for (const item of items) {
       if (item.isSection) {
         run = null;
-        blocks.push({ key: item.trackKey, ruleBefore: !!item.dividerBefore, section: item, items: item.items ?? [] });
+        blocks.push({ key: item.blockKey, ruleBefore: !!item.dividerBefore, section: item, items: item.items ?? [] });
         continue;
       }
       if (!run || item.dividerBefore) {

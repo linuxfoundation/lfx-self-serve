@@ -282,3 +282,6 @@ export const CDP_CONFIG = {
     STEWARDSHIP_STATUS: (id: number) => `/v1/akrites/stewardships/${id}/status`,
   },
 } as const;
+
+/** Longest `MicroserviceProxyService.proxyRawRequest` waits when its caller gives no `signal` of its own. */
+export const RAW_PROXY_TIMEOUT_MS = 30_000;

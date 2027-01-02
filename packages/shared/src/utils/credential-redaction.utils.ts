@@ -151,9 +151,13 @@ export function redactMeetingPasswordInText(text: string): string {
   return withUrlsRedacted.replace(MEETING_PASSWORD_IN_TEXT_PATTERN, `$1${CREDENTIAL_REDACTION_MARKER}`);
 }
 
-/** A param value worth recursing into: a path or http(s) URL that has a query string of its own. */
+/** A nested path can itself contain a person identifier, even without a query. */
+function isNestedUrl(value: string): boolean {
+  return value.startsWith('/') || /^https?:\/\//i.test(value);
+}
+
 function isNestedUrlWithQuery(value: string): boolean {
-  return (value.startsWith('/') || /^https?:\/\//i.test(value)) && value.includes('?');
+  return isNestedUrl(value) && value.includes('?');
 }
 
 /**
@@ -234,13 +238,18 @@ function redactWalletPassTokenAt(url: string, base: string | undefined, depth: n
   }
 }
 
+// The segment immediately after this prefix is an LFID. Keep in sync with the standalone otel.mjs bootstrap.
+const MARKETING_OS_PERSON_PREFIX = /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\/+org\/+people\/+(?=[^/])/i;
+
 /**
- * Search routes whose query carries text the user typed, and the params that hold it. People
+ * Routes whose query carries a private upload filename or text the user typed. People
  * search takes a name or email. The campaign targeting and list searches take a place, interest,
  * job title, audience, email or list name (GH-7500). The Project Lens ICLA search takes a name, email or username.
  * Their other params (project, facet, type, country, nextKey) stay.
  */
 const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[] = [
+  { path: /^\/api\/marketing-os\/projects\/[^/]+\/files\/?$/i, params: ['name'] },
+  { path: /^\/api\/+marketing-os\/+projects\/+[^/]+\/+admin\//i, params: ['search'] },
   { path: /^\/api\/search\/users\/?$/i, params: ['name', 'tags'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/icla\/signatures\/?$/i, params: ['searchTerm'] },
   { path: /^\/api\/projects\/[^/]+\/easycla\/cla-groups\/[^/]+\/ccla\/signatures\/?$/i, params: ['searchTerm'] },
@@ -255,23 +264,31 @@ const SEARCH_TEXT_PARAMS: readonly { path: RegExp; params: readonly string[] }[]
   { path: /^\/company\/(?:[^/]+\/)?audit-log\/?$/i, params: ['search'] },
 ];
 
-/** Strip typed search text from people-search and campaign-search URLs without changing the actual request. */
+/** Strip LFIDs, filenames and typed search text from telemetry without changing the actual request. */
 function redactSearchTextUrl(url: string, base: string, depth = 0): string {
   try {
     const parsed = new URL(url, base);
-    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(routedPath(parsed.pathname)))?.params ?? [];
+    const path = routedPath(parsed.pathname);
+    const personPrefix = MARKETING_OS_PERSON_PREFIX.exec(path)?.[0];
+    if (personPrefix) {
+      // Match decoded segments, but preserve the original encoding of every other segment.
+      const segments = parsed.pathname.split('/');
+      segments[personPrefix.split('/').length - 1] = CREDENTIAL_REDACTION_MARKER;
+      parsed.pathname = segments.join('/');
+    }
+    const searchParams = SEARCH_TEXT_PARAMS.find((route) => route.path.test(path))?.params ?? [];
     const redacted = redactQueryValues(parsed, (key, value) => {
       if (searchParams.includes(key)) {
         return CREDENTIAL_REDACTION_MARKER;
       }
-      if (isNestedUrlWithQuery(value)) {
+      if (isNestedUrl(value) || (key === RETURN_TO_QUERY_PARAM && value)) {
         return changedOrNull(value, (nested) =>
-          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactSearchTextUrl(nested, parsed.origin, depth + 1) : CREDENTIAL_REDACTION_MARKER
         );
       }
       return null;
     });
-    if (!redacted) {
+    if (!redacted && !personPrefix) {
       return url;
     }
     return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
@@ -349,7 +366,7 @@ function redactDiscountCodeAt(url: string, base: string | undefined, depth: numb
   }
 }
 
-/** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
+/** Returns a URL for request logs or browser telemetry with credentials, upload filenames and search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
   const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
   return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);

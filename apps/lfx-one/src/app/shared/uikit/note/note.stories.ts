@@ -41,3 +41,20 @@ export const WithAction: Story = {
     template: `<lfx-ui-note ${argsToTemplate(args)}>Membership renews in 14 days.<lfx-ui-button note-action variant="secondary" class="shrink-0">Review</lfx-ui-button></lfx-ui-note>`,
   }),
 };
+
+/** The warning icon stays on the first text line even when the action is taller. */
+export const RetryWarning: Story = {
+  args: { variant: 'warning', label: 'Out of date.' },
+  render: (args) => ({
+    props: args,
+    template: `<lfx-ui-note ${argsToTemplate(args)}>WordPress is disconnected.<lfx-ui-button note-action variant="secondary" size="small">Try again</lfx-ui-button></lfx-ui-note>`,
+  }),
+};
+
+export const WrappedWarning: Story = {
+  args: { variant: 'warning', label: 'Out of date.' },
+  render: (args) => ({
+    props: args,
+    template: `<lfx-ui-note class="max-w-[360px]" ${argsToTemplate(args)}>We couldn’t refresh the list of connected apps. Check your connection and try again.<lfx-ui-button note-action variant="secondary" size="small">Try again</lfx-ui-button></lfx-ui-note>`,
+  }),
+};

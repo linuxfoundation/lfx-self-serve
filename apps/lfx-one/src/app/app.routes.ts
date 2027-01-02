@@ -6,6 +6,8 @@ import {
   DEFER_WRITER_GRANTS_ROUTE_DATA_KEY,
   DOCUMENT_LABEL,
   MAILING_LIST_LABEL,
+  MARKETING_OS_LABEL,
+  MARKETING_OS_ROUTE_SEGMENT,
   MKTG_OS_AGENTS_LABEL,
   MKTG_OS_AGENTS_ROUTE_SEGMENT,
   ORG_LENS_ROLL_UP_HOME_PAGE,
@@ -45,6 +47,7 @@ import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
 import { cfOrgDonationsTabGuard, orgAuditLogFlagGuard } from './shared/guards/org-lens-flag.guard';
 import { orgAuditLogAccessGuard } from './shared/guards/org-audit-log-access.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
+import { marketingOsEnabledGuard } from './shared/guards/marketing-os-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
@@ -722,6 +725,15 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/mktg-os-agents/mktg-os-agents.routes').then((m) => m.MKTG_OS_AGENTS_ROUTES),
       },
+      // Native Marketing OS: dark-launched behind `marketing-os-native` (CanMatch); invisible when the flag is off.
+      {
+        path: `foundation/${MARKETING_OS_ROUTE_SEGMENT}`,
+        title: MARKETING_OS_LABEL.title,
+        data: { lens: 'foundation' },
+        canMatch: [marketingOsEnabledGuard],
+        canActivate: [projectQueryParamGuard],
+        loadChildren: () => import('./modules/marketing-os/marketing-os.routes').then((m) => m.MARKETING_OS_ROUTES),
+      },
       {
         path: 'foundation/votes',
         title: `Foundation ${VOTE_LABEL.plural}`,
@@ -812,6 +824,15 @@ export const routes: Routes = [
         canMatch: [mktgOsAgentsEnabledGuard],
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/mktg-os-agents/mktg-os-agents.routes').then((m) => m.MKTG_OS_AGENTS_ROUTES),
+      },
+      // Native Marketing OS: dark-launched behind `marketing-os-native` (CanMatch); invisible when the flag is off.
+      {
+        path: `project/${MARKETING_OS_ROUTE_SEGMENT}`,
+        title: MARKETING_OS_LABEL.title,
+        data: { lens: 'project' },
+        canMatch: [marketingOsEnabledGuard],
+        canActivate: [projectQueryParamGuard],
+        loadChildren: () => import('./modules/marketing-os/marketing-os.routes').then((m) => m.MARKETING_OS_ROUTES),
       },
       {
         path: 'project/votes',

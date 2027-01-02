@@ -1,0 +1,11 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- The padding keeps the outlines of the cards inside the printed area. -->
+<article #paper hidden class="p-px" data-testid="marketing-os-print-document">
+  <header class="mb-8 flex flex-col gap-2">
+    <h1 class="text-2xl font-medium text-ui-neutral-900">{{ heading() }}</h1>
+    <p class="text-sm text-ui-neutral-600">{{ version() }}</p>
+  </header>
+  <lfx-marketing-os-brand-book-view [draft]="draft()" [logos]="logos()" />
+</article>

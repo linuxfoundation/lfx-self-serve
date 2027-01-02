@@ -1,0 +1,47 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (character() === 'other') {
+  <span
+    class="grid place-items-center rounded-ui-full bg-ui-neutral-100 text-ui-neutral-700"
+    [style.width.px]="size()"
+    [style.height.px]="size()"
+    [style.font-size.px]="size() * 0.55">
+    <i class="ui-icon fa-light fa-robot"></i>
+  </span>
+} @else {
+  <!-- The face is cut out in the page's own background. -->
+  <svg
+    [attr.data-expression]="expression()"
+    [attr.data-motion]="expression() === 'idle' ? null : expression()"
+    viewBox="0 0 120 120"
+    [attr.width]="size()"
+    [attr.height]="size()"
+    [class]="character() === 'cmo' ? 'text-ui-accent-500' : 'text-ui-feature-700'">
+    <g data-part="mark" fill="currentColor">
+      @if (character() === 'cmo') {
+        <g data-part="antenna">
+          <path d="M60 42V28Q60 19 51 19H43" fill="none" stroke="currentColor" [attr.stroke-width]="compact() ? 7 : 5" />
+          <circle cx="40" cy="19" [attr.r]="compact() ? 9 : 7.6" />
+        </g>
+        <rect width="18" height="28" x="4" y="55" rx="9" />
+        <rect width="18" height="28" x="98" y="55" rx="9" />
+        <rect width="90" height="69" x="15" y="34" rx="26" />
+        <path class="stroke-ui-white" d="M15 53v31M105 53v31" stroke-linecap="round" [attr.stroke-width]="compact() ? 3 : 2.5" />
+      } @else {
+        <path d="M44 20H76C98 20 111 34 111 56S98 92 76 92H59L31 107Q25 110 26 103L29 89C15 83 9 72 9 56C9 34 22 20 44 20Z" />
+      }
+      <g data-part="eyes">
+        @for (eye of eyes(); track eye.x) {
+          <rect class="fill-ui-white" [attr.x]="eye.x" [attr.y]="eye.y" [attr.width]="eye.width" [attr.height]="eye.height" [attr.rx]="eye.width / 2" />
+        }
+      </g>
+      @if (!compact()) {
+        <path data-part="smile" class="stroke-ui-white" fill="none" stroke-linecap="round" stroke-width="3.1" [attr.d]="smile()" />
+        @if (expression() === 'done') {
+          <path data-part="happy" class="stroke-ui-white" fill="none" stroke-linecap="round" stroke-width="4.5" [attr.d]="happy()" />
+        }
+      }
+    </g>
+  </svg>
+}

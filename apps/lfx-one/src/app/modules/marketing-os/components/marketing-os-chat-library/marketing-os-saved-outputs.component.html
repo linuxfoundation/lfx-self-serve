@@ -1,0 +1,40 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (documents().length || attachments().length || loading() || failed() || more()) {
+  <section
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS saved chat outputs"
+    aria-label="Saved in this chat"
+    class="flex min-w-0 flex-col gap-[8px] pb-[20px]"
+    data-testid="mos-saved-outputs">
+    <h3 class="heading-14 text-ui-neutral-900">Saved in this chat</h3>
+    @for (document of documents(); track document.id) {
+      <a
+        [routerLink]="['../artifacts', document.id]"
+        queryParamsHandling="preserve"
+        [target]="openSeparately() ? '_blank' : '_self'"
+        rel="noopener noreferrer"
+        class="label-14 flex min-h-[40px] min-w-0 items-center gap-[8px] rounded-ui-xs text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none [overflow-wrap:anywhere]"
+        data-testid="mos-saved-document">
+        <i class="ui-icon fa-light fa-file-lines shrink-0" aria-hidden="true"></i>{{ document.title }}
+        @if (openSeparately()) {
+          <span class="sr-only"> (opens in a new tab)</span><i class="ui-icon fa-light fa-arrow-up-right-from-square" aria-hidden="true"></i>
+        }
+      </a>
+    }
+    @for (file of attachments(); track file.id) {
+      <lfx-marketing-os-file-row [file]="file" />
+    }
+    @if (loading()) {
+      <p class="copy-14 text-ui-neutral-600" role="status">Loading saved items…</p>
+    } @else if (failed()) {
+      <lfx-ui-note variant="error" announce>
+        Couldn’t load saved items. You can still read the replies below.
+        <lfx-ui-button note-action variant="secondary" (click)="load()">Try again</lfx-ui-button>
+      </lfx-ui-note>
+    } @else if (more()) {
+      <lfx-ui-button variant="secondary" size="small" (click)="load()" data-testid="mos-more-outputs">Show earlier items</lfx-ui-button>
+    }
+  </section>
+}

@@ -350,6 +350,22 @@ describe('NavbarComponent', () => {
     expect(blocks.map((block) => block.ruleBefore)).toEqual([false, false, true]);
   });
 
+  it('keys the native and the embedded Marketing OS sections apart, though they share a label', async () => {
+    const navbar = await createNavbar([
+      {
+        label: 'Marketing OS',
+        isSection: true,
+        testId: 'sidebar-project-marketing-os',
+        items: [{ label: 'Files', routerLink: '/project/marketing-os/files' }],
+      },
+      { label: 'Marketing OS', isSection: true, testId: 'sidebar-mktg-os-section', items: [{ label: 'Files', routerLink: '/project/mktg-os-agents/files' }] },
+    ]);
+
+    const keys = navbar.menuBlocks().map((block) => block.key);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
   it('derives the account menu LFID from the viewer username, without the auth prefix (#5318)', async () => {
     const navbar = await createNavbar([]);
 

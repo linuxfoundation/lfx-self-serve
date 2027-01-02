@@ -39,6 +39,7 @@
 } @else if (link() !== null) {
   <a
     [routerLink]="disabled() || loading() ? null : link()"
+    [queryParamsHandling]="linkQueryParamsHandling()"
     [class]="classes()"
     [attr.aria-label]="ariaLabel() || null"
     [attr.aria-expanded]="ariaExpanded()"

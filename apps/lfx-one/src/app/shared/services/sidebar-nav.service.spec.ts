@@ -8,6 +8,7 @@ import {
   COMMITTEE_LABEL,
   FORMATION_ENABLED_FLAG,
   MAILING_LIST_LABEL,
+  MARKETING_OS_NATIVE_FLAG,
   MKTG_OS_AGENTS_ENABLED_FLAG,
   MKTG_OS_AGENTS_LABEL,
   CF_ORG_DONATIONS_FLAG,
@@ -22,6 +23,8 @@ import { CdpCompanyContextService } from '@services/cdp-company-context.service'
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
+import { MarketingOsPlaybooksService } from '@services/marketing-os-playbooks.service';
+import { MarketingOsService } from '@services/marketing-os.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -41,6 +44,12 @@ describe('SidebarNavService', () => {
   // The mobile drawer's previewed lens (#4208); the menu follows it while set, otherwise the active lens.
   const menuLensPreview = signal<Lens | null>(null);
   const mktgOsEnabled = signal(false);
+  const marketingOsNativeEnabled = signal(false);
+  const marketingOsPending = signal(0);
+  const workspace = signal<{ project: { uid: string }; role: string; features: { modelSettings: boolean; playbooks?: boolean } } | null>(null);
+  const menuAccess = vi.fn<() => Observable<{ admin: boolean; plans: boolean; playbooks: boolean }>>(() =>
+    of({ admin: false, plans: false, playbooks: false })
+  );
   const cfOrgDonationsEnabled = signal(false);
   const orgAuditLogEnabled = signal(false);
   const lfStaff = signal(false);
@@ -105,6 +114,10 @@ describe('SidebarNavService', () => {
     selectedFoundation.set(null);
     pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
+    marketingOsNativeEnabled.set(false);
+    marketingOsPending.set(0);
+    workspace.set(null);
+    menuAccess.mockReset().mockReturnValue(of({ admin: false, plans: false, playbooks: false }));
     cfOrgDonationsEnabled.set(false);
     orgAuditLogEnabled.set(false);
     lfStaff.set(false);
@@ -148,6 +161,7 @@ describe('SidebarNavService', () => {
           useValue: {
             getBooleanFlag: vi.fn((key: string) => {
               if (key === MKTG_OS_AGENTS_ENABLED_FLAG) return mktgOsEnabled;
+              if (key === MARKETING_OS_NATIVE_FLAG) return marketingOsNativeEnabled;
               if (key === CF_ORG_DONATIONS_FLAG) return cfOrgDonationsEnabled;
               if (key === ORG_LENS_AUDIT_LOG_FLAG) return orgAuditLogEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
@@ -184,11 +198,20 @@ describe('SidebarNavService', () => {
           useValue: {
             selectedFoundation,
             selectedProject,
+            menuContext: computed(() => ((menuLensPreview() ?? activeLens()) === 'foundation' ? selectedFoundation() : selectedProject())),
             menuProject: activeProject,
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
           },
+        },
+        {
+          provide: MarketingOsPlaybooksService,
+          useValue: { sidebar: () => ({ visible: [{ id: 'a', title: 'Forum' }], toggle: 'More (1)' }) },
+        },
+        {
+          provide: MarketingOsService,
+          useValue: { pendingCount: marketingOsPending, session: workspace, status: computed(() => (workspace() ? 'ready' : 'idle')), menuAccess },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
         {
@@ -322,6 +345,120 @@ describe('SidebarNavService', () => {
     expect(findByLink(items, '/foundation/mktg-os-agents')).toBeUndefined();
     expect(itemLabels.indexOf(MKTG_OS_AGENTS_LABEL.nav)).toBe(itemLabels.indexOf('Participating companies') + 1);
     expect(itemLabels.indexOf('Governance')).toBe(itemLabels.indexOf(MKTG_OS_AGENTS_LABEL.nav) + 1);
+  });
+
+  describe('native Marketing OS section (marketing-os-native)', () => {
+    const sections = (service: SidebarNavService, lens: string) => service.sidebarItems().filter((item) => item.testId === `sidebar-${lens}-marketing-os`);
+
+    it.each(['project', 'foundation'] as const)('follows its own flag on the %s lens, independent of the built-in entry', (lens) => {
+      activeLens.set(lens);
+      mktgOsEnabled.set(true);
+      const service = TestBed.inject(SidebarNavService);
+      expect(sections(service, lens)).toEqual([]);
+
+      marketingOsNativeEnabled.set(true);
+      expect(sections(service, lens)).toEqual([
+        expect.objectContaining({
+          label: 'Marketing OS',
+          isSection: true,
+          expanded: true,
+          items: [
+            expect.objectContaining({ label: 'CMO Agent', icon: 'lfx-icon-cmo-agent', routerLink: `/${lens}/marketing-os/chat` }),
+            expect.objectContaining({ label: 'Inbox', icon: 'fa-light fa-inbox', routerLink: `/${lens}/marketing-os/approvals` }),
+            {
+              label: 'Spaces',
+              icon: 'fa-light fa-layer-group',
+              isGroup: true,
+              expanded: true,
+              testId: `sidebar-${lens}-marketing-os-spaces`,
+              items: [
+                {
+                  label: 'Brand Book',
+                  icon: 'fa-light fa-file',
+                  routerLink: `/${lens}/marketing-os/spaces/brand-manager`,
+                  testId: `sidebar-${lens}-marketing-os-spaces-brand-manager`,
+                },
+              ],
+            },
+            expect.objectContaining({ label: 'Files', icon: 'fa-light fa-folder-open', routerLink: `/${lens}/marketing-os/files` }),
+            expect.objectContaining({ label: 'Connections', icon: 'fa-light fa-plug', routerLink: `/${lens}/marketing-os/connections` }),
+          ],
+        }),
+      ]);
+      expect(findByLink(service.sidebarItems(), `/${lens}/mktg-os-agents`)).toBeDefined();
+
+      mktgOsEnabled.set(false);
+      expect(sections(service, lens)).toHaveLength(1);
+      expect(findByLink(service.sidebarItems(), `/${lens}/mktg-os-agents`)).toBeUndefined();
+    });
+
+    it('shows the Admin entry only for the selected project after a positive answer, with open sessions taking precedence', () => {
+      activeLens.set('project');
+      authenticated.set(true);
+      marketingOsNativeEnabled.set(true);
+      grantParticipatingOrgs();
+      const answer = new Subject<{ admin: boolean; plans: boolean; playbooks: boolean }>();
+      menuAccess.mockReturnValueOnce(answer);
+      const service = TestBed.inject(SidebarNavService);
+      const adminItem = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Admin');
+      const spaces = () => sections(service, 'project')[0].items?.find((item) => item.label === 'Spaces')?.items ?? [];
+      TestBed.tick();
+      expect(adminItem()).toBeUndefined();
+      const plans = () => findByLink(sections(service, 'project')[0].items ?? [], '/project/marketing-os/plans');
+      expect(plans()).toBeUndefined();
+      answer.next({ admin: true, plans: true, playbooks: true });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeDefined();
+      expect(plans()?.label).toBe('Plans');
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      const session = { project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: true, usage: true } };
+      workspace.set({ ...session, role: 'viewer' });
+      expect(adminItem()).toBeUndefined();
+      expect(plans()).toBeUndefined();
+      workspace.set({ ...session, role: 'marketing_admin' });
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      workspace.set(session);
+      expect(adminItem()?.routerLink).toBe('/project/marketing-os/admin');
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')).toBeUndefined();
+      workspace.set({ ...session, features: { modelSettings: true, playbooks: true } });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/campaigns/a')).toMatchObject({
+        label: 'Forum',
+        maskedActionName: 'Marketing OS open campaign',
+      });
+      expect(findByLink(spaces(), '/project/marketing-os/spaces/playbooks')?.maskedActionName).toBeUndefined();
+      expect(adminItem()).toBeDefined();
+      impersonating.set(true);
+      expect(adminItem()).toBeUndefined();
+      impersonating.set(false);
+      selectedProject.set({ uid: 'other', slug: 'other' } as never);
+      expect(adminItem()).toBeUndefined();
+    });
+
+    it('shows the Inbox count only for the open project, including when previewing another menu', () => {
+      activeLens.set('project');
+      selectedProject.set({ uid: 'p-uid', slug: 'project' } as never);
+      selectedFoundation.set({ uid: 'f-uid', slug: 'foundation' } as never);
+      marketingOsNativeEnabled.set(true);
+      const service = TestBed.inject(SidebarNavService);
+      const inbox = () => sections(service, menuLensPreview() ?? activeLens())[0].items?.[1];
+      workspace.set({ project: { uid: 'p-uid' }, role: 'admin', features: { modelSettings: false } });
+      expect(inbox()?.badge).toBeUndefined();
+      marketingOsPending.set(3);
+      expect(inbox()).toMatchObject({ badge: '3', badgeLabel: '3 waiting for your review' });
+      expect(sections(service, 'project')[0].items?.filter((item) => item.badge)).toHaveLength(1);
+      menuLensPreview.set('foundation');
+      expect(inbox()?.badge).toBeUndefined();
+      menuLensPreview.set(null);
+      expect(inbox()?.badge).toBe('3');
+      workspace.set(null);
+      expect(inbox()?.badge).toBeUndefined();
+    });
+
+    it('is shown once to users without full foundation sidebar access', () => {
+      marketingOsNativeEnabled.set(true);
+      hasFullFoundationAccess.set(false);
+      currentPersona.set('contributor');
+      expect(sections(TestBed.inject(SidebarNavService), 'foundation')).toHaveLength(1);
+    });
   });
 
   it('shows Initiatives after the Documents-anchored entries on the project and foundation lenses only for writers', () => {

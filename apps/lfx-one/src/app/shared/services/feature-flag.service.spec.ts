@@ -1,12 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FEATURE_FLAG_READY_TIMEOUT_MS } from '@lfx-one/shared';
+import { environment } from '@environments/environment';
+import { FEATURE_FLAG_OVERRIDE_STORAGE_KEY, FEATURE_FLAG_READY_TIMEOUT_MS, MARKETING_OS_NATIVE_FLAG, MKTG_OS_AGENTS_ENABLED_FLAG } from '@lfx-one/shared';
 import { LaunchDarklyClientProvider } from '@openfeature/launchdarkly-client-provider';
 import { OpenFeature, Provider, ProviderStatus } from '@openfeature/web-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '../providers/runtime-config.provider';
 import { DataDogRumService } from './datadog-rum.service';
 import { FeatureFlagService } from './feature-flag.service';
 
@@ -36,6 +39,47 @@ describe('FeatureFlagService', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  describe('local Marketing OS preview', () => {
+    beforeEach(() => {
+      TestBed.inject(TransferState).set(RUNTIME_CONFIG_KEY, { ...DEFAULT_RUNTIME_CONFIG, marketingOsLocalPreview: true });
+    });
+
+    it('selects the native route and sidebar before provider readiness without writing browser settings', () => {
+      const write = vi.spyOn(Storage.prototype, 'setItem');
+      expect(service.getFlagOverride(MARKETING_OS_NATIVE_FLAG)).toBe(true);
+      expect(service.getBooleanFlag(MARKETING_OS_NATIVE_FLAG)()).toBe(true);
+      expect(service.getFlagOverride(MKTG_OS_AGENTS_ENABLED_FLAG)).toBe(false);
+      expect(service.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, true)()).toBe(false);
+      expect(service.getFlagOverride('unrelated')).toBeUndefined();
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it('preserves explicit opt-outs and lets the legacy flag evaluate normally', () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) =>
+        key === FEATURE_FLAG_OVERRIDE_STORAGE_KEY ? JSON.stringify({ [MARKETING_OS_NATIVE_FLAG]: false }) : null
+      );
+      expect(service.getFlagOverride(MARKETING_OS_NATIVE_FLAG)).toBe(false);
+      expect(service.getFlagOverride(MKTG_OS_AGENTS_ENABLED_FLAG)).toBeUndefined();
+    });
+
+    it('leaves both flags independent when the server has no local preview', () => {
+      TestBed.inject(TransferState).remove(RUNTIME_CONFIG_KEY);
+      expect(service.getFlagOverride(MARKETING_OS_NATIVE_FLAG)).toBeUndefined();
+      expect(service.getFlagOverride(MKTG_OS_AGENTS_ENABLED_FLAG)).toBeUndefined();
+    });
+
+    it('ignores the local preview in production builds', () => {
+      const production = environment.production;
+      try {
+        environment.production = true;
+        expect(service.getFlagOverride(MARKETING_OS_NATIVE_FLAG)).toBeUndefined();
+        expect(service.getFlagOverride(MKTG_OS_AGENTS_ENABLED_FLAG)).toBeUndefined();
+      } finally {
+        environment.production = production;
+      }
+    });
   });
 
   it('resolves true immediately without reporting when the provider is already ready', async () => {

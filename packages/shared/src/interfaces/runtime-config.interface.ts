@@ -7,6 +7,8 @@
  * Angular app through SSR's TransferState mechanism.
  */
 export interface RuntimeConfig {
+  /** Mirrors the local native preview switch only. Each API request still checks access independently. */
+  marketingOsLocalPreview?: boolean;
   /**
    * LaunchDarkly client-side ID for feature flag evaluation.
    * This is a publicly-publishable ID (safe to expose in browser).

@@ -1,0 +1,105 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex w-full max-w-[840px] flex-col gap-[28px]" aria-labelledby="admin-hub-title" data-testid="marketing-os-admin-hub">
+  <header class="flex flex-col gap-[6px]">
+    <h1 id="admin-hub-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Admin</h1>
+    <p class="copy-14 text-ui-neutral-600">Settings for everybody in this deployment. A change here affects every person and every Bot.</p>
+  </header>
+
+  @for (section of sections(); track section.id) {
+    <section [attr.aria-labelledby]="'admin-sec-' + section.id" class="flex flex-col gap-[8px]">
+      <div>
+        <h2 [id]="'admin-sec-' + section.id" class="label-16 font-semibold text-ui-neutral-900">{{ section.title }}</h2>
+        <p class="copy-13 mt-[2px] text-ui-neutral-600">{{ section.description }}</p>
+      </div>
+      <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+        @for (item of section.items; track item.page) {
+          <a
+            [routerLink]="relativeLink(item.page)"
+            queryParamsHandling="preserve"
+            class="group flex items-center gap-[14px] px-[18px] py-[14px] transition-colors hover:bg-ui-neutral-50 focus-visible:bg-ui-neutral-50 focus-visible:outline-none"
+            [attr.data-testid]="'marketing-os-admin-card-' + item.page.replace('admin/', '')">
+            <span
+              class="flex size-[36px] shrink-0 items-center justify-center rounded-[8px] border border-ui-neutral-200 bg-ui-neutral-50 text-ui-neutral-700 group-hover:bg-white group-hover:text-ui-neutral-900">
+              <i class="ui-icon {{ item.icon }}" aria-hidden="true"></i>
+            </span>
+            <div class="min-w-0 flex-1">
+              <span class="label-14 font-medium text-ui-neutral-900">{{ item.title }}</span>
+              <p class="copy-13 mt-[2px] text-ui-neutral-600">{{ item.description }}</p>
+            </div>
+            <i class="ui-icon fa-light fa-chevron-right shrink-0 text-ui-neutral-400 group-hover:text-ui-neutral-700" aria-hidden="true"></i>
+          </a>
+        }
+      </div>
+    </section>
+  }
+
+  <section aria-labelledby="admin-bots-heading" class="flex flex-col gap-[12px]" data-testid="marketing-os-admin-bot-summary">
+    <div class="flex flex-wrap items-center justify-between gap-[10px]">
+      <h2 id="admin-bots-heading" class="label-16 font-semibold text-ui-neutral-900">Bot activity</h2>
+      <div class="flex items-center gap-[6px]" role="group" aria-label="Activity window">
+        @for (option of daysOptions; track option) {
+          <lfx-ui-button
+            size="small"
+            [variant]="days() === option ? 'primary' : 'secondary'"
+            [disabled]="loading()"
+            (click)="selectDays(option)"
+            [attr.data-testid]="'marketing-os-admin-days-' + option"
+            >{{ option }}d</lfx-ui-button
+          >
+        }
+      </div>
+    </div>
+
+    @if (failure(); as err) {
+      <lfx-ui-note variant="warning" [label]="summary() ? 'Out of date.' : 'Couldn’t load Bot activity.'" data-testid="marketing-os-admin-summary-error">
+        {{ err.message }}
+        <lfx-ui-button note-action variant="secondary" size="small" (click)="loadSummary()">Try again</lfx-ui-button>
+      </lfx-ui-note>
+    }
+
+    @if (loading() && !summary()) {
+      <div class="flex justify-center rounded-[12px] border border-ui-neutral-200 bg-white py-10">
+        <lfx-ui-spinner [size]="20" label="Loading Bot activity" />
+      </div>
+    } @else if (summary(); as stats) {
+      <div class="grid grid-cols-1 gap-[12px] sm:grid-cols-3">
+        <div class="rounded-[12px] border border-ui-neutral-200 bg-white px-[16px] py-[14px]">
+          <p class="copy-12 text-ui-neutral-600">Bots</p>
+          <p class="mt-[4px] font-inter text-[24px] font-semibold text-ui-neutral-900">{{ stats.totals.bots }}</p>
+          <p class="copy-12 mt-[2px] text-ui-neutral-500">{{ stats.totals.activeBots }} active in last {{ stats.days }} days</p>
+        </div>
+        <div class="rounded-[12px] border border-ui-neutral-200 bg-white px-[16px] py-[14px]">
+          <p class="copy-12 text-ui-neutral-600">Conversations</p>
+          <p class="mt-[4px] font-inter text-[24px] font-semibold text-ui-neutral-900">{{ stats.totals.conversations }}</p>
+          @if (conversationDelta(); as delta) {
+            <p class="copy-12 mt-[2px] text-ui-neutral-500">{{ delta }}</p>
+          }
+        </div>
+        <div class="rounded-[12px] border border-ui-neutral-200 bg-white px-[16px] py-[14px]">
+          <p class="copy-12 text-ui-neutral-600">Previous {{ stats.days }} days</p>
+          <p class="mt-[4px] font-inter text-[24px] font-semibold text-ui-neutral-900">{{ stats.totals.previousConversations }}</p>
+          <p class="copy-12 mt-[2px] text-ui-neutral-500">Prior window baseline</p>
+        </div>
+      </div>
+
+      @if (stats.bots.length > 0) {
+        <div class="overflow-hidden rounded-[12px] border border-ui-neutral-200 bg-white divide-y divide-ui-neutral-200">
+          @for (bot of stats.bots; track bot.botId) {
+            <div class="flex flex-wrap items-center justify-between gap-[10px] px-[16px] py-[12px]" data-testid="marketing-os-admin-bot-row">
+              <div class="flex items-center gap-[10px]">
+                <span class="label-14 font-medium text-ui-neutral-900">{{ botLabel(bot.botId) }}</span>
+                <lfx-ui-badge [tone]="statusTone(bot.status)">{{ bot.status }}</lfx-ui-badge>
+              </div>
+              <p class="copy-13 text-ui-neutral-600">
+                {{ bot.conversations }} conversations
+                <span class="text-ui-neutral-400">· prev {{ bot.previousConversations }}</span>
+              </p>
+            </div>
+          }
+        </div>
+      }
+    }
+  </section>
+</section>

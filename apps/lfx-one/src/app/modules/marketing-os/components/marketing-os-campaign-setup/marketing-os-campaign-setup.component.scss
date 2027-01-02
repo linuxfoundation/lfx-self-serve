@@ -1,0 +1,38 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+:host {
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(296px, 1fr);
+  gap: clamp(24px, 4cqw, 48px);
+  align-items: start;
+}
+
+aside {
+  padding: 20px 24px;
+}
+
+@container (max-width: 820px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside {
+    padding: 18px;
+  }
+}
+
+h3 {
+  @apply text-[15px] font-semibold text-ui-neutral-900;
+}
+
+[role='alert'] {
+  @apply text-ui-danger-700;
+}

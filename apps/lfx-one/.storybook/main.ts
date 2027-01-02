@@ -16,9 +16,9 @@ const require = createRequire(import.meta.url);
 const getAbsolutePath = (packageName: string): string => dirname(require.resolve(join(packageName, 'package.json')));
 
 const config: StorybookConfig = {
-  // The uikit library plus one explicit app-level recovery integration harness.
+  // The uikit library plus explicitly registered app-level integrations.
   // Keep feature/PrimeNG dependencies outside shared/uikit; do not glob all features.
-  stories: ['../src/app/shared/uikit/**/*.stories.ts', '../src/app/shared/components/chunk-load-recovery/chunk-load-recovery-drawer.stories.ts'],
+  stories: ['./marketing-os/*.stories.ts', '../src/app/shared/uikit/**/*.stories.ts', '../src/app/shared/components/chunk-load-recovery/chunk-load-recovery-drawer.stories.ts'],
   addons: [getAbsolutePath('@storybook/addon-docs')],
   framework: getAbsolutePath('@storybook/angular'),
 };

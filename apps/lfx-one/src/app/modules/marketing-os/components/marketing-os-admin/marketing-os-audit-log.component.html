@@ -1,0 +1,118 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto flex w-full max-w-[960px] flex-col gap-[20px]" aria-labelledby="audit-log-title" data-testid="marketing-os-audit-log">
+  <header class="flex flex-col gap-[8px]">
+    <nav aria-label="Breadcrumb" class="copy-13 flex items-center gap-[6px] text-ui-neutral-600">
+      <a routerLink=".." queryParamsHandling="preserve" class="hover:text-ui-neutral-900 hover:underline">Admin</a>
+      <span aria-hidden="true">/</span>
+      <span class="text-ui-neutral-900">Audit log</span>
+    </nav>
+    <div class="flex flex-wrap items-center justify-between gap-[12px]">
+      <h1 id="audit-log-title" class="font-inter text-[32px] font-semibold leading-[40px] tracking-tight text-ui-neutral-900">Audit log</h1>
+      <div class="flex flex-wrap items-center gap-[8px]">
+        <lfx-ui-button variant="secondary" icon="fa-light fa-arrows-rotate" [loading]="loading()" (click)="load()" data-testid="marketing-os-audit-refresh"
+          >Refresh</lfx-ui-button
+        >
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-download"
+          [loading]="exporting()"
+          [disabled]="loading()"
+          (click)="exportCsv()"
+          data-testid="marketing-os-audit-export"
+          >Export CSV</lfx-ui-button
+        >
+      </div>
+    </div>
+    <p class="copy-14 text-ui-neutral-600">Review recorded audit events for your active grant in this foundation, and export matching rows as CSV.</p>
+  </header>
+
+  <form
+    class="flex flex-wrap items-end gap-[12px] rounded-[10px] border border-ui-neutral-200 bg-ui-neutral-50/70 p-[14px]"
+    (submit)="$event.preventDefault(); load()"
+    data-testid="marketing-os-audit-filters">
+    <div class="min-w-[220px] flex-1">
+      <lfx-ui-search-input
+        ariaLabel="Search audit events"
+        placeholder="Filter by event name (e.g. brand, model, audit)"
+        [maxlength]="200"
+        [(value)]="search"
+        (cleared)="load()"
+        [disabled]="loading()"
+        data-testid="marketing-os-audit-search" />
+    </div>
+    <div class="w-full sm:w-[180px]">
+      <lfx-ui-select
+        label="Time window"
+        [value]="window()"
+        (valueChange)="onWindowChange($event)"
+        [disabled]="loading()"
+        data-testid="marketing-os-audit-window">
+        <lfx-ui-option value="24h" label="Last 24 hours" />
+        <lfx-ui-option value="7d" label="Last 7 days" />
+        <lfx-ui-option value="30d" label="Last 30 days" />
+        <lfx-ui-option value="all" label="All time" />
+      </lfx-ui-select>
+    </div>
+    <lfx-ui-button type="submit" variant="secondary" [disabled]="loading()" data-testid="marketing-os-audit-apply">Filter</lfx-ui-button>
+  </form>
+
+  <div role="status" [class.sr-only]="!exportNotice()">
+    @if (exportNotice()) {
+      <lfx-ui-note variant="success" data-testid="marketing-os-audit-export-notice">{{ exportNotice() }}</lfx-ui-note>
+    }
+  </div>
+
+  @if (failure(); as err) {
+    <lfx-ui-note variant="warning" [label]="events() ? 'Out of date.' : 'Couldn’t load audit log.'" data-testid="marketing-os-audit-error">
+      {{ err.message }}
+      <lfx-ui-button note-action variant="secondary" size="small" (click)="load()">Try again</lfx-ui-button>
+    </lfx-ui-note>
+  }
+
+  @if (loading() && !events()) {
+    <div class="flex justify-center py-16"><lfx-ui-spinner [size]="24" label="Loading audit log" /></div>
+  } @else if (events(); as rows) {
+    @if (rows.length === 0) {
+      <lfx-ui-empty-state
+        icon="fa-light fa-clipboard-list"
+        heading="No matching audit events"
+        description="Try clearing your search or expanding the time window."
+        data-testid="marketing-os-audit-empty" />
+    } @else {
+      <div class="overflow-x-auto rounded-[10px] border border-ui-neutral-200 bg-white" data-testid="marketing-os-audit-table">
+        <table class="w-full min-w-[620px] border-collapse text-left">
+          <thead class="border-b border-ui-neutral-200 bg-ui-neutral-50">
+            <tr>
+              <th scope="col" class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Timestamp</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Area</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Event</th>
+              <th scope="col" class="label-12 px-[16px] py-[10px] font-medium text-ui-neutral-600">Record ID</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-ui-neutral-200">
+            @for (event of rows; track event.id) {
+              <tr class="hover:bg-ui-neutral-50/70" data-testid="marketing-os-audit-row">
+                <td class="copy-13 whitespace-nowrap px-[16px] py-[10px] text-ui-neutral-700">{{ event.createdAt | date: 'medium' }}</td>
+                <td class="px-[16px] py-[10px]">
+                  <lfx-ui-badge [tone]="areaTone(event.targetType)">{{ event.targetType }}</lfx-ui-badge>
+                </td>
+                <td class="copy-13 px-[16px] py-[10px] font-mono text-ui-neutral-900">{{ event.eventType }}</td>
+                <td class="copy-12 px-[16px] py-[10px] font-mono text-ui-neutral-500">{{ event.id.slice(0, 12) }}…</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (nextCursor()) {
+        <div class="flex justify-center">
+          <lfx-ui-button variant="secondary" [loading]="loadingMore()" (click)="loadMore()" data-testid="marketing-os-audit-more"
+            >Load more events</lfx-ui-button
+          >
+        </div>
+      }
+    }
+  }
+</section>

@@ -15,6 +15,8 @@ const {
   MENTOR_INVITE_UPSTREAM_PATH,
   redactCredentialUrl,
   isUpstreamPeopleSearch,
+  isUpstreamMarketingOsUpload,
+  isUpstreamMarketingOsAdminPii,
   isUpstreamIclaSignatureSearch,
   isUpstreamCclaSignatureSearch,
   isUpstreamClaEventsSearch,
@@ -71,7 +73,23 @@ describe('otel.mjs invite-token redaction', () => {
     expect(new URL(redacted, 'http://localhost').searchParams.get('next')).toBe('/invite?token=redacted');
   });
 
-  it('drops the query of a returnTo nested past the depth cap, its output bounded', () => {
+  it.each(['returnTo', 'next'])('masks the person path at four levels and replaces the entire fifth URL in %s', (key) => {
+    const people = '/api/marketing-os/projects/project-a/admin/org/people/';
+    const wrap = (url: string) => '/login?' + key + '=' + encodeURIComponent(url);
+    const unwrap = (url: string) => new URL(url, 'http://localhost').searchParams.get(key) as string;
+    let url = people + 'example.user/remove';
+    for (let level = 0; level < 4; level++) url = wrap(url);
+    let atCap = redactCredentialUrl(url);
+    let pastCap = redactCredentialUrl(wrap(url));
+    for (let level = 0; level < 4; level++) {
+      atCap = unwrap(atCap);
+      pastCap = unwrap(pastCap);
+    }
+    expect(atCap).toBe(people + 'redacted/remove');
+    expect(unwrap(pastCap)).toBe('redacted');
+  });
+
+  it('replaces a returnTo nested past the depth cap, keeping the output bounded', () => {
     const url = `${'/a?returnTo='.repeat(1_400)}/invite?token=SECRET`;
     expect(url.length).toBeGreaterThan(16_000);
 
@@ -133,6 +151,45 @@ describe('otel.mjs invite-token redaction', () => {
     expect(redactCredentialUrl('/api/search/users?type=committee_member&tags=email%3Aada%40example.com&name=Ada')).toBe(
       '/api/search/users?type=committee_member&tags=redacted&name=redacted'
     );
+  });
+
+  it.each(['%66iles', 'files;source=chat/', '%66iles;source=chat'])('redacts filenames on normalized Marketing OS upload routes (%s)', (segment) => {
+    const path = `/api/marketing-os/projects/project-a/${segment}`;
+    expect(redactCredentialUrl(`${path}?name=brief.pdf&keep=1&na%6De=other.pdf`)).toBe(`${path}?name=redacted&keep=1&name=redacted`);
+    expect(redactCredentialUrl(`${path}/file-id?name=keep`)).toBe(`${path}/file-id?name=keep`);
+  });
+
+  it('redacts incoming Marketing OS filenames and skips only gateway spans carrying upload names', () => {
+    expect(redactCredentialUrl('/api/marketing-os/projects/project-a/files?name=brief.pdf&keep=1')).toBe(
+      '/api/marketing-os/projects/project-a/files?name=redacted&keep=1'
+    );
+    const files = 'https://gateway.example/projects/project-a/marketing-os/api/files';
+    expect(isUpstreamMarketingOsUpload(new URL(files + '?name=brief.pdf'))).toBe(true);
+    expect(isUpstreamMarketingOsUpload(new URL(files))).toBe(false);
+    expect(isUpstreamMarketingOsUpload(new URL(files + '/file-id?name=keep'))).toBe(false);
+    expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamMarketingOsUpload\(url\)/);
+  });
+
+  it('redacts Marketing OS admin LFIDs and repeated searches from inbound traces', () => {
+    const admin = '/api/marketing-os/projects/project-a/%61dmin';
+    expect(redactCredentialUrl(admin + '/org/people/example.user/remove')).toBe(admin + '/org/people/redacted/remove');
+    expect(redactCredentialUrl(admin + '/audit-events/export?search=Example&keep=1&se%61rch=test%40example.org')).toBe(
+      admin + '/audit-events/export?search=redacted&keep=1&search=redacted'
+    );
+    expect(redactCredentialUrl('/api/other/admin/people?search=keep')).toBe('/api/other/admin/people?search=keep');
+  });
+
+  it('skips gateway person and admin search spans while retaining ordinary list requests', () => {
+    const admin = 'https://gateway.example/v2/projects/project-a/marketing-os/api/admin';
+    for (const action of ['assignments', 'remove', 'reactivate']) {
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + '/org/people/example.user/' + action))).toBe(true);
+    }
+    for (const route of ['/org/people', '/people', '/audit-events', '/audit-events/export', '/org/access-log']) {
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + route + '?se%61rch=private'))).toBe(true);
+      expect(isUpstreamMarketingOsAdminPii(new URL(admin + route + '?cursor=abc'))).toBe(false);
+    }
+    expect(isUpstreamMarketingOsAdminPii(new URL('https://gateway.example/admin/org/people/test/remove'))).toBe(false);
+    expect(readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8')).toMatch(/ignoreRequestHook:[\s\S]*?isUpstreamMarketingOsAdminPii\(url\)/);
   });
 
   it('suppresses only query-service people searches carrying a name or a personal tag', () => {

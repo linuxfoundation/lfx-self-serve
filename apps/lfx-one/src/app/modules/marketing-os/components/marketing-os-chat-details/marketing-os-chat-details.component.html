@@ -1,0 +1,78 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (record(); as found) {
+  <div class="flex flex-col gap-[28px]" data-testid="marketing-os-details" data-dd-privacy="mask" data-dd-action-name="Marketing OS reply details">
+    @if (found.steps.length) {
+      <section class="flex flex-col" aria-label="Progress" data-testid="marketing-os-details-progress">
+        <h3 class="heading-14 border-b border-ui-neutral-alpha-200 pb-[8px] text-ui-neutral-900">Progress</h3>
+        <ul class="flex flex-col divide-y divide-ui-neutral-alpha-200">
+          @for (step of found.steps; track step.id) {
+            <li class="flex items-start gap-[12px] py-[12px]">
+              <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                <span class="label-14 break-words font-medium text-ui-neutral-900">{{ step.label }}</span>
+                @if (step.detail) {
+                  <span class="copy-13 line-clamp-2 break-words text-ui-neutral-600">{{ step.detail }}</span>
+                }
+              </span>
+              <span class="sr-only">Done</span>
+              <span
+                class="grid h-[20px] w-[20px] shrink-0 place-items-center rounded-ui-full bg-ui-success-100 text-[11px] text-ui-success-900"
+                aria-hidden="true">
+                <i class="ui-icon fa-light fa-check"></i>
+              </span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+    @if (found.outputs.length) {
+      <section class="flex flex-col" aria-label="Outputs" data-testid="marketing-os-details-outputs">
+        <h3 class="heading-14 border-b border-ui-neutral-alpha-200 pb-[8px] text-ui-neutral-900">Outputs</h3>
+        <ul class="flex flex-col divide-y divide-ui-neutral-alpha-200">
+          @for (output of found.outputs; track $index) {
+            <li class="flex items-center gap-[12px] py-[12px]">
+              <span class="grid h-[32px] w-[32px] shrink-0 place-items-center rounded-ui-xs bg-ui-neutral-100 text-ui-neutral-900" aria-hidden="true">
+                <i class="ui-icon fa-light fa-file-lines"></i>
+              </span>
+              <span class="flex min-w-0 flex-col gap-[2px]">
+                <span class="label-14 break-words font-medium text-ui-neutral-900">{{ output.title }}</span>
+                <span class="copy-13 text-ui-neutral-600">{{ output.kind }}</span>
+              </span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+    @if (found.sources.length) {
+      <section class="flex flex-col" aria-label="What it read" data-testid="marketing-os-details-sources">
+        <h3 class="heading-14 border-b border-ui-neutral-alpha-200 pb-[8px] text-ui-neutral-900">What it read</h3>
+        <ul class="flex flex-col divide-y divide-ui-neutral-alpha-200">
+          @for (source of found.sources; track $index) {
+            <li class="flex items-center gap-[12px] py-[12px]">
+              <span class="grid h-[32px] w-[32px] shrink-0 place-items-center rounded-ui-xs bg-ui-neutral-100 text-ui-neutral-900" aria-hidden="true">
+                <i class="ui-icon" [class]="source.href ? 'fa-light fa-link' : 'fa-light fa-file-lines'"></i>
+              </span>
+              <span class="flex min-w-0 flex-col gap-[2px]">
+                @if (source.href) {
+                  <a
+                    class="label-14 break-words rounded-ui-xs font-medium text-ui-neutral-900 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [href]="source.href"
+                    >{{ source.title }}<span class="sr-only"> (opens in a new tab)</span></a
+                  >
+                } @else {
+                  <span class="label-14 break-words font-medium text-ui-neutral-900">{{ source.title }}</span>
+                }
+                <span class="copy-13 text-ui-neutral-600">{{ source.kind }}</span>
+              </span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  </div>
+} @else {
+  <p class="copy-14 text-ui-neutral-600" data-testid="marketing-os-details-empty">The steps of a reply, what it made and what it read appear here.</p>
+}

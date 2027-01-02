@@ -1,0 +1,210 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<form
+  aria-label="Edit Brand Book"
+  novalidate
+  class="flex min-w-0 flex-1 flex-col gap-[20px]"
+  (submit)="$event.preventDefault(); save()"
+  data-testid="marketing-os-brand-editor">
+  @if (reviewing()) {
+    <div
+      class="flex min-w-0 flex-col gap-[20px] outline-none"
+      role="region"
+      aria-label="Review changes"
+      tabindex="-1"
+      data-testid="marketing-os-editor-comparison">
+      @for (change of changes(); track change.label) {
+        <section class="flex min-w-0 flex-col gap-[8px]">
+          <h3 class="heading-14 text-ui-neutral-900">{{ change.label.split(' · ').at(-1) }}</h3>
+          <lfx-marketing-os-wording [change]="change" [beforeLabel]="beforeLabel()" afterLabel="Proposed" />
+        </section>
+      }
+    </div>
+  } @else {
+    @for (group of sections; track group.key) {
+      @if (full()) {
+        <details [open]="firstSection() === group.key" class="min-w-0 border-b border-ui-neutral-alpha-100 pb-[12px]">
+          <summary class="heading-14 cursor-pointer">{{ group.label }}</summary>
+          <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ group }" />
+        </details>
+      } @else if (section() === group.key) {
+        <ng-container [ngTemplateOutlet]="sectionBody" [ngTemplateOutletContext]="{ group }" />
+      }
+    }
+  }
+  <div
+    class="sticky bottom-[-20px] z-10 -mx-[24px] -mb-[20px] mt-auto flex flex-col gap-[10px] bg-ui-background-100 px-[24px] py-[16px] shadow-[inset_0_1px_0_var(--ui-neutral-alpha-200)]">
+    @if (errorCount()) {
+      <lfx-ui-note variant="error" announce data-testid="marketing-os-editor-errors">{{
+        errors()['kit'] ?? 'Check the marked fields, then try again.'
+      }}</lfx-ui-note>
+    }
+    <div class="flex flex-wrap justify-end gap-[12px]">
+      <lfx-ui-button size="small" variant="tertiary" [disabled]="saving()" (click)="back()" data-testid="marketing-os-editor-cancel">{{
+        reviewing() ? 'Back to editing' : 'Cancel'
+      }}</lfx-ui-button>
+      @if (full() || reviewing()) {
+        <lfx-ui-button size="small" type="submit" [disabled]="!dirty()" [loading]="saving()" data-testid="marketing-os-editor-save">{{
+          saving() ? 'Saving…' : 'Save private draft'
+        }}</lfx-ui-button>
+      } @else {
+        <lfx-ui-button size="small" type="submit" [disabled]="!dirty() || saving()" data-testid="marketing-os-editor-review">Review changes</lfx-ui-button>
+      }
+    </div>
+  </div>
+</form>
+
+<ng-template #sectionBody let-group="group">
+  <fieldset class="flex min-w-0 flex-col gap-[20px]" [class.pt-4]="full()" [attr.aria-label]="group.label">
+    @for (address of group.items; track address) {
+      @if (fields[address]; as field) {
+        <ng-container [ngTemplateOutlet]="control" [ngTemplateOutletContext]="{ field, address, text: value().fields[address] }" />
+      } @else if (lists[address]; as list) {
+        @if (list.plain) {
+          <lfx-ui-textarea
+            [label]="list.label"
+            [hint]="hints[address] ?? ''"
+            [error]="errors()[address] ?? ''"
+            [disabled]="saving()"
+            [value]="lineText(list)"
+            (valueChange)="setLines(list, $event)"
+            [attr.data-testid]="'marketing-os-editor-' + address" />
+        } @else {
+          <fieldset class="flex min-w-0 flex-col gap-[12px]" [attr.data-testid]="'marketing-os-editor-' + address">
+            <legend class="heading-14 mb-[8px]">{{ labels[address] ?? list.label }}</legend>
+            @if (hints[address]; as hint) {
+              <p class="copy-13 text-ui-neutral-600">{{ hint }}</p>
+            }
+            @for (row of value().lists[list.key]; track row['editorKey']; let index = $index) {
+              <div
+                class="flex min-w-0 flex-col gap-[12px] border-b border-ui-neutral-alpha-100 pb-[12px]"
+                role="group"
+                [attr.aria-label]="list.label + ' ' + (index + 1)">
+                @if (list.key === 'pillars') {
+                  <div class="flex items-center gap-[8px]">
+                    <span class="heading-14 mr-auto min-w-0 break-words">{{ row['title'] || 'Pillar ' + (index + 1) }}</span>
+                    <lfx-ui-button
+                      size="small"
+                      variant="tertiary"
+                      [iconOnly]="true"
+                      icon="fa-light fa-arrow-up"
+                      [ariaLabel]="'Move pillar ' + (index + 1) + ' up'"
+                      [disabled]="saving() || $first"
+                      (click)="movePillar(index, -1)" />
+                    <lfx-ui-button
+                      size="small"
+                      variant="tertiary"
+                      [iconOnly]="true"
+                      icon="fa-light fa-arrow-down"
+                      [ariaLabel]="'Move pillar ' + (index + 1) + ' down'"
+                      [disabled]="saving() || $last"
+                      (click)="movePillar(index, 1)" />
+                  </div>
+                }
+                <div
+                  class="grid min-w-0 grid-cols-1 gap-[12px]"
+                  [class]="list.key === 'colors' ? 'sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]' : ''"
+                  [class.sm:grid-cols-2]="list.key === 'fonts' || list.key === 'vocabulary'">
+                  @if (list.key === 'colors') {
+                    <input
+                      type="color"
+                      #picker
+                      class="h-[40px] w-[44px] cursor-pointer self-end rounded-ui-sm"
+                      [disabled]="saving()"
+                      [attr.aria-label]="'Pick color ' + (index + 1)"
+                      [value]="row['value']"
+                      (input)="set('colors.' + index + '.value', picker.value)" />
+                  }
+                  @for (field of visibleFields(list, row); track field.key) {
+                    <ng-container
+                      [ngTemplateOutlet]="control"
+                      [ngTemplateOutletContext]="{ field, address: list.key + '.' + index + '.' + field.key, text: row[field.key] }" />
+                  }
+                  @if (list.key === 'pillars') {
+                    @for (group of pillarGroups; track group.key) {
+                      @if (!row[group.oldKey]) {
+                        @let inputKey = 'pillars.' + index + '.' + group.key;
+                        <lfx-ui-textarea
+                          [label]="group.label"
+                          [hint]="'One per line, at most ' + group.limit + '.'"
+                          [value]="pillarText(row, group.key, group.limit)"
+                          [disabled]="saving()"
+                          [error]="errors()[inputKey] ?? ''"
+                          [attr.data-testid]="'marketing-os-editor-' + inputKey"
+                          (valueChange)="setPillarText(index, group.key, group.limit, $event)" />
+                      }
+                    }
+                  }
+                </div>
+                <lfx-ui-button
+                  class="self-end"
+                  size="small"
+                  variant="tertiary"
+                  icon="fa-light fa-trash"
+                  [ariaLabel]="'Remove ' + list.label + ' ' + (index + 1)"
+                  [disabled]="saving()"
+                  (click)="removeRow(list, index)"
+                  >Remove</lfx-ui-button
+                >
+              </div>
+            }
+            @if (errors()[list.key]; as message) {
+              <lfx-ui-note variant="error">{{ message }}</lfx-ui-note>
+            }
+            @if (value().lists[list.key].length < list.maxRows) {
+              <lfx-ui-button
+                class="self-start"
+                size="small"
+                variant="secondary"
+                icon="fa-light fa-plus"
+                [disabled]="saving()"
+                (click)="addRow(list)"
+                [attr.data-testid]="'marketing-os-editor-add-' + list.key"
+                >{{ list.addLabel }}</lfx-ui-button
+              >
+            }
+          </fieldset>
+        }
+      }
+    }
+  </fieldset>
+</ng-template>
+
+<ng-template #control let-field="field" let-address="address" let-text="text">
+  @if (field.options) {
+    <lfx-ui-select
+      [label]="labels[address] ?? field.label"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event ?? '')"
+      [attr.data-testid]="'marketing-os-editor-' + address">
+      @for (option of field.options; track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" />
+      }
+    </lfx-ui-select>
+  } @else if (field.multiline && (address !== 'chapter.summary' || full())) {
+    <lfx-ui-textarea
+      [label]="labels[address] ?? field.label"
+      [required]="!!field.required"
+      [maxlength]="field.maxLength"
+      [hint]="hints[address] ?? ''"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event)"
+      [attr.data-testid]="'marketing-os-editor-' + address" />
+  } @else {
+    <lfx-ui-input
+      [label]="labels[address] ?? field.label"
+      [required]="!!field.required"
+      [maxlength]="field.maxLength"
+      [hint]="hints[address] ?? ''"
+      [error]="errors()[address] ?? ''"
+      [disabled]="saving()"
+      [value]="text"
+      (valueChange)="set(address, $event)"
+      [attr.data-testid]="'marketing-os-editor-' + address" />
+  }
+</ng-template>

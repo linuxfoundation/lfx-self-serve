@@ -25,7 +25,7 @@ export const CREDENTIAL_REDACTION_MARKER = 'redacted';
 /**
  * How many levels of URL-valued query params (`returnTo` inside `returnTo`) the URL redactors
  * follow. Real redirects nest two deep (the auth-error redirect's `returnTo` holding the login
- * redirect's). A nested URL past this depth loses its query string instead of being followed, so
- * the work and the output stay a small multiple of the input and no credential survives.
+ * redirect's). Query-only redactors drop the query past this depth. Logs and telemetry replace
+ * the entire nested URL because a path can also contain a person identifier.
  */
 export const CREDENTIAL_REDACTION_MAX_URL_DEPTH = 4;

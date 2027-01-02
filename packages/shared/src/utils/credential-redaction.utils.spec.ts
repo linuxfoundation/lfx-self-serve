@@ -230,6 +230,22 @@ describe('redactMeetingPasswordInText', () => {
 describe('nested URL depth', () => {
   const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
+  it.each(['', '?search=test%40example.org'])('masks a person at the log depth cap and replaces the entire URL beyond it (%s)', (query) => {
+    const people = '/api/marketing-os/projects/project-a/admin/org/people/';
+    const operation = people + 'example.user/remove' + query;
+    const atCap = redactLoggedUrl(nested(operation, CAP), 'http://localhost');
+    expect(unwrap(atCap, CAP)).toBe(people + 'redacted/remove' + (query ? '?search=redacted' : ''));
+    const pastCap = redactLoggedUrl(nested(operation, CAP + 1), 'http://localhost');
+    expect(unwrap(pastCap, CAP + 1)).toBe('redacted');
+    expect(pastCap).not.toContain('example.user');
+  });
+
+  it('redacts a queryless person path carried by another URL parameter', () => {
+    const nestedPath = '/api/marketing-os/projects/project-a/admin/org/people/example.user/remove';
+    const result = redactLoggedUrl('/login?next=' + encodeURIComponent(nestedPath), 'http://localhost');
+    expect(new URL(result, 'http://localhost').searchParams.get('next')).toBe(nestedPath.replace('example.user', 'redacted'));
+  });
+
   it.each([
     ['a meeting passcode', '/meetings/m-1?password=SECRET', redactMeetingPassword, '/meetings/m-1?password=redacted'],
     ['an invite token', '/invite?token=SECRET', redactInviteToken, '/invite?token=redacted'],
@@ -294,12 +310,12 @@ describe('people-search URL redaction', () => {
     expect(unwrap(redacted, CAP)).toBe('/api/search/users?name=redacted&tags=redacted&type=committee_member');
   });
 
-  it('drops the query of a people search nested deeper than the cap', () => {
+  it('replaces the whole people search URL nested deeper than the cap', () => {
     const redacted = redactLoggedUrl(nested(search, CAP + 1), 'http://localhost');
 
     expect(redacted).not.toContain('ada');
     expect(redacted).not.toContain('name=');
-    expect(unwrap(redacted, CAP + 1)).toBe('/api/search/users');
+    expect(unwrap(redacted, CAP + 1)).toBe('redacted');
   });
 
   it('leaves name and tags on other paths untouched', () => {
@@ -415,6 +431,34 @@ describe('redactWalletPassToken', () => {
 });
 
 describe('redactLoggedUrl', () => {
+  it('redacts Marketing OS LFIDs even in a nested path with no query and preserves encoded route segments', () => {
+    const people = '/api/marketing-os/projects/project-a/%61dmin/org/people;tab=1/';
+    const url = nested(people + 'example%2Euser/assignments', 2);
+    expect(unwrap(redactLoggedUrl(url, 'http://localhost'), 2)).toBe(people + 'redacted/assignments');
+    expect(redactLoggedUrl(people + '?cursor=abc', 'http://localhost')).toBe(people + '?cursor=abc');
+  });
+
+  it('redacts all Marketing OS admin searches without changing unrelated queries', () => {
+    const root = '/api/marketing-os/projects/project-a/';
+    for (const route of ['people', 'org/people', 'audit-events', 'audit-events/export', 'org/access-log']) {
+      const path = root + 'admin/' + route;
+      expect(redactLoggedUrl(path + '?search=Example&keep=1&se%61rch=test%40example.org', 'http://localhost')).toBe(
+        path + '?search=redacted&keep=1&search=redacted'
+      );
+    }
+    const other = root + 'conversations?search=keep';
+    expect(redactLoggedUrl(other, 'http://localhost')).toBe(other);
+  });
+
+  it('redacts each Marketing OS upload name in nested URLs and leaves other routes alone', () => {
+    const path = '/api/marketing-os/projects/project-a/files';
+    const url = nested(`${path}/?name=first.pdf&keep=1&na%6De=second.pdf`, 1);
+
+    expect(unwrap(redactLoggedUrl(url, 'http://localhost'), 1)).toBe(`${path}/?name=redacted&keep=1&name=redacted`);
+    const other = `${path}/file-id?name=keep`;
+    expect(redactLoggedUrl(other, 'http://localhost')).toBe(other);
+  });
+
   it('redacts both the invite token and a meeting passcode, keeping a relative URL relative', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');

@@ -1,0 +1,486 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex min-w-0 w-full flex-col gap-5" aria-label="Brand Book" data-testid="marketing-os-brand-book">
+  @if (book(); as state) {
+    <ng-container [ngTemplateOutlet]="errors" />
+    @if (active(); as draft) {
+      <nav class="flex flex-wrap items-center gap-2 copy-14" aria-label="Brand Book navigation">
+        <lfx-ui-button variant="tertiary" icon="fa-light fa-arrow-left" (click)="back()">Back</lfx-ui-button>
+        <lfx-ui-button variant="tertiary" (click)="overview()">Brand Book</lfx-ui-button>
+        <i aria-hidden="true" class="fa-light fa-chevron-right text-ui-neutral-500"></i><span>{{ tabLabel() }}</span>
+      </nav>
+      <header class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex min-w-0 flex-wrap items-center gap-6">
+          @if (publishedLogo(); as image) {
+            <img
+              class="block h-[42px] w-[112px] sm:h-[64px] sm:w-[146px] object-contain"
+              [class]="image.endsWith('-white.svg') ? 'bg-ui-neutral-900 p-1' : ''"
+              [src]="image"
+              alt=""
+              data-testid="marketing-os-brand-logo" />
+          } @else {
+            <lfx-ui-avatar
+              class="hidden sm:flex"
+              shape="rounded"
+              [size]="48"
+              [name]="foundationName()"
+              [decorative]="true"
+              data-testid="marketing-os-brand-monogram" />
+          }
+          <div class="min-w-0 flex flex-col gap-1">
+            <h1
+              class="font-inter text-[24px] font-semibold leading-[32px] tracking-tight break-words text-ui-neutral-900"
+              data-testid="marketing-os-brand-name">
+              {{ foundationName() }}
+            </h1>
+            @if (versions()[0]; as current) {
+              <div class="flex items-center gap-3">
+                @if (canManage() && !readerPreview() && versions().length > 1) {
+                  <lfx-ui-button
+                    variant="tertiary"
+                    size="small"
+                    [ariaLabel]="versionName(current) + '. Choose another version'"
+                    [menu]="versionMenu"
+                    data-testid="marketing-os-brand-version"
+                    >{{ versionName(current) }}</lfx-ui-button
+                  >
+                } @else {
+                  <span class="copy-14 text-ui-neutral-600" data-testid="marketing-os-brand-version">{{ versionName(current) }}</span>
+                }
+                <lfx-ui-badge [tone]="statusOf(current).tone" data-testid="marketing-os-brand-status">{{ statusOf(current).label }}</lfx-ui-badge>
+              </div>
+            }
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 items-center">
+          <lfx-ui-button variant="tertiary" icon="fa-light fa-comments" (click)="askBrandManager()" data-testid="marketing-os-ask-brand-manager"
+            >Ask Brand Manager</lfx-ui-button
+          >
+          <lfx-ui-button (click)="studio()?.showMagazine()" data-testid="marketing-os-magazine">Magazine Preview</lfx-ui-button>
+          <lfx-ui-button
+            variant="secondary"
+            iconOnly
+            icon="fa-light fa-ellipsis"
+            ariaLabel="More actions"
+            menuAlign="end"
+            [loading]="busy() === 'brief'"
+            [menu]="moreMenu"
+            data-testid="marketing-os-brand-more" />
+        </div>
+      </header>
+      <lfx-marketing-os-brand-studio
+        [draft]="draft"
+        [logos]="logos()"
+        [approved]="!!state.current"
+        [foundationName]="foundationName()"
+        [versionNumber]="state.current?.version"
+        [approvedAt]="state.current?.approvedAt"
+        [botContext]="canManage() && !readerPreview() ? book()?.botKit : undefined"
+        [privateRules]="readerPreview() ? null : state.privateDraft?.draft?.kit"
+        [canEdit]="canEdit()"
+        [(readerPreview)]="readerPreview"
+        [canChangeRules]="canEdit() && !busy() && !draftOutdated() && !readerPreview()"
+        (rulesChanged)="saveRules($event)"
+        (accessRequested)="openAccess()"
+        (editRequested)="edit($event)"
+        (historyRequested)="startFromSource()">
+        @if (!readerPreview() && canManage()) {
+          @if (state.privateDraft; as mine) {
+            <section class="edge flex flex-col gap-3 rounded-ui-md p-4" aria-label="Brand Book changes" data-testid="marketing-os-draft-card">
+              <div class="flex items-center justify-between flex-wrap gap-3">
+                <div class="flex gap-3 items-center">
+                  <i class="fa-light fa-lock" aria-hidden="true"></i>
+                  <div>
+                    <h2 class="heading-14">
+                      Private draft
+                      <span data-testid="marketing-os-draft-count"
+                        >· {{ draftChanges().length }} {{ draftChanges().length === 1 ? 'field' : 'fields' }} changed</span
+                      >
+                    </h2>
+                    <p class="copy-13 text-ui-neutral-600" data-testid="marketing-os-draft-basis">{{ draftBasis() }} · Only you can see it</p>
+                    <p class="copy-13 text-ui-neutral-600">{{ mine.origin === 'restore' ? 'Version history' : 'Saved' }} · {{ savedAgo() }}</p>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  @if (!draftKept()) {
+                    <lfx-ui-button variant="secondary" size="small" (click)="keepDraft()" data-testid="marketing-os-draft-keep">Keep draft</lfx-ui-button>
+                  }
+                  <lfx-ui-button size="small" (click)="openCompare(compareDraft)" data-testid="marketing-os-draft-review">Review changes</lfx-ui-button>
+                </div>
+              </div>
+              @if (draftOutdated()) {
+                <p class="copy-14 text-ui-danger-700" data-testid="marketing-os-draft-outdated">
+                  The approved book changed. Compare your draft with the current version before requesting review.
+                </p>
+              }
+              @if (!draftKept() && draftChanges()[0]; as first) {
+                <div class="flex flex-col gap-1 copy-14 break-words" data-testid="marketing-os-draft-preview">
+                  <span class="copy-13 text-ui-neutral-600">{{ first.label }}</span>
+                  <div class="max-h-[116px] overflow-auto">
+                    <lfx-marketing-os-wording [change]="first" [beforeLabel]="activeName()" afterLabel="Private draft" />
+                  </div>
+                  @if (draftChanges().length > 1) {
+                    <span class="copy-13 text-ui-neutral-600">Also changed: {{ otherChanges() }}</span>
+                  }
+                </div>
+              }
+            </section>
+          }
+          @for (item of pending(); track item.id) {
+            <section class="edge rounded-ui-md p-4 flex items-center justify-between flex-wrap gap-2" aria-label="Review proposal">
+              <div role="status">
+                <h2 class="heading-14">{{ revisionLabels()[item.id].name }} is awaiting review</h2>
+                <p class="copy-13 text-ui-neutral-600">
+                  {{ state.current ? versionName(versions()[0]) + ' remains active until approval.' : 'The book becomes active after approval.' }}
+                </p>
+              </div>
+              <lfx-ui-button size="small" (click)="choose(item.id)" data-testid="marketing-os-review-pending">{{
+                state.privateDraft ? 'Open review' : 'Review changes'
+              }}</lfx-ui-button>
+            </section>
+          }
+        }
+      </lfx-marketing-os-brand-studio>
+      <lfx-marketing-os-brand-book-print [draft]="draft" [logos]="logos()" [heading]="heading()" [version]="versions()[0]?.label ?? ''" />
+    } @else {
+      <lfx-ui-empty-state
+        icon="fa-light fa-book-open"
+        heading="No Brand Book yet"
+        [description]="canManage() ? 'Start from your website or from text you have.' : 'A Marketing OS administrator can create one for this project.'"
+        [headingLevel]="1"
+        data-testid="marketing-os-brand-empty">
+        @if (canManage()) {
+          <lfx-ui-button empty-state-action (click)="startFromSource()" data-testid="marketing-os-brand-create-website">Start the brand book</lfx-ui-button>
+        } @else {
+          <lfx-ui-button empty-state-action (click)="openAccess()">Request edit access</lfx-ui-button>
+        }
+      </lfx-ui-empty-state>
+    }
+  } @else if (loadProblem(); as message) {
+    <lfx-ui-empty-state
+      icon="fa-light fa-triangle-exclamation"
+      heading="The Brand Book couldn’t be loaded"
+      [description]="message"
+      [headingLevel]="1"
+      data-testid="marketing-os-brand-load-error"
+      ><lfx-ui-button empty-state-action variant="secondary" (click)="load()">Try Again</lfx-ui-button></lfx-ui-empty-state
+    >
+  } @else {
+    <div class="flex justify-center py-16" data-testid="marketing-os-brand-loading"><lfx-ui-spinner [size]="24" label="Loading the Brand Book" /></div>
+  }
+</section>
+
+<ng-template #errors>
+  @if (problem(); as message) {
+    <lfx-ui-note variant="error" announce data-testid="marketing-os-brand-problem">{{ message }}</lfx-ui-note>
+  }
+</ng-template>
+<ng-template #editorSheet>
+  <lfx-ui-drawer [heading]="sectionTitle()" [subtitle]="sectionHelp()" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand editor">
+    <ng-container [ngTemplateOutlet]="errors" />
+    @if (seed(); as start) {
+      <lfx-marketing-os-brand-book-editor
+        [draft]="start.draft"
+        [base]="newFromSource() ? currentDraft() : start.draft"
+        [beforeLabel]="book()?.privateDraft ? 'Private draft' : 'Approved version ' + (book()?.current?.version ?? '')"
+        [section]="section()"
+        (reviewingChange)="reviewing.set($event)"
+        [saving]="busy() === 'save'"
+        [(dirty)]="unsaved"
+        (saved)="save($event)"
+        (cancelled)="cancelEditing()" />
+    }
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #historySheet>
+  <lfx-ui-drawer
+    [heading]="canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS brand history">
+    @if (book(); as state) {
+      @if (canManage() && !readerPreview()) {
+        <lfx-marketing-os-brand-book-website
+          [book]="state"
+          (askRequested)="askBrandManager()"
+          (started)="openEditor($event, true)"
+          (cancelled)="closeSheet()" />
+        <section class="mt-6 flex flex-col gap-4">
+          <h2 class="heading-16">Version History</h2>
+          @for (row of state.revisions; track row.id) {
+            <div class="edge rounded-ui-md flex flex-col gap-2 p-3">
+              <div class="flex justify-between flex-wrap items-center">
+                <strong class="heading-14">{{ revisionLabels()[row.id].name }}</strong
+                ><span class="copy-13">{{ revisionLabels()[row.id].status }}</span>
+              </div>
+              <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ revisionLabels()[row.id].age }}</p>
+              @if (row.declineNote) {
+                <p class="copy-14 break-words">{{ row.declineNote }}</p>
+              }
+              <div class="flex gap-2 flex-wrap">
+                <lfx-ui-button variant="secondary" size="small" (click)="choose(row.id)">View</lfx-ui-button>
+                @if (row.approvedAt && row.id !== state.current?.id && !state.privateDraft) {
+                  <lfx-ui-button size="small" (click)="choose(row.id, true)" data-testid="marketing-os-brand-restore">Restore</lfx-ui-button>
+                }
+              </div>
+            </div>
+          }
+          @for (item of requests(); track item.id) {
+            @if (item.status === 'pending') {
+              <lfx-ui-button variant="secondary" (click)="openAccess(item)">Edit access · {{ item.requesterId }}</lfx-ui-button>
+            }
+          }
+        </section>
+      } @else if (state.current) {
+        <p>Version {{ state.current.version }} · Approved {{ approvedAgo() }}</p>
+      }
+    }
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #accessSheet>
+  <lfx-ui-drawer [heading]="request() ? 'Edit access request' : 'Request edit access'" data-dd-privacy="mask" data-dd-action-name="Marketing OS edit access">
+    <ng-container [ngTemplateOutlet]="errors" />
+    @if (request(); as item) {
+      <p class="copy-14 break-words">{{ item.requesterId }} · {{ item.reason }}</p>
+      <p class="copy-13 mb-4">Reply here. Manage permissions separately in LFX.</p>
+    } @else {
+      @for (row of requests(); track row.id) {
+        <p class="copy-14 break-words">{{ row.status }} · {{ row.reason }} {{ row.responseNote }}</p>
+      }
+    }
+    <lfx-ui-textarea [label]="request() ? 'Reply' : 'What would you like to change?'" [maxlength]="500" required [(value)]="note" />
+    <ng-container drawerFooter>
+      @if (request()) {
+        <lfx-ui-button variant="secondary" [disabled]="!note().trim() || !!busy()" (click)="sendAccess('declined')">Decline</lfx-ui-button>
+      }
+      <lfx-ui-button [disabled]="!note().trim() || !!busy()" (click)="sendAccess()">{{ request() ? 'Acknowledge' : 'Send request' }}</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #versionMenu>
+  <lfx-ui-menu ariaLabel="Versions" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand versions" data-testid="marketing-os-brand-version-menu">
+    @for (item of versions(); track item.id) {
+      <lfx-ui-menu-item
+        (triggered)="item.status === 'draft' ? openCompare(compareDraft) : choose(item.id)"
+        [attr.data-testid]="'marketing-os-brand-version-' + item.id"
+        >{{ item.label }}</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
+
+<ng-template #moreMenu>
+  <lfx-ui-menu ariaLabel="More actions" data-dd-privacy="mask" data-dd-action-name="Marketing OS brand actions" data-testid="marketing-os-brand-more-menu">
+    <lfx-ui-menu-item icon="fa-light fa-clock-rotate-left" (triggered)="startFromSource()" data-testid="marketing-os-brand-source">{{
+      canManage() && !readerPreview() ? 'History & Rebuild' : 'Version details'
+    }}</lfx-ui-menu-item>
+    @if (canEdit() && !readerPreview()) {
+      <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="edit()" data-testid="marketing-os-brand-edit">{{
+        book()?.privateDraft ? 'Edit Your Draft' : 'Edit'
+      }}</lfx-ui-menu-item>
+    }
+    @if (book()?.current) {
+      <lfx-ui-menu-item icon="fa-light fa-file-pdf" (triggered)="download('pdf')" data-testid="marketing-os-brand-pdf">Download PDF</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-file-code" (triggered)="download('html')" data-testid="marketing-os-brand-html">Download HTML</lfx-ui-menu-item>
+    } @else {
+      <lfx-ui-menu-item icon="fa-light fa-print" (triggered)="print()" data-testid="marketing-os-draft-print">Print draft</lfx-ui-menu-item>
+    }
+  </lfx-ui-menu>
+</ng-template>
+
+<ng-template #compareDraft>
+  <lfx-ui-drawer
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS draft comparison"
+    splitFooter
+    heading="Compare your private draft"
+    subtitle="Request review to share this exact draft with brand editors. The current book stays active until approval."
+    data-testid="marketing-os-compare-draft">
+    <ng-container [ngTemplateOutlet]="errors" />
+    @if (book()?.privateDraft; as mine) {
+      <p class="mb-4 copy-13 text-ui-neutral-600">{{ mine.source.title }}</p>
+      @if (draftOutdated()) {
+        <lfx-ui-note variant="info">The approved version changed. Review each difference before updating your draft.</lfx-ui-note>
+      }
+      @if (pending().length) {
+        <lfx-ui-note variant="info">A version is awaiting review. You can keep editing your private draft.</lfx-ui-note>
+      }
+      <ng-container
+        [ngTemplateOutlet]="changeList"
+        [ngTemplateOutletContext]="{ changes: draftChanges(), before: activeName(), after: 'Private draft', selectable: !!book()?.current }" />
+    }
+    <ng-container drawerFooter>
+      <lfx-ui-button variant="danger-tertiary" [disabled]="!!busy()" (click)="discardDraft(discardDialog)" data-testid="marketing-os-brand-discard"
+        >Discard</lfx-ui-button
+      >
+      <div class="flex flex-wrap gap-2">
+        @if (choices().size || draftOutdated()) {
+          <lfx-ui-button [disabled]="!!busy()" [loading]="busy() === 'save'" (click)="saveChoices()" data-testid="marketing-os-save-choices">{{
+            draftOutdated() ? 'Update draft against v' + book()?.current?.version : 'Save choices'
+          }}</lfx-ui-button>
+        } @else {
+          <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="edit()" data-testid="marketing-os-draft-edit">Edit draft</lfx-ui-button>
+          @if (!pending().length) {
+            <lfx-ui-button [disabled]="!!busy()" [loading]="busy() === 'submit'" (click)="submitDraft()" data-testid="marketing-os-brand-submit"
+              >Request review</lfx-ui-button
+            >
+          }
+        }
+      </div>
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #compareVersion>
+  <lfx-ui-drawer
+    [heading]="decisionHeading()"
+    [subtitle]="decisionHelp()"
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS version comparison"
+    data-testid="marketing-os-compare-version">
+    <ng-container [ngTemplateOutlet]="errors" />
+    @if (revision(); as row) {
+      <div class="flex flex-col gap-4">
+        @if (canDecide()) {
+          <p class="heading-14">Approval needed</p>
+          <p>Each field this draft would change is shown below. Existing materials stay unchanged.</p>
+          <dl class="edge rounded-ui-sm grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 p-3">
+            <dt>Draft</dt>
+            <dd>{{ revisionLabels()[row.id].name }}</dd>
+            @if (book()?.current) {
+              <dt>Replaces</dt>
+              <dd>{{ versionName(versions()[0]) }}</dd>
+            }
+            @if (row.authoredByMe !== undefined) {
+              <dt>Asked for by</dt>
+              <dd data-testid="marketing-os-review-requester">{{ row.authoredByMe ? 'You' : 'Another editor' }}</dd>
+            }
+          </dl>
+        } @else {
+          <div class="edge rounded-ui-sm flex flex-col gap-2 p-3">
+            <p class="flex justify-between gap-2">
+              <span>{{ revisionLabels()[row.id].name }}</span
+              ><strong>{{ revisionLabels()[row.id].status }}</strong>
+            </p>
+            <p class="copy-13 text-ui-neutral-600 break-words">{{ row.source.title }} · {{ revisionLabels()[row.id].age }}</p>
+          </div>
+        }
+        @if (row.declineNote) {
+          <p class="break-words">{{ row.declineNote }}</p>
+        }
+        @if (comparison()?.removed?.length) {
+          <p data-testid="marketing-os-brand-removed">Removed: {{ comparison()?.removed?.join(', ') }}</p>
+        }
+        <ng-container
+          [ngTemplateOutlet]="changeList"
+          [ngTemplateOutletContext]="{ changes: comparison()?.fields ?? [], before: comparison()?.name, after: revisionLabels()[row.id].name }" />
+        @if (comparison()?.unchanged?.length) {
+          <details data-testid="marketing-os-review-unchanged">
+            <summary class="cursor-pointer heading-14">Unchanged fields</summary>
+            @for (field of comparison()?.unchanged; track field.label) {
+              <h3 class="heading-14 mt-3 break-words">{{ field.label }}</h3>
+              <p class="copy-14 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ field.value }}</p>
+            }
+          </details>
+        }
+        @if (canDecide()) {
+          <p class="copy-13 text-ui-neutral-600">You can approve or reject this draft.</p>
+        } @else {
+          <details>
+            <summary class="cursor-pointer heading-14">Read both versions in full</summary>
+            @if (comparison()?.base; as original) {
+              <h3 class="heading-16 my-3">{{ comparison()?.name }}</h3>
+              <lfx-marketing-os-brand-book-view [draft]="original" />
+            }
+            <h3 class="heading-16 my-3">{{ revisionLabels()[row.id].name }}</h3>
+            <lfx-marketing-os-brand-book-view [draft]="row.draft" />
+          </details>
+        }
+      </div>
+    }
+    <ng-container drawerFooter>
+      @if (canDecide()) {
+        @if (rejecting()) {
+          <div class="flex flex-col w-full gap-3">
+            <lfx-ui-textarea label="Reason (optional)" [maxlength]="500" [(value)]="note" data-testid="marketing-os-decline-note" />
+            <div class="flex gap-2">
+              <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="rejecting.set(false)">Cancel</lfx-ui-button>
+              <lfx-ui-button variant="danger" [disabled]="!!busy()" (click)="decline()" data-testid="marketing-os-confirm-decline"
+                >Confirm rejection</lfx-ui-button
+              >
+            </div>
+          </div>
+        } @else {
+          <div class="flex flex-wrap w-full items-center gap-2">
+            <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="rejecting.set(true)" data-testid="marketing-os-brand-decline"
+              >Reject</lfx-ui-button
+            >
+            @if (!book()?.privateDraft) {
+              <lfx-ui-button variant="secondary" [disabled]="!!busy()" (click)="edit('all', true)">Edit a private copy</lfx-ui-button>
+            }
+            <lfx-ui-button class="ml-auto" [disabled]="!!busy()" [loading]="busy() === 'approve'" (click)="approve()" data-testid="marketing-os-brand-approve"
+              >Approve Brand Book</lfx-ui-button
+            >
+          </div>
+        }
+      } @else if (restoring()) {
+        <lfx-ui-button variant="secondary" (click)="closeSheet()">Cancel</lfx-ui-button>
+        <lfx-ui-button (click)="restore()" [disabled]="!!busy() || !!book()?.privateDraft" data-testid="marketing-os-confirm-restore"
+          >Create private draft</lfx-ui-button
+        >
+      } @else {
+        <lfx-ui-button (click)="closeSheet()">Back to Brand Manager</lfx-ui-button>
+      }
+    </ng-container>
+  </lfx-ui-drawer>
+</ng-template>
+
+<ng-template #discardDialog>
+  <lfx-ui-modal heading="Discard private draft?" subtitle="This can’t be undone." data-dd-privacy="mask" data-dd-action-name="Marketing OS discard draft">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Keep draft</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="closeDialog(true)" data-testid="marketing-os-confirm-discard">Discard private draft</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+
+<ng-template #leaveDialog>
+  <lfx-ui-modal
+    heading="Discard changes?"
+    subtitle="The text you haven’t saved will be lost."
+    data-dd-privacy="mask"
+    data-dd-action-name="Marketing OS discard changes">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="closeDialog(false)">Keep editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="closeDialog(true)" data-testid="marketing-os-confirm-leave">Discard changes</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+<ng-template #changeList let-selectable="selectable" let-changes="changes" let-before="before" let-after="after">
+  <div class="flex flex-col gap-[20px]">
+    @for (change of changes; track change.label) {
+      <section class="flex flex-col gap-[8px]" data-testid="marketing-os-field-change">
+        <div class="flex justify-between gap-2 flex-wrap items-center">
+          <h3 class="heading-14 break-words text-ui-neutral-900">{{ change.label }}</h3>
+          @if (selectable) {
+            <lfx-ui-button
+              variant="secondary"
+              size="small"
+              [disabled]="!!busy()"
+              [ariaLabel]="'Keep approved ' + change.label"
+              (click)="toggleChoice(change.label)"
+              data-testid="marketing-os-keep-value"
+              >{{ choices().has(change.label) ? 'Keeping approved value' : 'Keep approved value' }}</lfx-ui-button
+            >
+          }
+        </div>
+        <lfx-marketing-os-wording [change]="change" [beforeLabel]="before" [afterLabel]="after" />
+      </section>
+    } @empty {
+      <p class="copy-14 text-ui-neutral-600" data-testid="marketing-os-no-changes">The wording is the same as in the approved book.</p>
+    }
+  </div>
+</ng-template>
