@@ -3,6 +3,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('./event-uid-resolver.service', () => ({
+  EventUidResolver: class {
+    public lookUpEventId = async (_req: unknown, value: string) => (value === 'a0CPV00000AbCdE' ? 'served' : 'not_id');
+    public isServedKey = async () => false;
+  },
+}));
 vi.mock('./event-service-paid-registration.service', () => ({ EventServicePaidRegistrationService: class {} }));
 vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => false }) } }));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(), success: vi.fn() } }));
@@ -118,6 +124,12 @@ describe('createCheckoutSession', () => {
     const registrar = makeRegistrar();
     await expect(service({ registrar, registration: false }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
     expect(registrar.prepare).not.toHaveBeenCalled();
+  });
+
+  it('takes an event id as the route key, without lowercasing it', async () => {
+    const registrar = makeRegistrar();
+    await service({ registrar }).createCheckoutSession(req, 'a0CPV00000AbCdE', body);
+    expect(registrar.prepare).toHaveBeenCalledWith(req, 'a0CPV00000AbCdE', body);
   });
 
   it.each([[LIVE_KEY], [''], [undefined]])('refuses a non-test key (%s)', async (key) => {

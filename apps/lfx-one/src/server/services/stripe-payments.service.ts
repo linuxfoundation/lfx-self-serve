@@ -45,6 +45,7 @@ import Stripe from 'stripe';
 import { BaseApiError, ConflictError, InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
 import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toStripeMetadata } from '../helpers/event-payments.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
+import { EventUidResolver } from './event-uid-resolver.service';
 import { EventServicePaidRegistrationService } from './event-service-paid-registration.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
@@ -61,6 +62,7 @@ export class StripePaymentsService {
       env?: NodeJS.ProcessEnv;
       flags?: Pick<LaunchDarklyServerService, 'isFlagEnabled'>;
       registrar?: PaidRegistrationRegistrar;
+      eventIds?: Pick<EventUidResolver, 'lookUpEventId' | 'isServedKey'>;
       now?: () => Date;
     } = {}
   ) {}
@@ -92,8 +94,11 @@ export class StripePaymentsService {
     }
     this.getTestSecretKey();
 
-    const normalizedSlug = slug.toLowerCase();
-    if (!SHARE_KIT_SLUG_PATTERN.test(normalizedSlug)) {
+    // The register page opens for an event id or another served key too: those are kept as sent, and only a slug is lowercased.
+    const eventIds = this.deps.eventIds ?? new EventUidResolver();
+    const isKey = (await eventIds.lookUpEventId(req, slug)) !== 'not_id' || (await eventIds.isServedKey(req, slug));
+    const normalizedSlug = isKey ? slug : slug.toLowerCase();
+    if (!isKey && !SHARE_KIT_SLUG_PATTERN.test(normalizedSlug)) {
       throw new InvalidRequestError('Invalid event', 'INVALID_EVENT', { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
     if (
@@ -182,7 +187,7 @@ export class StripePaymentsService {
     let url: string;
     let sessionId: string;
     try {
-      // Each hold is its own attempt, so the key only makes a retried request reuse its session.
+      // Each hold is its own attempt, so the key only covers the Stripe SDK's own retries of this one call.
       const session = await this.guardStripe('create_event_checkout', () =>
         this.client().checkout.sessions.create(sessionParams, { idempotencyKey: this.hash(`checkout:${lfid}:${quote.holdUid}`) })
       );
