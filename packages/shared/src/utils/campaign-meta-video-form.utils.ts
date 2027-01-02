@@ -79,9 +79,10 @@ export function metaImageWanted(count: number, videos: readonly MetaVariantVideo
 }
 
 /**
- * The Meta variants as a create sends them. While video ads are not offered, exactly as before: each carries the one
- * image (`metaVariantsWithImage`). While they are, a variant with a video stored for the open brief carries that
- * `videoAssetId` and no image (Meta uses one of the video's own thumbnails); every other variant carries the image.
+ * The Meta variants with their videos and the shared image, before `metaVariantsWithOwnImages` gives one an image, or a
+ * thumbnail (#8099), of its own. While video ads are not offered, each carries the one image (`metaVariantsWithImage`).
+ * While they are, a variant with a video stored for the open brief carries that `videoAssetId` and not the shared image;
+ * every other variant carries the image.
  */
 export function metaVariantsWithMedia(
   variants: readonly MetaAdVariant[],
