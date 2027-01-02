@@ -522,6 +522,8 @@ import type {
   MetaAdOptionsEnabled,
   MetaAdOptionView,
   MetaImageField,
+  MetaVariantImageDraft,
+  MetaVariantImageView,
   MetaVariantVideoDraft,
   MetaVariantVideoView,
   MetaVideoStoredAt,
@@ -958,6 +960,14 @@ import {
   metaUsesInstagram,
   metaImageWanted,
   metaVariantsWithMedia,
+  metaVariantImageChosen,
+  metaVariantImageRefusal,
+  metaVariantImagesFromDraft,
+  metaVariantImagesNote,
+  metaVariantImagesOwn,
+  metaVariantImagesWith,
+  metaVariantImageViews,
+  metaVariantsWithOwnImages,
   metaVariantVideosWith,
   metaVariantVideosWithout,
   metaStoryImageStoredProblem,
@@ -3730,8 +3740,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private redditImageUploadSub: Subscription | null = null;
   /**
-   * The Meta ad image, set on EVERY variant at create (see `metaVariantsForCreate`): a pasted URL,
-   * or an upload made for this brief. The upload state mirrors the Reddit fields above one for one,
+   * The shared Meta ad image, set at create on each variant without a video or an image of its own (see
+   * `metaVariantsForCreate`): a pasted URL, or an upload made for this brief. The upload state mirrors the Reddit fields above one for one,
    * and for the same reasons; only the platform differs.
    */
   protected readonly metaImageUrl = signal('');
@@ -4533,6 +4543,20 @@ export class ImplementationTabComponent implements OnInit {
    * only while `metaVideoAvailable()` and no carousel is chosen; see `metaVariantsWithMedia`.
    */
   protected readonly metaVariantVideos = signal<MetaVariantVideoDraft[]>([]);
+  /** Each Meta variant's own stored image (#8097), by position like the videos; an entry without an id shares the one image. */
+  protected readonly metaVariantImages = signal<MetaVariantImageDraft[]>([]);
+  /** Whether the variants' image pickers show: while stored images are offered, or one is picked so it can be cleared; never on a carousel or beside a promoted post. */
+  protected readonly metaVariantImageShown = computed<boolean>(
+    () =>
+      !this.metaCarouselSelected() &&
+      !this.metaBoostPost() &&
+      (this.metaAssetUploadAvailable() || metaVariantImageChosen(this.metaVariantImages(), this.metaVariants().length))
+  );
+  /** Why the variants' image lists have nothing stored to offer, or `null`. */
+  protected readonly metaVariantImagesNote = computed<string | null>(() => metaVariantImagesNote(this.googleCreativeLibrary()));
+  protected readonly metaVariantImageViews = computed<MetaVariantImageView[]>(() =>
+    metaVariantImageViews(this.metaVariants().length, this.metaVariantImages(), this.googleCreativeLibrary(), this.briefPersistence().briefId ?? '')
+  );
   /** The one Meta video upload (#6332): its state, the variant it is for, the file's name, the brief, and why it failed. */
   protected readonly metaVideoUploadStatus = signal<CreativeAssetUploadStatus>('idle');
   private readonly metaVideoUploadVariant = signal(-1);
@@ -4561,10 +4585,16 @@ export class ImplementationTabComponent implements OnInit {
           .slice(0, this.metaVariants().length)
           .some((video) => video.assetId !== ''))
   );
-  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad or a post is promoted (#7981), which hides its input. */
+  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad or has its own image (#8097), or a post is promoted (#7981), which hides its input. */
   protected readonly metaImageWanted = computed<boolean>(
     () =>
-      !this.metaBoostPost() && metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
+      !this.metaBoostPost() &&
+      metaImageWanted(
+        this.metaVariants().length,
+        this.metaVariantVideos(),
+        this.metaVideoAvailable() && !this.metaCarouselSelected(),
+        this.metaCarouselSelected() ? [] : metaVariantImagesOwn(this.metaVariantImages(), this.metaVariants().length, this.metaStoredImageContext())
+      )
   );
   /**
    * Whether the one Meta video upload (running, or its failure) belongs to the brief on screen (#6332). After a brief
@@ -6651,6 +6681,12 @@ export class ImplementationTabComponent implements OnInit {
                   ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
                 },
               }),
+          variantImage: metaVariantImageRefusal({
+            ...this.metaStoredImageContext(),
+            images: this.metaVariantImages(),
+            variants: this.metaVariantsForCreate(),
+            library: this.googleCreativeLibrary(),
+          }),
           ...(this.metaCarouselSelected()
             ? {
                 carousel: {
@@ -6785,7 +6821,7 @@ export class ImplementationTabComponent implements OnInit {
       metaImageUploadHoldsCreate({
         showMetaSection: this.showMetaSection(),
         uploadAvailable: this.metaAssetUploadAvailable(),
-        // `carouselSelected` means "the one image's upload control is hidden": also once every variant is a video ad (#6332).
+        // `carouselSelected` means "the one image's upload control is hidden": also once every variant has its own video (#6332) or image (#8097).
         carouselSelected: this.metaCarouselSelected() || !this.metaImageWanted(),
         uploadStatus: this.metaImageUploadStatus(),
       })
@@ -8862,6 +8898,14 @@ export class ImplementationTabComponent implements OnInit {
     if (metaHeld) this.metaVariantVideos.update((videos) => metaVariantVideosWithout(videos, assetId));
     if (redditHeld || metaHeld) this.emitDraft();
     this.onLibraryVideoDeleted(assetId);
+  }
+
+  /** A Meta variant's own image (#8097): a stored image of this brief, or `''` for the image every ad shares. */
+  protected onMetaVariantImagePick(index: number, value: string | null): void {
+    const assetId = value ?? '';
+    const assetBriefId = assetId === '' ? '' : (this.briefPersistence().briefId ?? '');
+    this.metaVariantImages.update((images) => metaVariantImagesWith(images, index, { assetId, assetBriefId }));
+    this.emitDraft();
   }
 
   /** A Meta variant's picked video (#6332): a stored MP4 of this brief, or `''` (no video) for an image ad. */
@@ -11574,17 +11618,25 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The Meta variants as sent: the brief's copy, each carrying the one Meta image when there is one.
+   * The Meta variants as sent: the brief's copy, each carrying the shared Meta image when there is one,
+   * or its own video or image in place of it.
    * The uploaded asset wins over a pasted URL, and is sent only while the upload capability is an
    * explicit yes and the asset was made for the open brief; the URL only while
    * `metaCreativeAvailable()`. Never both on a variant, which campaign-service refuses.
    */
   private metaVariantsForCreate(): MetaAdVariant[] {
     // A variant with a video stored for this brief carries it in place of the image while video ads are offered (#6332).
-    return metaVariantsWithMedia(this.metaVariants(), this.metaImageField(), this.metaVariantVideos(), {
+    const variants = metaVariantsWithMedia(this.metaVariants(), this.metaImageField(), this.metaVariantVideos(), {
       available: this.metaVideoAvailable(),
       briefId: this.briefPersistence().briefId ?? '',
     });
+    // One with an image of its own carries that in place of the shared one (#8097).
+    return metaVariantsWithOwnImages(variants, this.metaVariantImages(), this.metaStoredImageContext());
+  }
+
+  /** What a variant's own image is sent under (#8097): stored images offered, and the open brief. */
+  private metaStoredImageContext(): { available: boolean; briefId: string } {
+    return { available: this.metaAssetUploadAvailable(), briefId: this.briefPersistence().briefId ?? '' };
   }
 
   /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), none beside a promoted post (#7981), else the variants. */
@@ -11631,7 +11683,7 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() =>
       metaImageAssetBlock({
         // Not while a carousel is chosen (#6331): its cards carry their own images, and the one image is not sent.
-        // Nor once every variant is a video ad (#6332): the one image is then not sent either.
+        // Nor once every variant has its own video (#6332) or image (#8097): the one image is then not sent either.
         showMetaSection: this.showMetaSection() && !this.metaCarouselSelected() && this.metaImageWanted(),
         briefId: this.briefPersistence().briefId,
         assetId: this.metaImageAssetId(),
@@ -13443,6 +13495,8 @@ export class ImplementationTabComponent implements OnInit {
     // The Meta variants' videos (#6332), present-only, and their upload in flight.
     const metaVideoRestore = metaVideoDraftRestore(draft);
     if (metaVideoRestore.videos !== undefined) this.metaVariantVideos.set(metaVideoRestore.videos);
+    const metaVariantImages = metaVariantImagesFromDraft(draft);
+    if (metaVariantImages !== undefined) this.metaVariantImages.set(metaVariantImages);
     if (metaVideoRestore.uploaded !== undefined) this.metaUploadedVideos.set(metaVideoRestore.uploaded);
     if (metaVideoRestore.pendingUpload) this.resumeMetaVideoUpload(metaVideoRestore.pendingUpload);
     // The LinkedIn variants as edited, each with its own image, over the brief's seed (#5547). Each
@@ -14207,6 +14261,7 @@ export class ImplementationTabComponent implements OnInit {
       }),
       // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
       ...metaVideoDraftFields(this.metaVariantVideos(), this.metaVideoUploadPending(), this.metaUploadedVideos()),
+      metaVariantImages: this.metaVariantImages().map((image) => ({ ...image })),
       ...metaImageDraftFields({
         imageUrl: this.metaImageUrl(),
         assetId: this.metaImageAssetId(),
@@ -14640,6 +14695,7 @@ export class ImplementationTabComponent implements OnInit {
     // Held by the previous brief's variant positions (#6332), which mean nothing for this one. An upload for another
     // brief is cancelled; one for this brief (a re-seed of the same brief) is left for the draft restore to resume.
     this.metaVariantVideos.set([]);
+    this.metaVariantImages.set([]);
     this.metaUploadedVideos.set([]);
     if (!this.metaVideoUploadForThisBrief()) this.clearMetaVideoUpload();
   }
@@ -15492,7 +15548,9 @@ export class ImplementationTabComponent implements OnInit {
           // And a Reddit carousel's cards (#7481), once one is started.
           (this.showRedditSection() && this.redditCarouselSelected()) ||
           // And the Meta variants' video pickers (#6332).
-          (this.showMetaSection() && this.metaVideoShown()),
+          (this.showMetaSection() && this.metaVideoShown()) ||
+          // And their image pickers (#8097).
+          (this.showMetaSection() && this.metaVariantImageShown() && this.metaVariants().length > 0),
       }),
       {
         equal: (a, b) => a.projectSlug === b.projectSlug && a.briefId === b.briefId && a.revision === b.revision && a.wanted === b.wanted,

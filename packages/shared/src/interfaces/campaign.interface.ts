@@ -2171,6 +2171,8 @@ export interface CampaignImplementationDraft {
   metaVideoUploadPending?: MetaVideoUploadPending | null;
   /** The videos uploaded on the tab with their file names (#6332), so a video keeps its name in the picker once no variant holds it. */
   metaUploadedVideos?: MetaVariantVideoDraft[];
+  /** Each Meta variant's own stored image (#8097), by the variant's position. Kept whatever the capability says, as the videos are. */
+  metaVariantImages?: MetaVariantImageDraft[];
   /**
    * The Meta budget and its mode, which `submit()` sends as `budgetUsd`/`lifetimeBudget`.
    *
@@ -4532,7 +4534,8 @@ export interface MetaAdVariant {
    * The ad's image, as ONE of a public https URL Meta fetches or a creative asset uploaded to the
    * brief (campaign-service resolves the asset's bytes and uploads them to the ad account's image
    * library at dispatch). Never both: campaign-service refuses a variant carrying the two. Absent
-   * is a link ad with no image of its own. The Implement tab sets the same image on every variant.
+   * is a link ad with no image of its own. The Implement tab sets the
+   * shared image on every variant without a video or an image of its own (#8097).
    */
   imageUrl?: string;
   imageAssetId?: string;
@@ -4555,6 +4558,20 @@ export interface MetaVariantVideoDraft {
   /** The uploaded file's name, `''` when picked from the library (campaign-service records none for a video). */
   assetName: string;
   assetBriefId: string;
+}
+
+/** One Meta variant's own image (#8097): a stored image of a brief, `''` ids for the image every ad shares. */
+export interface MetaVariantImageDraft {
+  assetId: string;
+  assetBriefId: string;
+}
+
+/** One Meta variant's image control as the Implement tab shows it (#8097). */
+export interface MetaVariantImageView {
+  assetId: string;
+  options: LinkedInCarouselImageOption[];
+  /** Why the picked image cannot be sent, `''` for none. */
+  problem: string;
 }
 
 /** The one Meta video upload still in flight (#6332): the variant it is for, the file's name and the brief it is stored for. */
@@ -4684,6 +4701,8 @@ export interface MetaCreateRefusalInput {
   carouselUnavailable?: boolean;
   /** Why the variants' videos hold Create (#6332), `null` when clear; read only while no carousel is chosen. */
   video?: string | null;
+  /** Why the variants' own images hold Create (#8097), `null` when clear; read where `video` is. */
+  variantImage?: string | null;
   /** Whether the campaign promotes an existing post (#7981, #7988), which takes the place of the variants and their videos. */
   boostPost?: boolean;
   /** Present only while a carousel is chosen (#6331): why its cards cannot be sent, or `null`. It replaces the variant check. */
@@ -13220,7 +13239,7 @@ export interface CampaignMetaImageAssetBlock {
   message: string;
 }
 
-/** The image a Meta create puts on every variant: an uploaded asset, a pasted URL, or none. Never both. */
+/** The image a Meta create puts on every variant without a video or an image of its own: an uploaded asset, a pasted URL, or none. Never both. */
 export type MetaImageField = { imageAssetId: string } | { imageUrl: string } | Record<string, never>;
 
 /** What `metaImageUploadHoldsCreate` (`campaign-meta-image.utils.ts`) reads, as plain values. */

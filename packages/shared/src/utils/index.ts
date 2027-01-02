@@ -298,6 +298,7 @@ export * from './campaign-meta-ad-sets-form.utils';
 export * from './campaign-meta-event-objective.utils';
 export * from './campaign-meta-ad-option-views.utils';
 export * from './campaign-meta-carousel.utils';
+export * from './campaign-meta-variant-image.utils';
 export * from './campaign-meta-video.utils';
 export * from './campaign-meta-website-leads.utils';
 export * from './campaign-meta-video-form.utils';

@@ -359,6 +359,8 @@ describe('ImplementationTabComponent meta ad image', () => {
             getLinkedInAccounts: () => of([]),
             getLinkedInTargetingProfiles: () => of([]),
             getCreativeAssetPlan: () => of({ platforms: [], assignments: [], gaps: [], unclassified: [], unused: [] }),
+            // Read for the variants' own images (#8097).
+            listCreativeAssets: () => of({ assets: [], documents: [], videos: [] }),
           },
         },
       ],
