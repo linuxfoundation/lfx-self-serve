@@ -1517,9 +1517,9 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
   // `custom_event_type` for it, which this flow does not supply.
   //
-  // This mapping is for `leads` WITHOUT a form, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
+  // This mapping is for `leads` WITHOUT a form, a conversion event, a custom conversion or a phone number only (a brief or draft saved before lead forms). With
   // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
-  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.customConversionId` (#7979) it builds a
+  // LEAD_GENERATION and the form on the ad's call to action. With `metaConfig.conversionEvent` and a pixel (#8095) or `metaConfig.customConversionId` (#7979) it builds a
   // website leads campaign, and with `metaConfig.callPhoneNumber` (#7984) a phone call campaign.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
@@ -1588,11 +1588,11 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 /**
  * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is absent here. Without a lead form, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
+ * `leads` is absent here. Without a lead form, a conversion event, a custom conversion or a phone number it dispatches as a website-traffic campaign — see
  * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
  * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
- * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a custom
- * conversion (#7979) or a phone number (#7984) in its place.
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one, or a conversion
+ * event (#8095), a custom conversion (#7979) or a phone number (#7984) in its place.
  *
  * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
  * persisted `leads` brief without any of them still dispatches — as traffic — and still renders a name.
@@ -1798,7 +1798,20 @@ export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEA
  * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
  */
 export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
-/** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
+/**
+ * The events a website leads campaign may optimize for (#8095; lfx-v2-campaign-service#1134): `META_CONVERSION_EVENTS` without PURCHASE.
+ * Its own list, as in campaign-service, so an event added to Conversions isn't offered on Leads too. `LEAD` comes first in the dropdown.
+ */
+export const META_WEBSITE_LEAD_EVENTS: readonly string[] = [
+  'LEAD',
+  'COMPLETE_REGISTRATION',
+  'SUBMIT_APPLICATION',
+  'SUBSCRIBE',
+] satisfies (typeof META_CONVERSION_EVENTS)[number][];
+/**
+ * The traffic goals that answer to `metaOptimizationGoalEnabled`. Manual bidding takes only LINK_CLICKS, which campaign-service
+ * creates as a link-click bid cap.
+ */
 export const META_CLICK_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 /**
  * The optimization goals campaign-service takes on each objective (#8094; lfx-v2-campaign-service#1159), its default first.
@@ -1833,7 +1846,7 @@ export const META_ATTRIBUTION_SETTING_CHOICES: readonly MetaAttributionSettingCh
 ];
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
   { key: 'callToAction', label: 'Call to action', values: META_CALL_TO_ACTIONS, objectives: null },
-  { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions'] },
+  { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions', 'leads'] },
   {
     key: 'attributionSetting',
     label: 'Attribution setting',
@@ -1857,6 +1870,8 @@ export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
  * a numeric string of at most 20 digits, the id of an existing form on the connection's Page.
  */
 export const META_LEAD_FORM_ID_PATTERN = /^[0-9]{1,20}$/;
+/** A pixel id as a website leads campaign takes it (`CheckWebsiteLeads`, #8095). */
+export const META_WEBSITE_LEADS_PIXEL_ID_PATTERN = /^[0-9]{1,20}$/;
 /** The only buttons campaign-service accepts on a lead form create, a subset of `META_CALL_TO_ACTIONS`. */
 export const META_LEAD_FORM_CALL_TO_ACTIONS = ['LEARN_MORE', 'SIGN_UP', 'APPLY_NOW', 'SUBSCRIBE', 'DOWNLOAD'] as const;
 /** What the Implement tab's lead form picker says while it has no list, one sentence each; the typed box still takes a form id. */
@@ -1866,6 +1881,9 @@ export const META_LEAD_FORM_PICKER_REASONS = {
 } as const;
 /** Why a `leads` draft holding a form is held when lead forms are off for this caller or foundation (#5940). */
 export const META_LEAD_FORM_UNAVAILABLE_REFUSAL = "Lead forms aren't available for this foundation. Choose another objective.";
+/** Why a Leads carousel is held while nothing takes the place of the lead form it can't use (#8095). */
+export const META_LEAD_FORM_CAROUSEL_REFUSAL = "A carousel can't use a lead form. Use single-image ads for the Leads objective.";
+export const META_LEAD_FORM_CAROUSEL_EVENT_REFUSAL = "A carousel can't use a lead form. Choose a conversion event, or use single-image ads.";
 export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
 /** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
 export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
@@ -1882,9 +1900,11 @@ export const META_PIXEL_PICKER_REASONS = {
   failed: "Couldn't load the Meta ad account's pixels. Enter the Pixel ID from Meta Events Manager instead.",
   empty: 'The Meta ad account has no pixels to pick from. Enter the Pixel ID from Meta Events Manager instead.',
 } as const;
-/** The typed Pixel ID box's hint, and the line shown under it while a Conversions create holds no numeric ID. */
+/** The typed Pixel ID box's hint, and the line shown under it while a create that optimizes for a pixel's event holds no numeric ID. */
 export const META_PIXEL_ID_HINT = 'Find it in Meta Events Manager under Data sources.';
-export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required for the Conversions objective.';
+export const META_PIXEL_ID_REQUIRED = 'A numeric Meta Pixel ID is required to optimize for conversions on your website.';
+/** The same line for a website leads campaign, whose Pixel ID also has a length limit (`META_WEBSITE_LEADS_PIXEL_ID_PATTERN`). */
+export const META_WEBSITE_LEADS_PIXEL_ID_REQUIRED = 'A Meta Pixel ID of 1 to 20 digits is required to count leads on your website.';
 export const META_PIXELS_RESTRICTED_CODE = 'META_PIXELS_RESTRICTED';
 export const META_PIXELS_RESTRICTED_MESSAGE =
   "The Meta ad account's pixels can only be listed by the LF marketing team, because every foundation shares one ad account.";
@@ -1957,6 +1977,17 @@ export const META_CUSTOM_CONVERSIONS_ACCESS_ERRORS = {
   unavailable: {
     code: 'META_CUSTOM_CONVERSIONS_ACCESS_UNAVAILABLE',
     message: 'Your access to the Meta custom conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
+/** The coded 403 and 503 of a website leads create (#8095), which names a pixel of the shared ad account. */
+export const META_WEBSITE_LEADS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_WEBSITE_LEADS_RESTRICTED',
+    message: 'Only the LF marketing team can count leads on a website with a Meta pixel, because every foundation shares one Meta ad account.',
+  },
+  unavailable: {
+    code: 'META_WEBSITE_LEADS_ACCESS_UNAVAILABLE',
+    message: 'Your access to Meta website leads could not be verified. Try again in a few minutes.',
   },
 } as const;
 /** The coded 403 and 503 of a create whose ads call a phone number (#7984): its Leads objective is offered only to that team. */

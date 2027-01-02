@@ -1233,6 +1233,11 @@ export function canSetMetaMoreOptimizationGoals(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals);
 }
 
+/** Whether a Meta create may carry a conversion event on the leads objective, a website leads campaign (#8095): where the Leads objective is offered, and its own flag. */
+export function canSetMetaWebsiteLeads(): boolean {
+  return canSetMetaLeadForm() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaWebsiteLeads);
+}
+
 /** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the options above. */
 export function canSetMetaAttributionSetting(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAttributionSetting);
@@ -2119,6 +2124,7 @@ export class CampaignServiceClient {
         metaConversionEventEnabled: canSetMetaConversionEvent(),
         metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
         metaMoreOptimizationGoalsEnabled: canSetMetaMoreOptimizationGoals(),
+        metaWebsiteLeadsEnabled: canSetMetaWebsiteLeads(),
         metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
         metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
         metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
@@ -2290,6 +2296,7 @@ export class CampaignServiceClient {
       metaConversionEventEnabled: canSetMetaConversionEvent(),
       metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
       metaMoreOptimizationGoalsEnabled: canSetMetaMoreOptimizationGoals(),
+      metaWebsiteLeadsEnabled: canSetMetaWebsiteLeads(),
       metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
       metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
       metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),

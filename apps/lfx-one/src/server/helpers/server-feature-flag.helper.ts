@@ -1205,6 +1205,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaMoreOptimizationGoals = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS',
 
   /**
+   * Offer a conversion event on the Leads objective of the Implement tab (#8095): `metaConfig.conversionEvent` with a `pixelId`, a
+   * website leads campaign in place of a lead form. A capability flag that only counts together with `CampaignServiceMetaLeadForms`,
+   * which offers the Leads objective itself: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1134) with its `META_WEBSITE_LEADS_ENABLED` on.
+   * Off (the default), the event is hidden under Leads and the create route refuses it.
+   */
+  CampaignServiceMetaWebsiteLeads = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_WEBSITE_LEADS',
+
+  /**
    * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,
    * sent as `metaConfig.attributionSetting` (click-through 1 or 7 days, view-through none or 1 day, engaged-view none or 1 day).
    *

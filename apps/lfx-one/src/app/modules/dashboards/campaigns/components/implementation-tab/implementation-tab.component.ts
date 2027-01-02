@@ -69,6 +69,8 @@ import {
   TWITTER_MAX_GEO_TARGETS,
   TWITTER_MAX_TWEET_WEIGHTED_CHARS,
   META_CHAR_LIMITS,
+  META_PIXEL_ID_REQUIRED,
+  META_WEBSITE_LEADS_PIXEL_ID_REQUIRED,
   META_DEFAULT_PLACEMENTS,
   META_MESSENGER_INBOX_RETIRED_REASON,
   canonicalMicrosoftMatchType,
@@ -843,6 +845,7 @@ import {
   metaAdOptionStandsDownObjectiveSeed,
   metaAdOptionsWithoutUnsupported,
   metaAdOptionViews,
+  metaAdOptionsEnabledFor,
   metaAdOptionsInForce,
   metaCustomConversionChosen,
   metaAudienceTargetingBlock,
@@ -950,6 +953,8 @@ import {
   metaPlacementsInForce,
   metaPreviewImageLabel,
   metaRequiresPixel,
+  metaWebsiteLeadsChosen,
+  metaWebsiteLeadsRefusal,
   metaUsesInstagram,
   metaImageWanted,
   metaVariantsWithMedia,
@@ -2038,8 +2043,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether this deployment sends each Meta ad choice (#5934) — `CampaignListResult.metaCallToActionEnabled`,
-   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, `metaMoreOptimizationGoalsEnabled` (#8094) and
-   * `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows the dropdown; `null` (unanswered) and
+   * `metaConversionEventEnabled`, `metaOptimizationGoalEnabled`, `metaMoreOptimizationGoalsEnabled` (#8094),
+   * `metaWebsiteLeadsEnabled` (#8095) and `metaAttributionSettingEnabled` (#7590), one flag each. Only an explicit `true` shows the dropdown; `null` (unanswered) and
    * `false` hide it and send nothing. The goal dropdown lists each goal only while the flag of its own group is on.
    */
   public readonly metaAdOptionsEnabled = input<MetaAdOptionsEnabled>({});
@@ -2454,15 +2459,20 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly charLimits = CAMPAIGN_CHAR_LIMITS;
   protected readonly linkedInCharLimits = LINKEDIN_CHAR_LIMITS;
   protected readonly metaCharLimits = META_CHAR_LIMITS;
+  protected readonly metaPixelRequiredText = computed(() => (this.metaWebsiteLeads() ? META_WEBSITE_LEADS_PIXEL_ID_REQUIRED : META_PIXEL_ID_REQUIRED));
   protected readonly metaObjectiveLabels = META_OBJECTIVE_LABELS;
   /**
    * `META_SELECTABLE_OBJECTIVES`, plus `leads` only for a caller who may send a lead form (#5940): the labels
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
-   * form, a custom conversion or a phone number would run as traffic. See that constant for why.
+   * form, a conversion event, a custom conversion or a phone number would run as traffic. See that constant for why.
    */
   protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
     // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
-    metaObjectiveChoices(this.metaLeadFormsAvailable(), this.metaCarouselSelected(), metaCustomConversionChosen(this.metaCreateControls(), 'leads'))
+    metaObjectiveChoices(
+      this.metaLeadFormsAvailable(),
+      this.metaCarouselSelected(),
+      metaCustomConversionChosen(this.metaCreateControls(), 'leads') || this.metaAdOptionsEnabled().websiteLeads === true
+    )
   );
   /**
    * True when the restored objective is one the picker no longer offers — today only `leads`.
@@ -2809,9 +2819,17 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaCreateControls = signal<MetaCreateControlsDraft>(emptyMetaCreateControlsDraft());
   /** Whether a custom conversion takes the place of the pixel and its event, or of the lead form (#7979). */
   protected readonly metaCustomConversion = computed<boolean>(() => metaCustomConversionChosen(this.metaCreateControls(), this.metaObjective()));
-  /** Whether something takes the place of the lead form under Leads: a custom conversion (#7979) or a phone number the ads call (#7984). */
-  private readonly metaLeadFormReplaced = computed<boolean>(
+  /** Whether a custom conversion (#7979), or under Leads a phone number the ads call (#7984), takes the place of the conversion event, and of the lead form. */
+  private readonly metaEventReplaced = computed<boolean>(
     () => this.metaCustomConversion() || metaCallAdChosen(this.metaCreateControls(), this.metaObjective())
+  );
+  /** Whether the conversion event makes a website leads campaign, with a pixel in place of the lead form (#8095). */
+  private readonly metaWebsiteLeads = computed<boolean>(() => metaWebsiteLeadsChosen(this.metaAdOptions(), this.metaObjective(), this.metaEventReplaced()));
+  /** Whether something takes the place of the lead form under Leads: one of those two, or the conversion event. */
+  private readonly metaLeadFormReplaced = computed<boolean>(() => this.metaEventReplaced() || this.metaWebsiteLeads());
+  /** `metaAdOptionsEnabled` as it stands on the objective chosen (`metaAdOptionsEnabledFor`). */
+  private readonly metaAdOptionsEnabledInForce = computed<MetaAdOptionsEnabled>(() =>
+    metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective())
   );
   /** Whether the campaign promotes an existing Facebook (#7981) or Instagram post (#7988), so the ad texts, the image and the videos are neither shown nor sent. Not beside a carousel, which holds Create instead. */
   protected readonly metaBoostPost = computed<boolean>(() => metaBoostPostChosen(this.metaCreateControls()) && !this.metaCarouselSelected());
@@ -4604,7 +4622,7 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaPlacementsInForce = computed<MetaPlacement>(() =>
     metaPlacementsInForce(this.metaPlacements(), this.metaCreateControls().advantagePlacements)
   );
-  /** Meta Pixel id. Only read — and only required — under the `conversions` objective. */
+  /** Meta Pixel id. Only read, and only required, where `metaRequiresPixel`: Conversions, and Leads with a conversion event (#8095). */
   protected readonly metaPixelId = signal('');
   /**
    * What the browser last learned about each pasted Google or Reddit image URL, keyed by the URL itself, so a
@@ -5713,8 +5731,8 @@ export class ImplementationTabComponent implements OnInit {
     return Number.isFinite(parsed) && parsed >= MICROSOFT_MIN_CPC_BID && parsed <= MICROSOFT_MAX_CPC_BID;
   });
 
-  /** Whether the pixel field applies at all — only `conversions` carries a promoted pixel object, unless a custom conversion replaces it. */
-  protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective(), this.metaCustomConversion()));
+  /** Whether the pixel field applies at all: under `conversions` unless a custom conversion replaces it, and for a website leads campaign (#8095). */
+  protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective(), this.metaCustomConversion(), this.metaWebsiteLeads()));
   /**
    * Whether an events brief may still seed its Meta objective (#6976): the operator has not chosen one. Set by
    * `populateFromBrief`, restored from the draft (`metaEventObjectiveSeedPendingFromDraft`), saved with it, and cleared
@@ -5737,7 +5755,7 @@ export class ImplementationTabComponent implements OnInit {
     pixelId: this.metaPixelId(),
   }));
   /**
-   * The pixel box shows under `conversions`, and on an events brief while the seed decides and this deployment sends
+   * The pixel box shows where the pixel applies, and on an events brief while the seed decides and this deployment sends
    * the conversion event (#6976, `metaEventPixelOffered`), so a pixel can be entered under `traffic` and the campaign
    * switch to conversions.
    */
@@ -5876,12 +5894,21 @@ export class ImplementationTabComponent implements OnInit {
   private readonly metaManualBidding = computed<boolean>(() => this.biddingField('meta-ads').bidding?.strategy === 'manual');
   /** The Meta ad choice dropdowns offered (#5934): each only on an explicit yes and where the objective fits. */
   protected readonly metaAdOptionViews = computed<MetaAdOptionView[]>(() =>
-    metaAdOptionViews(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested(), this.metaCustomConversion())
+    metaAdOptionViews(
+      // The Leads event only for a caller who may create a Leads campaign, as the objective itself (#8095).
+      metaAdOptionsEnabledFor(this.metaAdOptionsEnabled(), this.metaObjective(), this.metaLeadFormsAvailable()),
+      this.metaObjective(),
+      this.metaManualBidding(),
+      this.metaLeadFormRequested(),
+      this.metaEventReplaced(),
+      this.metaLeadFormTaken()
+    )
   );
   /** Why the Meta ad choices cannot be sent, or `null`: the create route's own rules. */
   protected readonly metaAdOptionsError = computed<string | null>(
     () =>
       (
+        metaWebsiteLeadsRefusal({ objective: this.metaObjective(), conversionEvent: this.metaAdOptionsHeld().conversionEvent }, this.metaManualBidding()) ??
         metaAdOptionsRefusal(this.metaAdOptionsHeld(), this.metaObjective(), this.metaManualBidding(), this.metaLeadFormRequested()) ??
         metaOptimizationGoalConflict({
           optimizationGoal: this.metaAdOptionsHeld().optimizationGoal,
@@ -5891,15 +5918,21 @@ export class ImplementationTabComponent implements OnInit {
         })
       )?.message ?? null
   );
-  /** The Meta ad choices in force (#8094): those a custom conversion, or leads without a lead form, leaves out are kept but not sent. */
+  /** The Meta ad choices in force (#8094): those a custom conversion, a phone number, or leads without a lead form, leaves out are kept but not sent. */
   private readonly metaAdOptionsHeld = computed<MetaAdOptions>(() =>
-    metaAdOptionsInForce(this.metaAdOptions(), this.metaCustomConversion(), this.metaObjective() === 'leads' && !this.metaLeadFormRequested())
+    metaAdOptionsInForce(this.metaAdOptions(), this.metaEventReplaced(), this.metaObjective() === 'leads' && !this.metaLeadFormRequested())
   );
-  /** Whether the create carries a lead form (#5940): only `leads` without a custom conversion or a phone number, and only for a caller who may send one. */
+  /** Whether the create carries a lead form (#5940): only `leads` without a conversion event, a custom conversion or a phone number, and only for a caller who may send one. */
   protected readonly metaLeadFormRequested = computed<boolean>(
     () => this.metaLeadFormsAvailable() && this.metaObjective() === 'leads' && !this.metaLeadFormReplaced()
   );
-  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, a custom conversion or a phone number, and the form the create route's own rules (#5940). */
+  /** Whether the ads can carry a lead form: a carousel can't. */
+  private readonly metaLeadFormTaken = computed<boolean>(() => !this.metaCarouselSelected());
+  /** Whether the form picker shows: not where no form can be used, unless one is held and has to be seen to be removed. */
+  protected readonly metaLeadFormPickerShown = computed<boolean>(
+    () => this.metaLeadFormRequested() && (this.metaLeadFormTaken() || this.metaLeadFormId().trim() !== '')
+  );
+  /** Why the Meta lead form holds Create, or `null`: `leads` needs a form, a conversion event, a custom conversion or a phone number, and the form the create route's own rules (#5940). */
   protected readonly metaLeadFormError = computed<string | null>(
     () =>
       metaLeadFormDraftRefusal({
@@ -5909,6 +5942,8 @@ export class ImplementationTabComponent implements OnInit {
         manualBidding: this.metaManualBidding(),
         callToAction: this.metaAdOptions().callToAction,
         formReplaced: this.metaLeadFormReplaced(),
+        websiteLeadsOffered: this.metaAdOptionsEnabled().websiteLeads === true,
+        formTaken: this.metaLeadFormTaken(),
       })?.message ??
       // A held form the Page now lists as inactive (#6107): refused here rather than at create.
       (this.metaLeadFormRequested() ? this.metaLeadFormHeldRefusal() : null)
@@ -5965,14 +6000,16 @@ export class ImplementationTabComponent implements OnInit {
    * Whether the pixel id is acceptable for the CURRENT objective.
    *
    * True whenever no pixel is required, because a stale value left in the box after switching
-   * away from `conversions` is not sent and cannot fail. Under `conversions` the id must be
+   * away from `conversions` is not sent and cannot fail. Where it is required the id must be
    * non-empty AND numeric: campaign-service's `buildPromotedObject` applies exactly these two
    * checks, and it applies them BEFORE any mutating call — so catching a malformed id here
    * changes nothing about the outcome, only about whether the user waits for a round trip to
    * hear it. Trimmed first because upstream trims before both checks, so `' '` must read as
    * empty here too rather than passing a truthiness test locally and being refused there.
    */
-  protected readonly metaPixelValid = computed(() => metaPixelValid(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion()));
+  protected readonly metaPixelValid = computed(() =>
+    metaPixelValid(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion(), this.metaWebsiteLeads())
+  );
   protected readonly selectedLinkedInAccount = computed(() => {
     const accounts = this.linkedInAccounts();
     return accounts.find((a) => a.accountId === this.linkedInAccountId()) ?? accounts[0];
@@ -9228,10 +9265,11 @@ export class ImplementationTabComponent implements OnInit {
     this.pendingMetaDraft = null;
     // An objective the operator chooses is their answer, so the events seed (#6976) stands down.
     this.metaEventObjectiveSeedPending.set(false);
+    const previous = this.metaObjective();
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
     // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
     // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
-    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, this.metaObjective(), this.metaAdOptionsEnabled()));
+    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, previous, this.metaObjective(), this.metaAdOptionsEnabled()));
     // Only `leads` carries a lead form, so leaving it clears the form (#5940).
     this.metaLeadFormId.set(metaLeadFormForObjective(this.metaObjective(), this.metaLeadFormId()));
     // Only awareness takes a frequency cap, so leaving it clears the cap (#5904 row 5).
@@ -9318,7 +9356,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Drops every Meta ad choice this deployment answered no to: the way past an `unsupported` {@link metaAdOptionsBlock}. */
   protected clearUnsupportedMetaAdOptions(): void {
-    this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabled()));
+    this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabledInForce()));
     this.emitDraft();
   }
 
@@ -11174,11 +11212,11 @@ export class ImplementationTabComponent implements OnInit {
               ...this.metaCreativesField(),
               objective: this.metaObjective(),
               placements: this.metaPlacementOverrides(),
-              // Sent only under `conversions` without a custom conversion. Under every other objective the promoted object is
+              // Sent only where `metaRequiresPixel`. Under every other objective the promoted object is
               // a page id or nothing at all, so an id left in the box from an earlier selection
               // would be a field the service ignores — and one a reader of the payload would
               // reasonably take as meaningful. Trimmed to match the upstream trim.
-              ...metaPixelField(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion()),
+              ...metaPixelField(this.metaObjective(), this.metaPixelId(), this.metaCustomConversion(), this.metaWebsiteLeads()),
               ...this.metaInstagramDsaFields(),
               // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
               ...this.metaTargetingField(),
@@ -16467,7 +16505,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initMetaAdOptionsBlock(): Signal<CampaignBiddingCapabilityBlock | null> {
     return computed(() =>
-      metaAdOptionsBlock(this.metaAdOptionsHeld(), this.metaAdOptionsEnabled(), this.createCapabilityRead(), this.briefPersistence().briefId)
+      metaAdOptionsBlock(this.metaAdOptionsHeld(), this.metaAdOptionsEnabledInForce(), this.createCapabilityRead(), this.briefPersistence().briefId)
     );
   }
 
@@ -19477,7 +19515,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The Meta ad choices for the request: each only on an explicit yes, "Not set" never sent. */
   private metaAdOptionsField(): MetaAdOptions {
-    return metaAdOptionsForCreate(this.metaAdOptionsHeld(), this.metaAdOptionsEnabled());
+    return metaAdOptionsForCreate(this.metaAdOptionsHeld(), this.metaAdOptionsEnabledInForce());
   }
 
   /** Clears the schedule off a daily budget and the cap off any objective but awareness (#5904 row 5). */
@@ -19557,7 +19595,7 @@ export class ImplementationTabComponent implements OnInit {
    * Re-applied on the same objective too, so a conversion event cleared by a foundation switch comes back.
    */
   private seedMetaEventObjective(objective: MetaObjective): void {
-    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), objective, this.metaAdOptionsEnabled());
+    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), this.metaObjective(), objective, this.metaAdOptionsEnabled());
     if (objective === this.metaObjective() && options.conversionEvent === this.metaAdOptions().conversionEvent) return;
     this.metaObjective.set(objective);
     this.metaAdOptions.set(options);

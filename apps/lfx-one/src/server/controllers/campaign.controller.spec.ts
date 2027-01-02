@@ -2797,6 +2797,8 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals, { optimizationGoal: 'REACH' }, 'metaConfig.optimizationGoal'],
+      [ServerFeatureFlag.CampaignServiceMetaWebsiteLeads, { objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      [ServerFeatureFlag.CampaignServiceMetaLeadForms, { objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [
         ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
         { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
@@ -2824,9 +2826,38 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({})).not.toHaveProperty('callToAction');
     });
 
+    it('keeps a blank event on a lead form create as "Not set" while website leads are off (#8095)', async () => {
+      flagsWith([ServerFeatureFlag.CampaignServiceMetaWebsiteLeads]);
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+      const sent = await sendWith({ objective: 'leads', leadFormId: '9', conversionEvent: '' });
+      expect(sent).toMatchObject({ objective: 'leads', leadFormId: '9' });
+      expect(sent).not.toHaveProperty('conversionEvent');
+    });
+
+    it('names only the events website leads take when it refuses another (#8095)', async () => {
+      expect(await sendWith({ objective: 'leads', pixelId: '1', conversionEvent: 'BOGUS' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(JSON.stringify(error.toResponse())).not.toContain('Purchase');
+    });
+
     it('forwards another goal on its own flag alone (#8094)', async () => {
       flagsWith([ServerFeatureFlag.CampaignServiceMetaOptimizationGoal]);
       expect(await sendWith({ objective: 'awareness', optimizationGoal: 'ad_recall_lift' })).toMatchObject({ optimizationGoal: 'AD_RECALL_LIFT' });
+    });
+
+    it('forwards website leads on their own flag, only for a caller holding global_marketing_ops (#8095)', async () => {
+      flagsWith([ServerFeatureFlag.CampaignServiceMetaConversionEvent]);
+      const meta = { objective: 'leads', pixelId: '1', conversionEvent: 'lead' };
+
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ code: 'META_WEBSITE_LEADS_RESTRICTED' });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access-check unavailable'));
+      vi.mocked(next).mockClear();
+      expect(await sendWith(meta)).toBeNull();
+      expect(vi.mocked(next).mock.calls[0]?.[0]).toMatchObject({ statusCode: 503, code: 'META_WEBSITE_LEADS_ACCESS_UNAVAILABLE' });
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+      expect(await sendWith(meta)).toMatchObject({ objective: 'leads', pixelId: '1', conversionEvent: 'LEAD' });
     });
 
     it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
@@ -2838,6 +2869,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it.each([
       ['a value outside the list', { callToAction: 'REGISTER_NOW' }, 'metaConfig.callToAction'],
       ['a conversion event on traffic', { conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      ['website leads without a pixel', { objective: 'leads', conversionEvent: 'LEAD' }, 'metaConfig.pixelId'],
       ['ThruPlay without videos', { objective: 'awareness', optimizationGoal: 'THRUPLAY' }, 'metaConfig.optimizationGoal'],
       ['an optimization goal on awareness', { objective: 'awareness', optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [

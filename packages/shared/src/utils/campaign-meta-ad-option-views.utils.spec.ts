@@ -62,6 +62,14 @@ describe('metaAdOptionViews', () => {
     expect(goal.notSetLabel).toBe(`Not set (${notSet})`);
   });
 
+  it('offers the lead events on leads, unless something else replaces the lead form (#8095)', () => {
+    const [event] = metaAdOptionViews({ conversionEvent: true }, 'leads', false, true);
+    expect(event.options.map((option) => option.value)).toEqual(['LEAD', 'COMPLETE_REGISTRATION', 'SUBMIT_APPLICATION', 'SUBSCRIBE']);
+    expect(event.notSetLabel).toBe('Not set (use a lead form)');
+    expect(metaAdOptionViews({ conversionEvent: true }, 'leads', false, false, false, false)[0].notSetLabel).toBe('Not set');
+    expect(metaAdOptionViews({ conversionEvent: true }, 'leads', false, false, true)).toEqual([]);
+  });
+
   it('offers no goal on leads without a lead form, and only link clicks under manual bidding (#8094)', () => {
     expect(metaAdOptionViews({ optimizationGoal: true, moreOptimizationGoals: true }, 'leads', false, false)).toEqual([]);
     const [goal] = metaAdOptionViews({ optimizationGoal: true, moreOptimizationGoals: true }, 'traffic', true, false);

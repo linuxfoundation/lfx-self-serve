@@ -5237,6 +5237,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
       metaMoreOptimizationGoalsEnabled: false,
+      metaWebsiteLeadsEnabled: false,
       metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,
@@ -5491,6 +5492,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       ServerFeatureFlag.CampaignServiceMetaConversionEvent,
       ServerFeatureFlag.CampaignServiceMetaOptimizationGoal,
       ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals,
+      ServerFeatureFlag.CampaignServiceMetaWebsiteLeads,
     ];
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
     proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
@@ -5503,7 +5505,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
         result.metaConversionEventEnabled,
         result.metaOptimizationGoalEnabled,
         result.metaMoreOptimizationGoalsEnabled,
-      ]).toEqual([expected, expected, expected, expected]);
+        result.metaWebsiteLeadsEnabled,
+      ]).toEqual([expected, expected, expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -6491,6 +6494,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaConversionEventEnabled: false,
       metaOptimizationGoalEnabled: false,
       metaMoreOptimizationGoalsEnabled: false,
+      metaWebsiteLeadsEnabled: false,
       metaAttributionSettingEnabled: false,
       metaInterestTargetingEnabled: false,
       metaBehaviorTargetingEnabled: false,

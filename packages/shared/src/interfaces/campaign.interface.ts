@@ -4695,7 +4695,7 @@ export type MetaObjective = 'awareness' | 'traffic' | 'engagement' | 'leads' | '
 /**
  * Objectives withheld from the objective selector unless a condition holds.
  *
- * `leads` dispatches as a website-traffic campaign without a lead form, a custom conversion or a phone number (see `META_OBJECTIVE_PARAMS`),
+ * `leads` dispatches as a website-traffic campaign without a lead form, a conversion event, a custom conversion or a phone number (see `META_OBJECTIVE_PARAMS`),
  * so it is offered only to a caller who may send a lead form (`metaObjectiveChoices`, #5940).
  *
  * Declared as a type so `SelectableMetaObjective` can be DERIVED rather than restated: a new member
@@ -4789,7 +4789,11 @@ export interface MetaCampaignCreateRequest {
    * an explicit yes; the create route refuses it with a 400 otherwise.
    */
   callToAction?: string;
-  /** The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on `metaConversionEventEnabled`. */
+  /**
+   * The pixel event a `conversions` create optimizes toward, one of `META_CONVERSION_EVENTS`; absent is PURCHASE. Same gate, on
+   * `metaConversionEventEnabled`. On `leads` it makes a website leads campaign in place of a lead form (#8095): one of
+   * `META_WEBSITE_LEAD_EVENTS`, with a `pixelId`, on `metaWebsiteLeadsEnabled`.
+   */
   conversionEvent?: string;
   /**
    * The attribution window of a `conversions` ad set (#7590), one of `META_ATTRIBUTION_SETTING_CHOICES`' values; absent is
@@ -6203,8 +6207,12 @@ export interface MetaLeadFormDraft {
   manualBidding: boolean;
   /** The chosen call to action; absent or blank is "Not set". */
   callToAction?: string;
-  /** Whether a custom conversion (#7979, `metaCustomConversionChosen`) or a phone number (#7984, `metaCallAdChosen`) takes the form's place. */
+  /** Whether a custom conversion (#7979), a phone number (#7984) or a conversion event (#8095, `metaWebsiteLeadsChosen`) takes the form's place. */
   formReplaced?: boolean;
+  /** Whether a conversion event is offered in the form's place (#8095), so the message names it. */
+  websiteLeadsOffered?: boolean;
+  /** `false` when the ads can't carry a form (a carousel), so the message doesn't ask for one. Absent is `true`. */
+  formTaken?: boolean;
 }
 
 /** The Meta create controls of #7418 (brief E7 and E8), each a `metaConfig` key of its own. */
@@ -12625,6 +12633,8 @@ export interface CampaignListResult {
   metaOptimizationGoalEnabled?: boolean;
   /** The same for the further optimization goals (#8094), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS`. */
   metaMoreOptimizationGoalsEnabled?: boolean;
+  /** The same for a conversion event on the `leads` objective, a website leads campaign (#8095), on `LFX_CUTOVER_CAMPAIGN_SERVICE_META_WEBSITE_LEADS`. */
+  metaWebsiteLeadsEnabled?: boolean;
   /**
    * Whether a Meta create may carry `metaConfig.attributionSetting` (#7590): `cutoverOwnsCreate()` AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ATTRIBUTION_SETTING`. Optional, so a BFF that predates it reads as unanswered.
@@ -13112,8 +13122,9 @@ export interface MetaDetailedTargetingBlockInput {
 /**
  * The per-option capability answers for the Meta ad choices: `true` yes, `false` no, `null` or absent unanswered.
  * `optimizationGoal` answers for link clicks and landing page views, `moreOptimizationGoals` for every other goal (#8094).
+ * `conversionEvent` answers for Conversions, `websiteLeads` for the same field on Leads (#8095, `metaAdOptionsEnabledFor`).
  */
-export type MetaAdOptionsEnabled = Partial<Record<MetaAdOptionKey | 'moreOptimizationGoals', boolean | null>>;
+export type MetaAdOptionsEnabled = Partial<Record<MetaAdOptionKey | 'moreOptimizationGoals' | 'websiteLeads', boolean | null>>;
 
 /**
  * Why Create is blocked for Demand Gen audiences (#5244) the draft still holds but the request cannot

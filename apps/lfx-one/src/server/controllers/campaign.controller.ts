@@ -144,6 +144,7 @@ import {
   compactMetaAdOptions,
   metaAdOptionAnswer,
   metaAdOptionOffMessage,
+  metaAdOptionsEnabledFor,
   metaAdOptionsRefusal,
   metaAdOptionsToSend,
   metaConfigKeyVariant,
@@ -151,6 +152,7 @@ import {
   metaValueHeld,
 } from '@lfx-one/shared/utils/campaign-meta-ad-options.utils';
 import { metaOptimizationGoalConflict } from '@lfx-one/shared/utils/campaign-meta-optimization-goal.utils';
+import { metaWebsiteLeadsNamed, metaWebsiteLeadsPixelRefusal, metaWebsiteLeadsRefusal } from '@lfx-one/shared/utils/campaign-meta-website-leads.utils';
 import { hasMetaLeadFormKeyVariant, metaLeadFormId, metaLeadFormRefusal } from '@lfx-one/shared/utils/campaign-meta-lead-form.utils';
 import { metaAdFormatToSend, metaCarouselRefusal } from '@lfx-one/shared/utils/campaign-meta-carousel.utils';
 import { metaDynamicCreativeFromVariants } from '@lfx-one/shared/utils/campaign-meta-dynamic-creative.utils';
@@ -538,6 +540,7 @@ import {
   META_SPENDING_LIMIT_ACCESS_ERRORS,
   META_PUBLISHER_BLOCK_LISTS_ACCESS_ERRORS,
   META_CUSTOM_CONVERSIONS_ACCESS_ERRORS,
+  META_WEBSITE_LEADS_ACCESS_ERRORS,
   META_CALL_ADS_ACCESS_ERRORS,
   META_PARTNER_ADS_ACCESS_ERRORS,
   META_BOOST_INSTAGRAM_ACCESS_ERRORS,
@@ -674,6 +677,7 @@ import {
   canSetMetaCarousel,
   canSetMetaVideo,
   canSetMetaMoreOptimizationGoals,
+  canSetMetaWebsiteLeads,
   canSetMetaOptimizationGoal,
   canSetMetaAttributionSetting,
   canSetRedditConversionEvent,
@@ -1939,6 +1943,11 @@ export class CampaignController {
       const metaTargeting = await this.metaTargetingToForward(req, projectSlug, body);
       // The Meta call to action, conversion event and optimization goal (#5934). See `metaAdOptionsToForward`.
       const metaAdOptions = this.metaAdOptionsToForward(body);
+      // A conversion event on the Leads objective (#8095) names a pixel of the ad account every foundation shares, which
+      // campaign-service takes only from a caller holding `global_marketing_ops`.
+      if (metaWebsiteLeadsNamed(body?.metaConfig)) {
+        await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'Meta website leads', META_WEBSITE_LEADS_ACCESS_ERRORS);
+      }
       // The Meta ad schedule and frequency cap (#5904 row 5), checked here, before the lead form's upstream reads,
       // so a bad one fails fast. See `metaDeliveryOptionsToForward`.
       const metaDelivery = this.metaDeliveryOptionsToForward(body);
@@ -12760,6 +12769,7 @@ export class CampaignController {
    *   400, never a silent drop. The form never sends it in that state, so it comes from a tab opened while
    *   the flag was on; dropping it would create ads with a button or goal the operator did not choose;
    * - an optimization goal answers to the flag of its group (`canSetMetaOptimizationGoal` or `canSetMetaMoreOptimizationGoals`, #8094);
+   * - a conversion event on leads answers to `canSetMetaWebsiteLeads`, and needs a pixel and no lead form (`metaWebsiteLeadsRefusal`, #8095);
    * - a value outside campaign-service's list, on an objective it does not apply to, or a goal that manual bidding, a cap or the
    *   ads rule out (`metaAdOptionsRefusal` and `metaOptimizationGoalConflict`, the tab's own rules): 400 naming the field;
    * - otherwise each value trimmed and upper-cased, a blank one dropped as "Not set".
@@ -12768,20 +12778,27 @@ export class CampaignController {
     const meta = metaConfigRecord(body?.metaConfig);
     if (!meta) return {};
     const operation = 'campaign_create';
-    const enabled: Required<MetaAdOptionsEnabled> = {
+    const answers: Required<MetaAdOptionsEnabled> = {
       callToAction: canSetMetaCallToAction(),
       conversionEvent: canSetMetaConversionEvent(),
       attributionSetting: canSetMetaAttributionSetting(),
       optimizationGoal: canSetMetaOptimizationGoal(),
       moreOptimizationGoals: canSetMetaMoreOptimizationGoals(),
+      websiteLeads: canSetMetaWebsiteLeads(),
     };
+    // A blank event on leads is "Not set", not a website leads campaign, so it keeps the conversion event's own flag.
+    const enabled = metaWebsiteLeadsNamed(meta) ? metaAdOptionsEnabledFor(answers, meta['objective']) : answers;
     for (const field of META_AD_OPTION_FIELDS) {
       if (meta[field.key] !== undefined && meta[field.key] !== null && metaAdOptionAnswer(enabled, field.key, meta[field.key]) !== true) {
         throw ServiceValidationError.forField(`metaConfig.${field.key}`, metaAdOptionOffMessage(field), { operation, service: 'campaign_controller' });
       }
     }
     const manualBidding = (meta['bidding'] as { strategy?: unknown } | undefined)?.strategy === 'manual';
-    const refusal = metaAdOptionsRefusal(meta, meta['objective'], manualBidding, metaValueHeld(meta['leadFormId'])) ?? metaOptimizationGoalConflict(meta);
+    const refusal =
+      metaWebsiteLeadsRefusal(meta, manualBidding) ??
+      metaAdOptionsRefusal(meta, meta['objective'], manualBidding, metaValueHeld(meta['leadFormId'])) ??
+      metaWebsiteLeadsPixelRefusal(meta) ??
+      metaOptimizationGoalConflict(meta);
     if (refusal !== null) {
       throw ServiceValidationError.forField(refusal.field, refusal.message, { operation, service: 'campaign_controller' });
     }

@@ -151,6 +151,13 @@ describe('metaLeadFormDraftRefusal', () => {
   ])('refuses %s', (_label, value, field) => {
     expect(metaLeadFormDraftRefusal(value)?.field).toBe(field);
   });
+
+  it.each([
+    [true, 'Choose a conversion event, or use single-image ads.'],
+    [false, 'Use single-image ads for the Leads objective.'],
+  ])('asks a carousel for what it can use instead of a form (website leads offered: %s)', (websiteLeadsOffered, message) => {
+    expect(metaLeadFormDraftRefusal({ ...draft, leadFormId: '', formTaken: false, websiteLeadsOffered })?.message).toContain(message);
+  });
 });
 
 describe('metaObjectiveAfterFoundationSwitch', () => {

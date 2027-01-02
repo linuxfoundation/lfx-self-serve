@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  META_WEBSITE_LEADS_PIXEL_ID_PATTERN,
   META_DEFAULT_PLACEMENTS,
   META_DSA_NAME_MAX_LENGTH,
   META_DSA_TERRITORIES,
@@ -105,28 +106,33 @@ export function metaPlacementOverrides(placements: MetaPlacement): Partial<MetaP
   return overrides;
 }
 
-/** Whether the pixel applies: only `conversions` carries a promoted pixel object, unless a custom conversion takes its place (#7979). */
-export function metaRequiresPixel(objective: MetaObjective, customConversion = false): boolean {
-  return objective === 'conversions' && !customConversion;
+/** Whether the pixel applies: under `conversions`, unless a custom conversion takes its place (#7979), and for a website leads campaign (#8095). */
+export function metaRequiresPixel(objective: MetaObjective, customConversion = false, websiteLeads = false): boolean {
+  return websiteLeads || (objective === 'conversions' && !customConversion);
 }
 
 /**
  * Whether the pixel id is acceptable for `objective`: always when none is required (a stale value is not
  * sent), else non-empty and numeric after trimming, the two checks campaign-service's `buildPromotedObject`
- * applies before any mutating call.
+ * applies before any mutating call. A website leads campaign's has at most 20 digits too (`CheckWebsiteLeads`).
  */
-export function metaPixelValid(objective: MetaObjective, pixelId: string, customConversion = false): boolean {
-  if (!metaRequiresPixel(objective, customConversion)) return true;
+export function metaPixelValid(objective: MetaObjective, pixelId: string, customConversion = false, websiteLeads = false): boolean {
+  if (!metaRequiresPixel(objective, customConversion, websiteLeads)) return true;
   const trimmed = pixelId.trim();
-  return trimmed !== '' && META_NUMERIC_ID_PATTERN.test(trimmed);
+  return (websiteLeads ? META_WEBSITE_LEADS_PIXEL_ID_PATTERN : META_NUMERIC_ID_PATTERN).test(trimmed);
 }
 
 /**
  * The `pixelId` key a create carries: only where {@link metaRequiresPixel}, trimmed as upstream trims. Under any other
  * objective the promoted object is a page id or nothing, so a stale id left in the box is not sent.
  */
-export function metaPixelField(objective: MetaObjective, pixelId: string, customConversion = false): Pick<MetaCampaignCreateRequest, 'pixelId'> {
-  return metaRequiresPixel(objective, customConversion) ? { pixelId: pixelId.trim() } : {};
+export function metaPixelField(
+  objective: MetaObjective,
+  pixelId: string,
+  customConversion = false,
+  websiteLeads = false
+): Pick<MetaCampaignCreateRequest, 'pixelId'> {
+  return metaRequiresPixel(objective, customConversion, websiteLeads) ? { pixelId: pixelId.trim() } : {};
 }
 
 /**

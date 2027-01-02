@@ -81,13 +81,13 @@ export function metaCustomConversionChosen(draft: Pick<MetaCreateControlsDraft, 
 }
 
 /**
- * The Meta ad choices in force: without the conversion event while a custom conversion takes its place, and without the optimization
+ * The Meta ad choices in force: without the conversion event while a custom conversion, or a phone number on leads, takes its place, and without the optimization
  * goal on leads while no lead form is sent (#8094). Each comes back once that changes.
  */
-export function metaAdOptionsInForce(options: MetaAdOptions, customConversion: boolean, leadsWithoutForm = false): MetaAdOptions {
-  if (!customConversion && !leadsWithoutForm) return options;
+export function metaAdOptionsInForce(options: MetaAdOptions, eventReplaced: boolean, leadsWithoutForm = false): MetaAdOptions {
+  if (!eventReplaced && !leadsWithoutForm) return options;
   const inForce = { ...options };
-  if (customConversion) delete inForce.conversionEvent;
+  if (eventReplaced) delete inForce.conversionEvent;
   if (leadsWithoutForm) delete inForce.optimizationGoal;
   return inForce;
 }

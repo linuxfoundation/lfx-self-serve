@@ -30,13 +30,14 @@ export class MetaPixelPickerComponent {
   public readonly projectSlug = input.required<string>();
   /** Whether the held id is acceptable; the parent's rule, shown here as the field's error. */
   public readonly valid = input<boolean>(true);
+  /** What the typed box says while the held id is not acceptable. */
+  public readonly errorText = input<string>(META_PIXEL_ID_REQUIRED);
 
   /** The pixel id as held. Typed text is kept as typed; the request trims it. */
   public readonly pixelId = model.required<string>();
 
   protected readonly loadingText = META_PIXEL_PICKER_LOADING;
   protected readonly typedHint = META_PIXEL_ID_HINT;
-  protected readonly errorText = META_PIXEL_ID_REQUIRED;
 
   protected readonly picker: Signal<MetaPixelPickerState> = this.initPicker();
   /** The held id as the select compares it. */

@@ -250,7 +250,7 @@ function brandSafetyRefusal(value: unknown): MetaConfigRefusal | null {
 
 /**
  * The first setting that keeps Meta from counting `meta` as an Advantage+ sales or leads campaign, or `null`, as
- * campaign-service's `CheckAdvantagePlus` has it: of several ad sets, none may choose a device and one needs Advantage+ audience. For leads that rule also takes a conversion event, which no Leads create here sends.
+ * campaign-service's `CheckAdvantagePlus` has it: of several ad sets, none may choose a device and one needs Advantage+ audience.
  */
 function advantagePlusNeed(meta: Record<string, unknown>): string | null {
   const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -263,8 +263,8 @@ function advantagePlusNeed(meta: Record<string, unknown>): string | null {
     });
   const objective = text(meta['objective']).toLowerCase();
   if (objective !== 'conversions' && objective !== 'leads') return 'the Conversions or Leads objective';
-  if (objective === 'leads' && text(meta['leadFormId']) === '' && text(meta['customConversionId']) === '') {
-    return 'a lead form or a custom conversion for Leads';
+  if (objective === 'leads' && ['leadFormId', 'customConversionId', 'conversionEvent'].every((key) => text(meta[key]) === '')) {
+    return 'a lead form, a conversion event or a custom conversion for Leads';
   }
   if (Array.isArray(meta['specialAdCategories']) && meta['specialAdCategories'].length > 0) return 'no special ad category';
   if (meta['campaignBudget'] !== true) return 'the budget on the campaign';

@@ -59,6 +59,7 @@ describe('metaDynamicCreativeRefusal (#7980)', () => {
   it.each<[string, Record<string, unknown>]>([
     ['conversions with five variants sharing an image', META],
     ['leads with a custom conversion', LEADS],
+    ['leads with a conversion event', { ...META, objective: 'leads', conversionEvent: 'LEAD' }],
     [
       'a single format, the website goal and Advantage+ creative off',
       { ...META, format: 'single', optimizationGoal: 'offsite_conversions', advantageCreative: false },
@@ -72,10 +73,10 @@ describe('metaDynamicCreativeRefusal (#7980)', () => {
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ['another objective', { ...META, objective: 'traffic' }, 'needs the Conversions objective, or Leads with a custom conversion'],
+    ['another objective', { ...META, objective: 'traffic' }, 'needs the Conversions objective, or Leads with a conversion event or a custom conversion'],
     ['no objective, which runs as traffic', { variants: many(1) }, 'needs the Conversions objective'],
-    ['a lead form', { ...META, objective: 'leads', leadFormId: '222' }, 'needs a custom conversion instead of a lead form'],
-    ['leads alone', { ...META, objective: 'leads' }, 'needs a custom conversion for Leads'],
+    ['a lead form', { ...META, objective: 'leads', leadFormId: '222' }, 'needs a conversion event or a custom conversion instead of a lead form'],
+    ['leads alone', { ...META, objective: 'leads' }, 'needs a conversion event or a custom conversion for Leads'],
     ['a carousel', { ...META, format: 'carousel' }, 'needs the single image format'],
     ['Advantage+ creative', { ...META, advantageCreative: true }, 'needs Advantage+ creative off'],
     ['value bidding', { ...META, valueBidding: {} }, 'needs the purchase value switch off'],

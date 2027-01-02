@@ -1408,6 +1408,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsMetaOptimizationGoalEnabled = signal<boolean | null>(null);
   /** Whether this deployment sends Meta's other optimization goals (#8094); `null` while unanswered. */
   protected readonly briefCampaignsMetaMoreOptimizationGoalsEnabled = signal<boolean | null>(null);
+  /** Whether this deployment sends a conversion event on Leads, a Meta website leads campaign (#8095); `null` while unanswered. */
+  protected readonly briefCampaignsMetaWebsiteLeadsEnabled = signal<boolean | null>(null);
   /** Whether this deployment sends the Meta attribution setting (#7590); `null` while unanswered. */
   protected readonly briefCampaignsMetaAttributionSettingEnabled = signal<boolean | null>(null);
   /** Whether the Implement tab searches Google's geo target table — `CampaignListResult.googleGeoSearchEnabled`, read and cleared like the capabilities above. */
@@ -4121,6 +4123,7 @@ export class CampaignsComponent {
         this.briefCampaignsMetaConversionEventEnabled.set(null);
         this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
         this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(null);
+        this.briefCampaignsMetaWebsiteLeadsEnabled.set(null);
         this.briefCampaignsMetaAttributionSettingEnabled.set(null);
         this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
         this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
@@ -7527,6 +7530,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
           this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
           this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(result.metaMoreOptimizationGoalsEnabled ?? null);
+          this.briefCampaignsMetaWebsiteLeadsEnabled.set(result.metaWebsiteLeadsEnabled ?? null);
           this.briefCampaignsMetaAttributionSettingEnabled.set(result.metaAttributionSettingEnabled ?? null);
           this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
           this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
@@ -7649,6 +7653,7 @@ export class CampaignsComponent {
           this.briefCampaignsMetaConversionEventEnabled.set(null);
           this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
           this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(null);
+          this.briefCampaignsMetaWebsiteLeadsEnabled.set(null);
           this.briefCampaignsMetaAttributionSettingEnabled.set(null);
           this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
           this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
@@ -7816,6 +7821,7 @@ export class CampaignsComponent {
       this.briefCampaignsMetaConversionEventEnabled.set(null);
       this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
       this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(null);
+      this.briefCampaignsMetaWebsiteLeadsEnabled.set(null);
       this.briefCampaignsMetaAttributionSettingEnabled.set(null);
       this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
       this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
@@ -7953,6 +7959,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaConversionEventEnabled.set(result.metaConversionEventEnabled ?? null);
             this.briefCampaignsMetaOptimizationGoalEnabled.set(result.metaOptimizationGoalEnabled ?? null);
             this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(result.metaMoreOptimizationGoalsEnabled ?? null);
+            this.briefCampaignsMetaWebsiteLeadsEnabled.set(result.metaWebsiteLeadsEnabled ?? null);
             this.briefCampaignsMetaAttributionSettingEnabled.set(result.metaAttributionSettingEnabled ?? null);
             this.briefCampaignsMetaCustomAudiencesEnabled.set(result.metaCustomAudiencesEnabled ?? null);
             this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
@@ -8073,6 +8080,7 @@ export class CampaignsComponent {
             this.briefCampaignsMetaConversionEventEnabled.set(null);
             this.briefCampaignsMetaOptimizationGoalEnabled.set(null);
             this.briefCampaignsMetaMoreOptimizationGoalsEnabled.set(null);
+            this.briefCampaignsMetaWebsiteLeadsEnabled.set(null);
             this.briefCampaignsMetaAttributionSettingEnabled.set(null);
             this.briefCampaignsMetaCustomAudiencesEnabled.set(null);
             this.briefCampaignsRedditCustomAudiencesEnabled.set(null);

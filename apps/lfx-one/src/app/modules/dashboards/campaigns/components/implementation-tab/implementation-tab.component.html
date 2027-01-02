@@ -5479,8 +5479,8 @@
             </div>
 
             <!--
-              Shown under `conversions`, which is the only objective whose promoted object is a
-              pixel. Under the others campaign-service promotes a page id or nothing, so the field
+              Shown under `conversions`, and for a website leads campaign (#8095), whose promoted object
+              is a pixel. Under the others campaign-service promotes a page id or nothing, so the field
               would be collected and then ignored; the one exception is an events brief while its
               objective seed decides and the conversion event is sent (#6976), where a pixel entered
               here switches it to conversions.
@@ -5490,6 +5490,7 @@
               <lfx-meta-pixel-picker
                 [projectSlug]="activeFoundationSlug()"
                 [valid]="metaPixelValid()"
+                [errorText]="metaPixelRequiredText()"
                 [pixelId]="metaPixelId()"
                 (pixelIdChange)="onMetaPixelIdChange($event)"
                 data-testid="implementation-meta-pixel-picker" />
@@ -5515,7 +5516,7 @@
                   data-testid="implementation-meta-pixel-id" />
                 @if (!metaPixelValid()) {
                   <p id="meta-pixel-id-error" class="text-xs text-red-600" data-testid="implementation-meta-pixel-error">
-                    A numeric Meta Pixel ID is required for the Conversions objective.
+                    {{ metaPixelRequiredText() }}
                   </p>
                 }
               </div>
@@ -5926,7 +5927,7 @@
           }
 
           <!-- The lead form of a Leads create (#5940): only under `leads`, which is offered only to a caller who may send one. -->
-          @if (metaLeadFormRequested()) {
+          @if (metaLeadFormPickerShown()) {
             <lfx-meta-lead-form-picker
               class="mb-4 block"
               [projectSlug]="activeFoundationSlug()"
