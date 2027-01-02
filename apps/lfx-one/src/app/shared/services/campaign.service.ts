@@ -137,6 +137,7 @@ import {
   RedditRetargetingAudienceResult,
   RedditPixelsResult,
   MetaLeadFormsResult,
+  MetaInstagramAccountsResult,
   MetaPixelsResult,
   MetaSpendingLimitResult,
   MetaCustomConversionsResult,
@@ -998,6 +999,14 @@ export class CampaignService {
    */
   public getMetaPixels(projectSlug: string): Observable<MetaPixelsResult> {
     return this.http.get<MetaPixelsResult>('/api/campaigns/meta/pixels', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Instagram accounts of the Meta ad account a create for this project uses, for the Implement tab's picker (#8104). A
+   * coded 403 without `global_marketing_ops` on the project, and a 503 when Meta refuses the read.
+   */
+  public getMetaInstagramAccounts(projectSlug: string): Observable<MetaInstagramAccountsResult> {
+    return this.http.get<MetaInstagramAccountsResult>('/api/campaigns/meta/instagram-accounts', { params: { project: projectSlug } });
   }
 
   /**

@@ -873,6 +873,7 @@ describe('the Implement tab draft', () => {
   it('reads the capabilities from a list read, unanswered when absent', () => {
     expect(metaCreateCapabilities(null)).toEqual({
       pixelList: null,
+      instagramAccountList: null,
       spendCap: null,
       brandSafety: null,
       advantageCreative: null,
@@ -897,6 +898,7 @@ describe('the Implement tab draft', () => {
     });
     expect(metaCreateCapabilities({ metaPixelListEnabled: true, metaSpendCapEnabled: false, metaBrandSafetyEnabled: true })).toEqual({
       pixelList: true,
+      instagramAccountList: null,
       spendCap: false,
       brandSafety: true,
       advantageCreative: null,

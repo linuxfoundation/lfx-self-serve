@@ -1,0 +1,52 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-1" data-testid="meta-instagram-picker">
+  @switch (view().mode) {
+    @case ('loading') {
+      <p class="text-xs text-gray-500" data-testid="meta-instagram-picker-loading">{{ loadingText }}</p>
+    }
+    @case ('select') {
+      <lfx-ui-select
+        label="Instagram account"
+        size="small"
+        [required]="required()"
+        [value]="heldId()"
+        (valueChange)="onPick($event)"
+        [hint]="hint()"
+        [error]="error()"
+        data-testid="meta-instagram-picker-select">
+        @for (choice of view().choices; track choice.value) {
+          <lfx-ui-option [value]="choice.value" [label]="choice.label" />
+        }
+      </lfx-ui-select>
+    }
+    @case ('text') {
+      <!-- Apart from the field's hint, which its error replaces: why the list is not offered stays visible. -->
+      @if (view().note; as note) {
+        <p class="text-xs text-gray-600" data-testid="meta-instagram-picker-note">{{ note }}</p>
+      }
+      <lfx-ui-input
+        label="Instagram account ID"
+        size="small"
+        inputmode="numeric"
+        placeholder="e.g. 17841400000000000"
+        [required]="required()"
+        [hint]="hint()"
+        [error]="error()"
+        [value]="accountId()"
+        (valueChange)="accountId.set($event)"
+        data-testid="meta-instagram-picker-id" />
+      @if (view().canList) {
+        <lfx-button
+          class="self-start"
+          label="Choose from the list"
+          size="small"
+          severity="secondary"
+          [text]="true"
+          (onClick)="typing.set(false)"
+          data-testid="meta-instagram-picker-list" />
+      }
+    }
+  }
+</div>

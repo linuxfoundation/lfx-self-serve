@@ -1916,6 +1916,32 @@ export const META_PIXELS_ACCESS_ERRORS = {
 } as const;
 
 /**
+ * The Meta Instagram account picker (#8104): campaign-service's `GET /projects/{project_id}/meta-ads/instagram-accounts`
+ * (lfx-v2-campaign-service#1130), served as `GET /api/campaigns/meta/instagram-accounts`, fills `metaConfig.instagramUserId`.
+ * The ad account is shared by every foundation, so the read is answered only on `global_marketing_ops`; anyone else types
+ * the id. An account connected only to the Facebook Page may be missing, so a typed id stays possible beside a list.
+ */
+export const META_INSTAGRAM_PICKER_LOADING = "Loading the Meta ad account's Instagram accounts…";
+export const META_INSTAGRAM_PICKER_REASONS = {
+  restricted: "Only the LF marketing team can list the Meta ad account's Instagram accounts. Enter the account's ID instead.",
+  failed: "Couldn't load the Meta ad account's Instagram accounts. Enter the account's ID instead.",
+  empty: "Meta lists no Instagram account on the ad account. Enter the account's ID instead.",
+  typing: 'An account connected only to the Facebook Page may not be listed.',
+} as const;
+/** The picker's option for an account that is not listed. Never an id: those are numeric. */
+export const META_INSTAGRAM_PICKER_OTHER = 'other';
+export const META_INSTAGRAM_ACCOUNTS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'META_INSTAGRAM_ACCOUNTS_RESTRICTED',
+    message: "The Meta ad account's Instagram accounts can only be listed by the LF marketing team, because every foundation shares one ad account.",
+  },
+  unavailable: {
+    code: 'META_INSTAGRAM_ACCOUNTS_ACCESS_UNAVAILABLE',
+    message: 'Your access to the Instagram account list could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
+/**
  * The Meta campaign spend cap (#7418, brief E7): `metaConfig.spendCap`, in whole units of the ad account's currency like
  * the budget (lfx-v2-campaign-service#848). campaign-service sends it as Meta's `spend_cap` in minor units, refuses one
  * finer than a cent, and refuses Meta's "remove the cap" value, 922337203685478 minor units, or more.

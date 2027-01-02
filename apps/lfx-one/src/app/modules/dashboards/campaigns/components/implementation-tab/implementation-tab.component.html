@@ -5637,33 +5637,45 @@
           -->
           @if (metaInstagramDsaAvailable()) {
             <div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3" data-testid="implementation-meta-instagram-dsa">
-              <div class="flex flex-col gap-1">
-                <label class="text-xs font-medium text-gray-700" for="meta-instagram-user-id">
-                  Instagram account ID
-                  @if (metaUsesInstagram()) {
-                    <span class="text-red-500" aria-hidden="true">*</span>
-                  }
-                </label>
-                <lfx-input-text
-                  [form]="metaInstagramDsaForm"
-                  control="instagramUserId"
-                  inputId="meta-instagram-user-id"
-                  type="text"
-                  size="small"
-                  inputmode="numeric"
-                  placeholder="e.g. 17841400000000000"
+              <!-- A pick from the ad account's Instagram accounts where that list is on (#8104); the typed box otherwise. -->
+              @if (metaCreateCapabilities().instagramAccountList === true) {
+                <lfx-meta-instagram-picker
+                  [projectSlug]="activeFoundationSlug()"
                   [required]="metaUsesInstagram()"
-                  [invalid]="metaInstagramUserIdError() !== null"
-                  [describedBy]="metaInstagramUserIdError() !== null ? 'meta-instagram-user-id-error' : 'meta-instagram-user-id-help'"
-                  dataTest="implementation-meta-instagram-user-id" />
-                @if (metaInstagramUserIdError(); as error) {
-                  <p id="meta-instagram-user-id-error" class="text-xs text-red-600" data-testid="implementation-meta-instagram-user-id-error">{{ error }}</p>
-                } @else {
-                  <p id="meta-instagram-user-id-help" class="text-xs text-gray-500">
-                    {{ metaUsesInstagram() ? 'Used for the Instagram placements.' : 'Not sent: no Instagram placement is enabled.' }}
-                  </p>
-                }
-              </div>
+                  [error]="metaInstagramUserIdError() ?? ''"
+                  [hint]="metaInstagramHint()"
+                  [accountId]="metaInstagramDsaDraft().instagramUserId"
+                  (accountIdChange)="onMetaInstagramAccountChange($event)"
+                  data-testid="implementation-meta-instagram-picker" />
+              } @else {
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs font-medium text-gray-700" for="meta-instagram-user-id">
+                    Instagram account ID
+                    @if (metaUsesInstagram()) {
+                      <span class="text-red-500" aria-hidden="true">*</span>
+                    }
+                  </label>
+                  <lfx-input-text
+                    [form]="metaInstagramDsaForm"
+                    control="instagramUserId"
+                    inputId="meta-instagram-user-id"
+                    type="text"
+                    size="small"
+                    inputmode="numeric"
+                    placeholder="e.g. 17841400000000000"
+                    [required]="metaUsesInstagram()"
+                    [invalid]="metaInstagramUserIdError() !== null"
+                    [describedBy]="metaInstagramUserIdError() !== null ? 'meta-instagram-user-id-error' : 'meta-instagram-user-id-help'"
+                    dataTest="implementation-meta-instagram-user-id" />
+                  @if (metaInstagramUserIdError(); as error) {
+                    <p id="meta-instagram-user-id-error" class="text-xs text-red-600" data-testid="implementation-meta-instagram-user-id-error">{{ error }}</p>
+                  } @else {
+                    <p id="meta-instagram-user-id-help" class="text-xs text-gray-500">
+                      {{ metaInstagramHint() }}
+                    </p>
+                  }
+                </div>
+              }
               <div class="flex flex-col gap-1">
                 <label class="text-xs font-medium text-gray-700" for="meta-dsa-beneficiary">
                   EU DSA beneficiary

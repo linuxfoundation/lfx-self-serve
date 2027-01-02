@@ -34,6 +34,7 @@ import {
   requireLinkedInConversionsAccess,
   requireLinkedInLeadFormsAccess,
   requireMetaLeadFormsAccess,
+  requireMetaInstagramAccountsAccess,
   requireMetaPixelsAccess,
   requireMetaCustomConversionsAccess,
   requireMetaPublisherBlockListsAccess,
@@ -174,13 +175,14 @@ router.get('/reddit/pixels', requireRedditPixelsAccess, (req, res, next) => camp
 // only to `global_marketing_ops` on the project, as campaign-service answers. 404 while Meta lead forms are off.
 // Ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
 router.get('/meta/lead-forms', requireMetaLeadFormsAccess, (req, res, next) => campaignController.getMetaLeadForms(req, res, next));
-// The pixels, the Publisher Block Lists (#7418) and the custom conversions (#7978) of the Meta ad account a create uses: the account is shared by every
+// The pixels, the Publisher Block Lists (#7418), the custom conversions (#7978) and the Instagram accounts (#8104) of the Meta ad account a create uses: the account is shared by every
 // foundation, so each is answered only on `global_marketing_ops`, checked in the controller like the lead form read.
 router.get('/meta/pixels', requireMetaPixelsAccess, (req, res, next) => campaignController.getMetaPixels(req, res, next));
 router.get('/meta/publisher-block-lists', requireMetaPublisherBlockListsAccess, (req, res, next) =>
   campaignController.getMetaPublisherBlockLists(req, res, next)
 );
 router.get('/meta/custom-conversions', requireMetaCustomConversionsAccess, (req, res, next) => campaignController.getMetaCustomConversions(req, res, next));
+router.get('/meta/instagram-accounts', requireMetaInstagramAccountsAccess, (req, res, next) => campaignController.getMetaInstagramAccounts(req, res, next));
 // That ad account's spending limit, for Monitor (#7967). Its figures cover every foundation on the account, so it is answered
 // on `global_marketing_ops` like the reads above. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR — 404 while it is off.
 router.get('/meta/spending-limit', requireMetaSpendingLimitAccess, (req, res, next) => campaignController.getMetaSpendingLimit(req, res, next));

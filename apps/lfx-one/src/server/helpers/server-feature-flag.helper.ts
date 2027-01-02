@@ -1247,6 +1247,15 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaPixelList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_PIXEL_LIST',
 
   /**
+   * Open the Instagram account read (`GET /api/campaigns/meta/instagram-accounts`, 404 while off) and offer the Implement
+   * tab's picker in place of the typed Instagram account ID box (#8104), which needs
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_DSA` to be shown. Answered only on `global_marketing_ops`; anyone else,
+   * and any failed read, still types the id. REQUIRES campaign-service v1.0.80 DEPLOYED (`list-meta-instagram-accounts`,
+   * unflagged upstream). A read only, so flipping it back strands nothing.
+   */
+  CampaignServiceMetaInstagramAccountList = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_ACCOUNT_LIST',
+
+  /**
    * The Meta campaign spend cap, ad set brand safety and Advantage+ creative on the Implement tab (#7418, Meta brief E7
    * and E8), sent as `metaConfig.spendCap`, `brandSafety` and `advantageCreative`, one flag each. The brand-safety flag
    * also opens the block list read (`GET /api/campaigns/meta/publisher-block-lists`).

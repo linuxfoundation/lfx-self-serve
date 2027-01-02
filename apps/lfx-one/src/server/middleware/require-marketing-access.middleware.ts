@@ -333,6 +333,14 @@ export async function requireMetaPixelsAccess(req: Request, res: Response, next:
 }
 
 /**
+ * Meta Instagram account read only (#8104; lfx-v2-campaign-service#1130): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireMetaInstagramAccountsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * Meta Publisher Block List read only (#7418; lfx-v2-campaign-service#848): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */

@@ -141,6 +141,7 @@ import type {
   CampaignServiceLinkedInLeadForms,
   LinkedInTargetingSearchFacet,
   CampaignServiceMetaLeadForms,
+  CampaignServiceMetaInstagramAccounts,
   CampaignServiceMetaPixels,
   CampaignServiceMetaSpendingLimit,
   CampaignServiceMetaPublisherBlockLists,
@@ -1257,6 +1258,11 @@ export function canListMetaPixels(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaPixelList);
 }
 
+/** Whether `GET /api/campaigns/meta/instagram-accounts` answers and the Implement tab offers the Instagram account picker (#8104). */
+export function canListMetaInstagramAccounts(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaInstagramAccountList);
+}
+
 /**
  * Whether a Meta create may carry `metaConfig.spendCap`, `brandSafety` and `advantageCreative` (#7418), one flag each,
  * each also needing the campaign-service create path. The brand-safety flag also answers the block list read.
@@ -2159,6 +2165,7 @@ export class CampaignServiceClient {
         metaCarouselVideoEnabled: canSetMetaCarouselVideo(),
         metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
         metaPixelListEnabled: canListMetaPixels(),
+        metaInstagramAccountListEnabled: canListMetaInstagramAccounts(),
         metaSpendCapEnabled: canSetMetaSpendCap(),
         metaBrandSafetyEnabled: canSetMetaBrandSafety(),
         metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
@@ -2335,6 +2342,7 @@ export class CampaignServiceClient {
       metaCarouselVideoEnabled: canSetMetaCarouselVideo(),
       metaLeadFormMediaEnabled: canSetMetaLeadFormMedia(),
       metaPixelListEnabled: canListMetaPixels(),
+      metaInstagramAccountListEnabled: canListMetaInstagramAccounts(),
       metaSpendCapEnabled: canSetMetaSpendCap(),
       metaBrandSafetyEnabled: canSetMetaBrandSafety(),
       metaAdvantageCreativeEnabled: canSetMetaAdvantageCreative(),
@@ -5564,6 +5572,26 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/meta-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The Instagram accounts of the Meta ad account a create for this project uses (`list-meta-instagram-accounts`,
+   * lfx-v2-campaign-service#1130), for the Implement tab's picker (#8104). Upstream answers it on `global_marketing_ops` of
+   * the path project, the relation the BFF checks first. Failures are left to the caller.
+   */
+  public async listMetaInstagramAccounts(req: Request, projectSlug: string): Promise<CampaignServiceMetaInstagramAccounts> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'An Instagram account read requires the project it belongs to.', {
+        operation: 'list_meta_instagram_accounts',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaInstagramAccounts>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/instagram-accounts`,
       'GET'
     );
   }
