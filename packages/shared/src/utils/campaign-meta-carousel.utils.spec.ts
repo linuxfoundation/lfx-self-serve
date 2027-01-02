@@ -104,6 +104,14 @@ describe('metaCarouselRefusal', () => {
 describe('metaAdFormatToSend', () => {
   it.each<[string, unknown, boolean, string | null]>([
     ['one link, as Go trims it', { format: 'carousel', variants: [...cards(1), card({ linkUrl: ' https://e.example/a ' })] }, true, null],
+    ['a link padded as only Go reads it', { format: 'carousel', variants: [...cards(1), card({ linkUrl: '\u0085https://e.example/a' })] }, true, null],
+    ['a link of a character Go keeps, while off', { variants: [card(), card({ linkUrl: '\uFEFF' })] }, false, META_CAROUSEL_LINKS_OFF_MESSAGE],
+    [
+      'a link padded with a character Go keeps',
+      { format: 'carousel', variants: [...cards(1), card({ linkUrl: '\uFEFFhttps://e.example/a' })] },
+      true,
+      "Card 2's link must be a full https:// address.",
+    ],
     ['blank and null links while off', { variants: [card({ linkUrl: ' ' }), card({ linkUrl: null })] }, false, null],
     ['a link while off', { format: 'carousel', variants: [...cards(1), card({ linkUrl: 'https://e.example' })] }, false, META_CAROUSEL_LINKS_OFF_MESSAGE],
     ['a link on a single ad', { variants: [card(), card({ linkUrl: 'https://e.example' })] }, true, 'Only a card of a carousel opens a page of its own.'],
@@ -276,7 +284,7 @@ describe('the Implement tab carousel', () => {
   });
 
   it('sends a typed link, and holds Create for it where links are not offered (#8100)', () => {
-    const linked = [ready[0], draft('card-2', { imageUrl: 'https://cdn/b.png', headline: 'Workshops', linkUrl: ' https://e.example/b ' })];
+    const linked = [ready[0], draft('card-2', { imageUrl: 'https://cdn/b.png', headline: 'Workshops', linkUrl: '\u0085https://e.example/b ' })];
     expect(metaCarouselVariantsForCreate(linked, 'm', ctx).map((variant) => variant.linkUrl)).toEqual([undefined, 'https://e.example/b']);
     expect(metaCarouselCreateRefusal(linked, 'm', library, { ...ctx, options: { cardLinks: true } }, null)).toBeNull();
     expect(metaCarouselCreateRefusal(linked, 'm', library, ctx, null)).toBe(`Meta Ads: ${META_CAROUSEL_LINKS_OFF_MESSAGE}`);

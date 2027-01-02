@@ -5,7 +5,7 @@ import { Component, computed, input, model, output } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import { CREATIVE_ASSET_MIME_TYPES, META_CAROUSEL_MAX_CARDS, META_CAROUSEL_MIN_CARDS } from '@lfx-one/shared/constants';
 import type { CreativeAssetLibraryState, MetaCarouselCardDraft, MetaCarouselCardView } from '@lfx-one/shared/interfaces';
-import { linkedInCarouselImagesNote, metaCarouselCardViews, moveLinkedInCarouselCard, newMetaCarouselCardDraft } from '@lfx-one/shared/utils';
+import { goTrimSpace, linkedInCarouselImagesNote, metaCarouselCardViews, moveLinkedInCarouselCard, newMetaCarouselCardDraft } from '@lfx-one/shared/utils';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
@@ -48,7 +48,7 @@ export class MetaCarouselEditorComponent {
    * LinkedIn carousel's. Before the brief is saved the parent could not queue a chosen file, so none is offered.
    */
   protected readonly canUpload = computed(() => this.uploadAvailable() && this.briefId() !== '');
-  protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => card.linkUrl.trim() !== ''));
+  protected readonly linksShown = computed(() => this.linksAvailable() || this.cards().some((card) => goTrimSpace(card.linkUrl) !== ''));
   /** While uploads are offered, the library's state, including "save the brief" before there is one. */
   protected readonly imagesNote = computed(() => (this.uploadAvailable() ? linkedInCarouselImagesNote(this.library()) : ''));
 

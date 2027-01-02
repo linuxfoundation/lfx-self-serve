@@ -23,6 +23,7 @@ import type {
 import { storedCreativeAssetLabel } from './campaign-google-creative.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
+import { goTrimSpace } from './campaign-linkedin.utils';
 import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.utils';
 
 /**
@@ -34,13 +35,13 @@ import { goDestinationUrlParts, goQueryParses } from './campaign-reddit-utm.util
 
 /** A non-blank string, trimmed, as campaign-service's `strings.TrimSpace(...) != ""`. */
 function hasText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '';
+  return typeof value === 'string' && goTrimSpace(value) !== '';
 }
 
 /** `format` trimmed and lower-cased, as `meta.NormalizeFormat` reads it; blank for an absent or blank one. */
 function normalizedFormat(raw: Record<string, unknown> | undefined): string {
   const format = raw?.['format'];
-  return typeof format === 'string' ? format.trim().toLowerCase() : '';
+  return typeof format === 'string' ? goTrimSpace(format).toLowerCase() : '';
 }
 
 /**
@@ -49,7 +50,7 @@ function normalizedFormat(raw: Record<string, unknown> | undefined): string {
  */
 export function metaCarouselLinkProblem(link: string): string {
   if (!hasText(link)) return '';
-  const url = goDestinationUrlParts(link.trim());
+  const url = goDestinationUrlParts(goTrimSpace(link));
   if (url === null || url.scheme !== 'https' || url.hostname === '') return 'must be a full https:// address';
   if (url.hasUser) return 'must not contain a user name or password';
   return goQueryParses(url.rawQuery) ? '' : 'has a malformed query string';
@@ -116,7 +117,7 @@ export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean, opti
   if (!hasText(first)) {
     return { field: 'metaConfig.variants[0].primaryText', message: "A carousel's message is card 1's primary text, which is required." };
   }
-  const message = first.trim();
+  const message = goTrimSpace(first);
   for (const [i, entry] of variants.entries()) {
     const card = metaConfigRecord(entry);
     if (hasText(card?.['videoAssetId'])) {
@@ -126,7 +127,7 @@ export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean, opti
       return { field: `metaConfig.variants[${i}]`, message: `Card ${i + 1} of a carousel needs an image.` };
     }
     const text = card?.['primaryText'];
-    if (i > 0 && hasText(text) && text.trim() !== message) {
+    if (i > 0 && hasText(text) && goTrimSpace(text) !== message) {
       return {
         field: `metaConfig.variants[${i}].primaryText`,
         message: `A carousel has one message, card 1's primary text. Leave card ${i + 1}'s primary text empty or make it identical.`,
@@ -247,12 +248,12 @@ export function metaCarouselCardViews(cards: readonly MetaCarouselCardDraft[], l
  */
 export function metaCarouselVariantsForCreate(cards: readonly MetaCarouselCardDraft[], message: string, context: MetaCarouselImageContext): MetaAdVariant[] {
   return cards.map((card, index) => {
-    const variant: MetaAdVariant = { primaryText: index === 0 ? message.trim() : '', headline: card.headline.trim() };
-    if (hasText(card.description)) variant.description = card.description.trim();
+    const variant: MetaAdVariant = { primaryText: index === 0 ? goTrimSpace(message) : '', headline: goTrimSpace(card.headline) };
+    if (hasText(card.description)) variant.description = goTrimSpace(card.description);
     const stored = context.uploadAvailable && context.briefId !== '' && card.imageAssetId !== '' && card.imageAssetBriefId === context.briefId;
     if (stored) variant.imageAssetId = card.imageAssetId;
-    else if (context.creativeAvailable && hasText(card.imageUrl)) variant.imageUrl = card.imageUrl.trim();
-    if (hasText(card.linkUrl)) variant.linkUrl = card.linkUrl.trim();
+    else if (context.creativeAvailable && hasText(card.imageUrl)) variant.imageUrl = goTrimSpace(card.imageUrl);
+    if (hasText(card.linkUrl)) variant.linkUrl = goTrimSpace(card.linkUrl);
     return variant;
   });
 }
