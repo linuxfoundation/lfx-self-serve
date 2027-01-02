@@ -4932,7 +4932,14 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaEstimateHold = computed<string | null>(() =>
     metaAudienceEstimateHold({
       // What the draft asks for, confirmed or not: a call or chat this deployment hasn't confirmed still changes the goal.
-      requested: { ...metaCreateControlsRequested(this.metaCreateControls()), ...compactMetaAdOptions(this.metaAdOptionsHeld()) },
+      requested: {
+        ...metaCreateControlsRequested(this.metaCreateControls()),
+        ...compactMetaAdOptions(this.metaAdOptionsHeld()),
+        // A lead form kept while lead forms are unavailable holds Create, so it holds the estimate too.
+        ...(this.metaObjective() === 'leads' && !this.metaLeadFormReplaced() && this.metaLeadFormId().trim() !== ''
+          ? { leadFormId: this.metaLeadFormId().trim() }
+          : {}),
+      },
       sent: this.metaAudienceFieldsNow(),
       severalAdSets: this.metaHasAdSets(),
       placesNamed: this.metaEffectiveGeoTargets().length > 0 || this.metaLocationPicksSent().length > 0,

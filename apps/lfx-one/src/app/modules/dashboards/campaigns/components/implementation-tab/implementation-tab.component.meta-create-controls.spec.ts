@@ -158,6 +158,14 @@ describe('ImplementationTabComponent meta create controls', () => {
     c(f)['metaCreateControls'].update((controls: Record<string, unknown>) => ({ ...controls, specialAdCategories: ['HOUSING'] }));
     expect(c(f)['metaEstimateHold']()).toContain("can't be sent yet");
     expect(c(f)['canSubmit']()).toBe(false);
+
+    // A lead form kept while this deployment offers none is left out of the request too.
+    c(f)['metaCreateControls'].set(emptyMetaCreateControlsDraft());
+    c(f)['metaObjective'].set('leads');
+    f.componentRef.setInput('metaLeadFormsEnabled', null);
+    expect(c(f)['metaEstimateHold']()).toBeNull();
+    c(f)['metaLeadFormId'].set('123456');
+    expect(c(f)['metaEstimateHold']()).toContain("can't be sent yet");
   });
 
   it('sends the Instagram account picked from the list (#8104)', async () => {
