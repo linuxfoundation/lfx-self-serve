@@ -305,7 +305,11 @@
                 <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-other-checking">Register</lfx-ui-button>
               }
             } @else if (paysHere()) {
-              <lfx-event-payment-step [slug]="slug()" [request]="paymentRequest" (checkoutFailed)="onCheckoutFailed($event)" />
+              <lfx-event-payment-step
+                [slug]="slug()"
+                [request]="paymentRequest"
+                [disabled]="cooldown() || locked()"
+                (checkoutFailed)="onCheckoutFailed($event)" />
             } @else if (discountView().kind === 'checking') {
               <lfx-ui-button class="max-[640px]:block" [disabled]="true" data-testid="event-register-checking">Continue on Cvent</lfx-ui-button>
             } @else if (handoffUrl(); as url) {

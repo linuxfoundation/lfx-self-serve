@@ -6,9 +6,7 @@ import {
   EVENT_REFUND_PERCENTAGE_DEFAULT,
   EVENT_REFUND_WINDOW_DAYS_DEFAULT,
   MS_PER_DAY,
-  STRIPE_THREE_DECIMAL_CURRENCIES,
   STRIPE_WHOLE_UNIT_REFUND_CURRENCIES,
-  STRIPE_ZERO_DECIMAL_CURRENCIES,
 } from '@lfx-one/shared/constants';
 import {
   EventPaymentMetadata,
@@ -17,15 +15,6 @@ import {
   EventRefundDecision,
   EventRefundRule,
 } from '@lfx-one/shared/interfaces';
-
-/** A major-unit price in the smallest unit of its currency; null when the currency is not supported, so nothing is charged. */
-export function toMinorUnits(price: number, currency: string): number | null {
-  const code = currency.toUpperCase();
-  if (!/^[A-Z]{3}$/.test(code) || STRIPE_THREE_DECIMAL_CURRENCIES.includes(code) || !Number.isFinite(price) || price <= 0) {
-    return null;
-  }
-  return STRIPE_ZERO_DECIMAL_CURRENCIES.includes(code) ? Math.round(price) : Math.round(price * 100);
-}
 
 /** The refund rule an event runs under: its own override where valid, the default otherwise. A malformed override never loosens the rule. */
 export function resolveRefundRule(override?: Partial<EventRefundRule> | null): EventRefundRule {

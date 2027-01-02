@@ -30,6 +30,9 @@ export class EventPaymentStepComponent {
   /** The submission to pay for, or null when the form has problems the parent is now showing. */
   public readonly request = input.required<() => EventCheckoutRequest | null>();
 
+  /** Paying is held back for now: a cooldown, or a locked form. */
+  public readonly disabled = input(false);
+
   /** Emitted when the checkout could not be started, so the parent can show what to fix. */
   public readonly checkoutFailed = output<unknown>();
 
@@ -37,7 +40,7 @@ export class EventPaymentStepComponent {
   protected readonly errorMessage = signal<string | null>(null);
 
   protected onPay(): void {
-    if (this.submitting() || !isPlatformBrowser(this.platformId)) {
+    if (this.submitting() || this.disabled() || !isPlatformBrowser(this.platformId)) {
       return;
     }
     const request = this.request()();

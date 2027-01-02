@@ -447,3 +447,13 @@ describe('redactDiscountCode', () => {
     expect(redactDiscountCode('/events/test%2Fsummit/register?code=SECRET', 'http://localhost')).not.toContain('SECRET');
   });
 });
+
+describe('redactLoggedUrl and Checkout Session ids', () => {
+  it.each([
+    '/events/summit/register?payment=success&session_id=cs_test_a1B2c3',
+    '/api/events/summit/checkout/cs_test_a1B2c3',
+    '/login?returnTo=%2Fevents%2Fsummit%2Fregister%3Fsession_id%3Dcs_test_a1B2c3',
+  ])('masks the id in %s', (url) => {
+    expect(redactLoggedUrl(url, 'http://localhost')).not.toContain('a1B2c3');
+  });
+});

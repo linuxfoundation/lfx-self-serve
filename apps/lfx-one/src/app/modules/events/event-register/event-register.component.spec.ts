@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { FormGroup } from '@angular/forms';
@@ -2137,6 +2137,90 @@ describe('EventRegisterComponent', () => {
       request.flush({ registration_uid: 'r1', status: 'rejected', next_action: 'submit_again', error_code: 'upstream_unavailable' });
       await pending;
       expect(page.errorMessage()).toBe('Registration is temporarily unavailable. Please try again.');
+    });
+  });
+
+  describe('paying for a ticket here (#8131)', () => {
+    const STATUS = '/api/events/summit/checkout/cs_test_1';
+    const RETURN = { payment: 'success', session_id: 'cs_test_1' };
+    const paidTicket = {
+      registration_type_id: 'rt',
+      admission_item_id: 'paid',
+      name: 'Corporate',
+      fee: { amount_minor: 1000, currency: 'USD' },
+      registration: 'cvent' as const,
+      registration_url: 'https://cvent.example/register',
+    };
+
+    interface Paying extends Page {
+      paysHere: () => boolean;
+      paymentRequest: () => unknown;
+      onCheckoutFailed: (error: unknown) => void;
+    }
+
+    function comeBack(): Paying {
+      vi.spyOn(Location.prototype, 'path').mockReturnValue('/events/summit/register?payment=success&session_id=cs_test_1&utm_source=x');
+      return create(RETURN, StateOnlyRegisterComponent) as Paying;
+    }
+
+    it('takes the session id out of the address and shows the registration once the webhook made it', async () => {
+      const replace = vi.spyOn(Location.prototype, 'replaceState');
+      const page = comeBack();
+      expect(replace).toHaveBeenCalledWith('/events/summit/register', 'utm_source=x', null);
+      http.expectOne(STATUS).flush({ status: 'registered' });
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'registered', eventName: 'Summit', confirmationNumber: 'N1' });
+      await settle();
+      expect(page.view()).toBe('registered');
+    });
+
+    it.each([
+      ['refunded', 'refunded'],
+      ['attention', 'do not pay again'],
+    ])('says what came of a %s payment', async (status, words) => {
+      const page = comeBack();
+      http.expectOne(STATUS).flush({ status });
+      await settle();
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()?.toLowerCase()).toContain(words);
+    });
+
+    it('shows the event as it stands when the checkout is not this person’s', async () => {
+      const page = comeBack();
+      http.expectOne(STATUS).flush({}, { status: 404, statusText: 'Not Found' });
+      await settle();
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      expect(page.view()).toBe('form');
+    });
+
+    async function paying(): Promise<Paying> {
+      const page = create({}, StateOnlyRegisterComponent) as Paying;
+      http.expectOne(SETUP).flush({ kind: 'form', payments: true, form: baseForm({ tickets: [paidTicket] }) });
+      await settle();
+      return page;
+    }
+
+    it('sends the checked submission with one draft id until the checkout is refused', async () => {
+      const page = await paying();
+      expect(page.paysHere()).toBe(true);
+      const first = page.paymentRequest() as { registrationDraftId: string; admissionItemId: string };
+      expect(first.admissionItemId).toBe('paid');
+      expect((page.paymentRequest() as typeof first).registrationDraftId).toBe(first.registrationDraftId);
+      page.onCheckoutFailed(new HttpErrorResponse({ status: 409, error: { code: 'form_changed' } }));
+      http.expectOne(SETUP).flush({ kind: 'form', payments: true, form: baseForm({ tickets: [paidTicket] }) });
+      await settle();
+      expect((page.paymentRequest() as typeof first).registrationDraftId).not.toBe(first.registrationDraftId);
+    });
+
+    it.each([
+      [409, 'not_payable'],
+      [404, 'not_found'],
+    ])('goes back to Cvent when the ticket cannot be paid for here (%i %s)', async (status, code) => {
+      const page = await paying();
+      page.onCheckoutFailed(new HttpErrorResponse({ status, error: { code } }));
+      expect(page.paysHere()).toBe(false);
+      expect(page.errorMessage()).toContain('Continue on Cvent');
     });
   });
 });

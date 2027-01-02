@@ -33,7 +33,7 @@ export const EVENT_PAYMENT_METADATA_KEYS = {
   cventAttendeeId: 'lfx_cvent_attendee_id',
 } as const;
 
-/** Set on the refunds this flow issues for a cancellation: only a settled refund carrying it frees the draft; unrelated partial adjustments do not. */
+/** Set on the refunds this flow issues for a cancellation or a refused registration: only a settled refund carrying it frees the draft; unrelated partial adjustments do not. */
 export const EVENT_PAYMENT_CANCELLATION_REFUND_KEY = 'lfx_cancellation_refund';
 
 /** Largest value Stripe accepts in one metadata value. */
@@ -66,27 +66,6 @@ export const EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128
 
 export const MS_PER_DAY = 86_400_000;
 
-/**
- * ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. Stripe's special cases (UGX, ISK and others)
- * are zero-decimal in practice but still take the amount x 100 in the API, so they are deliberately not listed.
- */
-export const STRIPE_ZERO_DECIMAL_CURRENCIES: readonly string[] = [
-  'BIF',
-  'CLP',
-  'DJF',
-  'GNF',
-  'JPY',
-  'KMF',
-  'KRW',
-  'MGA',
-  'PYG',
-  'RWF',
-  'VND',
-  'VUV',
-  'XAF',
-  'XOF',
-  'XPF',
-];
 /** Currencies whose API amounts are x100 for backward compatibility and whose refunds must be a multiple of 100 API units (whole currency units). */
 export const STRIPE_WHOLE_UNIT_REFUND_CURRENCIES: readonly string[] = ['ISK', 'UGX'];
 /** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
@@ -96,6 +75,7 @@ export const EVENT_PAYMENTS_RELEASED_STATES: readonly string[] = ['refunded', 'd
 
 /** What the return page says when a paid checkout did not end in a registration (#8131). */
 export const EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE = 'We could not complete your registration, so your payment is being refunded in full.';
+export const EVENT_REGISTER_PAYMENT_ELSEWHERE_MESSAGE = 'This ticket cannot be paid for here. Continue on Cvent to finish your registration.';
 export const EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE =
   'We received your payment but could not finish your registration. Our team has been notified; please do not pay again.';
 export const EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE =

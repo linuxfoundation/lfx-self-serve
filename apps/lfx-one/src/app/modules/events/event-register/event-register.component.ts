@@ -50,6 +50,7 @@ import {
   EVENT_REGISTER_ON_BEHALF_SELF_HINT,
   EVENT_REGISTER_ON_BEHALF_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_PAYMENT_ATTENTION_MESSAGE,
+  EVENT_REGISTER_PAYMENT_ELSEWHERE_MESSAGE,
   EVENT_REGISTER_PAYMENT_REFUNDED_MESSAGE,
   EVENT_REGISTER_PAYMENT_UNCONFIRMED_MESSAGE,
   EVENT_REGISTER_POLL_FAST_MS,
@@ -229,9 +230,16 @@ export class EventRegisterComponent {
   protected readonly needsPayment = computed(() => this.isPaidTicket() && !this.coveringCode());
   /** Paying in LFX is on (#8131). */
   protected readonly paymentsEnabled = signal(false);
+  /** The ticket the server said cannot be paid for here, which is then bought on Cvent. */
+  private readonly unpayableTicket = signal<string | null>(null);
   /** A paid ticket for oneself, with no code in play, is paid for here. */
   protected readonly paysHere = computed(
-    () => this.paymentsEnabled() && this.needsPayment() && this.mode() === 'self' && ['none', 'free_ticket'].includes(this.discountView().kind)
+    () =>
+      this.paymentsEnabled() &&
+      this.needsPayment() &&
+      this.mode() === 'self' &&
+      this.unpayableTicket() !== this.selectedTicketId() &&
+      ['none', 'free_ticket'].includes(this.discountView().kind)
   );
   protected readonly showDiscount = computed(() => this.discount.enabled() && (this.form()?.tickets ?? []).some((t) => t.registration === 'cvent'));
   protected readonly discountView = computed<EventRegisterDiscountView>(() =>
@@ -619,6 +627,12 @@ export class EventRegisterComponent {
   protected onCheckoutFailed(error: unknown): void {
     // A hold that was refused is over: the next press is a new one.
     this.draftId = null;
+    const http = error instanceof HttpErrorResponse ? error : null;
+    if (http?.status === 404 || http?.error?.code === 'not_payable') {
+      this.unpayableTicket.set(this.selectedTicketId());
+      this.errorMessage.set(EVENT_REGISTER_PAYMENT_ELSEWHERE_MESSAGE);
+      return;
+    }
     this.handleSubmitError(error, false);
   }
 
@@ -928,6 +942,7 @@ export class EventRegisterComponent {
     this.idempotencyCode = null;
     this.draftId = null;
     this.paymentsEnabled.set(false);
+    this.unpayableTicket.set(null);
     this.modeGroup.controls.mode.setValue(mode, { emitEvent: false });
     this.mode.set(mode);
     this.otherOnly.set(otherOnly);

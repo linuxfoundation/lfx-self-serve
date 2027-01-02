@@ -66,12 +66,13 @@ const service = (
     env?: NodeJS.ProcessEnv;
     enabled?: boolean;
     registrar?: PaidRegistrationRegistrar;
+    registration?: boolean;
   } = {}
 ) =>
   new StripePaymentsService({
     client: () => opts.client ?? makeClient().client,
     env: opts.env ?? ENV,
-    flags: { isFlagEnabled: vi.fn(async () => opts.enabled ?? true) },
+    flags: { isFlagEnabled: vi.fn(async (_req, key) => (key === 'event-registration' ? (opts.registration ?? true) : (opts.enabled ?? true))) },
     registrar: opts.registrar ?? makeRegistrar(),
   });
 
@@ -111,6 +112,12 @@ describe('createCheckoutSession', () => {
     const { client, create } = makeClient();
     await expect(service({ client, enabled: false }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('is a 404 for someone who may not register here, and holds nothing', async () => {
+    const registrar = makeRegistrar();
+    await expect(service({ registrar, registration: false }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
+    expect(registrar.prepare).not.toHaveBeenCalled();
   });
 
   it.each([[LIVE_KEY], [''], [undefined]])('refuses a non-test key (%s)', async (key) => {

@@ -12,7 +12,7 @@
     label="Pay with card"
     icon="fa-light fa-credit-card"
     [loading]="submitting()"
-    [disabled]="submitting()"
+    [disabled]="submitting() || disabled()"
     (onClick)="onPay()"
     data-testid="event-payment-step-pay" />
 </div>

@@ -14,6 +14,7 @@ import {
   EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS,
   EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN,
   EVENT_PAYMENTS_STRIPE_FLAG,
+  EVENT_REGISTRATION_FLAG,
   EVENT_CHECKOUT_SESSION_SECONDS,
   EVENT_PAYMENTS_SESSION_ID_PATTERN,
   SHARE_KIT_SLUG_PATTERN,
@@ -83,9 +84,10 @@ export class StripePaymentsService {
     return flags.isFlagEnabled(req, EVENT_PAYMENTS_STRIPE_FLAG, false);
   }
 
-  /** `POST /api/events/:slug/checkout`: creates a test-mode Checkout Session priced from the server's own read of the event. */
+  /** `POST /api/events/:slug/checkout`: creates a test-mode Checkout Session priced by the event service, which holds the submission until it is paid. */
   public async createCheckoutSession(req: Request, slug: string, body: EventCheckoutRequest): Promise<EventCheckoutResponse> {
-    if (!(await this.isEnabled(req))) {
+    // Paying ends in a registration, so it is offered only to someone who may register here.
+    if (!(await this.isEnabled(req)) || !(await this.isRegistrationEnabled(req))) {
       throw new ResourceNotFoundError('Checkout', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
     this.getTestSecretKey();
@@ -247,10 +249,10 @@ export class StripePaymentsService {
       case 'refund.updated':
         // `charge.refunded` fires when a refund is created, even while it is still pending, and `refund.updated` when it settles. A draft is only freed
         // once a refund has actually succeeded, so both paths check the refund status before recording the state.
-        return this.guardStripe('stripe_webhook', () => this.handleRefundSignal(event.data.object));
+        return this.guardStripe('stripe_webhook', () => this.handleRefundSignal(req, event.data.object));
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
-        logger.info(undefined, 'stripe_webhook_ledger_event', 'Payment ledger event received', { type: event.type, status: 'recorded_in_stripe' });
+        logger.info(req, 'stripe_webhook_ledger_event', 'Payment ledger event received', { type: event.type, status: 'recorded_in_stripe' });
         return 'processed';
       default:
         return 'ignored';
@@ -357,7 +359,7 @@ export class StripePaymentsService {
   }
 
   /** Handles a `charge.refunded` charge or a `refund.updated` refund: both carry `payment_intent`; the refund status decides whether the draft is freed. */
-  private async handleRefundSignal(object: Record<string, unknown>): Promise<'processed' | 'ignored'> {
+  private async handleRefundSignal(req: Request, object: Record<string, unknown>): Promise<'processed' | 'ignored'> {
     const paymentIntentId = object['payment_intent'];
     if (typeof paymentIntentId !== 'string') {
       return 'ignored';
@@ -369,7 +371,7 @@ export class StripePaymentsService {
       return 'ignored';
     }
     // A pending refund can still fail or be cancelled, and a partial adjustment is not a cancellation, so the state follows Stripe's own ledger: only a
-    // settled refund this flow issued for a cancellation frees the draft.
+    // settled refund this flow issued (a cancellation or a refused registration) frees the draft.
     // 100 is Stripe's page maximum and far above the handful of refunds one payment can carry (refundPayment is idempotent per amount).
     const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 100 }).autoPagingToArray({ limit: 100 });
     const ours = refunds.filter((refund) => refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true');
@@ -381,7 +383,7 @@ export class StripePaymentsService {
         ours.length > 0
       ) {
         await this.setState(client, paymentIntentId, 'needs_attention');
-        this.alert('paid_registration_refund_failed', 'needs_attention');
+        this.alert(req, 'paid_registration_refund_failed', 'needs_attention');
         return 'processed';
       }
       return 'ignored';
@@ -389,7 +391,7 @@ export class StripePaymentsService {
     await client.paymentIntents.update(paymentIntentId, {
       metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: 'refunded' satisfies EventPaymentRegistrationState },
     });
-    logger.info(undefined, 'stripe_charge_refunded', 'Refund recorded', { status: 'refunded' });
+    logger.info(req, 'stripe_charge_refunded', 'Refund recorded', { status: 'refunded' });
     return 'processed';
   }
 
@@ -502,6 +504,11 @@ export class StripePaymentsService {
     return { eventCode, month, rows: buildReconciliationRows(eventCode, month, entries) };
   }
 
+  private async isRegistrationEnabled(req: Request): Promise<boolean> {
+    const flags = this.deps.flags ?? LaunchDarklyServerService.getInstance();
+    return flags.isFlagEnabled(req, EVENT_REGISTRATION_FLAG, false);
+  }
+
   private get registrar(): PaidRegistrationRegistrar {
     return this.deps.registrar ?? new EventServicePaidRegistrationService();
   }
@@ -546,7 +553,7 @@ export class StripePaymentsService {
         candidate.id !== paymentIntentId && !EVENT_PAYMENTS_RELEASED_STATES.includes(candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '')
     );
     if (siblings.length > 0) {
-      this.alert('duplicate_paid_registration', 'duplicate_payment', { event_code: metadata.eventCode });
+      this.alert(req, 'duplicate_paid_registration', 'duplicate_payment', { event_code: metadata.eventCode });
       if (siblings.some((candidate) => candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState])) {
         await this.setState(client, paymentIntentId, 'duplicate_payment');
         return 'processed';
@@ -571,7 +578,7 @@ export class StripePaymentsService {
     // no compare-and-set on metadata, so this narrows the window to the gap between this read and the write rather than closing it.
     const latest = await client.paymentIntents.retrieve(paymentIntentId);
     if (latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
-      logger.info(undefined, 'stripe_checkout_completed', 'Refund settled before registration was recorded', {
+      logger.info(req, 'stripe_checkout_completed', 'Refund settled before registration was recorded', {
         event_code: metadata.eventCode,
         status: 'refunded',
       });
@@ -587,22 +594,22 @@ export class StripePaymentsService {
         });
         break;
       case 'refused':
-        await this.refundRefused(client, paymentIntentId, details);
+        await this.refundRefused(req, client, paymentIntentId, details);
         break;
       case 'attention':
         await this.setState(client, paymentIntentId, 'needs_attention');
-        this.alert('paid_registration_needs_attention', 'needs_attention', details);
+        this.alert(req, 'paid_registration_needs_attention', 'needs_attention', details);
         break;
       default:
         await this.setState(client, paymentIntentId, 'paid_pending_record');
-        this.alert('paid_registration_pending_record', 'paid_pending_record', details);
+        this.alert(req, 'paid_registration_pending_record', 'paid_pending_record', details);
         // Not a 2xx, so Stripe delivers the event again and the registration is completed then.
         throw new MicroserviceError('Paid registration not yet confirmed', 503, 'REGISTRATION_PENDING', {
           operation: 'stripe_webhook',
           service: STRIPE_PAYMENTS_SERVICE,
         });
     }
-    logger.info(undefined, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: result.outcome });
+    logger.info(req, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: result.outcome });
     return 'processed';
   }
 
@@ -610,7 +617,7 @@ export class StripePaymentsService {
    * Refunds in full a payment no registration will be made for. Keyed on the PaymentIntent, so a redelivery refunds once. A failure to create it
    * throws, and Stripe redelivers: the event service answers refused again.
    */
-  private async refundRefused(client: StripeClientLike, paymentIntentId: string, details: Record<string, unknown>): Promise<void> {
+  private async refundRefused(req: Request, client: StripeClientLike, paymentIntentId: string, details: Record<string, unknown>): Promise<void> {
     const refund = await client.refunds.create(
       { payment_intent: paymentIntentId, metadata: { [EVENT_PAYMENT_CANCELLATION_REFUND_KEY]: 'true' } },
       { idempotencyKey: this.hash(`refund-refused:${paymentIntentId}`) }
@@ -620,7 +627,7 @@ export class StripePaymentsService {
       state = 'needs_attention';
     }
     await this.setState(client, paymentIntentId, state);
-    this.alert('paid_registration_refused', state, details);
+    this.alert(req, 'paid_registration_refused', state, details);
   }
 
   /** An expired or failed checkout: the held submission is deleted. A failure propagates so Stripe redelivers. */
@@ -629,7 +636,15 @@ export class StripePaymentsService {
     if (!holdUid) {
       return 'ignored';
     }
-    await this.registrar.discard(req, holdUid);
+    try {
+      await this.registrar.discard(req, holdUid);
+    } catch {
+      // The upstream error names the hold in its path and body, which the error handler would log and answer with.
+      throw new MicroserviceError('Held submission not discarded', 503, 'REGISTRATION_PENDING', {
+        operation: 'stripe_webhook',
+        service: STRIPE_PAYMENTS_SERVICE,
+      });
+    }
     return 'processed';
   }
 
@@ -652,8 +667,8 @@ export class StripePaymentsService {
   }
 
   /** An on-call log. Never a payment id, an email or a name. */
-  private alert(operation: string, status: string, details: Record<string, unknown> = {}): void {
-    logger.error(undefined, operation, Date.now(), new Error('Paid registration needs a look'), { ...details, status });
+  private alert(req: Request, operation: string, status: string, details: Record<string, unknown> = {}): void {
+    logger.error(req, operation, Date.now(), new Error('Paid registration needs a look'), { ...details, status });
   }
 
   /**

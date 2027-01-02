@@ -1,8 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { Request } from 'express';
-
 import type { EventServiceAnswer, EventServiceContactDetails } from './event-service-registration.interface';
 
 /** What the client sends to start a checkout. No price: the server reads it (D1). */
@@ -115,13 +113,13 @@ export interface PaidRegistrationResult {
 
 /** The event service as the payment flow uses it (#8131). `register` is idempotent on the PaymentIntent. */
 export interface PaidRegistrationRegistrar {
-  prepare(req: Request, slug: string, request: EventCheckoutRequest): Promise<PaidRegistrationQuote>;
+  prepare(req: unknown, slug: string, request: EventCheckoutRequest): Promise<PaidRegistrationQuote>;
   register(
-    req: Request,
+    req: unknown,
     metadata: EventPaymentMetadata,
     payment: { paymentIntentId: string; amountMinor: number; currency: string }
   ): Promise<PaidRegistrationResult>;
-  discard(req: Request, holdUid: string): Promise<void>;
+  discard(req: unknown, holdUid: string): Promise<void>;
 }
 
 /** The slice of the Stripe SDK this service uses, so specs stand in without the network. */

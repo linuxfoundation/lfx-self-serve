@@ -349,8 +349,11 @@ function redactDiscountCodeAt(url: string, base: string | undefined, depth: numb
   }
 }
 
+// A Stripe Checkout Session id, which identifies one person's payment: on the return URL, the status route and anything that nests them (#8131).
+const CHECKOUT_SESSION_ID_PATTERN = /cs_(?:test|live)_[A-Za-z0-9]+/g;
+
 /** Returns a URL fit for request logs or browser telemetry, with credentials and typed search text redacted. */
 export function redactLoggedUrl(url: string, base: string): string {
   const withoutCredentials = redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
-  return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base);
+  return redactSearchTextUrl(redactDiscountCode(withoutCredentials, base), base).replace(CHECKOUT_SESSION_ID_PATTERN, CREDENTIAL_REDACTION_MARKER);
 }
