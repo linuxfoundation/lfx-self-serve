@@ -106,8 +106,42 @@ describe('MarketingOsAdminComputersComponent', () => {
     expect(find('computers-spend')?.textContent).toContain('Rate not set');
     expect(find('computers-spend')?.textContent).toContain('No budget set');
     expect(find('computers-progress')).toBeNull();
+    expect(find('computers-empty')).toBeNull();
     expect((find('computers-limit-budget')?.querySelector('input') as HTMLInputElement).disabled).toBe(true);
     expect(find('computers-limit-warn')?.textContent).toContain('a price per hour and a monthly budget');
+  });
+
+  it.each([
+    [{ cost: null, budget: 500 }, 'No priced time yet · Budget $500.00 · 2 h awake this month'],
+    [{ cost: null, budget: null }, 'No priced time yet · No budget set'],
+    [{ cost: 0, budget: null, seconds: 0 }, '$0.00 · No budget set · 0 min awake this month'],
+  ])('never says the rate is missing when there is one: %o', (month, words) => {
+    open({ get: vi.fn(() => of(overview({ awake: [], waiting: 0, month: { ...overview().month, ...month } }))) });
+    page();
+    expect(find('computers-spend')?.textContent?.replace(/\s+/g, ' ')).toContain(words);
+    expect(find('computers-empty')?.textContent).toContain('No computers awake');
+  });
+
+  it('builds on its own save when the refresh is slow or fails', () => {
+    const { mock } = open();
+    const fixture = page();
+    const refresh = new Subject<ReturnType<typeof overview>>();
+    mock.get.mockReturnValueOnce(refresh as never);
+    type(fixture, 'computers-limit-awake', '3');
+    press('computers-save');
+    fixture.detectChanges();
+    type(fixture, 'computers-limit-hours', '20');
+    refresh.next(overview({}, { revision: 2, awake: 3 }));
+    fixture.detectChanges();
+    expect(find('computers-newer')).toBeNull();
+
+    mock.put.mockReturnValueOnce(of({ revision: 3 }));
+    mock.get.mockReturnValueOnce(throwError(() => ({})));
+    press('computers-save');
+    fixture.detectChanges();
+    type(fixture, 'computers-limit-awake', '4');
+    press('computers-save');
+    expect(mock.put).toHaveBeenLastCalledWith('/admin/computer-limits', expect.objectContaining({ revision: 3, awake: 4, personHours: 20 }));
   });
 
   it('checks the form, then saves with the revision it read', () => {
@@ -236,6 +270,22 @@ describe('MarketingOsAdminComputersComponent', () => {
     await stop();
     expect(find('computers-row')?.textContent).toContain('Saving and sleeping');
     expect(mock.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the focus with a person who is typing when a stop is answered, and hides the name from recordings', async () => {
+    const answer = new Subject<object>();
+    open({ post: vi.fn(() => answer) });
+    const fixture = page();
+    press('computers-stop');
+    fixture.detectChanges();
+    expect(find('computers-stop-dialog')?.getAttribute('data-dd-privacy')).toBe('mask');
+    press('computers-stop-confirm');
+    await fixture.whenStable();
+    const field = find('computers-limit-hours')?.querySelector('input') as HTMLInputElement;
+    field.focus();
+    answer.next({});
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(field);
   });
 
   it('closes the question and clears the page when access ends', async () => {

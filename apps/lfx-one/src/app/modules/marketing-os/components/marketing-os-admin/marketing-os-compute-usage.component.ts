@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, model, PLATFORM_ID, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, model, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MarketingOsComputeGrouping, MarketingOsComputeUsageResponse, MarketingOsFailure, UiTableColumn } from '@lfx-one/shared/interfaces';
 import { marketingOsAwakeTime, marketingOsComputeCost, marketingOsGroupComputeUsage } from '@lfx-one/shared/utils';
 import { MarketingOsService } from '@services/marketing-os.service';
@@ -81,10 +81,9 @@ export class MarketingOsComputeUsageComponent {
       this.exporting.set(false);
       this.exportFailure.set(null);
     });
-    effect(() => {
-      this.range();
-      untracked(() => this.load());
-    });
+    toObservable(this.range)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.load());
   }
 
   protected load(): void {

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { MARKETING_OS_MAX_AUDIT_EXPORT_BYTES } from '@lfx-one/shared/constants';
 import type { RawProxyRequestOptions } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -206,6 +207,18 @@ describe('MarketingOsService', () => {
       path: safePath,
       has_account: true,
     });
+  });
+
+  it('passes a compute usage CSV on, and refuses any other answer', async () => {
+    const range = { from: '2026-12-01', to: '2026-12-30' };
+    const answer = (body: string, type: string) => new Response(body, { headers: { 'Content-Type': type, ...fileHeaders } });
+    proxyRawRequest.mockResolvedValueOnce(answer('day_utc,person\n', 'text/csv; charset=utf-8'));
+    expect(await service.exportComputeCsv(request('g'), uid, range)).toMatchObject({ csv: 'day_utc,person\n' });
+    expect(sent()).toMatchObject({ path: `${base}/api/admin/computer-usage/export`, options: { method: 'GET', search: range } });
+    proxyRawRequest.mockResolvedValueOnce(answer('<p>Sign in', 'text/html'));
+    await expect(service.exportComputeCsv(request('g'), uid, range)).rejects.toBeInstanceOf(MicroserviceError);
+    proxyRawRequest.mockResolvedValueOnce(answer('x'.repeat(MARKETING_OS_MAX_AUDIT_EXPORT_BYTES + 1), 'text/csv'));
+    await expect(service.exportComputeCsv(request('g'), uid, range)).rejects.toBeInstanceOf(MicroserviceError);
   });
 
   it('refuses admin control calls without a MOS-Account header with 403 ACCOUNT_CHANGED', async () => {

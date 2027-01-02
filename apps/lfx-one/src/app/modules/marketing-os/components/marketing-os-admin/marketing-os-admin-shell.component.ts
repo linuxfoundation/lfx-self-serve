@@ -6,7 +6,7 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, TemplateRef, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, NavigationSkipped, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MARKETING_OS_ADMIN_SECTIONS } from '@lfx-one/shared/constants';
 import { MarketingOsAdminMenuSection } from '@lfx-one/shared/interfaces';
 import { marketingOsHasModelSettings, marketingOsHasModelUsage } from '@lfx-one/shared/utils';
@@ -50,7 +50,8 @@ export class MarketingOsAdminShellComponent {
   });
 
   public constructor() {
-    const arrived = inject(Router).events.pipe(filter((event) => event instanceof NavigationEnd));
+    // A tap on the page that is already open is skipped, and still means the person is done with the menu.
+    const arrived = inject(Router).events.pipe(filter((event) => event instanceof NavigationEnd || event instanceof NavigationSkipped));
     const widened = inject(BreakpointObserver)
       .observe('(min-width: 768px)')
       .pipe(filter(({ matches }) => matches));

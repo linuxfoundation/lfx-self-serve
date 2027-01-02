@@ -99,6 +99,23 @@ describe('MarketingOsController (Admin endpoints)', () => {
     expect(file.getBody()).toBe('day_utc,person\n');
   });
 
+  it('sends only a small object as new limits', async () => {
+    const adminJson = vi.fn().mockResolvedValue({ status: 200, account: null, data: { revision: 2 } });
+    const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);
+    for (const [body, refusal] of [
+      [[], 400],
+      ['awake', 400],
+      [{ awake: 'x'.repeat(2_100) }, 413],
+    ] as const) {
+      const next = vi.fn();
+      await controller.saveComputerLimits({ ...makeReq(), body } as unknown as Request, makeRes().res, next as unknown as NextFunction);
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: refusal }));
+    }
+    expect(adminJson).not.toHaveBeenCalled();
+    await controller.saveComputerLimits({ ...makeReq(), body: { awake: 3 } } as unknown as Request, makeRes().res, vi.fn() as unknown as NextFunction);
+    expect(adminJson).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, '/api/admin/computer-limits', 'PUT', { body: { awake: 3 } });
+  });
+
   it('only stops a computer named by a UUID', async () => {
     const adminJson = vi.fn().mockResolvedValue({ status: 200, account: null, data: {} });
     const controller = new MarketingOsController({ adminJson } as unknown as MarketingOsService);

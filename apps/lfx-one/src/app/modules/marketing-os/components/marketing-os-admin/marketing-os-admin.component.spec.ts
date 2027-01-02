@@ -348,6 +348,12 @@ describe('Packet 02 Full Admin & Connections components', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
     button.click();
     fixture.detectChanges();
+    // The page that is already open.
+    await TestBed.inject(Router).navigateByUrl('/elsewhere');
+    await vi.waitFor(() => expect(drawer()).toBeNull());
+    button.click();
+    fixture.detectChanges();
+    expect(drawer()).toBeTruthy();
     ended$.next();
     expect(drawer()).toBeNull();
   });

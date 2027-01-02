@@ -32,15 +32,7 @@
       @if (spend(); as money) {
         <div class="flex flex-col gap-[8px]" data-testid="marketing-os-computers-spend">
           <p class="copy-14 text-ui-neutral-900">
-            {{ money.used }}
-            @if (money.budget !== null) {
-              of {{ usd(money.budget) }}
-            }
-            · {{ money.time }} awake this month ·
-            @if (money.budget === null) {
-              No budget set ·
-            }
-            Resets {{ now.month.resetsAt | date: 'MMM d' : 'UTC' }} (UTC)
+            {{ money.usedOfBudget }} · {{ money.time }} awake this month · Resets {{ now.month.resetsAt | date: 'MMM d' : 'UTC' }} (UTC)
           </p>
           @if (money.percent !== null) {
             <lfx-ui-progress
@@ -48,7 +40,7 @@
               [showLabel]="false"
               [value]="money.percent"
               [tone]="money.tone"
-              [valueText]="money.used + ' of ' + usd(money.budget ?? 0)"
+              [valueText]="money.usedOfBudget"
               data-testid="marketing-os-computers-progress" />
           }
           @if (money.warning) {
@@ -205,7 +197,9 @@
 <ng-template #stopDialog>
   <lfx-ui-modal
     [heading]="'Stop ' + stopping()?.personId + '’s computer?'"
-    subtitle="It will be asked to finish its current step, then save and sleep. They can start it again when there is room.">
+    subtitle="It will be asked to finish its current step, then save and sleep. They can start it again when there is room."
+    data-dd-privacy="mask"
+    data-testid="marketing-os-computers-stop-dialog">
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" (click)="dialog?.close(false)" data-testid="marketing-os-computers-stop-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button variant="danger" (click)="dialog?.close(true)" data-testid="marketing-os-computers-stop-confirm">Stop computer</lfx-ui-button>

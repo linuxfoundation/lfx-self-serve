@@ -90,9 +90,6 @@ export class MarketingOsAdminComputersComponent {
   protected readonly stopPending = signal<ReadonlySet<string>>(new Set());
   protected readonly stopFailure = signal<MarketingOsFailure | null>(null);
 
-  protected readonly agentName = marketingOsAgentName;
-  protected readonly usd = marketingOsUsd;
-
   protected readonly status = computed(() => {
     const data = this.data();
     if (!data) return '';
@@ -103,18 +100,22 @@ export class MarketingOsAdminComputersComponent {
   });
 
   protected readonly spend = computed(() => {
-    const month = this.data()?.month;
-    if (!month) return null;
+    const data = this.data();
+    if (!data) return null;
+    const { month } = data;
     const { cost, budget, unpricedSeconds } = month;
-    const used = cost === null ? 'Rate not set' : `${marketingOsUsd(cost)}${unpricedSeconds > 0 ? ' + unpriced time' : ''}`;
+    let used = data.hourlyRate === null ? 'Rate not set' : 'No priced time yet';
+    if (cost !== null) used = `${marketingOsUsd(cost)}${unpricedSeconds > 0 ? ' + unpriced time' : ''}`;
+    let usedOfBudget = `${used} · No budget set`;
+    if (budget !== null) usedOfBudget = cost === null ? `${used} · Budget ${marketingOsUsd(budget)}` : `${used} of ${marketingOsUsd(budget)}`;
     const percent = cost !== null && budget ? (cost / budget) * 100 : null;
-    const warn = this.data()?.limits.warnPercent ?? 100;
+    const warn = data.limits.warnPercent;
     let tone: 'accent' | 'warning' | 'error' = 'accent';
     if (percent !== null && percent >= 100) tone = 'error';
     else if (percent !== null && percent >= warn) tone = 'warning';
     const full = budget !== null && (cost ?? 0) >= budget;
     const warning = tone === 'warning' && percent !== null ? `${Math.floor(percent)}% of the monthly budget is used. The warning is set at ${warn}%.` : '';
-    return { used, budget, percent, tone, time: marketingOsAwakeTime(month.seconds), full, warning };
+    return { usedOfBudget, percent, tone, time: marketingOsAwakeTime(month.seconds), full, warning };
   });
 
   protected readonly parsed = computed(() => {
@@ -223,8 +224,11 @@ export class MarketingOsAdminComputersComponent {
       .put<{ revision: number }>('/admin/computer-limits', { ...limits, revision: this.revision })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
+        next: ({ revision }) => {
           this.saving.set(false);
+          // The service accepted it, so later edits start from this version even before the refresh answers.
+          this.revision = revision;
+          this.data.update((data) => data && { ...data, limits: { ...data.limits, ...limits, revision } });
           this.dirty.set(false);
           this.checked.set(false);
           this.saved.set(true);
@@ -255,7 +259,7 @@ export class MarketingOsAdminComputersComponent {
         next: () => {
           // The service accepted it, so say so even if the refresh fails.
           this.data.update((data) => data && { ...data, awake: data.awake.map((row) => (row.id === computer.id ? { ...row, stopping: true } : row)) });
-          this.awakeHeading()?.nativeElement.focus();
+          this.focusAwakeHeading();
           this.answered.add(computer.id);
           this.load();
         },
@@ -267,6 +271,13 @@ export class MarketingOsAdminComputersComponent {
           this.load();
         },
       });
+  }
+
+  /** The Stop button goes away, so give its focus a place. Leaves a person alone who has moved on. */
+  private focusAwakeHeading(): void {
+    const heading = this.awakeHeading()?.nativeElement;
+    const active = this.document.activeElement;
+    if (!active || active === this.document.body || heading?.closest('section')?.contains(active)) heading?.focus();
   }
 
   private clearAnswered(): void {
