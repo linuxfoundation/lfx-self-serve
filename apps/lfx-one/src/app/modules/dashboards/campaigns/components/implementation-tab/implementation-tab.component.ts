@@ -17141,9 +17141,8 @@ export class ImplementationTabComponent implements OnInit {
       void this.campaignFormRevision();
       const form = this.campaignForm.getRawValue();
       const channel = this.googleBiddingChannel() !== null;
-      const demographics =
-        this.googleExcludedIncomeRanges().length + this.googleExcludedParentalStatuses().length + this.googleObservedDemographics().length > 0 ||
-        googleDisplayDemographicsCarried(this.googleDisplayDemographics());
+      // What the create would send, not the lists held for a switch back to another campaign type.
+      const demographics = Object.keys(this.googleAdGroupDemographicsPayload()).length > 0;
       const bidding =
         form.googleBiddingStrategy.trim() !== '' ||
         (this.googleTakesCpcBid() && form.googleCpcBid.trim() !== '') ||
@@ -17175,7 +17174,7 @@ export class ImplementationTabComponent implements OnInit {
           'audience',
           'Devices',
           this.googleDeviceBidModifiersAvailable(),
-          this.googleDeviceBidModifiers().length > 0,
+          this.googleDeviceBidModifiersSent().length > 0,
           this.googleDeviceBidModifiersError() !== null
         ),
         option(
