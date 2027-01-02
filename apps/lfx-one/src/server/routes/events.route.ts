@@ -48,6 +48,8 @@ router.get('/certificate', (req, res, next) => eventsController.getCertificate(r
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
 // Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.
 // The setup and status reads are blocked too (`blockDuringImpersonation` refuses every method): they carry the target's confirmation number, a check-in credential.
+// The register page's event header (#8130): the public event page's own read, behind `event-registration`.
+router.get('/:slug/register/look', (req, res, next) => registrationController.getLook(req, res, next));
 router.get('/:slug/register/setup', blockDuringImpersonation, (req, res, next) => registrationController.getSetup(req, res, next));
 router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
 router.post('/:slug/register/on-behalf', blockDuringImpersonation, (req, res, next) => registrationController.registerOnBehalf(req, res, next));

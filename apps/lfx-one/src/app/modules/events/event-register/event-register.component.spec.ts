@@ -98,7 +98,7 @@ describe('EventRegisterComponent', () => {
 
   let fixture: ComponentFixture<EventRegisterComponent>;
 
-  function create(query: Record<string, string> = {}, type: typeof EventRegisterComponent = EventRegisterComponent): Page {
+  function create(query: Record<string, string> = {}, type: typeof EventRegisterComponent = EventRegisterComponent, data: Record<string, unknown> = {}): Page {
     slug$ = new BehaviorSubject(params('summit'));
     TestBed.configureTestingModule({
       providers: [
@@ -111,6 +111,7 @@ describe('EventRegisterComponent', () => {
             paramMap: slug$,
             queryParamMap: (query$ = new BehaviorSubject<{ get: (key: string) => string | null }>({ get: (key: string) => query[key] ?? null })),
             snapshot: {
+              data,
               get paramMap() {
                 return slug$.value;
               },
@@ -137,6 +138,43 @@ describe('EventRegisterComponent', () => {
   }
 
   beforeEach(() => vi.useRealTimers());
+
+  describe('the event look (#8130)', () => {
+    const LOOK = '/api/events/summit/register/look';
+
+    async function openLook(form = baseForm()): Promise<HTMLElement> {
+      create({}, EventRegisterComponent, { eventLook: true });
+      http.expectOne(LOOK).flush({ event: { slug: 'summit', name: 'Test Summit', start: '2027-03-16T09:00:00Z' }, publicPage: true });
+      http.expectOne(SETUP).flush({ kind: 'form', form });
+      await settle();
+      fixture.detectChanges();
+      return fixture.nativeElement;
+    }
+
+    const part = (host: HTMLElement, id: string) => host.querySelector(`[data-testid="${id}"]`);
+
+    it('shows the event header, the step, the summary and "Continue", without the shell frame', async () => {
+      const host = await openLook();
+
+      expect(part(host, 'event-register-event-name')?.textContent?.trim()).toBe('Test Summit 2027');
+      expect(part(host, 'event-register-step-count')?.textContent?.trim()).toBe('Step 1 of 3 · Ticket');
+      expect(part(host, 'event-register-summary-total')?.textContent?.trim()).toBe('Free');
+      expect(part(host, 'event-register-bar-total')?.textContent).toContain('Free');
+      expect(part(host, 'event-register-next')?.textContent?.trim()).toBe('Continue');
+      expect(host.querySelector('lfx-event-register-frame')).toBeNull();
+    });
+
+    it('keeps today’s page and asks for no header without it', async () => {
+      create();
+      http.expectNone(LOOK);
+      http.expectOne(SETUP).flush({ kind: 'form', form: baseForm() });
+      await settle();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('lfx-event-register-event-header')).toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-event-register-frame')).not.toBeNull();
+    });
+  });
 
   it('opens the form for someone else from "Register a colleague" (`?for=other`)', () => {
     create({ for: 'other' }, StateOnlyRegisterComponent);

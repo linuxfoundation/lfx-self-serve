@@ -42,6 +42,15 @@ export function formatPublicEventBannerDate(event: Pick<PublicEvent, 'start' | '
   return `${first['day']} ${first['month']}`;
 }
 
+/** "March 16 – 18, 2027" in the event's time zone, for the register page's header and summary (#8130). Empty without a readable start. */
+export function formatPublicEventDayRange(event: Pick<PublicEvent, 'start' | 'end' | 'timezone'>): string {
+  const start = readDate(event.start);
+  if (!start) return '';
+  const end = readDate(event.end);
+  const format = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: knownTimeZone(event.timezone) });
+  return format.formatRange(start, end && end > start ? end : start).replace(/\s/g, ' ');
+}
+
 /** A map search for the venue, opened only on a click: Apple Maps or Google Maps. Empty with neither a venue name nor an address. */
 export function buildPublicEventMapsUrl(event: Pick<PublicEvent, 'venue_name' | 'venue_address' | 'city' | 'country'>, apple: boolean): string {
   if (!event.venue_name && !event.venue_address) return '';

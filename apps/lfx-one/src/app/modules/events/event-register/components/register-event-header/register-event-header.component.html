@@ -1,0 +1,44 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<header class="flex w-full flex-col gap-[8px]" data-testid="event-register-event-header">
+  <a
+    class="inline-flex min-h-[44px] w-fit items-center gap-[8px] text-[14px] font-medium text-blue-600 hover:underline"
+    [routerLink]="publicPage() ? ['/events', slug()] : ['/events']"
+    data-testid="event-register-back-to-event">
+    <i class="fa-light fa-arrow-left" aria-hidden="true"></i>
+    {{ publicPage() ? 'Back to event' : 'Back to events' }}
+  </a>
+  @if (view(); as view) {
+    <!-- The colour is the event's own, and only when white reads on it. -->
+    <div
+      class="flex overflow-hidden rounded-xl bg-[var(--event-color,theme(colors.gray.900))] text-white"
+      [style.--event-color]="view.color"
+      data-testid="event-register-banner">
+      <div class="flex min-w-0 flex-1 flex-col justify-center gap-[4px] p-[16px] md:p-[24px]">
+        <h1 class="m-0 text-balance break-words text-[20px] font-bold leading-tight md:text-[28px]" data-testid="event-register-event-name">
+          {{ view.title }}
+        </h1>
+        <p class="m-0 flex flex-col text-[13px] font-medium md:text-[15px]">
+          @if (view.dates) {
+            <span data-testid="event-register-event-dates">{{ view.dates }}</span>
+          }
+          @if (view.city) {
+            <span data-testid="event-register-event-city">{{ view.city }}</span>
+          }
+        </p>
+      </div>
+      <!-- Desktop only: a phone gets the short colour strip. -->
+      @if (view.coverUrl) {
+        <img
+          class="hidden h-[140px] w-[40%] shrink-0 object-cover md:block"
+          [src]="view.coverUrl"
+          alt=""
+          (error)="dropCover(view.coverUrl)"
+          data-testid="event-register-cover" />
+      }
+    </div>
+  } @else {
+    <h1 class="m-0 text-[24px] font-semibold text-gray-900" data-testid="event-register-event-name">Register</h1>
+  }
+</header>

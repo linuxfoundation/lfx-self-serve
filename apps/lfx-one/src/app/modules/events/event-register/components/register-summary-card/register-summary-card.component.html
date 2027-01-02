@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-[12px] rounded-xl border border-gray-200 bg-white p-[16px]" aria-label="Summary" data-testid="event-register-summary">
+  <!-- A phone shows the total on one line until it is opened. -->
+  <button
+    type="button"
+    class="flex min-h-[44px] w-full flex-row items-center justify-between gap-[12px] text-[14px] font-medium text-gray-900 md:hidden"
+    [attr.aria-expanded]="expanded()"
+    (click)="expanded.set(!expanded())"
+    data-testid="event-register-summary-toggle">
+    <span>Total: {{ total() }}</span>
+    <i class="fa-light" [class.fa-chevron-down]="!expanded()" [class.fa-chevron-up]="expanded()" aria-hidden="true"></i>
+  </button>
+  <div class="flex-col gap-[12px] md:flex" [class.flex]="expanded()" [class.hidden]="!expanded()" data-testid="event-register-summary-details">
+    @if (eventName()) {
+      <div class="flex flex-col gap-[2px] border-b border-gray-200 pb-[12px] text-[13px] text-gray-600">
+        <p class="m-0 break-words font-semibold text-gray-900" data-testid="event-register-summary-event">{{ eventName() }}</p>
+        @if (dates()) {
+          <p class="m-0">{{ dates() }}</p>
+        }
+        @if (venue()) {
+          <p class="m-0 break-words" data-testid="event-register-summary-venue">{{ venue() }}</p>
+        }
+      </div>
+    }
+    <dl class="m-0 flex flex-col gap-[12px] text-[13px]">
+      <div class="flex flex-row flex-wrap justify-between gap-x-[16px]">
+        <dt class="text-gray-500">Ticket</dt>
+        <dd class="m-0 min-w-0 break-words font-medium text-gray-900" data-testid="event-register-summary-ticket">{{ ticket() }}</dd>
+      </div>
+      @if (code()) {
+        <div class="flex flex-row flex-wrap justify-between gap-x-[16px]">
+          <dt class="text-gray-500">Discount code</dt>
+          <dd class="m-0 min-w-0 break-all font-mono font-medium text-gray-900" data-testid="event-register-summary-code">
+            @if (copyableCode()) {
+              <lfx-event-register-copy-code [code]="code()" />
+            } @else {
+              {{ code() }}
+            }
+          </dd>
+        </div>
+      }
+      <div class="flex flex-row flex-wrap justify-between gap-x-[16px] border-t border-gray-200 pt-[12px] text-[15px]">
+        <dt class="font-medium text-gray-900">Total</dt>
+        <dd class="m-0 font-semibold text-gray-900" data-testid="event-register-summary-total">{{ total() }}</dd>
+      </div>
+    </dl>
+  </div>
+</section>

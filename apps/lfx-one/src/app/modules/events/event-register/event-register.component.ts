@@ -3,10 +3,23 @@
 
 import { isPlatformBrowser, Location, NgTemplateOutlet } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, PLATFORM_ID, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ImpersonationBannerComponent } from '@app/shared/components/impersonation-banner/impersonation-banner.component';
 import { AccountCardComponent } from '@app/shared/components/account-card/account-card.component';
 import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.component';
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
@@ -19,7 +32,9 @@ import { UiComboboxComponent } from '@app/shared/uikit/combobox/combobox.compone
 import { UiInputComponent } from '@app/shared/uikit/input/input.component';
 import { UiOptionComponent } from '@app/shared/uikit/select/option.component';
 import { UiTextareaComponent } from '@app/shared/uikit/textarea/textarea.component';
+import { OverlayStateService } from '@app/shared/services/overlay-state.service';
 import { UserService } from '@app/shared/services/user.service';
+import { injectIsMobileViewport } from '@app/shared/utils/mobile-viewport.util';
 import { takeRegisterLinkCode } from '@app/shared/utils/register-link-code.util';
 import {
   COUNTRIES,
@@ -34,6 +49,7 @@ import {
   EVENT_REGISTER_CANCEL_REFUSAL_CODES,
   EVENT_REGISTER_CONSENT_KEY,
   EVENT_REGISTER_CONSENT_REQUIRED_MESSAGE,
+  EVENT_REGISTER_CONTACT_AUTOFILL,
   EVENT_REGISTER_CONTACT_FIELDS,
   EVENT_REGISTER_DISCOUNT_CODE_PARAM,
   EVENT_REGISTER_DISCOUNT_SETTLE_NOTICE_MS,
@@ -59,6 +75,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterDiscountView,
+  EventRegisterLook,
   EventRegisterMode,
   EventRegisterPageState,
   EventRegisterPageView,
@@ -69,12 +86,16 @@ import {
   EventServiceRegistrationForm,
   EventServiceRegistrationStatus,
 } from '@lfx-one/shared/interfaces';
-import { mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
+import { formatPublicEventDayRange, mergeRegistrationTracking, readableEventColor, toSafeHttpsUrl, withEventYear } from '@lfx-one/shared/utils';
 import { distinctUntilChanged, filter, firstValueFrom, map, skip } from 'rxjs';
 
 import { CopyCodeComponent } from './components/copy-code/copy-code.component';
 import { DiscountCodeComponent } from './components/discount-code/discount-code.component';
+import { RegisterEventFrameComponent } from './components/register-event-frame/register-event-frame.component';
+import { RegisterEventHeaderComponent } from './components/register-event-header/register-event-header.component';
 import { RegisterFrameComponent } from './components/register-frame/register-frame.component';
+import { RegisterSuccessComponent } from './components/register-success/register-success.component';
+import { RegisterSummaryCardComponent } from './components/register-summary-card/register-summary-card.component';
 import { EventRegisterDiscountService } from './event-register-discount.service';
 
 /**
@@ -91,11 +112,16 @@ import { EventRegisterDiscountService } from './event-register-discount.service'
     CheckboxComponent,
     CopyCodeComponent,
     DiscountCodeComponent,
+    ImpersonationBannerComponent,
     NgTemplateOutlet,
     QrCodeComponent,
     RadioButtonComponent,
     ReactiveFormsModule,
+    RegisterEventFrameComponent,
+    RegisterEventHeaderComponent,
     RegisterFrameComponent,
+    RegisterSuccessComponent,
+    RegisterSummaryCardComponent,
     RegistrationConfirmationComponent,
     RouterLink,
     UiButtonComponent,
@@ -120,11 +146,23 @@ export class EventRegisterComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly injector = inject(Injector);
 
+  /** The event's look (#8130): the chrome-less route's page, with the event above every step. The shell's route keeps today's. */
+  protected readonly eventLook = this.route.snapshot.data?.['eventLook'] === true;
+  /** What the event look shows of the event; null until read, and when the event service does not serve it. */
+  protected readonly look = signal<EventRegisterLook | null>(null);
+  /** The event's name, dates, venue and colour for the summary and the ticket: the public read, else what the setup said. */
+  protected readonly eventSummary = this.initEventSummary();
+  protected readonly autofill: Partial<Record<string, string>> = this.eventLook ? EVENT_REGISTER_CONTACT_AUTOFILL : {};
   /** The event the page is for. Follows the route: Angular reuses this component when only `:slug` changes. */
   protected readonly slug = signal('');
   protected readonly view = signal<EventRegisterPageView>('loading');
   protected readonly form = signal<EventServiceRegistrationForm | null>(null);
   protected readonly steps = EVENT_REGISTER_STEPS;
+  protected readonly nextLabel = this.eventLook ? 'Continue' : 'Next';
+  /** The step's buttons in the event look: pinned above the keyboard and the home bar on a phone, right-aligned from md up. */
+  protected readonly barClass =
+    'flex flex-row items-center justify-end gap-[8px] max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--keyboard-inset,0px)] max-md:z-40 max-md:border-t max-md:border-gray-200 max-md:bg-white max-md:px-[16px] max-md:pt-[12px] max-md:pb-[max(12px,env(safe-area-inset-bottom))]';
+  protected readonly impersonating = inject(UserService).impersonating;
   /** Index into `steps` of the form step on screen. Kept across a form reload; another event starts at the first one. */
   protected readonly step = signal(0);
   /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */
@@ -323,6 +361,7 @@ export class EventRegisterComponent {
   public constructor() {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => this.destroyed.set(true));
+    this.hideLauncherBehindBar(destroyRef);
     // Any edit starts a new attempt (a new Idempotency-Key). While a submit is in flight the controls are disabled, and a programmatic change
     // must not drop the key of the request that is on the wire.
     this.registration.valueChanges.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
@@ -812,6 +851,46 @@ export class EventRegisterComponent {
     this.discount.prefill(this.takeLinkCode());
     this.setView('loading');
     void this.load(this.generation);
+    if (this.eventLook) {
+      void this.loadLook(this.generation);
+    }
+  }
+
+  /** The event header's read. Best effort: without it the page keeps its plain header. */
+  private async loadLook(generation: number): Promise<void> {
+    this.look.set(null);
+    try {
+      const look = await firstValueFrom(this.http.get<EventRegisterLook>(`/api/events/${encodeURIComponent(this.slug())}/register/look`));
+      if (generation === this.generation) {
+        this.look.set(look);
+      }
+    } catch {
+      // Nothing to add: registering does not depend on it.
+    }
+  }
+
+  private initEventSummary() {
+    return computed(() => {
+      const event = this.look()?.event;
+      const details = this.details();
+      const start = event?.start ?? details?.startDate;
+      const name = event?.name ?? details?.eventName ?? '';
+      return {
+        name: withEventYear(name, start),
+        dates: formatPublicEventDayRange(event ?? { start, end: details?.endDate, timezone: details?.timezone }),
+        venue: [event?.venue_name, event?.city].filter(Boolean).join(', '),
+        color: readableEventColor(event?.menu_color),
+      };
+    });
+  }
+
+  /** On a phone the event look pins its buttons to the foot of the screen, where the support launcher would cover them. */
+  private hideLauncherBehindBar(destroyRef: DestroyRef): void {
+    if (!this.eventLook) return;
+    const overlayState = inject(OverlayStateService);
+    const phone = injectIsMobileViewport('(max-width: 767px)');
+    effect(() => overlayState.stickyBarVisible.set(phone() && this.showsForm()));
+    destroyRef.onDestroy(() => overlayState.stickyBarVisible.set(false));
   }
 
   private async load(generation: number): Promise<void> {

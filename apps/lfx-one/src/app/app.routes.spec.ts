@@ -31,6 +31,7 @@ import { EventRegisterComponent } from './modules/events/event-register/event-re
 import { PublicEventPageComponent } from './modules/events/public-event/public-event-page/public-event-page.component';
 import { VoteDetailComponent } from './modules/votes/vote-detail/vote-detail.component';
 import { authGuard } from './shared/guards/auth.guard';
+import { eventRegisterLookGuard } from './shared/guards/event-register-look.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
 import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
@@ -573,6 +574,17 @@ describe('Event register permalink route isolation', () => {
     }
     expect(register.data).toEqual({ preload: false });
     expect(shellRoute.canActivate).toEqual([authGuard]);
+  });
+
+  it('mounts the event-look register page chrome-less, ahead of the shell, behind the flag match and authGuard (#8130)', async () => {
+    const look = routes.find((route) => route.path === 'events/:slug/register')!;
+    expect(routes.indexOf(look)).toBeLessThan(routes.indexOf(shellRoute));
+    expect(look).toMatchObject({ pathMatch: 'full', data: { preload: false, eventLook: true } });
+    expect(look.canMatch).toEqual([eventRegisterLookGuard]);
+    expect(look.canActivate).toEqual([authGuard]);
+    expect(await look.loadComponent!()).toBe(EventRegisterComponent);
+    // Everyone the match turns away keeps the shell's route.
+    expect(register.data?.['eventLook']).toBeUndefined();
   });
 
   it('keeps the guards on the generic events mount', () => {
