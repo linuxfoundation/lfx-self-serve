@@ -237,3 +237,42 @@ describe('metaAdOptionStandsDownObjectiveSeed', () => {
     expect(metaAdOptionStandsDownObjectiveSeed(key)).toBe(expected);
   });
 });
+
+describe('the other optimization goals (#8094)', () => {
+  const refusal = (optimizationGoal: string, objective: string, manual = false, leadForm = false) =>
+    metaAdOptionsRefusal({ optimizationGoal }, objective, manual, leadForm);
+
+  it.each([
+    ['reach', 'traffic', false],
+    ['THRUPLAY', 'awareness', false],
+    ['QUALITY_LEAD', 'leads', true],
+  ])('accepts %s on %s', (goal, objective, leadForm) => {
+    expect(refusal(goal, objective, false, leadForm)).toBeNull();
+  });
+
+  it.each([
+    ['THRUPLAY', 'traffic', false, false, 'must be one of Link clicks, Landing page views, Reach, Impressions'],
+    ['LINK_CLICKS', 'awareness', false, false, 'must be one of Reach, Impressions, Ad recall lift, ThruPlay'],
+    ['QUALITY_LEAD', 'leads', false, false, 'needs a lead form'],
+    ['REACH', 'traffic', true, false, 'Choose link clicks or automatic bidding'],
+    ['REACH', 'awareness', true, false, 'Choose automatic bidding'],
+    ['REACH', 'conversions', false, false, 'applies only to'],
+    ['VALUE', 'traffic', false, false, 'must be one of'],
+  ])('refuses %s on %s (manual bidding %s, lead form %s)', (goal, objective, manual, leadForm, message) => {
+    expect(refusal(goal, objective, manual, leadForm)?.message).toContain(message);
+  });
+
+  it('answers each goal from the flag of its group', () => {
+    const more: MetaAdOptionsEnabled = { optimizationGoal: false, moreOptimizationGoals: true };
+    expect(metaAdOptionsForCreate({ optimizationGoal: 'reach' }, more)).toEqual({ optimizationGoal: 'REACH' });
+    expect(metaAdOptionsForCreate({ optimizationGoal: 'LINK_CLICKS' }, more)).toEqual({});
+    expect(metaAdOptionsWithoutUnsupported({ optimizationGoal: 'REACH' }, { optimizationGoal: true, moreOptimizationGoals: false })).toEqual({});
+    expect(metaAdOptionsBlock({ optimizationGoal: 'REACH' }, { optimizationGoal: true }, 'pending', 'brief-1')?.kind).toBe('pending');
+    expect(metaAdOptionsBlock({ optimizationGoal: 'REACH' }, more, 'ready', 'brief-1')).toBeNull();
+  });
+
+  it('clears a goal the new objective does not take, and keeps one it does', () => {
+    expect(metaAdOptionsForObjective({ optimizationGoal: 'LINK_CLICKS' }, 'awareness')).toEqual({});
+    expect(metaAdOptionsForObjective({ optimizationGoal: 'REACH' }, 'awareness')).toEqual({ optimizationGoal: 'REACH' });
+  });
+});

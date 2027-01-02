@@ -1227,6 +1227,11 @@ export function canSetMetaOptimizationGoal(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaOptimizationGoal);
 }
 
+/** Whether a Meta create may carry the optimization goals beyond link clicks and landing page views (#8094). The same conditions, on its own flag. */
+export function canSetMetaMoreOptimizationGoals(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals);
+}
+
 /** Whether a Meta create may carry `metaConfig.attributionSetting` (#7590), on the campaign-service create path only, as the three above. */
 export function canSetMetaAttributionSetting(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAttributionSetting);
@@ -2112,6 +2117,7 @@ export class CampaignServiceClient {
         metaCallToActionEnabled: canSetMetaCallToAction(),
         metaConversionEventEnabled: canSetMetaConversionEvent(),
         metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+        metaMoreOptimizationGoalsEnabled: canSetMetaMoreOptimizationGoals(),
         metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
         metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
         metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
@@ -2282,6 +2288,7 @@ export class CampaignServiceClient {
       metaCallToActionEnabled: canSetMetaCallToAction(),
       metaConversionEventEnabled: canSetMetaConversionEvent(),
       metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+      metaMoreOptimizationGoalsEnabled: canSetMetaMoreOptimizationGoals(),
       metaAttributionSettingEnabled: canSetMetaAttributionSetting(),
       metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
       metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),

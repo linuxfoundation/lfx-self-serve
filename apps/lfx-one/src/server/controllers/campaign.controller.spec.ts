@@ -2796,6 +2796,7 @@ describe('CampaignController.createCampaign cutover', () => {
       [ServerFeatureFlag.CampaignServiceMetaCallToAction, { callToAction: 'SIGN_UP' }, 'metaConfig.callToAction'],
       [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
       [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+      [ServerFeatureFlag.CampaignServiceMetaMoreOptimizationGoals, { optimizationGoal: 'REACH' }, 'metaConfig.optimizationGoal'],
       [
         ServerFeatureFlag.CampaignServiceMetaAttributionSetting,
         { objective: 'conversions', pixelId: '1', attributionSetting: '7D_CLICK' },
@@ -2823,6 +2824,11 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({})).not.toHaveProperty('callToAction');
     });
 
+    it('forwards another goal on its own flag alone (#8094)', async () => {
+      flagsWith([ServerFeatureFlag.CampaignServiceMetaOptimizationGoal]);
+      expect(await sendWith({ objective: 'awareness', optimizationGoal: 'ad_recall_lift' })).toMatchObject({ optimizationGoal: 'AD_RECALL_LIFT' });
+    });
+
     it("forwards the attribution setting as campaign-service's windows object (#7590)", async () => {
       const sent = await sendWith({ objective: 'conversions', pixelId: '1', attributionSetting: '7d_click_1d_view' });
 
@@ -2832,6 +2838,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it.each([
       ['a value outside the list', { callToAction: 'REGISTER_NOW' }, 'metaConfig.callToAction'],
       ['a conversion event on traffic', { conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      ['ThruPlay without videos', { objective: 'awareness', optimizationGoal: 'THRUPLAY' }, 'metaConfig.optimizationGoal'],
       ['an optimization goal on awareness', { objective: 'awareness', optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
       [
         'landing page views with manual bidding',

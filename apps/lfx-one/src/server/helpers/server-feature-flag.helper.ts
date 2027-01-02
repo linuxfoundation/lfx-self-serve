@@ -1196,6 +1196,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaOptimizationGoal = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_OPTIMIZATION_GOAL',
 
   /**
+   * Offer Meta's other optimization goals on the Implement tab (#8094), also sent as `metaConfig.optimizationGoal`. A capability flag
+   * like the ones above, the only one these goals need: REQUIRES campaign-service v1.0.80 or later DEPLOYED
+   * (lfx-v2-campaign-service#1159) with its `META_MORE_OPTIMIZATION_GOALS_ENABLED` on. Off (the default), the goals are hidden and
+   * the create route refuses them.
+   */
+  CampaignServiceMetaMoreOptimizationGoals = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_MORE_OPTIMIZATION_GOALS',
+
+  /**
    * Offer the Meta attribution setting on the Implement tab (#7590), beside the conversion event of a `conversions` create,
    * sent as `metaConfig.attributionSetting` (click-through 1 or 7 days, view-through none or 1 day, engaged-view none or 1 day).
    *

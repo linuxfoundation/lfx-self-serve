@@ -80,11 +80,16 @@ export function metaCustomConversionChosen(draft: Pick<MetaCreateControlsDraft, 
   return draft.customConversionId.trim() !== '' && takesCustomConversion(objective);
 }
 
-/** The Meta ad choices in force: without the conversion event while a custom conversion takes its place. It comes back once that is cleared. */
-export function metaAdOptionsInForce(options: MetaAdOptions, customConversion: boolean): MetaAdOptions {
-  if (!customConversion) return options;
-  const { conversionEvent: _replaced, ...rest } = options;
-  return rest;
+/**
+ * The Meta ad choices in force: without the conversion event while a custom conversion takes its place, and without the optimization
+ * goal on leads while no lead form is sent (#8094). Each comes back once that changes.
+ */
+export function metaAdOptionsInForce(options: MetaAdOptions, customConversion: boolean, leadsWithoutForm = false): MetaAdOptions {
+  if (!customConversion && !leadsWithoutForm) return options;
+  const inForce = { ...options };
+  if (customConversion) delete inForce.conversionEvent;
+  if (leadsWithoutForm) delete inForce.optimizationGoal;
+  return inForce;
 }
 
 /** Why the custom conversions cannot be offered for a failed read with this HTTP status: the 403 without `global_marketing_ops`, or any other failure. */
