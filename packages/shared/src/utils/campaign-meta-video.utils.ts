@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { META_VIDEO_OFF_MESSAGE, META_VIDEO_THUMBNAIL_OFF_MESSAGE } from '../constants/campaign.constants';
-import type { MetaConfigRefusal } from '../interfaces/campaign.interface';
+import type { MetaConfigRefusal, MetaVideoOptions } from '../interfaces/campaign.interface';
 import { metaConfigRecord } from './campaign-meta-ad-options.utils';
 import { foldKey } from './campaign-linkedin-config.utils';
 import { goTrimSpace } from './campaign-linkedin.utils';
@@ -59,7 +59,7 @@ function imageRefusal(variant: Record<string, unknown>, i: number, thumbnailEnab
 
 /**
  * Why `raw`'s video variants cannot be sent, or `null`. Typed runtime checks, since the create route forwards each
- * variant as it comes. `enabled` is `canSetMetaVideo()`, `thumbnailEnabled` `canSetMetaVideoThumbnail()`. Refused, naming
+ * variant as it comes. `enabled` is `canSetMetaVideo()`, `options` what else the deployment takes. Refused, naming
  * `metaConfig.variants[i].videoAssetId`, or `imageAssetId` for a thumbnail:
  *
  * 1. on any variant, `videoAssetId` under another spelling, whatever the flag: campaign-service decodes keys ignoring
@@ -68,11 +68,11 @@ function imageRefusal(variant: Record<string, unknown>, i: number, thumbnailEnab
  * 3. in campaign-service's order, per variant: any id while video ads are off (refused, never dropped, since the legacy
  *    creator ignores it), an id that is not a UUID as Go's `uuid.Parse` reads it, an image address on the same variant, a
  *    stored image there (the video's thumbnail, campaign-service#1031) while thumbnails are off or whose id is not a UUID,
- *    then a non-blank `metaConfig.leadFormId` (video lead ads are not built).
+ *    then a non-blank `metaConfig.leadFormId` where video lead ads are off (#8102).
  *
  * Left to campaign-service: whether the asset exists for this brief and is an MP4, which it checks before any Meta call.
  */
-export function metaVideoRefusal(raw: unknown, enabled: boolean, thumbnailEnabled = false): MetaConfigRefusal | null {
+export function metaVideoRefusal(raw: unknown, enabled: boolean, options: MetaVideoOptions = {}): MetaConfigRefusal | null {
   const record = metaConfigRecord(raw);
   const variants = variantList(record).map((entry) => metaConfigRecord(entry));
   const field = (i: number): string => `metaConfig.variants[${i}].${VIDEO_KEY}`;
@@ -94,9 +94,9 @@ export function metaVideoRefusal(raw: unknown, enabled: boolean, thumbnailEnable
     if (goParseUuid(goTrimSpace(value)) === null) {
       return { field: field(i), message: `Variant ${i + 1}'s video must be a video uploaded to this brief.` };
     }
-    const image = imageRefusal(variant, i, thumbnailEnabled);
+    const image = imageRefusal(variant, i, options.thumbnails === true);
     if (image !== null) return image;
-    if (goText(record?.['leadFormId'])) {
+    if (options.leadForm !== true && goText(record?.['leadFormId'])) {
       return { field: field(i), message: `A video ad cannot use a lead form. Remove the lead form, or use an image on variant ${i + 1}.` };
     }
   }

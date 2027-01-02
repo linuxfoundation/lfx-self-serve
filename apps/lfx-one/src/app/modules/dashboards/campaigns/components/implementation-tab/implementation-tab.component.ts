@@ -2077,6 +2077,8 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaCarouselCardLinksEnabled = input<boolean | null>(null);
   /** Whether a carousel card may play a stored video (`CampaignListResult.metaCarouselVideoEnabled`, #8101). */
   public readonly metaCarouselVideoEnabled = input<boolean | null>(null);
+  /** Whether a lead form campaign may run video ads or a carousel (`CampaignListResult.metaLeadFormMediaEnabled`, #8102). */
+  public readonly metaLeadFormMediaEnabled = input<boolean | null>(null);
   /** @see metaCarouselOffered — the carousel capability and the image capability together (#6331). */
   protected readonly metaCarouselOfferedState = computed<boolean | null>(() => metaCarouselOffered(this.metaCarouselEnabled(), this.metaCreativeEnabled()));
   /** Whether a carousel is offered: an explicit yes from {@link metaCarouselOfferedState}, never a `null`. */
@@ -2491,7 +2493,7 @@ export class ImplementationTabComponent implements OnInit {
     // Asked for `leads`, not the objective chosen, so a carousel campaign with a custom conversion can still switch to it (#7979).
     metaObjectiveChoices(
       this.metaLeadFormsAvailable(),
-      this.metaCarouselSelected(),
+      this.metaCarouselSelected() && this.metaLeadFormMediaEnabled() !== true,
       metaCustomConversionChosen(this.metaCreateControls(), 'leads') || this.metaAdOptionsEnabled().websiteLeads === true
     )
   );
@@ -6694,7 +6696,7 @@ export class ImplementationTabComponent implements OnInit {
                 library: this.googleCreativeLibrary(),
                 briefId: this.briefPersistence().briefId ?? '',
                 fresh: this.metaVideosFresh(),
-                thumbnailAvailable: this.metaVideoThumbnailAvailable(),
+                options: { thumbnails: this.metaVideoThumbnailAvailable(), leadForm: this.metaLeadFormMediaEnabled() === true },
                 config: {
                   variants: this.metaVariantsForCreate(),
                   ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
@@ -11682,7 +11684,11 @@ export class ImplementationTabComponent implements OnInit {
       uploadAvailable: this.metaAssetUploadAvailable(),
       creativeAvailable: this.metaCreativeAvailable(),
       briefId: this.briefPersistence().briefId ?? '',
-      options: { cardLinks: this.metaCarouselCardLinksEnabled() === true, videoCards: this.metaCarouselVideoEnabled() === true },
+      options: {
+        cardLinks: this.metaCarouselCardLinksEnabled() === true,
+        videoCards: this.metaCarouselVideoEnabled() === true,
+        leadForm: this.metaLeadFormMediaEnabled() === true,
+      },
       thumbnails: this.metaVideoThumbnailAvailable(),
       fresh: this.metaVideosFresh(),
     };

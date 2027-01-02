@@ -5250,6 +5250,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCarouselEnabled: false,
       metaCarouselCardLinksEnabled: false,
       metaCarouselVideoEnabled: false,
+      metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,
@@ -6120,6 +6121,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
   /** A Meta option that needs another capability: a yes only with its own flag and that one's. */
   it.each([
     ['metaCarouselCardLinksEnabled', ServerFeatureFlag.CampaignServiceMetaCarouselCardLinks, ServerFeatureFlag.CampaignServiceMetaCarousel],
+    ['metaLeadFormMediaEnabled', ServerFeatureFlag.CampaignServiceMetaLeadFormMedia, ServerFeatureFlag.CampaignServiceMetaLeadForms],
     ['metaCarouselVideoEnabled', ServerFeatureFlag.CampaignServiceMetaCarouselVideo, ServerFeatureFlag.CampaignServiceMetaVideo],
   ] as const)('reports %s only with %s and %s', async (field, own, needed) => {
     try {
@@ -6544,6 +6546,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       metaCarouselEnabled: false,
       metaCarouselCardLinksEnabled: false,
       metaCarouselVideoEnabled: false,
+      metaLeadFormMediaEnabled: false,
       metaPixelListEnabled: false,
       metaSpendCapEnabled: false,
       metaBrandSafetyEnabled: false,

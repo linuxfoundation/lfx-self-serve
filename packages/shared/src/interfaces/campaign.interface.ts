@@ -4543,8 +4543,8 @@ export interface MetaAdVariant {
    * A video ad (#6332; campaign-service#550 gap 9): the UUID of a `video/mp4` creative asset uploaded to the brief, which
    * campaign-service uploads to the ad account and waits for Meta to process during the create. A video variant carries
    * no `imageUrl`, and an `imageAssetId` only as its thumbnail where `metaVideoThumbnailEnabled` is a yes (#8099; else Meta
-   * uses one of the video's own thumbnails), never rides on a create with a
-   * `leadFormId`, and is a carousel card only when `CampaignListResult.metaCarouselVideoEnabled` is a yes (#8101). Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
+   * uses one of the video's own thumbnails), rides on a create with a
+   * `leadFormId` only when `metaLeadFormMediaEnabled` is a yes (#8102), and is a carousel card only when `CampaignListResult.metaCarouselVideoEnabled` is a yes (#8101). Sent ONLY when `CampaignListResult.metaVideoEnabled` is a yes; the create
    * route refuses it with a 400 otherwise.
    */
   videoAssetId?: string;
@@ -4648,6 +4648,16 @@ export interface MetaCarouselOptions {
   cardLinks?: boolean;
   /** Whether a card may play a stored video (`canSetMetaCarouselVideo()`, #8101). */
   videoCards?: boolean;
+  /** Whether a lead form campaign may run a carousel of image cards (`canSetMetaLeadFormMedia()`, #8102). */
+  leadForm?: boolean;
+}
+
+/** What a Meta video ad may carry beyond the video: each is its own capability, off unless it is a yes. */
+export interface MetaVideoOptions {
+  /** Whether it may carry a stored image as its thumbnail (`canSetMetaVideoThumbnail()`, #8099). */
+  thumbnails?: boolean;
+  /** Whether a lead form campaign may run it (`canSetMetaLeadFormMedia()`, #8102). */
+  leadForm?: boolean;
 }
 
 /** One Meta carousel card as the editor shows it: its 1-based position, why its picked image cannot be used, and its picker. */
@@ -12733,6 +12743,8 @@ export interface CampaignListResult {
   metaCarouselCardLinksEnabled?: boolean;
   /** Whether a Meta carousel card may play a stored video (#8101): `metaCarouselEnabled` AND `metaVideoEnabled` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO`. */
   metaCarouselVideoEnabled?: boolean;
+  /** Whether a Meta lead form campaign may run video ads or a carousel of image cards (#8102): the lead form's own flag AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORM_MEDIA`. */
+  metaLeadFormMediaEnabled?: boolean;
   /**
    * Whether a Meta variant may carry `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9): the Meta creative
    * asset path (`cutoverOwnsCreate()` AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_ASSETS`) AND

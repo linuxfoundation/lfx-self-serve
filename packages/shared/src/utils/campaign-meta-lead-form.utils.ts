@@ -82,7 +82,7 @@ export function metaLeadFormRefusal(raw: unknown, manualBidding: boolean): MetaC
 /**
  * The objectives the Implement tab offers, in `META_OBJECTIVE_LABELS` order: the always-selectable ones, plus
  * `leads` only when this caller may send a lead form. Without a form `leads` would run as a traffic campaign,
- * which is why it stays hidden otherwise. A carousel carries no lead form (#6331), so it takes `leads` only where a
+ * which is why it stays hidden otherwise. `carousel` is one that carries no lead form (#6331; see #8102), which takes `leads` only where a
  * custom conversion (#7979) or a conversion event (#8095) can take the form's place.
  */
 export function metaObjectiveChoices(leadFormsEnabled: boolean, carousel = false, formReplaceable = false): MetaObjective[] {

@@ -296,6 +296,16 @@ describe('the Implement tab carousel', () => {
     expect(metaCarouselCreateRefusal(linked, 'm', library, ctx, null)).toBe(`Meta Ads: ${META_CAROUSEL_LINKS_OFF_MESSAGE}`);
   });
 
+  it.each<[string, Partial<MetaCarouselCardDraft>, string | null]>([
+    ['image cards', {}, null],
+    ['a video card', { videoAssetId: 'v', videoAssetBriefId: 'b1' }, 'Meta Ads: A carousel with a lead form takes image cards only. Use an image on card 2.'],
+    ["a card's own link", { linkUrl: 'https://e.example' }, "Meta Ads: Every card of a carousel with a lead form opens the form. Remove card 2's link."],
+  ])('with a lead form, where one is taken (#8102), reads %s', (_name, extra, expected) => {
+    const options = { leadForm: true, cardLinks: true, videoCards: true };
+    const stored = { ...library, videos: [{ id: 'v', byteSize: 1, checksum: 'abcdef01' }] };
+    expect(metaCarouselCreateRefusal([ready[0], { ...ready[1], ...extra }], 'm', stored, { ...ctx, options }, '123')).toBe(expected);
+  });
+
   describe('video cards (#8101)', () => {
     const VIDEO = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
     const NEW = '3f2504e0-4f89-11d3-9a0c-0305e82c3302';

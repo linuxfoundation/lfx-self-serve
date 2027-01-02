@@ -1444,7 +1444,8 @@ export enum ServerFeatureFlag {
 
   /**
    * Meta carousel ads (#6331): accept `metaConfig.format: 'carousel'` on create, ONE ad whose 2 to 10 cards are the
-   * variants, each an image (or a video with `CampaignServiceMetaCarouselVideo`), with variant 1's primary text as its one message and never with a lead form.
+   * variants, each an image (or a video with `CampaignServiceMetaCarouselVideo`), with variant 1's primary text as its one message, and with a lead form only where
+   * `CampaignServiceMetaLeadFormMedia` is on.
    *
    * CAPABILITY flag of the Bidding kind: REQUIRES campaign-service v1.0.44 DEPLOYED with `META_CAROUSEL_ENABLED` on
    * (linuxfoundation/lfx-v2-campaign-service#550 gap 10, #653), since campaign-service refuses any format but single with a
@@ -1473,6 +1474,14 @@ export enum ServerFeatureFlag {
   CampaignServiceMetaCarouselVideo = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_CAROUSEL_VIDEO',
 
   /**
+   * Let a Meta campaign with a lead form run video ads, or a carousel of image cards (#8102). A capability flag that only counts
+   * together with `CampaignServiceMetaLeadForms`, and with `CampaignServiceMetaVideo` or `CampaignServiceMetaCarousel` for the
+   * format itself: REQUIRES campaign-service v1.0.80 or later DEPLOYED (lfx-v2-campaign-service#1166) with its
+   * `META_LEAD_FORM_MEDIA_ENABLED` on. Off (the default), the form and the create route refuse both with a lead form.
+   */
+  CampaignServiceMetaLeadFormMedia = 'LFX_CUTOVER_CAMPAIGN_SERVICE_META_LEAD_FORM_MEDIA',
+
+  /**
    * Meta video ads (#6332): a create's `metaConfig.variants[].videoAssetId` (a stored video/mp4), and the creative-asset
    * upload takes an MP4 for it.
    *
@@ -1483,7 +1492,7 @@ export enum ServerFeatureFlag {
    * three. Off (the default), the create route refuses the field, never drops it, and a create that does not select Meta
    * never forwards it. On, it refuses what campaign-service would: an id that is not a UUID, a video beside `imageUrl` on
    * its variant, or beside `imageAssetId` without `CampaignServiceMetaVideoThumbnail`, and a video on a create with a
-   * `leadFormId`. campaign-service waits at most 60 s for
+   * `leadFormId` without `CampaignServiceMetaLeadFormMedia`. campaign-service waits at most 60 s for
    * Meta to process the video during the create (`defaultVideoReadyWait`), so pass its paused staging probe with a 20 to
    * 30 MiB MP4 first. A request field only, so flipping it back strands nothing. Same accepted values as the flags above.
    */

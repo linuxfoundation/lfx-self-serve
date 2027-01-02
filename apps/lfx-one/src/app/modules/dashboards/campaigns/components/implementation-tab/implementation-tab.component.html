@@ -6032,7 +6032,7 @@
               hint="A carousel is one ad of 2 to 10 swipeable cards, each with its own image and headline, under one message."
               data-testid="implementation-meta-format">
               <lfx-ui-option value="single" label="Single image ads" />
-              @if ((metaCarouselAvailable() && !metaLeadFormRequested()) || metaFormat() === 'carousel') {
+              @if ((metaCarouselAvailable() && (!metaLeadFormRequested() || metaLeadFormMediaEnabled() === true)) || metaFormat() === 'carousel') {
                 <lfx-ui-option value="carousel" label="Carousel" />
               }
             </lfx-ui-select>

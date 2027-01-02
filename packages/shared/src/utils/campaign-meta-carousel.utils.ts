@@ -86,6 +86,20 @@ function metaCardLinkRefusal(variants: readonly unknown[], carousel: boolean, en
   return null;
 }
 
+/** Why a card can't run beside a lead form, or `null` (#8102), as campaign-service's `CheckCarouselLeadForm`: a video, or a link of its own. */
+function leadFormCardRefusal(variants: readonly unknown[]): MetaConfigRefusal | null {
+  for (const [i, entry] of variants.entries()) {
+    const card = metaConfigRecord(entry);
+    if (hasText(card?.['videoAssetId'])) {
+      return { field: `metaConfig.variants[${i}].videoAssetId`, message: `A carousel with a lead form takes image cards only. Use an image on card ${i + 1}.` };
+    }
+    if (hasText(card?.['linkUrl'])) {
+      return { field: `metaConfig.variants[${i}].linkUrl`, message: `Every card of a carousel with a lead form opens the form. Remove card ${i + 1}'s link.` };
+    }
+  }
+  return null;
+}
+
 /**
  * Why `raw`'s format cannot be sent, or `null`. `carouselEnabled` is `canSetMetaCarousel()`, `options`
  * the capabilities a card needs beyond it. In campaign-service's order:
@@ -93,7 +107,8 @@ function metaCardLinkRefusal(variants: readonly unknown[], carousel: boolean, en
  * 1. a `format` of another JSON type than text (null is absent), then a card's own link (`metaCardLinkRefusal`);
  * 2. while carousel ads are off, any format but blank or single, with a message that names no format;
  * 3. a format other than single or carousel;
- * 4. for a carousel: a `leadFormId`; then 2 to 10 variants; variant 1's `primaryText` (the one message); then per card,
+ * 4. for a carousel: a `leadFormId`, or, where it is taken (#8102), a card beside it that plays a video or has its own link,
+ *    since every card opens the form; then 2 to 10 variants; variant 1's `primaryText` (the one message); then per card,
  *    in order, no video unless video cards are on (#8101; the video's own rules are `metaVideoRefusal`'s), a video or an
  *    image (`imageUrl` or `imageAssetId`), and a `primaryText` empty or identical to card 1's.
  */
@@ -112,9 +127,12 @@ export function metaCarouselRefusal(raw: unknown, carouselEnabled: boolean, opti
   if (!carouselEnabled) return { field: 'metaConfig.format', message: META_CAROUSEL_OFF_MESSAGE };
   if (value !== 'carousel') return { field: 'metaConfig.format', message: `The Meta ad format must be one of ${META_AD_FORMATS.join(', ')}.` };
 
-  if (hasText(record?.['leadFormId'])) {
+  const leadForm = hasText(record?.['leadFormId']);
+  if (leadForm && options.leadForm !== true) {
     return { field: 'metaConfig.format', message: 'A carousel ad cannot use a lead form. Create single-image ads, or remove the lead form.' };
   }
+  const beside = leadForm ? leadFormCardRefusal(variants) : null;
+  if (beside !== null) return beside;
   if (variants.length < META_CAROUSEL_MIN_CARDS || variants.length > META_CAROUSEL_MAX_CARDS) {
     return { field: 'metaConfig.format', message: `A carousel needs ${META_CAROUSEL_MIN_CARDS} to ${META_CAROUSEL_MAX_CARDS} variants, one per card.` };
   }
@@ -367,7 +385,9 @@ export function metaCarouselCreateRefusal(
   if (misfit) return `Meta Ads: choose another image for card ${misfit.position}.`;
   const variants = metaCarouselVariantsForCreate(cards, message, context);
   const request = { format: 'carousel', variants, ...(leadFormId ? { leadFormId } : {}) };
-  const refused = metaCarouselRefusal(request, true, context.options) ?? metaVideoRefusal(request, true, context.thumbnails);
+  const refused =
+    metaCarouselRefusal(request, true, context.options) ??
+    metaVideoRefusal(request, true, { thumbnails: context.thumbnails, leadForm: context.options?.leadForm });
   if (refused !== null) return `Meta Ads: ${refused.message}`;
   const unsent = views.find((view) => thumbnailUnsent(view, thumbnails));
   if (unsent) return `Meta Ads: the thumbnail on card ${unsent.position} cannot be sent. ${META_THUMBNAILS_OFF_PROBLEM}`;

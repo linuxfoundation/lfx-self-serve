@@ -736,7 +736,7 @@ server half only.
 The Meta carousel flag (`..._META_CAROUSEL`) is of the Bidding kind too (campaign-service v1.0.44 with
 `META_CAROUSEL_ENABLED` on; linuxfoundation/lfx-v2-campaign-service#550 gap 10). Off (the default), the create route
 refuses any `metaConfig.format` but single with a 400, and the key under another spelling whatever the flag. On, it
-holds a carousel to campaign-service's rules first: no lead form, 2 to 10 variants, variant 1's primary text as the one
+holds a carousel to campaign-service's rules first: no lead form (unless `..._META_LEAD_FORM_MEDIA`, #8102, is on), 2 to 10 variants, variant 1's primary text as the one
 message, and on every card an image and no video, unless `..._META_CAROUSEL_VIDEO` (#8101) is on.
 
 The Meta video flag (`..._META_VIDEO`) is of the Bidding kind too (campaign-service v1.0.38 or later with
@@ -745,7 +745,8 @@ since the video is a stored asset. Off (the default), a create that selects Meta
 `metaConfig.variants[].videoAssetId`, and one that does not select Meta never forwards it. On a create that selects Meta,
 the key under another spelling inside a variant is refused whatever the flag. On, the creative-asset upload also takes an MP4, and the
 create route refuses what campaign-service would: an id that is not a UUID, a video beside an image on its variant
-(but for a stored thumbnail where `..._META_VIDEO_THUMBNAIL`, #8099, is on), and a video on a create with a lead form (a video carousel card is the carousel flag's refusal). campaign-service waits at
+(but for a stored thumbnail where `..._META_VIDEO_THUMBNAIL`, #8099, is on), and a video on a create with a lead form, unless
+`..._META_LEAD_FORM_MEDIA` is on (a video carousel card is the carousel flag's refusal). campaign-service waits at
 most 60 s for Meta to process the video during the create, so keep this off until campaign-service's flag is on and its
 paused staging probe has timed a real 20 to 30 MiB MP4. The Implement tab's video upload follows in a later change.
 

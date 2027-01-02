@@ -3102,6 +3102,22 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['a video ad', { variants: [{ primaryText: 'p', headline: 'h', videoAssetId: '11111111-1111-4111-8111-111111111111' }] }],
+      [
+        'a carousel of image cards',
+        { format: 'carousel', variants: ['p', ''].map((primaryText) => ({ primaryText, headline: 'h', imageUrl: 'https://cdn.example/1.png' })) },
+      ],
+    ])('takes a form with %s only while lead form media is on (#8102)', async (_case, media) => {
+      const extra = { leadFormId: '1234567890123456', ...media };
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaLeadFormMedia);
+      expect(await sendWith(extra)).toBeNull();
+      expect(refusal()).toBeInstanceOf(ServiceValidationError);
+
+      isServerFeatureEnabled.mockImplementation(() => true);
+      expect(await sendWith(extra)).toMatchObject(extra);
+    });
+
     it('forwards the checked id trimmed, and sends nothing for "Not set"', async () => {
       vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
       expect(await sendWith({ leadFormId: ' 1234567890123456 ', callToAction: 'sign_up' })).toMatchObject({

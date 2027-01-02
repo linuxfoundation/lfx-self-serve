@@ -93,6 +93,10 @@ describe('metaVideoRefusal', () => {
     expect(metaVideoRefusal(raw, enabled)).toEqual({ field, message });
   });
 
+  it('takes a lead form where video lead ads are on (#8102)', () => {
+    expect(metaVideoRefusal({ ...config(image, video()), leadFormId: '123' }, true, { leadForm: true })).toBeNull();
+  });
+
   it.each<[string, Record<string, unknown>, string | null]>([
     ['a stored image', { imageAssetId: ` ${ID} ` }, null],
     ['one that is not a UUID', { imageAssetId: 'x' }, "Variant 1's thumbnail must be an image uploaded to this brief."],
@@ -107,7 +111,9 @@ describe('metaVideoRefusal', () => {
       "Send variant 1's thumbnail as metaConfig.variants[0].imageAssetId, spelled exactly.",
     ],
   ])('reads a thumbnail where one is taken (#8099): %s', (_case, extra, message) => {
-    expect(metaVideoRefusal(config(video(extra)), true, true)).toEqual(message === null ? null : { field: 'metaConfig.variants[0].imageAssetId', message });
+    expect(metaVideoRefusal(config(video(extra)), true, { thumbnails: true })).toEqual(
+      message === null ? null : { field: 'metaConfig.variants[0].imageAssetId', message }
+    );
   });
 });
 
