@@ -525,7 +525,7 @@ export class PersonaService {
   /**
    * Replaces the project lists with an answer's, with one rule for every answer after the first, whatever order they arrive in:
    * a row without `tierResolved` (kept by the server only because its batch lookup failed) is never newly introduced. If the
-   * held lists have it, the held row stays; if they don't, an earlier answer left it out and the caller can't open it.
+   * held lists have it, the held metadata stays (with the new roles); if they don't, an earlier answer left it out and the caller can't open it.
    */
   private applyProjectLists(response: PersonaApiResponse): void {
     if (!this.hasProjectAnswer) {
@@ -538,7 +538,8 @@ export class PersonaService {
     const projects = response.projects.flatMap((project) => {
       if (project.tierResolved) return [project];
       const known = held.get(project.projectUid);
-      return known ? [known] : [];
+      // The held metadata, but this answer's roles: detection is fresh even when the metadata lookup failed.
+      return known ? [{ ...known, personas: project.personas, detections: project.detections }] : [];
     });
     const kept = new Map(projects.map((project) => [project.projectUid, project]));
     const personaProjects: PersonaApiResponse['personaProjects'] = {};

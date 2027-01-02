@@ -570,4 +570,18 @@ describe('PersonaService — persona project lists', () => {
     expect(pairs(service.personaProjects().contributor)).toEqual(expected);
     http.verify();
   });
+
+  it('takes the new roles onto a held row when a failed answer repeats it', () => {
+    TestBed.configureTestingModule({ providers: [PersonaService, provideHttpClient(), provideHttpClientTesting()] });
+    const service = TestBed.inject(PersonaService);
+    const http = TestBed.inject(HttpTestingController);
+
+    for (const projects of [[row('uid-a', true, 'Held')], [{ ...row('uid-a'), personas: ['maintainer'], detections: [{ source: 'cdp_roles' }] }]]) {
+      service.refreshEnrichedPersonas(true).subscribe();
+      http.expectOne((req) => req.url.includes('enriched=true')).flush(answer(projects));
+    }
+
+    expect(service.detectedProjects()[0]).toMatchObject({ projectName: 'Held', personas: ['maintainer'], detections: [{ source: 'cdp_roles' }] });
+    http.verify();
+  });
 });
